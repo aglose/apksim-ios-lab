@@ -28,12 +28,18 @@ double ApxMLGet(const void *at, MLMultiArrayDataType type);
 void ApxMLPut(void *at, MLMultiArrayDataType type, double value);
 void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger index, void *at));  // in row-major order, whatever the strides
 MLFeatureValue *ApxMLValue(id any);  // what a provider's dictionary may hold, or nil
+// The message with some fields written anew: `change` gives their bytes, or nil for one that stays.
+NSData *ApxPBChanged(ApxPB m, NSData *(NS_NOESCAPE ^change)(ApxPBField f));
+void ApxPBPut(NSMutableData *to, uint32_t field, const void *bytes, NSUInteger length);
+void ApxPBPutInt(NSMutableData *to, uint32_t field, int64_t v);
+ApxPB ApxPBOf(NSData *d);
 NSArray *ApxMLLabels(ApxPB m);       // the class labels of a classifier (fields 100 and 101), or nil
 
 @interface MLModelDescription ()
-- (instancetype)initApxMessage:(ApxPB)m;
+- (instancetype)initApxMessage:(ApxPB)m function:(NSString *)function;  // nil: the default one
+- (void)_apxParametersOf:(MLModelDescription *)other;
 - (void)_apxLabels:(NSArray *)labels updatable:(BOOL)updatable;
-- (void)_apxParameter:(MLParameterKey *)key message:(ApxPB)m;  // an Int64Parameter
+- (void)_apxParameter:(MLParameterKey *)key message:(ApxPB)m kind:(int)kind;  // 0: an Int64Parameter, 1: a DoubleParameter, 2: a BoolParameter
 @property (readonly, nonatomic) NSArray<MLFeatureDescription *> *_apxInputs, *_apxOutputs;  // in the model's order
 @end
 @interface MLImageConstraint () {
@@ -49,10 +55,53 @@ NSArray *ApxMLLabels(ApxPB m);       // the class labels of a classifier (fields
 // ---- Models: what runs one, made from its message, or nil and what is wrong ----
 typedef NSDictionary<NSString *, MLFeatureValue *> ApxMLFeatures;
 typedef ApxMLFeatures *(^ApxMLRun)(ApxMLFeatures *in, NSString **wrong);
+typedef NSData *(^ApxMLFile)(NSString *name);  // a file that belongs to the model: "@model_path/weights/weight.bin"
+// What a model that can learn does with a few examples. The parameters are those of the description, with what the app has set.
+@interface ApxMLLearner : NSObject {
+@public
+  BOOL (^learn)(NSArray<ApxMLFeatures *> *examples, NSDictionary<MLParameterKey *, id> *parameters, double *loss, NSString **wrong);
+  NSData *(^result)(void);  // the message of the model, as it is by now
+  BOOL rounds;              // it goes over the examples in epochs and has a loss
+}
+@end
+// How a model is to be made.
+@interface ApxMLAbout : NSObject {
+@public
+  NSDictionary<MLParameterKey *, id> *parameters;
+  NSString *function;
+  ApxMLFile files;
+  BOOL checking;          // only whether it could run: the app's own classes need not be there
+  ApxMLLearner *learner;  // filled in when it is there
+  MLModelError code;      // of what went wrong, when it is more than Generic
+}
+@end
 // The kinds are the field numbers of the Model message.
-ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, NSDictionary<MLParameterKey *, id> *parameters, NSString **wrong);
-ApxMLRun ApxMLMakeNetwork(uint32_t kind, ApxPB m, MLModelDescription *d, NSString **wrong);
+ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
+ApxMLRun ApxMLMakeNetwork(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
+ApxMLRun ApxMLMakeProgram(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
+ApxMLRun ApxMLMakeCustom(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
+NSDictionary<NSString *, id> *ApxMLOwnParameters(ApxPB m, uint32_t field);  // of a layer or model of the app's own
+Class ApxMLOwnClass(ApxPB m, Protocol *p, ApxMLAbout *about, MLModelError code, NSString **wrong);
 // The outputs of a classifier with these probabilities, one for each label.
 ApxMLFeatures *ApxMLClassified(MLModelDescription *d, NSArray *labels, const double *p);
 MLFeatureValue *ApxMLOut(MLFeatureDescription *f, const double *v, NSInteger n);  // as the description wants it
+
+// ---- States of programs ----
+extern NSString *const kApxMLStates;  // among the features: an ApxMLStates
+@class ApxMLHeld;
+@interface ApxMLStates : NSObject {
+@public
+  NSMutableDictionary<NSString *, ApxMLHeld *> *all;
+}
+@end
+@interface MLModelDescription (ApxStates)
+- (ApxMLHeld *)_apxHeld:(NSString *)name why:(NSString **)why;  // a new one, of zeros
+- (void)_apxCopy:(ApxMLStates *)states name:(NSString *)name array:(MLMultiArray *)a back:(BOOL)back;
+@end
+
+// ---- Models in memory ----
+@interface MLModel () <MLWritable>
+- (instancetype)initApx:(NSData *)data files:(NSURL *)folder configuration:(MLModelConfiguration *)configuration about:(ApxMLAbout *)about error:(NSError **)error;
+@end
+NSData *ApxMLCompiled(NSURL *url, NSError **error);  // the message of a compiled model
 #endif

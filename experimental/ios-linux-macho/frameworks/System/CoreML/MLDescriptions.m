@@ -8,7 +8,7 @@ MLModelMetadataKey const MLModelDescriptionKey = @"MLModelDescriptionKey", MLMod
 static NSSet *plain(void) {
   return [NSSet setWithObjects:NSArray.class, NSDictionary.class, NSSet.class, NSNumber.class, NSString.class, NSValue.class, MLImageSize.class, MLImageSizeConstraint.class, MLImageConstraint.class,
                                MLMultiArrayShapeConstraint.class, MLMultiArrayConstraint.class, MLDictionaryConstraint.class, MLFeatureDescription.class, MLSequenceConstraint.class, MLNumericConstraint.class,
-                               MLParameterKey.class, MLParameterDescription.class, nil];
+                               MLParameterKey.class, MLParameterDescription.class, MLStateConstraint.class, nil];
 }
 // Sets what came out of an archive, unless it is not of the class that the variable has.
 static BOOL set(id o, NSString *key, id v) {
@@ -142,11 +142,25 @@ CODING(@"valueDescription", @"countRange")
   return self;
 }
 @end
+@implementation MLStateConstraint
+CODING(@"bufferShape", @"dataType")
+- (instancetype)initApx:(ApxPB)m {
+  if (!(self = [super init])) return nil;
+  MLMultiArrayConstraint *c = [[MLMultiArrayConstraint alloc] initApx:ApxPBSub(m, 1)];
+  _bufferShape = c.shape, _dataType = c.dataType;
+  return self;
+}
+@end
 @implementation MLNumericConstraint
 CODING(@"minNumber", @"maxNumber", @"enumeratedNumbers")
-- (instancetype)initApx:(ApxPB)m {  // of an Int64Parameter
+- (instancetype)initApx:(ApxPB)m kind:(int)kind {
   if (!(self = [super init])) return nil;
   ApxPB sub;
+  if (kind == 1) {
+    _minNumber = @(-INFINITY), _maxNumber = @(INFINITY);
+    if (ApxPBHas(m, 10, &sub)) _minNumber = @(ApxPBReal(sub, 1, 0)), _maxNumber = @(ApxPBReal(sub, 2, 0));
+    return self;
+  }
   _minNumber = @0, _maxNumber = @(INT64_MAX);
   if (ApxPBHas(m, 10, &sub)) _minNumber = @(ApxPBInt(sub, 1, 0)), _maxNumber = @(ApxPBInt(sub, 2, 0));
   if (ApxPBHas(m, 11, &sub)) {
@@ -158,7 +172,7 @@ CODING(@"minNumber", @"maxNumber", @"enumeratedNumbers")
 @end
 
 @implementation MLFeatureDescription
-CODING(@"name", @"type", @"optional", @"multiArrayConstraint", @"imageConstraint", @"dictionaryConstraint", @"sequenceConstraint")
+CODING(@"name", @"type", @"optional", @"multiArrayConstraint", @"imageConstraint", @"dictionaryConstraint", @"sequenceConstraint", @"stateConstraint")
 - (id)copyWithZone:(NSZone *)z { return self; }
 - (instancetype)initApx:(NSString *)name kind:(MLFeatureType)type {
   if ((self = [super init])) _name = name, _type = type;
@@ -168,14 +182,15 @@ CODING(@"name", @"type", @"optional", @"multiArrayConstraint", @"imageConstraint
   if (!(self = [self initApx:ApxPBText(m, 1) ?: @"" kind:MLFeatureTypeInvalid])) return nil;
   ApxPB type = ApxPBSub(m, 3), sub;
   _optional = ApxPBInt(type, 1000, 0) != 0;
-  static const MLFeatureType kinds[] = {0, MLFeatureTypeInt64, MLFeatureTypeDouble, MLFeatureTypeString, MLFeatureTypeImage, MLFeatureTypeMultiArray, MLFeatureTypeDictionary, MLFeatureTypeSequence};
-  for (uint32_t i = 1; i <= 7; i++) {
+  static const MLFeatureType kinds[] = {0, MLFeatureTypeInt64, MLFeatureTypeDouble, MLFeatureTypeString, MLFeatureTypeImage, MLFeatureTypeMultiArray, MLFeatureTypeDictionary, MLFeatureTypeSequence, MLFeatureTypeState};
+  for (uint32_t i = 1; i <= 8; i++) {
     if (!ApxPBHas(type, i, &sub)) continue;
     _type = kinds[i];
     if (i == 4) _imageConstraint = [[MLImageConstraint alloc] initApx:sub];
     if (i == 5) _multiArrayConstraint = [[MLMultiArrayConstraint alloc] initApx:sub];
     if (i == 6) _dictionaryConstraint = [[MLDictionaryConstraint alloc] initApx:sub];
     if (i == 7) _sequenceConstraint = [[MLSequenceConstraint alloc] initApx:sub];
+    if (i == 8) _stateConstraint = [[MLStateConstraint alloc] initApx:sub];
   }
   return self;
 }
@@ -230,40 +245,57 @@ CODING(@"name", @"scope")
 KEY(learningRate) KEY(momentum) KEY(miniBatchSize) KEY(beta1) KEY(beta2) KEY(eps) KEY(epochs) KEY(shuffle) KEY(seed) KEY(numberOfNeighbors) KEY(linkedModelFileName) KEY(linkedModelSearchPath) KEY(weights) KEY(biases)
 - (MLParameterKey *)scopedTo:(NSString *)scope { return [[MLParameterKey alloc] initApx:self.name scope:scope]; }
 @end
+@implementation MLMetricKey
+#define METRIC(name) + (MLMetricKey *)name { return [[MLMetricKey alloc] initApx:@#name scope:nil]; }
+METRIC(lossValue) METRIC(epochIndex) METRIC(miniBatchIndex)
+@end
 @implementation MLParameterDescription
 CODING(@"key", @"defaultValue", @"numericConstraint")
-- (instancetype)initApx:(MLParameterKey *)key message:(ApxPB)m {
-  if ((self = [super init])) _key = key, _defaultValue = @(ApxPBInt(m, 1, 0)), _numericConstraint = [[MLNumericConstraint alloc] initApx:m];
+- (instancetype)initApx:(MLParameterKey *)key message:(ApxPB)m kind:(int)kind {
+  if (!(self = [super init])) return nil;
+  _key = key, _defaultValue = kind == 1 ? @(ApxPBReal(m, 1, 0)) : kind == 2 ? @((BOOL)(ApxPBInt(m, 1, 0) != 0)) : @(ApxPBInt(m, 1, 0));
+  if (kind != 2) _numericConstraint = [[MLNumericConstraint alloc] initApx:m kind:kind];
   return self;
 }
 @end
 
 @implementation MLModelDescription
 @synthesize _apxInputs = _inputs, _apxOutputs = _outputs;
-CODING(@"inputDescriptionsByName", @"outputDescriptionsByName", @"trainingInputDescriptionsByName", @"predictedFeatureName", @"predictedProbabilitiesName", @"metadata", @"classLabels", @"isUpdatable")
+CODING(@"inputDescriptionsByName", @"outputDescriptionsByName", @"trainingInputDescriptionsByName", @"stateDescriptionsByName", @"predictedFeatureName", @"predictedProbabilitiesName", @"metadata", @"classLabels", @"isUpdatable")
 static NSArray *features(ApxPB m, uint32_t field) {
   NSMutableArray *all = [NSMutableArray array];
   for (ApxPBField f; ApxPBNext(&m, &f);) if (f.field == field && f.wire == 2) [all addObject:[[MLFeatureDescription alloc] initApxMessage:f.bytes]];
   return all;
 }
 static NSDictionary *named(NSArray<MLFeatureDescription *> *all) { return [NSDictionary dictionaryWithObjects:all forKeys:[all valueForKey:@"name"]]; }
-- (instancetype)initApxMessage:(ApxPB)m {
+- (instancetype)initApxMessage:(ApxPB)m function:(NSString *)function {
   if (!(self = [super init])) return nil;
-  _inputs = features(m, 1), _outputs = features(m, 10);
+  ApxPB all = m, own = {0};
+  if (!function.length) function = ApxPBText(m, 21);
+  // A model with several functions says of each what it takes and gives.
+  for (ApxPBField f; ApxPBNext(&all, &f);) if (f.field == 20 && f.wire == 2 && (own.at == own.end || [ApxPBText(f.bytes, 1) isEqual:function])) own = f.bytes;
+  BOOL several = own.at != own.end;
+  _inputs = several ? features(own, 2) : features(m, 1), _outputs = several ? features(own, 3) : features(m, 10);
+  _stateDescriptionsByName = named(several ? features(own, 6) : features(m, 13));
   _inputDescriptionsByName = named(_inputs), _outputDescriptionsByName = named(_outputs), _trainingInputDescriptionsByName = named(features(m, 50));
-  _predictedFeatureName = ApxPBText(m, 11), _predictedProbabilitiesName = ApxPBText(m, 12);
+  _predictedFeatureName = several ? ApxPBText(own, 4) : ApxPBText(m, 11), _predictedProbabilitiesName = several ? ApxPBText(own, 5) : ApxPBText(m, 12);
   if (!_predictedFeatureName.length) _predictedFeatureName = nil;
   if (!_predictedProbabilitiesName.length) _predictedProbabilitiesName = nil;
   ApxPB meta = ApxPBSub(m, 100);
-  NSMutableDictionary *own = [NSMutableDictionary dictionary];
+  NSMutableDictionary *said = [NSMutableDictionary dictionary];
   for (ApxPB all = meta, *at = &all; at; at = NULL)
-    for (ApxPBField f; ApxPBNext(at, &f);) if (f.field == 100) own[ApxPBText(f.bytes, 1) ?: @""] = ApxPBText(f.bytes, 2) ?: @"";
+    for (ApxPBField f; ApxPBNext(at, &f);) if (f.field == 100) said[ApxPBText(f.bytes, 1) ?: @""] = ApxPBText(f.bytes, 2) ?: @"";
   _metadata = @{MLModelDescriptionKey : ApxPBText(meta, 1) ?: @"", MLModelVersionStringKey : ApxPBText(meta, 2) ?: @"", MLModelAuthorKey : ApxPBText(meta, 3) ?: @"",
-                MLModelLicenseKey : ApxPBText(meta, 4) ?: @"", MLModelCreatorDefinedKey : own};
+                MLModelLicenseKey : ApxPBText(meta, 4) ?: @"", MLModelCreatorDefinedKey : said};
   _parameterDescriptionsByKey = @{};
   return self;
 }
+- (void)_apxParametersOf:(MLModelDescription *)other { _parameterDescriptionsByKey = other.parameterDescriptionsByKey; }
 - (void)_apxLabels:(NSArray *)labels updatable:(BOOL)updatable { _classLabels = [labels copy], _isUpdatable = updatable; }
-- (void)_apxParameter:(MLParameterKey *)key message:(ApxPB)m { _parameterDescriptionsByKey = @{key : [[MLParameterDescription alloc] initApx:key message:m]}; }
+- (void)_apxParameter:(MLParameterKey *)key message:(ApxPB)m kind:(int)kind {
+  NSMutableDictionary *all = [_parameterDescriptionsByKey mutableCopy];
+  all[key] = [[MLParameterDescription alloc] initApx:key message:m kind:kind];
+  _parameterDescriptionsByKey = all;
+}
 - (NSString *)description { return [NSString stringWithFormat:@"inputs: %@ outputs: %@ predictedFeatureName: %@", _inputs, _outputs, _predictedFeatureName]; }
 @end

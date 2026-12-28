@@ -16,7 +16,7 @@ NSData *text(NSString *name);
 NSData *array(NSString *name, NSArray<NSNumber *> *shape);
 NSData *dictionary(NSString *name, BOOL texts);
 NSData *image(NSString *name, int width, int height, int space);
-NSData *optional(NSData *feature);
+NSData *optional(NSString *number);  // a number that may be missing
 // A Model of this kind, and it written, compiled and loaded.
 NSData *model(int kind, NSArray<NSData *> *in, NSArray<NSData *> *out, NSString *predicted, NSString *chances, NSArray<NSData *> *message);
 MLModel *loaded(NSData *model, NSError **error);

@@ -1,13 +1,12 @@
-// What Apple's documentation says of Core ML (https://developer.apple.com/documentation/coreml), without training on the device, custom layers and
-// models, states, plans of what runs where and the structure of a program. UNDOCUMENTED: the numbers, which are in the order of the documentation;
-// those of array types are the ones of the published model format.
+// What Apple's documentation says of Core ML (https://developer.apple.com/documentation/coreml), without collections of models, plans of what runs where and
+// the structure of a model. UNDOCUMENTED: the numbers, which are in the order of the documentation; those of array types are the ones of the published model format.
 #ifndef APX_COREML_H
 #define APX_COREML_H
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/CGImageProperties.h>
-@protocol MTLDevice;
+@protocol MTLDevice, MTLCommandBuffer, MTLTexture;
 @class MLMultiArray, MLSequence, MLFeatureValue, MLImageConstraint, MLParameterKey, MLParameterDescription;
 NS_ASSUME_NONNULL_BEGIN
 
@@ -144,6 +143,10 @@ typedef NS_ENUM(NSInteger, MLMultiArrayShapeConstraintType) { MLMultiArrayShapeC
 @interface MLDictionaryConstraint : NSObject <NSSecureCoding>
 @property (readonly, nonatomic) MLFeatureType keyType;
 @end
+@interface MLStateConstraint : NSObject <NSSecureCoding>
+@property (readonly, nonatomic) NSArray<NSNumber *> *bufferShape NS_REFINED_FOR_SWIFT;
+@property (readonly, nonatomic) MLMultiArrayDataType dataType;
+@end
 @class MLSequenceConstraint;
 @interface MLFeatureDescription : NSObject <NSCopying, NSSecureCoding>
 @property (readonly, copy, nonatomic) NSString *name;
@@ -153,6 +156,7 @@ typedef NS_ENUM(NSInteger, MLMultiArrayShapeConstraintType) { MLMultiArrayShapeC
 @property (readonly, nonatomic, nullable) MLImageConstraint *imageConstraint;
 @property (readonly, nonatomic, nullable) MLDictionaryConstraint *dictionaryConstraint;
 @property (readonly, nonatomic, nullable) MLSequenceConstraint *sequenceConstraint;
+@property (readonly, nonatomic, nullable) MLStateConstraint *stateConstraint;
 - (BOOL)isAllowedValue:(MLFeatureValue *)value;
 @end
 @interface MLSequenceConstraint : NSObject <NSCopying, NSSecureCoding>
@@ -172,6 +176,9 @@ typedef NS_ENUM(NSInteger, MLMultiArrayShapeConstraintType) { MLMultiArrayShapeC
     *weights, *biases;
 - (MLParameterKey *)scopedTo:(NSString *)scope;
 @end
+@interface MLMetricKey : MLKey
+@property (class, readonly, nonatomic) MLMetricKey *lossValue, *epochIndex, *miniBatchIndex;
+@end
 @interface MLParameterDescription : NSObject <NSSecureCoding>
 @property (readonly, nonatomic) MLParameterKey *key;
 @property (readonly, nonatomic) id defaultValue;
@@ -180,7 +187,7 @@ typedef NS_ENUM(NSInteger, MLMultiArrayShapeConstraintType) { MLMultiArrayShapeC
 typedef NSString *MLModelMetadataKey NS_TYPED_ENUM;
 FOUNDATION_EXPORT MLModelMetadataKey const MLModelDescriptionKey, MLModelVersionStringKey, MLModelAuthorKey, MLModelLicenseKey, MLModelCreatorDefinedKey;
 @interface MLModelDescription : NSObject <NSSecureCoding>
-@property (readonly, nonatomic) NSDictionary<NSString *, MLFeatureDescription *> *inputDescriptionsByName, *outputDescriptionsByName, *trainingInputDescriptionsByName;
+@property (readonly, nonatomic) NSDictionary<NSString *, MLFeatureDescription *> *inputDescriptionsByName, *outputDescriptionsByName, *trainingInputDescriptionsByName, *stateDescriptionsByName;
 @property (readonly, copy, nonatomic, nullable) NSString *predictedFeatureName, *predictedProbabilitiesName;
 @property (readonly, nonatomic) NSDictionary<MLModelMetadataKey, id> *metadata;
 @property (readonly, copy, nonatomic, nullable) NSArray *classLabels;
@@ -209,7 +216,15 @@ typedef NS_ENUM(NSInteger, MLComputeUnits) { MLComputeUnitsCPUOnly = 0, MLComput
 FOUNDATION_EXPORT NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void) NS_REFINED_FOR_SWIFT;
 @interface MLModelAsset : NSObject
 + (nullable instancetype)modelAssetWithSpecificationData:(NSData *)specificationData error:(NSError **)error NS_SWIFT_NAME(init(specification:));
++ (nullable instancetype)modelAssetWithSpecificationData:(NSData *)specificationData blobMapping:(NSDictionary<NSURL *, NSData *> *)blobMapping error:(NSError **)error NS_SWIFT_NAME(init(specification:blobMapping:));
 + (nullable instancetype)modelAssetWithURL:(NSURL *)compiledModelURL error:(NSError **)error NS_SWIFT_NAME(init(url:));
+- (void)modelDescriptionWithCompletionHandler:(void (^)(MLModelDescription *_Nullable modelDescription, NSError *_Nullable error))handler NS_SWIFT_NAME(modelDescription(completionHandler:));
+- (void)modelDescriptionOfFunctionNamed:(NSString *)functionName completionHandler:(void (^)(MLModelDescription *_Nullable modelDescription, NSError *_Nullable error))handler
+    NS_SWIFT_NAME(modelDescription(ofFunctionNamed:completionHandler:));
+- (void)functionNamesWithCompletionHandler:(void (^)(NSArray<NSString *> *_Nullable functionNames, NSError *_Nullable error))handler NS_SWIFT_NAME(functionNames(completionHandler:));
+@end
+@interface MLState : NSObject
+- (void)getMultiArrayForStateNamed:(NSString *)stateName handler:(void (NS_NOESCAPE ^)(MLMultiArray *buffer))handler NS_REFINED_FOR_SWIFT;
 @end
 @interface MLModel : NSObject
 @property (readonly, nonatomic) MLModelDescription *modelDescription;
@@ -230,7 +245,68 @@ FOUNDATION_EXPORT NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void
              completionHandler:(void (^)(id<MLFeatureProvider> _Nullable output, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (nullable id<MLBatchProvider>)predictionsFromBatch:(id<MLBatchProvider>)inputBatch error:(NSError **)error NS_SWIFT_NAME(predictions(fromBatch:));
 - (nullable id<MLBatchProvider>)predictionsFromBatch:(id<MLBatchProvider>)inputBatch options:(MLPredictionOptions *)options error:(NSError **)error NS_SWIFT_NAME(predictions(from:options:));
+- (MLState *)newState NS_SWIFT_NAME(makeState());
+- (nullable id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)inputFeatures usingState:(MLState *)state error:(NSError **)error NS_SWIFT_NAME(prediction(from:using:));
+- (nullable id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)inputFeatures usingState:(MLState *)state options:(MLPredictionOptions *)options error:(NSError **)error
+    NS_SWIFT_NAME(prediction(from:using:options:));
+- (void)predictionFromFeatures:(id<MLFeatureProvider>)inputFeatures usingState:(MLState *)state options:(MLPredictionOptions *)options
+             completionHandler:(void (^)(id<MLFeatureProvider> _Nullable output, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (nullable id)parameterValueForKey:(MLParameterKey *)key error:(NSError **)error NS_SWIFT_NAME(parameterValue(for:));
+@end
+
+// ---- Layers and models of the app's own ----
+@protocol MLCustomLayer
+- (nullable instancetype)initWithParameterDictionary:(NSDictionary<NSString *, id> *)parameters error:(NSError **)error NS_SWIFT_NAME(init(parameters:));
+- (BOOL)setWeightData:(NSArray<NSData *> *)weights error:(NSError **)error;
+- (nullable NSArray<NSArray<NSNumber *> *> *)outputShapesForInputShapes:(NSArray<NSArray<NSNumber *> *> *)inputShapes error:(NSError **)error;
+- (BOOL)evaluateOnCPUWithInputs:(NSArray<MLMultiArray *> *)inputs outputs:(NSArray<MLMultiArray *> *)outputs error:(NSError **)error NS_SWIFT_NAME(evaluate(inputs:outputs:));
+@optional
+- (BOOL)encodeToCommandBuffer:(id<MTLCommandBuffer>)commandBuffer inputs:(NSArray<id<MTLTexture>> *)inputs outputs:(NSArray<id<MTLTexture>> *)outputs error:(NSError **)error
+    NS_SWIFT_NAME(encode(commandBuffer:inputs:outputs:));
+@end
+@protocol MLCustomModel
+- (nullable instancetype)initWithModelDescription:(MLModelDescription *)modelDescription parameterDictionary:(NSDictionary<NSString *, id> *)parameters error:(NSError **)error
+    NS_SWIFT_NAME(init(modelDescription:parameters:));
+- (nullable id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)input options:(MLPredictionOptions *)options error:(NSError **)error NS_SWIFT_NAME(prediction(from:options:));
+@optional
+- (nullable id<MLBatchProvider>)predictionsFromBatch:(id<MLBatchProvider>)inputBatch options:(MLPredictionOptions *)options error:(NSError **)error NS_SWIFT_NAME(predictions(from:options:));
+@end
+
+// ---- Learning on the device ----
+@protocol MLWritable <NSObject>
+- (BOOL)writeToURL:(NSURL *)url error:(NSError **)error NS_SWIFT_NAME(write(to:));
+@end
+typedef NS_ENUM(NSInteger, MLTaskState) { MLTaskStateRunning = 0, MLTaskStateSuspended, MLTaskStateCancelling, MLTaskStateCompleted, MLTaskStateFailed };
+@interface MLTask : NSObject
+@property (readonly, copy, nonatomic) NSString *taskIdentifier;
+@property (readonly, atomic) MLTaskState state;
+@property (readonly, copy, atomic, nullable) NSError *error;
+- (void)resume;
+- (void)cancel;
+@end
+typedef NS_OPTIONS(NSInteger, MLUpdateProgressEvent) { MLUpdateProgressEventTrainingBegin = 1 << 0, MLUpdateProgressEventMiniBatchEnd = 1 << 1, MLUpdateProgressEventEpochEnd = 1 << 2 };
+@class MLUpdateTask;
+@interface MLUpdateContext : NSObject
+@property (readonly, nonatomic) MLUpdateTask *task;
+@property (readonly, nonatomic) MLModel<MLWritable> *model;
+@property (readonly, nonatomic) MLUpdateProgressEvent event;
+@property (readonly, nonatomic) NSDictionary<MLMetricKey *, id> *metrics;
+@property (readonly, nonatomic) NSDictionary<MLParameterKey *, id> *parameters;
+@end
+@interface MLUpdateProgressHandlers : NSObject
+- (instancetype)initForEvents:(MLUpdateProgressEvent)interestedEvents progressHandler:(nullable void (^)(MLUpdateContext *context))progressHandler
+            completionHandler:(void (^)(MLUpdateContext *context))completionHandler;
+@end
+@interface MLUpdateTask : MLTask
++ (nullable instancetype)updateTaskForModelAtURL:(NSURL *)modelURL trainingData:(id<MLBatchProvider>)trainingData configuration:(nullable MLModelConfiguration *)configuration
+                               completionHandler:(void (^)(MLUpdateContext *context))completionHandler error:(NSError **)error NS_SWIFT_NAME(init(forModelAt:trainingData:configuration:completionHandler:));
++ (nullable instancetype)updateTaskForModelAtURL:(NSURL *)modelURL trainingData:(id<MLBatchProvider>)trainingData completionHandler:(void (^)(MLUpdateContext *context))completionHandler
+                                           error:(NSError **)error NS_SWIFT_NAME(init(forModelAt:trainingData:completionHandler:));
++ (nullable instancetype)updateTaskForModelAtURL:(NSURL *)modelURL trainingData:(id<MLBatchProvider>)trainingData configuration:(nullable MLModelConfiguration *)configuration
+                                progressHandlers:(MLUpdateProgressHandlers *)progressHandlers error:(NSError **)error NS_SWIFT_NAME(init(forModelAt:trainingData:configuration:progressHandlers:));
++ (nullable instancetype)updateTaskForModelAtURL:(NSURL *)modelURL trainingData:(id<MLBatchProvider>)trainingData progressHandlers:(MLUpdateProgressHandlers *)progressHandlers
+                                           error:(NSError **)error NS_SWIFT_NAME(init(forModelAt:trainingData:progressHandlers:));
+- (void)resumeWithParameters:(NSDictionary<MLParameterKey *, id> *)updateParameters NS_SWIFT_NAME(resume(withParameters:));
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -103,6 +103,28 @@ NSArray<NSNumber *> *ApxPBNumbers(ApxPB m, uint32_t field) {
   for (NSUInteger i = 0; i < d.length / 8; i++) [all addObject:@(v[i])];
   return all;
 }
+ApxPB ApxPBOf(NSData *d) { return (ApxPB){d.bytes, (const uint8_t *)d.bytes + d.length}; }
+static void putVarint(NSMutableData *to, uint64_t v) {
+  do {
+    uint8_t b = (uint8_t)((v & 127) | (v > 127 ? 128 : 0));
+    [to appendBytes:&b length:1];
+  } while (v >>= 7);
+}
+void ApxPBPut(NSMutableData *to, uint32_t field, const void *bytes, NSUInteger length) {
+  putVarint(to, (uint64_t)field << 3 | 2), putVarint(to, length);
+  [to appendBytes:bytes length:length];
+}
+void ApxPBPutInt(NSMutableData *to, uint32_t field, int64_t v) { putVarint(to, (uint64_t)field << 3), putVarint(to, (uint64_t)v); }
+NSData *ApxPBChanged(ApxPB m, NSData *(NS_NOESCAPE ^change)(ApxPBField f)) {
+  NSMutableData *to = [NSMutableData dataWithCapacity:(NSUInteger)(m.end - m.at)];
+  const uint8_t *from = m.at;
+  for (ApxPBField f; ApxPBNext(&m, &f); from = m.at) {
+    NSData *own = f.wire == 2 ? change(f) : nil;
+    if (own) ApxPBPut(to, f.field, own.bytes, own.length);
+    else [to appendBytes:from length:(NSUInteger)(m.at - from)];
+  }
+  return to;
+}
 NSArray *ApxMLLabels(ApxPB m) {
   ApxPB names;
   if (ApxPBHas(m, 100, &names)) return ApxPBTexts(names, 1);

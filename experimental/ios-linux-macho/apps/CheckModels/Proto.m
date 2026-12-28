@@ -61,7 +61,7 @@ NSData *text(NSString *name) { return feature(name, M(3, @[])); }
 NSData *image(NSString *name, int w, int h, int space) { return feature(name, M(4, @[ V(1, w), V(2, h), V(3, space) ])); }
 NSData *array(NSString *name, NSArray<NSNumber *> *shape) { return feature(name, M(5, @[ Is(1, shape), V(2, 65600) ])); }
 NSData *dictionary(NSString *name, BOOL texts) { return feature(name, M(6, @[ M(texts ? 2 : 1, @[]) ])); }
-NSData *optional(NSData *f) { return all(@[ f, M(3, @[ V(1000, 1) ]) ]); }  // read as one: only the last type would count, so it is for numbers alone
+NSData *optional(NSString *name) { return all(@[ T(1, name), M(3, @[ M(2, @[]), V(1000, 1) ]) ]); }
 
 NSData *model(int kind, NSArray<NSData *> *in, NSArray<NSData *> *out, NSString *predicted, NSString *chances, NSArray<NSData *> *message) {
   NSMutableArray *about = [NSMutableArray array];

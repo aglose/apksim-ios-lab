@@ -17,6 +17,8 @@ BOOL waits(BOOL (^until)(void)) {
 void checkValues(void);
 void checkModels(void);
 void checkNetworks(void);
+void checkPrograms(void);
+void checkLayers(void);
 void checkAR(void);
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
@@ -31,6 +33,8 @@ void checkAR(void);
     checkValues();
     checkModels();
     checkNetworks();
+    checkPrograms();
+    checkLayers();
     checkAR();
     NSLog(@"CheckModels: %d passed, %d failed", passed, failed);
   }];

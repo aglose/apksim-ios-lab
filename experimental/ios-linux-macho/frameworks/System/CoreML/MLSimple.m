@@ -1,5 +1,5 @@
 // The models that are not networks: linear, support vectors, trees, neighbours, and what makes features of features.
-#import "ML_Private.h"
+#import "ML_Tensor.h"
 
 static ApxMLRun bad(NSString **wrong, NSString *what) {
   *wrong = what;
@@ -325,13 +325,15 @@ static ApxMLRun trees(ApxPB m, BOOL classes, MLModelDescription *d, NSString **w
 }
 
 // ---- Neighbours ----
-static ApxMLRun neighbours(ApxPB m, MLModelDescription *d, NSDictionary<MLParameterKey *, id> *parameters, NSString **wrong) {
+static ApxMLRun neighbours(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong) {
   ApxPB index = ApxPBSub(m, 1);
   int64_t wide = ApxPBInt(index, 1, 0), k = ApxPBInt(ApxPBSub(m, 3), 1, 1);
-  if ([parameters[MLParameterKey.numberOfNeighbors] isKindOfClass:NSNumber.class]) k = [parameters[MLParameterKey.numberOfNeighbors] longLongValue];
+  id wanted = about->parameters[MLParameterKey.numberOfNeighbors];
+  if ([wanted isKindOfClass:NSNumber.class]) k = [wanted longLongValue];
+  if (d.isUpdatable) [d _apxParameter:MLParameterKey.numberOfNeighbors message:ApxPBSub(m, 3) kind:0];
   NSMutableArray<NSData *> *samples = [NSMutableArray array];
   for (ApxPBField f; ApxPBNext(&index, &f);) if (f.field == 2 && f.wire == 2) [samples addObject:ApxPBFloats(f.bytes, 1)];
-  NSArray *of = ApxMLLabels(m), *labels = [NSOrderedSet orderedSetWithArray:of ?: @[]].array;  // `of`: that of each sample
+  NSMutableArray *of = [ApxMLLabels(m) mutableCopy] ?: [NSMutableArray array], *labels = [[NSOrderedSet orderedSetWithArray:of].array mutableCopy];  // `of`: that of each sample
   id other = ApxPBHas(m, 110, NULL) ? ApxPBText(m, 110) : ApxPBHas(m, 111, NULL) ? @(ApxPBInt(m, 111, 0)) : nil;
   BOOL weighted = ApxPBHas(m, 210, NULL), ok = wide > 0 && k > 0 && of.count == samples.count;
   for (NSData *s in samples) if ((int64_t)s.length != wide * 4) ok = NO;
@@ -339,6 +341,44 @@ static ApxMLRun neighbours(ApxPB m, MLModelDescription *d, NSDictionary<MLParame
   [d _apxLabels:labels updatable:d.isUpdatable];
   NSMutableDictionary<id, NSNumber *> *place = [NSMutableDictionary dictionary];
   for (id l in labels) place[l] = @(place.count);
+  if (about->learner && d.isUpdatable) {
+    BOOL texts = !ApxPBHas(m, 101, NULL);
+    NSUInteger had = samples.count;
+    about->learner->learn = ^BOOL(NSArray<ApxMLFeatures *> *examples, NSDictionary *parameters, double *loss, NSString **why) {
+      for (ApxMLFeatures *one in examples) {
+        NSData *x = row(d, one, (NSInteger)wide, why);
+        MLFeatureValue *v = one[d.predictedFeatureName ?: @""];
+        id label = v.type == MLFeatureTypeString ? v.stringValue : v.type == MLFeatureTypeInt64 ? @(v.int64Value) : nil;
+        if (!x) return NO;
+        if (!label || [label isKindOfClass:NSString.class] != texts) return none(why, @"An example has no label of the kind that the model has") != nil;
+        NSMutableData *s = [NSMutableData dataWithLength:(NSUInteger)wide * 4];
+        for (NSInteger i = 0; i < wide; i++) ((float *)s.mutableBytes)[i] = (float)D(x)[i];
+        [samples addObject:s], [of addObject:label];
+        if (!place[label]) place[label] = @(place.count), [labels addObject:label];
+      }
+      [d _apxLabels:labels updatable:YES];
+      return YES;
+    };
+    about->learner->result = ^NSData * {
+      // The new samples go behind the others, and so do their labels.
+      NSMutableData *all = [[NSData dataWithBytes:ApxPBSub(m, 1).at length:(NSUInteger)(ApxPBSub(m, 1).end - ApxPBSub(m, 1).at)] mutableCopy], *names = [NSMutableData data];
+      for (NSUInteger i = had; i < samples.count; i++) {
+        NSMutableData *s = [NSMutableData data];
+        ApxPBPut(s, 1, samples[i].bytes, samples[i].length);
+        ApxPBPut(all, 2, s.bytes, s.length);
+      }
+      for (id l in of) {
+        if (!texts) ApxPBPutInt(names, 1, [l longLongValue]);
+        else ApxPBPut(names, 1, [l UTF8String], strlen([l UTF8String]));
+      }
+      NSMutableData *to = [NSMutableData data];
+      ApxPB rest = m;
+      const uint8_t *from = rest.at;
+      for (ApxPBField f; ApxPBNext(&rest, &f); from = rest.at) if (f.field != 1 && f.field != 100 && f.field != 101) [to appendBytes:from length:(NSUInteger)(rest.at - from)];
+      ApxPBPut(to, 1, all.bytes, all.length), ApxPBPut(to, texts ? 100 : 101, names.bytes, names.length);
+      return to;
+    };
+  }
   return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) {
     NSData *x = row(d, in, (NSInteger)wide, why);
     if (!x) return nil;
@@ -375,7 +415,44 @@ static NSDictionary *map(ApxPB m, BOOL texts, BOOL toTexts) {  // field 1 of Str
   }
   return all;
 }
-ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, NSDictionary<MLParameterKey *, id> *parameters, NSString **wrong) {
+// ---- Boxes that lie on each other ----
+static NSInteger rowsOf(MLModelDescription *d, NSString *name, NSInteger found) {  // how many the description wants
+  MLMultiArrayConstraint *c = d.outputDescriptionsByName[name].multiArrayConstraint;
+  NSRange r = c.shapeConstraint.type == MLMultiArrayShapeConstraintTypeRange && c.shapeConstraint.sizeRangeForDimension.count ? c.shapeConstraint.sizeRangeForDimension[0].rangeValue : NSMakeRange(0, 0);
+  if (r.length) return MIN(MAX(found, (NSInteger)r.location), (NSInteger)(r.location + r.length - 1));
+  return c.shape.count == 2 && c.shape[0].integerValue > 0 ? c.shape[0].integerValue : found;
+}
+static ApxMLRun boxes(ApxPB m, MLModelDescription *d, NSString **wrong) {
+  NSString *(^name)(uint32_t) = ^(uint32_t f) { return ApxPBText(m, f) ?: @""; };
+  NSString *scoresIn = name(200), *placesIn = name(201), *overlapIn = name(202), *leastIn = name(203), *scoresOut = name(210), *placesOut = name(211);
+  double overlap = ApxPBReal(m, 110, 0), least = ApxPBReal(m, 111, 0);
+  BOOL perClass = ApxPBInt(ApxPBSub(m, 1), 1, 0) != 0;
+  if (!scoresIn.length || !placesIn.length || !scoresOut.length || !placesOut.length) return bad(wrong, @"The model does not say where its boxes come from and go to");
+  [d _apxLabels:ApxMLLabels(m) updatable:NO];
+  return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) {
+    MLMultiArray *scores = in[scoresIn].multiArrayValue, *places = in[placesIn].multiArrayValue;
+    if (scores.shape.count != 2 || places.shape.count != 2 || places.shape[1].integerValue != 4 || ![scores.shape[0] isEqual:places.shape[0]]) return none(why, @"Boxes and their confidences do not go together");
+    NSInteger n = scores.shape[0].integerValue, k = scores.shape[1].integerValue;
+    NSMutableData *p = [NSMutableData dataWithLength:(NSUInteger)(n * 4) * 4], *s = [NSMutableData dataWithLength:(NSUInteger)(n * k) * 4];
+    float *pv = p.mutableBytes, *sv = s.mutableBytes;
+    ApxMLEach(places, ^(NSInteger i, void *at) { pv[i] = (float)ApxMLGet(at, places.dataType); });
+    ApxMLEach(scores, ^(NSInteger i, void *at) { sv[i] = (float)ApxMLGet(at, scores.dataType); });
+    // UNDOCUMENTED: a box is as sure as its likeliest class is.
+    NSArray<NSNumber *> *kept = suppress(pv, sv, n, k, (float)(in[overlapIn] ? in[overlapIn].doubleValue : overlap), (float)(in[leastIn] ? in[leastIn].doubleValue : least), perClass, NSIntegerMax);
+    NSInteger rows = MAX(rowsOf(d, scoresOut, (NSInteger)kept.count), rowsOf(d, placesOut, (NSInteger)kept.count));
+    if (rows > 1 << 24) return none(why, @"The model wants too many boxes");
+    MLMultiArray *a = [[MLMultiArray alloc] initWithShape:@[ @(rows), @(k) ] dataType:scores.dataType error:NULL], *b = [[MLMultiArray alloc] initWithShape:@[ @(rows), @4 ] dataType:places.dataType error:NULL];
+    if (!a || !b) return none(why, @"There is not enough memory for the boxes");
+    for (NSInteger i = 0; i < rows; i++) {
+      NSInteger from = i < (NSInteger)kept.count ? kept[(NSUInteger)i].integerValue : -1;
+      for (NSInteger j = 0; j < k; j++) ApxMLPut((char *)a.dataPointer + (i * k + j) * ApxMLSize(a.dataType), a.dataType, from < 0 ? 0 : sv[from * k + j]);
+      for (NSInteger j = 0; j < 4; j++) ApxMLPut((char *)b.dataPointer + (i * 4 + j) * ApxMLSize(b.dataType), b.dataType, from < 0 ? 0 : pv[from * 4 + j]);
+    }
+    return @{scoresOut : [MLFeatureValue featureValueWithMultiArray:a], placesOut : [MLFeatureValue featureValueWithMultiArray:b]};
+  };
+}
+
+ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong) {
   switch (kind) {
     case 300: return linear(m, NO, d, wrong);
     case 400: return linear(m, YES, d, wrong);
@@ -383,7 +460,8 @@ ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, NSDictio
     case 401: return vectorClassifier(m, d, wrong);
     case 302: return trees(m, NO, d, wrong);
     case 402: return trees(m, YES, d, wrong);
-    case 404: return neighbours(m, d, parameters, wrong);
+    case 404: return neighbours(m, d, about, wrong);
+    case 610: return boxes(m, d, wrong);
     case 900: return ^(ApxMLFeatures *in, NSString **why) { return in; };
   }
   MLFeatureDescription *from = d._apxInputs.firstObject, *to = d._apxOutputs.firstObject;

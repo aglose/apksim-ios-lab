@@ -1,69 +1,21 @@
 // Neural networks (https://apple.github.io/coremltools/mlmodel/Format/NeuralNetwork.html), layer by layer on the processor, in 32-bit floats. A layer that is
 // not here refuses the model when it is compiled: none is left out in silence.
-#import "ML_Private.h"
+#import "ML_Tensor.h"
 
-enum { kMostRank = 6, kMostNumbers = 1 << 28 };
-@interface ApxTensor : NSObject {
+typedef NSArray *(^Step)(NSArray *in, NSUInteger outs, NSString **why);  // what a layer makes of its inputs
+// What a layer of a network that learns has beside its step. `back`: from how the loss grows with the output, how it grows with each input; a layer that learns
+// adds to the slopes of its weights as it goes.
+typedef NSArray *(^Back)(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why);
+@interface ApxTaught : NSObject {
 @public
-  int rank;
-  NSInteger dims[kMostRank], count;
-  float *v;
+  BOOL learns;
+  Back back;
+  NSMutableData *w, *b, *gw, *gb, *held[4];  // the weights and the bias that the step reads, their slopes, and what the optimizer keeps
 }
 @end
-@implementation ApxTensor
-- (void)dealloc { free(v); }
+@implementation ApxTaught
 @end
-typedef NSArray<ApxTensor *> *(^Step)(NSArray *in, NSUInteger outs, NSString **why);  // NSNull for an input that is not there
-
-static id refuse(NSString **wrong, NSString *what) {
-  if (wrong && !*wrong) *wrong = what;
-  return nil;
-}
-static ApxTensor *tensor(int rank, const NSInteger *dims, NSString **why) {
-  NSInteger n = 1;
-  if (rank < 0 || rank > kMostRank) return refuse(why, @"An array of the network has too many dimensions");
-  for (int i = 0; i < rank; i++) if (dims[i] < 1 || __builtin_mul_overflow(n, dims[i], &n) || n > kMostNumbers) return refuse(why, @"An array of the network has no size, or is too large");
-  ApxTensor *t = [ApxTensor new];
-  t->rank = rank, t->count = n;
-  memcpy(t->dims, dims, sizeof(NSInteger) * (size_t)rank);
-  return (t->v = calloc((size_t)n, sizeof(float))) ? t : refuse(why, @"There is not enough memory for the network");
-}
-static ApxTensor *like(ApxTensor *x, NSString **why) { return tensor(x->rank, x->dims, why); }
-static ApxTensor *shaped(ApxTensor *x, int rank, const NSInteger *dims, NSString **why) {  // the same numbers in another shape
-  ApxTensor *y = tensor(rank, dims, why);
-  if (y && y->count != x->count) return refuse(why, @"The new shape of an array does not hold its numbers");
-  if (y) memcpy(y->v, x->v, (size_t)x->count * sizeof(float));
-  return y;
-}
-static int axisOf(int64_t axis, int rank) { return axis < -rank || axis >= rank ? -1 : (int)(axis < 0 ? axis + rank : axis); }
-static NSInteger product(const NSInteger *d, int from, int to) {
-  NSInteger n = 1;
-  for (int i = from; i < to; i++) n *= d[i];
-  return n;
-}
-static void stepsOf(ApxTensor *x, NSInteger *s) { for (int i = x->rank - 1; i >= 0; i--) s[i] = i == x->rank - 1 ? 1 : s[i + 1] * x->dims[i + 1]; }
-// Numbers taken from `x` with these steps, beginning at `from`: what transposes, slices and stretches. The caller has checked that it stays inside.
-static ApxTensor *taken(ApxTensor *x, NSInteger from, int rank, const NSInteger *dims, const NSInteger *steps, NSString **why) {
-  ApxTensor *y = tensor(rank, dims, why);
-  if (!y) return nil;
-  NSInteger at[kMostRank] = {0}, inner = rank ? dims[rank - 1] : 1, step = rank ? steps[rank - 1] : 1;
-  for (NSInteger done = 0; done < y->count; done += inner) {
-    for (NSInteger i = 0; i < inner; i++) y->v[done + i] = x->v[from + i * step];
-    for (int d = rank - 2; d >= 0; d--) {
-      from += steps[d];
-      if (++at[d] < dims[d]) break;
-      from -= steps[d] * dims[d];
-      at[d] = 0;
-    }
-  }
-  return y;
-}
-// Batch, channels and the size of a channel's plane of a blob whose last three dimensions are [C, H, W].
-static BOOL planes(ApxTensor *x, NSInteger *b, NSInteger *c, NSInteger *plane, NSString **why) {
-  if (x->rank < 3) return refuse(why, @"A layer wants an array of at least three dimensions") != nil;
-  *b = product(x->dims, 0, x->rank - 3), *c = x->dims[x->rank - 3], *plane = x->dims[x->rank - 2] * x->dims[x->rank - 1];
-  return YES;
-}
+static NSData *own(ApxTaught *t, NSMutableData *__strong *place, NSData *w) { return t && t->learns && w ? (*place = [w mutableCopy]) : w; }
 
 // ---- Weights ----
 // `last`: the scales of 8-bit weights go with the last dimension, not the first.
@@ -122,14 +74,6 @@ static BOOL edges(ApxPB m, NSInteger *e) {  // a BorderAmounts: top, bottom, lef
   return n == 0 || n == 4;
 }
 
-// ---- Functions of one number ----
-typedef float (^One)(float);
-#define ONE(expression) ^float(float x) { return (float)(expression); }
-static ApxTensor *each(ApxTensor *x, One f, NSString **why) {
-  ApxTensor *y = like(x, why);
-  for (NSInteger i = 0; y && i < y->count; i++) y->v[i] = f(x->v[i]);
-  return y;
-}
 // The function of an ActivationParams; `channels` is for the kinds with a parameter for each channel, which come back as arrays instead.
 static One activation(ApxPB m, NSData **alphas, NSData **betas, NSString **wrong) {
   ApxPBField f, got = {0};
@@ -204,25 +148,6 @@ static One unary(uint32_t kind, ApxPB p) {
   return nil;
 }
 
-// ---- Functions of two ----
-typedef float (*Two)(float, float);
-static float plus(float a, float b) { return a + b; }
-static float minus(float a, float b) { return a - b; }
-static float times(float a, float b) { return a * b; }
-static float over(float a, float b) { return a / b; }
-static float floorOver(float a, float b) { return floorf(a / b); }
-static float modulo(float a, float b) { return a - floorf(a / b) * b; }
-static float least(float a, float b) { return a < b ? a : b; }
-static float most(float a, float b) { return a > b ? a : b; }
-static float equal(float a, float b) { return a == b; }
-static float unequal(float a, float b) { return a != b; }
-static float less(float a, float b) { return a < b; }
-static float lessEqual(float a, float b) { return a <= b; }
-static float greater(float a, float b) { return a > b; }
-static float greaterEqual(float a, float b) { return a >= b; }
-static float either(float a, float b) { return a != 0 || b != 0; }
-static float both(float a, float b) { return a != 0 && b != 0; }
-static float oneOf(float a, float b) { return (a != 0) != (b != 0); }
 static Two binary(uint32_t kind) {
   switch (kind) {
     case 230: case 240: case 880: return plus;
@@ -246,137 +171,6 @@ static Two binary(uint32_t kind) {
   }
   return NULL;
 }
-static ApxTensor *stretched(ApxTensor *x, int rank, const NSInteger *dims, NSString **why) {  // as NumPy stretches dimensions of 1
-  NSInteger steps[kMostRank], out[kMostRank];
-  stepsOf(x, steps);
-  for (int i = 0; i < rank; i++) {
-    int from = i - (rank - x->rank);
-    out[i] = from < 0 || x->dims[from] == 1 ? 0 : steps[from];
-    if (from >= 0 && x->dims[from] != 1 && x->dims[from] != dims[i]) return refuse(why, @"The shapes of two arrays do not go together");
-  }
-  return taken(x, 0, rank, dims, out, why);
-}
-static ApxTensor *combined(ApxTensor *a, ApxTensor *b, Two f, NSString **why) {
-  NSInteger dims[kMostRank];
-  int rank = MAX(a->rank, b->rank);
-  for (int i = 0; i < rank; i++) {
-    NSInteger x = i < rank - a->rank ? 1 : a->dims[i - rank + a->rank], y = i < rank - b->rank ? 1 : b->dims[i - rank + b->rank];
-    dims[i] = x == 1 ? y : x;
-  }
-  ApxTensor *y = stretched(a, rank, dims, why), *z = y ? stretched(b, rank, dims, why) : nil;
-  for (NSInteger i = 0; z && i < y->count; i++) y->v[i] = f(y->v[i], z->v[i]);
-  return z ? y : nil;
-}
-
-// ---- Along dimensions ----
-typedef enum { kSum, kMean, kProduct, kLogSum, kSumSquare, kL1, kL2, kMax, kMin, kArgMax, kArgMin, kLogSumExp } Reduce;
-static ApxTensor *reduced(ApxTensor *x, unsigned axes, Reduce how, BOOL keep, double epsilon, NSString **why) {
-  NSInteger dims[kMostRank], steps[kMostRank], kept[kMostRank], at[kMostRank] = {0}, n = 1;
-  int rank = x->rank, left = 0;
-  for (int i = rank - 1; i >= 0; i--) dims[i] = axes >> i & 1 ? 1 : x->dims[i], steps[i] = axes >> i & 1 ? 0 : n, n *= dims[i];
-  for (int i = 0; i < rank; i++) if (keep || !(axes >> i & 1)) kept[left++] = dims[i];
-  if (!left) kept[left++] = 1;
-  ApxTensor *y = tensor(left, kept, why);
-  if (!y) return nil;
-  double *all = malloc((size_t)n * 16), *place = all + n, start = how == kProduct ? 1 : how == kMax || how == kArgMax || how == kLogSumExp ? -INFINITY : how == kMin || how == kArgMin ? INFINITY : 0;
-  for (NSInteger i = 0; i < n; i++) all[i] = start, place[i] = 0;
-  NSInteger to = 0;
-  for (NSInteger i = 0; i < x->count; i++) {
-    double v = x->v[i], *a = all + to;
-    switch (how) {
-      case kSum: case kMean: *a += v; break;
-      case kLogSum: *a += v + epsilon; break;
-      case kProduct: *a *= v; break;
-      case kSumSquare: case kL2: *a += v * v; break;
-      case kL1: *a += fabs(v); break;
-      case kMax: *a = MAX(*a, v); break;
-      case kMin: *a = MIN(*a, v); break;
-      case kArgMax: case kArgMin:
-        if (how == kArgMax ? v > *a : v < *a) {
-          *a = v;
-          for (int d = 0; d < rank; d++) if (axes >> d & 1) place[to] = (double)at[d];
-        }
-        break;
-      case kLogSumExp: *a = isinf(*a) && *a < 0 ? v : MAX(*a, v) + log1p(exp(-fabs(*a - v))); break;
-    }
-    for (int d = rank - 1; d >= 0; d--) {
-      to += steps[d];
-      if (++at[d] < x->dims[d]) break;
-      to -= steps[d] * x->dims[d];
-      at[d] = 0;
-    }
-  }
-  for (NSInteger i = 0; i < n; i++) y->v[i] = (float)(how == kMean ? all[i] / (double)(x->count / n) : how == kLogSum ? log(all[i]) : how == kL2 ? sqrt(all[i]) : how == kArgMax || how == kArgMin ? place[i] : all[i]);
-  free(all);
-  return y;
-}
-static ApxTensor *joined(NSArray<ApxTensor *> *all, int64_t axis, NSString **why) {
-  ApxTensor *first = all.firstObject;
-  int along = first ? axisOf(axis, first->rank) : -1;
-  if (along < 0) return refuse(why, @"Arrays cannot be put together along this dimension");
-  NSInteger dims[kMostRank], total = 0;
-  memcpy(dims, first->dims, sizeof dims);
-  for (ApxTensor *t in all) {
-    for (int i = 0; i < first->rank; i++) if (t->rank != first->rank || (i != along && t->dims[i] != dims[i])) return refuse(why, @"Arrays of different shapes cannot be put together");
-    total += t->dims[along];
-  }
-  dims[along] = total;
-  ApxTensor *y = tensor(first->rank, dims, why);
-  NSInteger outer = product(dims, 0, along), inner = product(dims, along + 1, first->rank), before = 0;
-  for (ApxTensor *t in y ? all : @[]) {
-    NSInteger run = t->dims[along] * inner;
-    for (NSInteger o = 0; o < outer; o++) memcpy(y->v + o * total * inner + before, t->v + o * run, (size_t)run * sizeof(float));
-    before += run;
-  }
-  return y;
-}
-static ApxTensor *cut(ApxTensor *x, int axis, NSInteger from, NSInteger step, NSInteger n, NSString **why) {
-  NSInteger dims[kMostRank], steps[kMostRank];
-  if (n < 1 || from < 0 || from >= x->dims[axis] || from + step * (n - 1) < 0 || from + step * (n - 1) >= x->dims[axis]) return refuse(why, @"A slice is empty, or reaches out of its array");
-  stepsOf(x, steps);
-  memcpy(dims, x->dims, sizeof dims);
-  dims[axis] = n;
-  NSInteger at = from * steps[axis];
-  steps[axis] *= step;
-  return taken(x, at, x->rank, dims, steps, why);
-}
-static NSArray *split(ApxTensor *x, int64_t axis, NSUInteger parts, NSArray<NSNumber *> *sizes, NSString **why) {
-  int along = axisOf(axis, x->rank);
-  if (along < 0 || !parts || (!sizes.count && x->dims[along] % (NSInteger)parts)) return refuse(why, @"An array cannot be split so");
-  NSMutableArray *all = [NSMutableArray array];
-  NSInteger from = 0;
-  for (NSUInteger i = 0; i < parts; i++) {
-    NSInteger n = sizes.count ? sizes[i].integerValue : x->dims[along] / (NSInteger)parts;
-    ApxTensor *t = cut(x, along, from, 1, n, why);
-    if (!t) return nil;
-    [all addObject:t];
-    from += n;
-  }
-  return all;
-}
-static ApxTensor *turned(ApxTensor *x, const int64_t *order, NSString **why) {
-  NSInteger dims[kMostRank], steps[kMostRank], out[kMostRank];
-  unsigned seen = 0;
-  stepsOf(x, steps);
-  for (int i = 0; i < x->rank; i++) {
-    int from = axisOf(order[i], x->rank);
-    if (from < 0 || seen >> from & 1) return refuse(why, @"An array cannot be turned so");
-    seen |= 1u << from;
-    dims[i] = x->dims[from], out[i] = steps[from];
-  }
-  return taken(x, 0, x->rank, dims, out, why);
-}
-static void soften(ApxTensor *y, int axis) {
-  NSInteger n = y->dims[axis], inner = product(y->dims, axis + 1, y->rank), outer = y->count / n / inner;
-  for (NSInteger o = 0; o < outer; o++)
-    for (NSInteger i = 0; i < inner; i++) {
-      float *v = y->v + o * n * inner + i, top = -INFINITY, sum = 0;
-      for (NSInteger k = 0; k < n; k++) top = fmaxf(top, v[k * inner]);
-      for (NSInteger k = 0; k < n; k++) sum += v[k * inner] = expf(v[k * inner] - top);
-      for (NSInteger k = 0; k < n; k++) v[k * inner] /= sum;
-    }
-}
-
 // ---- Windows: convolution and pooling ----
 // How a kernel lies along one side: what is before the first number, and how often it fits.
 typedef struct { BOOL same, heavyBefore; NSInteger edges[4]; } Border;
@@ -393,59 +187,72 @@ static NSInteger fits(const Border *b, int side, NSInteger in, NSInteger kernel,
   *before = b->heavyBefore ? total - total / 2 : total / 2;
   return out;
 }
-static Step convolution(ApxPB p, NSString **wrong) {
-  NSInteger outC = sized(p, 1, 0), kernelC = sized(p, 2, 0), groups = sized(p, 10, 1) ?: 1, kernel[2], stride[2], apart[2];
+static Step convolution(ApxPB p, ApxTaught *t, NSString **wrong) {
+  NSInteger outC = sized(p, 1, 0), kernelC = sized(p, 2, 0), groups = sized(p, 10, 1) ?: 1, kernel[2], stride[2], apart[2], fixed[2], need;
+  BOOL back = ApxPBInt(p, 60, 0) != 0, given = ApxPBInts(p, 100).length != 0, biased = ApxPBInt(p, 70, 0) != 0;
   Border b;
-  if (ApxPBInt(p, 60, 0)) {
-    apx_gap("CoreML: a deconvolution layer: the order of its weights is not documented");
-    return refuse(wrong, @"This Core ML does not run deconvolutions");
-  }
-  if (!two(p, 20, 3, kernel) || !two(p, 30, 1, stride) || !two(p, 40, 1, apart) || !border(p, 50, &b) || !outC || !kernelC || outC % groups || kernel[0] > 4096 || kernel[1] > 4096)
+  if (!two(p, 20, 3, kernel) || !two(p, 30, 1, stride) || !two(p, 40, 1, apart) || !two(p, 100, 1, fixed) || !border(p, 50, &b) || !outC || !kernelC || outC % groups || (back && kernelC % groups) || kernel[0] > 4096 || kernel[1] > 4096)
     return refuse(wrong, @"A convolution has sizes that do not go together");
-  NSInteger need;
-  if (__builtin_mul_overflow(outC * kernelC, kernel[0] * kernel[1], &need)) need = 0;
+  if (back) apart[0] = apart[1] = 1;
+  if (__builtin_mul_overflow(back ? outC / groups * kernelC : outC * kernelC, kernel[0] * kernel[1], &need)) need = 0;
   if (!ApxPBHas(p, 90, NULL)) return refuse(wrong, @"This Core ML does not run convolutions whose weights are an input");
-  NSData *w = weights(ApxPBSub(p, 90), need, outC, NO, wrong), *bias = ApxPBInt(p, 70, 0) ? weights(ApxPBSub(p, 91), outC, 1, NO, wrong) : nil;
-  if (!w || (ApxPBInt(p, 70, 0) && !bias)) return nil;
-  NSInteger kh = kernel[0], kw = kernel[1], sh = stride[0], sw = stride[1], dh = apart[0], dw = apart[1];
-  return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
-    ApxTensor *x = in[0];
-    NSInteger batch, c, plane, top, left, dims[kMostRank];
+  NSData *w = weights(ApxPBSub(p, 90), need, back ? kernelC : outC, NO, wrong), *bias = biased ? weights(ApxPBSub(p, 91), outC, 1, NO, wrong) : nil;
+  if (!w || (biased && !bias)) return nil;
+  if (t) w = own(t, &t->w, w), bias = own(t, &t->b, bias);
+  ApxWindow window = {{1, kernel[0], kernel[1]}, {1, stride[0], stride[1]}, {1, apart[0], apart[1]}, {0}, {1}, {1, given ? fixed[0] : 0, given ? fixed[1] : 0}};
+  ApxTensor *(^lay)(ApxTensor *, ApxWindow *, NSString **) = ^ApxTensor *(ApxTensor *x, ApxWindow *to, NSString **why) {  // where the window goes, and an array for what it makes
+    ApxWindow k = window;
+    NSInteger batch, c, plane, dims[kMostRank];
     if (!planes(x, &batch, &c, &plane, why)) return nil;
-    NSInteger h = x->dims[x->rank - 2], wide = x->dims[x->rank - 1];
-    if (c != kernelC * groups) return refuse(why, @"A convolution was given another number of channels than it takes");
+    if (c != (back ? kernelC : kernelC * groups)) return refuse(why, @"A convolution was given another number of channels than it takes");
     memcpy(dims, x->dims, sizeof dims);
     dims[x->rank - 3] = outC;
-    NSInteger oh = dims[x->rank - 2] = fits(&b, 0, h, (kh - 1) * dh + 1, sh, &top), ow = dims[x->rank - 1] = fits(&b, 1, wide, (kw - 1) * dw + 1, sw, &left);
-    ApxTensor *y = tensor(x->rank, dims, why);
-    if (!y) return nil;
-    for (NSInteger n = 0; n < batch; n++)
-      for (NSInteger o = 0; o < outC; o++) {
-        float *to = y->v + (n * outC + o) * oh * ow;
-        const float *k = (const float *)w.bytes + o * kernelC * kh * kw;
-        for (NSInteger i = 0; bias && i < oh * ow; i++) to[i] = ((const float *)bias.bytes)[o];
-        for (NSInteger ic = 0; ic < kernelC; ic++) {
-          const float *from = x->v + (n * c + o / (outC / groups) * kernelC + ic) * plane;
-          for (NSInteger ky = 0; ky < kh; ky++)
-            for (NSInteger kx = 0; kx < kw; kx++) {
-              float weight = *k++;
-              NSInteger dx = kx * dw - left, first = dx < 0 ? (-dx + sw - 1) / sw : 0, end = MIN(ow, wide > dx ? (wide - dx + sw - 1) / sw : 0);
-              if (weight == 0) continue;
-              for (NSInteger oy = 0; oy < oh; oy++) {
-                NSInteger iy = oy * sh - top + ky * dh;
-                if (iy < 0 || iy >= h) continue;
-                const float *line = from + iy * wide + dx;
-                float *out = to + oy * ow;
-                if (sw == 1) for (NSInteger ox = first; ox < end; ox++) out[ox] += weight * line[ox];
-                else for (NSInteger ox = first; ox < end; ox++) out[ox] += weight * line[ox * sw];
-              }
-            }
-        }
+    for (int i = 0; i < 2; i++) {
+      NSInteger in = k.in[1 + i] = x->dims[x->rank - 2 + i], size = (k.kernel[1 + i] - 1) * k.apart[1 + i] + 1, *before = &k.before[1 + i];
+      if (!back) k.out[1 + i] = fits(&b, i, in, size, k.stride[1 + i], before);
+      else {
+        NSInteger all = (in - 1) * k.stride[1 + i] + size, out = k.out[1 + i] ?: b.same ? in * k.stride[1 + i] : all - b.edges[2 * i] - b.edges[2 * i + 1], total = MAX(all - out, 0);
+        k.out[1 + i] = out, *before = !b.same ? b.edges[2 * i] : b.heavyBefore ? total - total / 2 : total / 2;
       }
-    return @[ y ];
+      dims[x->rank - 2 + i] = k.out[1 + i];
+    }
+    *to = k;
+    return tensor(x->rank, dims, why);
+  };
+  __unsafe_unretained ApxTaught *me = t;  // holds the block
+  if (t && !back) t->back = ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why) {
+    ApxTensor *x = in[0], *dx = like(x, why);
+    ApxWindow k, other;
+    if (!dx || !lay(x, &k, why)) return nil;
+    NSInteger ch = kernelC * groups, batch = x->count / (ch * k.in[1] * k.in[2]), outs = k.out[1] * k.out[2], size = k.kernel[1] * k.kernel[2];
+    other = k;  // the same window the other way round
+    memcpy(other.in, k.out, sizeof k.out), memcpy(other.out, k.in, sizeof k.in);
+    unfilter(slope->v, batch, outC, w.bytes, ch, groups, &other, NULL, dx->v);
+    float *gb = me->gb.mutableBytes, *gw = me->gw.mutableBytes;
+    for (NSInteger i = 0; gb && i < slope->count; i++) gb[i / outs % outC] += slope->v[i];
+    for (NSInteger i = 0; gw && i < batch * outC; i++)
+      for (NSInteger n = 0; n < kernelC * size; n++) {
+        NSInteger o = i % outC, from = (i / outC * ch + o / (outC / groups) * kernelC + n / size) * k.in[1] * k.in[2], ky = n % size / k.kernel[2] * k.apart[1] - k.before[1], kx = n % k.kernel[2] * k.apart[2] - k.before[2];
+        float sum = 0;
+        for (NSInteger oy = 0; oy < k.out[1]; oy++) {
+          NSInteger iy = oy * k.stride[1] + ky;
+          if (iy < 0 || iy >= k.in[1]) continue;
+          for (NSInteger ox = 0, ix = kx; ox < k.out[2] && ix < k.in[2]; ox++, ix += k.stride[2]) if (ix >= 0) sum += slope->v[(i * k.out[1] + oy) * k.out[2] + ox] * x->v[from + iy * k.in[2] + ix];
+        }
+        gw[o * kernelC * size + n] += sum;
+      }
+    return @[ dx ];
+  };
+  return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+    ApxTensor *x = in[0];
+    ApxWindow k;
+    ApxTensor *y = lay(x, &k, why);
+    NSInteger c = back ? kernelC : kernelC * groups;
+    if (y) (back ? unfilter : filter)(x->v, x->count / (c * k.in[1] * k.in[2]), c, w.bytes, outC, groups, &k, bias.bytes, y->v);
+    return y ? @[ y ] : nil;
   };
 }
-static Step pooling(ApxPB p, NSString **wrong) {
+static Step pooling(ApxPB p, ApxTaught *t, NSString **wrong) {
   int64_t how = ApxPBInt(p, 1, 0);
   NSInteger kernel[2], stride[2], around[2] = {0};
   BOOL global = ApxPBInt(p, 60, 0) != 0, inside = ApxPBInt(p, 50, 0) != 0, last = ApxPBHas(p, 32, NULL);
@@ -454,63 +261,74 @@ static Step pooling(ApxPB p, NSString **wrong) {
   if (pads.length == 16) for (int i = 0; i < 2; i++) around[i] = (NSInteger)((const int64_t *)pads.bytes)[i];
   if (how < 0 || how > 2 || !two(p, 10, 3, kernel) || !two(p, 20, 1, stride) || !border(p, 30, &b) || around[0] < 0 || around[1] < 0 || around[0] > 4096 || around[1] > 4096)
     return refuse(wrong, @"A pooling layer has sizes that do not go together");
-  NSInteger k0 = kernel[0], k1 = kernel[1], s0 = stride[0], s1 = stride[1], p0 = around[0], p1 = around[1];
-  return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
-    ApxTensor *x = in[0];
-    NSInteger batch, c, plane, dims[kMostRank], before[2] = {0}, n[2], size[2] = {k0, k1}, step[2] = {s0, s1}, pad[2] = {p0, p1};
+  ApxWindow window = {{1, kernel[0], kernel[1]}, {1, stride[0], stride[1]}, {1, 1, 1}, {0, around[0], around[1]}, {1}, {1}};
+  ApxTensor *(^lay)(ApxTensor *, ApxWindow *, NSString **) = ^ApxTensor *(ApxTensor *x, ApxWindow *to, NSString **why) {
+    ApxWindow k = window;
+    NSInteger batch, c, plane, dims[kMostRank];
     if (!planes(x, &batch, &c, &plane, why)) return nil;
     memcpy(dims, x->dims, sizeof dims);
-    for (int i = 0; i < 2; i++) {
-      NSInteger along = x->dims[x->rank - 2 + i];
-      if (global) size[i] = along, n[i] = 1;
+    for (int i = 1; i < 3; i++) {
+      NSInteger along = k.in[i] = x->dims[x->rank - 3 + i], pad = k.before[i];
+      k.before[i] = 0;
+      if (global) k.kernel[i] = along, k.out[i] = 1;
       else if (last) {
-        n[i] = along + 2 * pad[i] < size[i] ? 0 : (along + 2 * pad[i] - size[i] + step[i] - 1) / step[i] + 1;
-        if ((p0 || p1) && (n[i] - 1) * step[i] >= along + pad[i]) n[i]--;
-        before[i] = pad[i];
-      } else n[i] = fits(&b, i, along, size[i], step[i], &before[i]);
-      dims[x->rank - 2 + i] = n[i];
+        k.out[i] = along + 2 * pad < k.kernel[i] ? 0 : (along + 2 * pad - k.kernel[i] + k.stride[i] - 1) / k.stride[i] + 1;
+        if ((window.before[1] || window.before[2]) && (k.out[i] - 1) * k.stride[i] >= along + pad) k.out[i]--;
+        k.before[i] = pad;
+      } else k.out[i] = fits(&b, i - 1, along, k.kernel[i], k.stride[i], &k.before[i]);
+      dims[x->rank - 3 + i] = k.out[i];
     }
-    ApxTensor *y = tensor(x->rank, dims, why);
-    if (!y) return nil;
-    NSInteger h = x->dims[x->rank - 2], w = x->dims[x->rank - 1];
-    float *to = y->v;
-    for (NSInteger part = 0; part < batch * c; part++) {
-      const float *from = x->v + part * plane;
-      for (NSInteger oy = 0; oy < n[0]; oy++)
-        for (NSInteger ox = 0; ox < n[1]; ox++) {
-          NSInteger y0 = oy * step[0] - before[0], x0 = ox * step[1] - before[1], y1 = MIN(y0 + size[0], h), x1 = MIN(x0 + size[1], w), used = 0;
-          float a = how == 0 ? -INFINITY : 0;
-          for (NSInteger iy = MAX(y0, 0); iy < y1; iy++)
-            for (NSInteger ix = MAX(x0, 0); ix < x1; ix++, used++) {
-              float v = from[iy * w + ix];
-              a = how == 0 ? fmaxf(a, v) : how == 1 ? a + v : a + v * v;
-            }
-          *to++ = how == 0 ? (used ? a : 0) : how == 2 ? sqrtf(a) : a / (float)(inside ? MAX(used, 1) : size[0] * size[1]);
+    *to = k;
+    return tensor(x->rank, dims, why);
+  };
+  if (t && how < 2) t->back = ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why) {
+    ApxTensor *x = in[0], *dx = like(x, why);
+    ApxWindow k;
+    if (!dx || !lay(x, &k, why)) return nil;
+    NSInteger outs = k.out[1] * k.out[2];
+    for (NSInteger i = 0; i < slope->count; i++) {
+      const float *from = x->v + i / outs * k.in[1] * k.in[2];
+      float *to = dx->v + (from - x->v);
+      NSInteger y0 = i % outs / k.out[2] * k.stride[1] - k.before[1], x0 = i % k.out[2] * k.stride[2] - k.before[2], y1 = MIN(y0 + k.kernel[1], k.in[1]), x1 = MIN(x0 + k.kernel[2], k.in[2]), best = -1;
+      y0 = MAX(y0, 0), x0 = MAX(x0, 0);
+      float share = slope->v[i] / (float)(inside ? MAX((y1 - y0) * (x1 - x0), 1) : k.kernel[1] * k.kernel[2]);
+      for (NSInteger iy = y0; iy < y1; iy++)
+        for (NSInteger ix = x0; ix < x1; ix++) {
+          NSInteger at = iy * k.in[2] + ix;
+          if (how == 1) to[at] += share;
+          else if (best < 0 || from[at] > from[best]) best = at;
         }
+      if (best >= 0) to[best] += slope->v[i];
     }
-    return @[ y ];
+    return @[ dx ];
+  };
+  return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+    ApxTensor *x = in[0], *y;
+    ApxWindow k;
+    if ((y = lay(x, &k, why))) pool(x->v, x->count / (k.in[1] * k.in[2]), &k, (int)how, inside, y->v);
+    return y ? @[ y ] : nil;
   };
 }
 
-// ---- Matrices ----
-// y (n × out) = x (n × in) · w, where w is [out, in], or [in, out] when `across`.
-static void multiply(const float *x, NSInteger n, NSInteger in, const float *w, NSInteger out, BOOL across, const float *bias, float *y) {
-  for (NSInteger r = 0; r < n; r++, x += in, y += out) {
-    for (NSInteger o = 0; o < out; o++) y[o] = bias ? bias[o] : 0;
-    if (across) for (NSInteger i = 0; i < in; i++) for (NSInteger o = 0; o < out; o++) y[o] += x[i] * w[i * out + o];
-    else for (NSInteger o = 0; o < out; o++) {
-      float sum = 0;
-      for (NSInteger i = 0; i < in; i++) sum += x[i] * w[o * in + i];
-      y[o] += sum;
-    }
-  }
-}
-static Step inner(ApxPB p, NSString **wrong) {
+static Step inner(ApxPB p, ApxTaught *t, NSString **wrong) {
   NSInteger inC = sized(p, 1, 0), outC = sized(p, 2, 0), need;
   if (ApxPBInt(p, 22, 0)) return refuse(wrong, @"This Core ML does not run layers that quantize as they go");
   if (__builtin_mul_overflow(inC, outC, &need)) need = 0;
   NSData *w = weights(ApxPBSub(p, 20), need, outC, NO, wrong), *b = ApxPBInt(p, 10, 0) ? weights(ApxPBSub(p, 21), outC, 1, NO, wrong) : nil;
   if (!w || (ApxPBInt(p, 10, 0) && !b)) return nil;
+  __unsafe_unretained ApxTaught *me = t;  // holds the block
+  if (t) w = own(t, &t->w, w), b = own(t, &t->b, b), t->back = ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why) {
+    ApxTensor *x = in[0], *dx = like(x, why);
+    float *gw = me->gw.mutableBytes, *gb = me->gb.mutableBytes;
+    for (NSInteger i = 0; dx && i < slope->count; i++) {
+      NSInteger n = i / outC, o = i % outC;
+      const float *row = (const float *)w.bytes + o * inC, *from = x->v + n * inC;
+      for (NSInteger k = 0; k < inC; k++) dx->v[n * inC + k] += slope->v[i] * row[k];
+      for (NSInteger k = 0; gw && k < inC; k++) gw[o * inC + k] += slope->v[i] * from[k];
+      if (gb) gb[o] += slope->v[i];
+    }
+    return dx ? @[ dx ] : nil;
+  };
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
     ApxTensor *x = in[0];
     int from = x->rank >= 4 ? x->rank - 3 : MAX(x->rank - 1, 0);  // where the channels begin
@@ -544,12 +362,6 @@ static Step embedding(ApxPB p, BOOL any, NSString **wrong) {
     return y ? @[ y ] : nil;
   };
 }
-static ApxTensor *flipped(ApxTensor *x, NSString **why) {  // the last two dimensions, one for the other
-  int64_t order[kMostRank];
-  for (int i = 0; i < x->rank; i++) order[i] = i;
-  order[x->rank - 1] = x->rank - 2, order[x->rank - 2] = x->rank - 1;
-  return turned(x, order, why);
-}
 static Step matmul(ApxPB p, NSString **wrong) {
   BOOL ta = ApxPBInt(p, 1, 0) != 0, tb = ApxPBInt(p, 2, 0) != 0, own = ApxPBHas(p, 8, NULL), biased = ApxPBInt(p, 7, 0) != 0;
   NSInteger rows = sized(p, 5, 0), columns = sized(p, 6, 0), need;
@@ -569,22 +381,10 @@ static Step matmul(ApxPB p, NSString **wrong) {
       return y ? @[ y ] : nil;
     }
     if (!b || !a->rank || !b->rank) return refuse(why, @"A product of matrices lacks its second one");
+    // A single row or column is turned like any other matrix.
     if (a->rank == 1) a = shaped(a, 2, (NSInteger[]){1, a->dims[0]}, why);
     if (b->rank == 1) b = shaped(b, 2, (NSInteger[]){b->dims[0], 1}, why);
-    if (a && ta) a = flipped(a, why);
-    if (b && tb) b = flipped(b, why);
-    if (!a || !b) return nil;
-    int rank = MAX(a->rank, b->rank);
-    NSInteger n = a->dims[a->rank - 2], k = a->dims[a->rank - 1], m = b->dims[b->rank - 1], big[kMostRank], other[kMostRank];
-    if (b->dims[b->rank - 2] != k) return refuse(why, @"Two matrices do not go together");
-    for (int i = 0; i < rank - 2; i++) {
-      NSInteger x = i < rank - a->rank ? 1 : a->dims[i - rank + a->rank], y = i < rank - b->rank ? 1 : b->dims[i - rank + b->rank];
-      dims[i] = big[i] = other[i] = x == 1 ? y : x;
-    }
-    big[rank - 2] = n, big[rank - 1] = k, other[rank - 2] = k, other[rank - 1] = m, dims[rank - 2] = n, dims[rank - 1] = m;
-    a = stretched(a, rank, big, why), b = a ? stretched(b, rank, other, why) : nil;
-    ApxTensor *y = b ? tensor(rank, dims, why) : nil;
-    for (NSInteger i = 0; y && i < y->count / (n * m); i++) multiply(a->v + i * n * k, n, k, b->v + i * k * m, m, YES, NULL, y->v + i * n * m);
+    ApxTensor *y = a && b ? matrices(a, b, ta, tb, why) : nil;
     return y ? @[ y ] : nil;
   };
 }
@@ -727,20 +527,6 @@ static Step recurrent(uint32_t kind, ApxPB p, NSString **wrong) {
 }
 
 // ---- Shapes ----
-// The shape for `x` where -1 is what is left over and, when `keep`, 0 the dimension that was there.
-static ApxTensor *reshaped(ApxTensor *x, NSArray<NSNumber *> *to, BOOL keep, NSString **why) {
-  NSInteger dims[kMostRank], known = 1;
-  int open = -1;
-  if (to.count > kMostRank) return refuse(why, @"An array of the network has too many dimensions");
-  for (int i = 0; i < (int)to.count; i++) {
-    dims[i] = to[(NSUInteger)i].integerValue;
-    if (keep && dims[i] == 0 && i < x->rank) dims[i] = x->dims[i];
-    if (dims[i] == -1 && open < 0) open = i;
-    else if (dims[i] < 1 || __builtin_mul_overflow(known, dims[i], &known)) return refuse(why, @"An array cannot have this shape");
-  }
-  if (open >= 0) dims[open] = x->count / known;
-  return shaped(x, (int)to.count, dims, why);
-}
 static Step padding(ApxPB p, NSString **wrong) {
   NSInteger e[4];
   if (!edges(ApxPBSub(p, 10), e)) return refuse(wrong, @"A padding layer has sizes that do not go together");
@@ -768,31 +554,16 @@ static Step padding(ApxPB p, NSString **wrong) {
 static Step upsample(ApxPB p, NSString **wrong) {
   NSInteger by[2];
   int64_t mode = ApxPBInt(p, 5, 0), how = ApxPBInt(p, 6, 0);
-  if (!two(p, 1, 1, by) || by[0] > 64 || by[1] > 64 || ApxPBFloats(p, 7).length || (mode && !how)) {
-    if (mode && !how) apx_gap("CoreML: a bilinear upsample layer in the default mode: where it samples is not documented");
-    return refuse(wrong, @"This Core ML does not run an upsample layer of this kind");
-  }
-  NSInteger fy = by[0], fx = by[1];
+  NSData *parts = ApxPBFloats(p, 7);
+  float fy = 1, fx = 1;
+  if (parts.length == 8) fy = ((const float *)parts.bytes)[0], fx = ((const float *)parts.bytes)[1];
+  if (!two(p, 1, 1, by) || by[0] > 1024 || by[1] > 1024 || (parts.length && parts.length != 8) || !(fy > 0 && fy <= 1024 && fx > 0 && fx <= 1024) || mode < 0 || mode > 1 || how < 0 || how > 2)
+    return refuse(wrong, @"An upsample layer has sizes that do not go together");
+  fy *= (float)by[0], fx *= (float)by[1];
+  Sampling s = !mode || !how ? kUpsample : how == 1 ? kStrictEnds : kHalfPixels;
+  // A size that is no whole number is cut off; UNDOCUMENTED.
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
-    ApxTensor *x = in[0];
-    NSInteger b, c, plane, dims[kMostRank];
-    if (!planes(x, &b, &c, &plane, why)) return nil;
-    memcpy(dims, x->dims, sizeof dims);
-    NSInteger h = dims[x->rank - 2], w = dims[x->rank - 1], oh = dims[x->rank - 2] *= fy, ow = dims[x->rank - 1] *= fx;
-    ApxTensor *y = tensor(x->rank, dims, why);
-    for (NSInteger i = 0; y && i < y->count; i++) {
-      NSInteger oy = i / ow % oh, ox = i % ow;
-      const float *from = x->v + i / (ow * oh) * plane;
-      if (!mode) {
-        y->v[i] = from[oy / fy * w + ox / fx];
-        continue;
-      }
-      float sy = how == 1 ? (oh > 1 ? (float)(oy * (h - 1)) / (float)(oh - 1) : 0) : ((float)oy + 0.5f) / (float)fy - 0.5f, sx = how == 1 ? (ow > 1 ? (float)(ox * (w - 1)) / (float)(ow - 1) : 0) : ((float)ox + 0.5f) / (float)fx - 0.5f;
-      sy = fminf(fmaxf(sy, 0), (float)(h - 1)), sx = fminf(fmaxf(sx, 0), (float)(w - 1));
-      NSInteger y0 = (NSInteger)sy, x0 = (NSInteger)sx, y1 = MIN(y0 + 1, h - 1), x1 = MIN(x0 + 1, w - 1);
-      float ty = sy - (float)y0, tx = sx - (float)x0;
-      y->v[i] = (from[y0 * w + x0] * (1 - tx) + from[y0 * w + x1] * tx) * (1 - ty) + (from[y1 * w + x0] * (1 - tx) + from[y1 * w + x1] * tx) * ty;
-    }
+    ApxTensor *x = in[0], *y = x->rank < 3 ? refuse(why, @"A layer wants an array of at least three dimensions") : resized(x, (NSInteger)((float)x->dims[x->rank - 2] * fy), (NSInteger)((float)x->dims[x->rank - 1] * fx), !mode, s, why);
     return y ? @[ y ] : nil;
   };
 }
@@ -867,7 +638,338 @@ static ApxTensor *constant(ApxPB shape, uint32_t field, ApxPB data, int least, N
   if (w) memcpy(t->v, w.bytes, w.length);
   return w ? t : nil;
 }
-static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSString **wrong) {
+// ---- The way back, for layers that have no weights to learn ----
+static One slopeOf(ApxPB m) {  // of an activation
+  ApxPBField f, got = {0};
+  while (ApxPBNext(&m, &f)) if (f.wire == 2) got = f;
+  float a = (float)ApxPBReal(got.bytes, 1, 0), b = (float)ApxPBReal(got.bytes, 2, 0);
+  switch (got.field) {
+    case 5: return ONE(((void)x, a));
+    case 10: return ONE(x > 0);
+    case 15: return ONE(x >= 0 ? 1 : a);
+    case 20: return ONE(x >= a);
+    case 30: return ONE(1 - tanhf(x) * tanhf(x));
+    case 31: return ONE(a * b * (1 - tanhf(b * x) * tanhf(b * x)));
+    case 40: return ONE(1 / (1 + expf(-x)) * (1 - 1 / (1 + expf(-x))));
+    case 41: return ONE(a * x + b > 0 && a * x + b < 1 ? a : 0);
+    case 50: return ONE(x >= 0 ? 1 : a * expf(x));
+    case 60: return ONE(1 / ((1 + fabsf(x)) * (1 + fabsf(x))));
+    case 70: return ONE(1 / (1 + expf(-x)));
+  }
+  return nil;
+}
+static ApxTensor *shrunk(ApxTensor *slope, ApxTensor *x, NSString **why) {  // of an input that was stretched to the size of the others
+  unsigned axes = 0;
+  if (slope->rank != x->rank) return slope->count == x->count ? shaped(slope, x->rank, x->dims, why) : refuse(why, @"A network does not learn through arrays of another number of dimensions");
+  for (int i = 0; i < x->rank; i++) if (x->dims[i] != slope->dims[i]) axes |= 1u << i;
+  return axes ? reduced(slope, axes, kSum, YES, 0, why) : slope;
+}
+static Back backwards(uint32_t kind, ApxPB p, NSUInteger ins) {
+#define BACK ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why)
+  switch (kind) {
+    case 130: {
+      One f = slopeOf(p);
+      return f ? BACK {
+        ApxTensor *dx = each(X, f, why);
+        for (NSInteger i = 0; dx && i < dx->count; i++) dx->v[i] *= slope->v[i];
+        return dx ? @[ dx ] : nil;
+      } : nil;
+    }
+    case 160: {
+      NSData *gamma = ApxPBFloats(ApxPBSub(p, 15), 1), *variance = ApxPBFloats(ApxPBSub(p, 18), 1);
+      float epsilon = small(p, 10, 1e-5f);
+      NSInteger n = sized(p, 1, 0);
+      if (ApxPBInt(p, 5, 0) || ApxPBInt(p, 6, 0) || !n || (NSInteger)gamma.length / 4 != n || (NSInteger)variance.length / 4 != n) return nil;
+      return BACK {
+        ApxTensor *dx = like(X, why);
+        NSInteger plane = X->dims[X->rank - 1] * X->dims[X->rank - 2];
+        for (NSInteger i = 0; dx && i < dx->count; i++) dx->v[i] = slope->v[i] * ((const float *)gamma.bytes)[i / plane % n] / sqrtf(((const float *)variance.bytes)[i / plane % n] + epsilon);
+        return dx ? @[ dx ] : nil;
+      };
+    }
+    case 175: return BACK {
+      ApxTensor *dx = like(X, why);
+      int at = axisOf(-3, X->rank);
+      NSInteger n = X->dims[at], inner = product(X->dims, at + 1, X->rank);
+      for (NSInteger i = 0; dx && i < X->count / n; i++) {
+        NSInteger from = i / inner * n * inner + i % inner;
+        double all = 0;
+        for (NSInteger k = 0; k < n; k++) all += out->v[from + k * inner] * slope->v[from + k * inner];
+        for (NSInteger k = 0; k < n; k++) dx->v[from + k * inner] = out->v[from + k * inner] * (float)(slope->v[from + k * inner] - all);
+      }
+      return dx ? @[ dx ] : nil;
+    };
+    case 300: case 301: if (ApxPBInt(p, kind == 300 ? 2 : 1, 0)) return nil;  // the channels last: the order changes
+    case 600: case 1120: case 1125: case 1130: case 1140: case 1150: return BACK {
+      ApxTensor *dx = shaped(slope, X->rank, X->dims, why);
+      return dx ? @[ dx ] : nil;
+    };
+    case 230: case 880: return BACK {
+      NSMutableArray *all = [NSMutableArray array];
+      for (ApxTensor *x in in) {
+        ApxTensor *dx = shrunk(slope, x, why);
+        if (!dx) return nil;
+        [all addObject:dx];
+      }
+      return all;
+    };
+    case 320: {
+      int64_t axis = ApxPBInt(p, 100, 0) ? -5 : -3;
+      return BACK {
+        NSMutableArray *sizes = [NSMutableArray array];
+        int at = axisOf(axis, slope->rank);
+        for (ApxTensor *x in in) [sizes addObject:@(x->dims[at])];
+        return split(slope, axis, in.count, sizes, why);
+      };
+    }
+  }
+  return nil;
+}
+
+// ---- Layers that programs have an operation for ----
+// The inputs by the operation's names, and the fields that are its parameters: i a whole number, f a real one, b a flag, n its opposite, l a list, a the places
+// of the flags that are set, m a ScatterMode, c whether the numbers are logits; s0 is the shape of the first input.
+static const struct { uint32_t kind; const char *op, *in, *more; } kSame[] = {
+  {635, "range_1d", "", "end=f1 start=f2 step=f3"},
+  {640, "range_1d", "end start step", "start=f2 step=f3"},
+  {920, "tile", "x reps", "reps=l1"},
+  {935, "scatter", "data indices updates", "axis=i1 mode=m2"},
+  {940, "gather_nd", "x indices", ""},
+  {945, "scatter_nd", "data indices updates", "mode=m1"},
+  {952, "gather_along_axis", "x indices", "axis=i1"},
+  {954, "scatter_along_axis", "data indices updates", "axis=i1 mode=m2"},
+  {960, "reverse", "x", "axes=a1"},
+  {965, "reverse_sequence", "x lengths", "batch_axis=i1 seq_axis=i2"},
+  {1000, "slice_by_index", "x begin end stride begin_mask end_mask squeeze_mask", "end=l3 stride=l5 begin_mask=l2 end_mask=l4 squeeze_mask=l6"},
+  {1005, "sliding_windows", "x", "axis=i1 size=i2 stride=i3"},
+  {1015, "topk", "x k", "axis=i1 k=i2 ascending=b3"},
+  {1065, "shape", "x", ""},
+  {1080, "fill_like", "ref_tensor", "value=f1"},
+  {1085, "fill", "", "value=f1 shape=l2"},
+  {1090, "fill", "shape", "value=f1"},
+  {1145, "reshape", "x shape", ""},
+  {1170, "random_normal", "", "seed=i1 mean=f2 stddev=f3 shape=s0"},
+  {1175, "random_normal", "", "seed=i1 mean=f2 stddev=f3 shape=l4"},
+  {1180, "random_normal", "shape", "seed=i1 mean=f2 stddev=f3"},
+  {1190, "random_uniform", "", "seed=i1 low=f2 high=f3 shape=s0"},
+  {1195, "random_uniform", "", "seed=i1 low=f2 high=f3 shape=l4"},
+  {1200, "random_uniform", "shape", "seed=i1 low=f2 high=f3"},
+  {1210, "random_bernoulli", "", "seed=i1 prob=f2 shape=s0"},
+  {1215, "random_bernoulli", "", "seed=i1 prob=f2 shape=l3"},
+  {1220, "random_bernoulli", "shape", "seed=i1 prob=f2"},
+  {1230, "random_categorical", "x", "seed=i1 size=i2 mode=c3"},
+  {1313, "non_zero", "x", ""},
+  {1315, "band_part", "x", "lower=i1 upper=i2"},
+  {1330, "select", "cond a b", ""},
+  {1400, "non_maximum_suppression", "boxes scores iou_threshold score_threshold max_boxes", "iou_threshold=f1 score_threshold=f2 max_boxes=i3 per_class_suppression=b4"},
+  {1450, "one_hot", "indices one_hot_vector_size", "one_hot_vector_size=i1 axis=i2 on_value=f3 off_value=f4"},
+  {1455, "cumsum", "x axis", "axis=i1 exclusive=b2 reverse=b3"},
+  {1460, "clamped_relu", "x", "alpha=f1 beta=f2"},
+  {1461, "argsort", "x", "axis=i1 ascending=n2"},
+};
+static id listed(NSArray<NSNumber *> *all) {  // an array, or an empty list: there are no arrays of nothing
+  ApxTensor *t = all.count ? tensor(1, (NSInteger[]){(NSInteger)all.count}, NULL) : nil;
+  for (NSUInteger i = 0; t && i < all.count; i++) t->v[i] = all[i].floatValue;
+  return t ?: (id) @[];
+}
+static NSArray *asked(NSString *name, NSDictionary *in, NSUInteger outs, NSMutableData *dice, NSString **why) {
+  NSArray<NSString *> *needs;
+  ApxOperation run = ApxMLOperation(name, &needs);
+  for (NSString *n in needs) if (![in[n] isKindOfClass:ApxTensor.class]) return refuse(why, @"A layer has fewer inputs than it takes");
+  ApxMLCall *c = [ApxMLCall new];
+  c->in = in, c->outs = outs, c->why = why, c->dice = dice.mutableBytes;
+  id made = run(c);
+  NSArray *all = !made || [made isKindOfClass:NSArray.class] ? made : @[ made ];
+  for (ApxTensor *t in all) if (!t->rank) t->rank = 1, t->dims[0] = 1;  // a blob has a dimension
+  return some(all, outs, why);
+}
+static NSString *whole3(NSMutableDictionary *in, ApxPB p, const uint32_t *f, uint32_t padding, uint32_t edges, NSString *size) {  // the window of a layer in three dimensions
+  NSMutableArray *kernel = [NSMutableArray array], *stride = [NSMutableArray array], *apart = [NSMutableArray array], *pad = [NSMutableArray array];
+  for (uint32_t i = 0; i < 3; i++) {
+    [kernel addObject:@(sized(p, f[0] + i, 0) ?: 3)], [stride addObject:@(sized(p, f[1] + i, 0) ?: 1)];
+    if (f[2]) [apart addObject:@(sized(p, f[2] + i, 0) ?: 1)];
+  }
+  for (uint32_t i = 0; i < 6; i++) [pad addObject:@(sized(p, edges + i, 0))];
+  int64_t how = ApxPBInt(p, padding, 0);
+  if (size) in[size] = listed(kernel);
+  in[@"strides"] = listed(stride), in[@"pad"] = listed(pad), in[@"pad_type"] = how == 1 ? @"valid" : how == 2 ? @"same" : @"custom";
+  if (f[2]) in[@"dilations"] = listed(apart);
+  return how < 0 || how > 2 ? @"A layer in three dimensions is padded in no known way" : nil;
+}
+static Step operation(uint32_t kind, ApxPB p, NSUInteger ins, NSString **wrong) {
+  NSMutableData *dice = [NSMutableData dataWithLength:8];
+  NSMutableDictionary *fixed = [NSMutableDictionary dictionary];
+  int64_t axis = ApxPBInt(p, 1, 0);
+  switch (kind) {
+    case 1100: case 1105: case 1110: case 1135: {  // the shape is that of the second input, a parameter, or the numbers of the second input
+      NSArray<NSNumber *> *list = ApxPBNumbers(p, 1);
+      if (ins != (kind == 1105 ? 1 : 2)) return refuse(wrong, @"A layer has fewer inputs than it takes");
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        ApxTensor *x = in[0], *to = kind == 1105 ? nil : in[1];
+        NSInteger dims[kMostRank], rank = kind == 1105 ? (NSInteger)list.count : kind == 1110 ? to->count : to->rank;
+        if (rank > kMostRank || rank < 1 || (kind != 1135 && rank < x->rank)) return refuse(why, @"An array cannot have this shape");
+        for (NSInteger i = 0; i < rank; i++) dims[i] = kind == 1105 ? list[(NSUInteger)i].integerValue : kind == 1110 ? (fabsf(to->v[i]) < 1e9f ? (NSInteger)to->v[i] : 0) : to->dims[i];
+        ApxTensor *y = (kind == 1135 ? shaped : stretched)(x, (int)rank, dims, why);
+        return y ? @[ y ] : nil;
+      };
+    }
+    case 1155: {
+      float value = (float)ApxPBReal(p, 1, 0);
+      NSArray<NSNumber *> *list = ApxPBNumbers(p, 2);
+      BOOL full = ApxPBInt(p, 3, 0) != 0;
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        ApxTensor *x = in[0], *own = in.count > 1 ? in[1] : listed(list), *pad;
+        if (![own isKindOfClass:ApxTensor.class] || own->count != 2 * x->rank || !(pad = shaped(own, own->rank, own->dims, why))) return refuse(why, @"A padding layer has not two sizes for each dimension");
+        for (int i = 0; full && i < x->rank; i++) {  // they are the sizes that the dimensions are to have
+          float more = fmaxf(pad->v[2 * i] + pad->v[2 * i + 1] - (float)x->dims[i], 0);
+          BOOL before = pad->v[2 * i] > 0;
+          pad->v[2 * i] = before ? more : 0, pad->v[2 * i + 1] = before ? 0 : more;
+        }
+        return asked(@"pad", @{@"x" : x, @"pad" : pad, @"constant_val" : listed(@[ @(value) ])}, outs, nil, why);
+      };
+    }
+    case 1320: case 1325: return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {  // what is above, or below, a diagonal becomes 0
+      ApxTensor *x = in[0], *y = x->rank > 1 ? like(x, why) : refuse(why, @"A layer wants a matrix");
+      for (NSInteger i = 0; y && i < x->count; i++) {
+        NSInteger off = i % x->dims[x->rank - 1] - i / x->dims[x->rank - 1] % x->dims[x->rank - 2];
+        y->v[i] = (kind == 1320 ? off <= axis : off >= axis) ? x->v[i] : 0;
+      }
+      return y ? @[ y ] : nil;
+    };
+    case 1470: {
+      int64_t size = ApxPBInt(p, 2, 0), along = ApxPBInt(p, 3, 0);
+      if (ins != 2) return refuse(wrong, @"A layer has fewer inputs than it takes");
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        ApxTensor *x = in[0], *begin = in[1];
+        int at = axisOf(along, x->rank);
+        float from = at < 0 ? 0 : begin->v[0] < 0 ? begin->v[0] + (float)x->dims[at] : begin->v[0];
+        if (at < 0 || !(from >= 0 && from < (float)x->dims[at]) || size < 1 || size > x->dims[at]) return refuse(why, @"A slice layer has no such dimension");
+        ApxTensor *y = cut(x, at, (NSInteger)from, 1, (NSInteger)size, why);
+        return y ? @[ y ] : nil;
+      };
+    }
+    case 1465: {
+      NSString *bad = whole3(fixed, p, (const uint32_t[]){2, 5, 0}, 15, 8, @"kernel_sizes");
+      if (bad || axis < 0 || axis > 1) return refuse(wrong, bad ?: @"A pooling layer is of no known kind");
+      fixed[@"exclude_padding_from_average"] = listed(@[ @(ApxPBInt(p, 14, 0) != 0) ]);
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        NSMutableDictionary *all = [fixed mutableCopy];
+        all[@"x"] = in[0];
+        return asked(axis ? @"avg_pool" : @"max_pool", all, outs, nil, why);
+      };
+    }
+    case 1466: return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+      ApxTensor *x = in[0], *y = x->rank < 4 ? refuse(why, @"A pooling layer wants a depth, a height and a width") : reduced(x, 7u << (x->rank - 3), axis ? kMean : kMax, YES, 0, why);
+      return y ? @[ y ] : nil;
+    };
+    case 1471: {
+      NSInteger dims[] = {sized(p, 1, 0), sized(p, 2, 0), sized(p, 20, 0) ?: 3, sized(p, 21, 0) ?: 3, sized(p, 22, 0) ?: 3}, groups = sized(p, 10, 0) ?: 1;
+      if (ApxPBInt(p, 86, 0)) return apx_gap("CoreML: transposed convolutions in three dimensions: the order of their weights is not clear"), refuse(wrong, @"This Core ML does not run transposed convolutions in three dimensions");
+      if (!dims[0] || !dims[1] || dims[1] % groups || whole3(fixed, p, (const uint32_t[]){20, 31, 40}, 70, 80, nil)) return refuse(wrong, @"A convolution has sizes that do not go together");
+      dims[1] /= groups;
+      ApxTensor *w = tensor(5, dims, wrong), *b = ApxPBInt(p, 50, 0) ? tensor(1, dims, wrong) : nil;
+      NSData *numbers = w ? weights(ApxPBSub(p, 60), w->count, dims[0], NO, wrong) : nil, *bias = b ? weights(ApxPBSub(p, 61), dims[0], 1, NO, wrong) : nil;
+      if (!numbers || (ApxPBInt(p, 50, 0) && !bias)) return nil;
+      memcpy(w->v, numbers.bytes, numbers.length);
+      if (b) memcpy(b->v, bias.bytes, bias.length), fixed[@"bias"] = b;
+      fixed[@"weight"] = w, fixed[@"groups"] = listed(@[ @(groups) ]);
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        NSMutableDictionary *all = [fixed mutableCopy];
+        all[@"x"] = in[0];
+        return asked(@"conv", all, outs, nil, why);
+      };
+    }
+  }
+  for (size_t row = 0; row < sizeof kSame / sizeof *kSame; row++) {
+    if (kSame[row].kind != kind) continue;
+    NSArray<NSString *> *names = *kSame[row].in ? [@(kSame[row].in) componentsSeparatedByString:@" "] : @[];
+    NSString *name = @(kSame[row].op);
+    BOOL shape = NO;
+    for (NSString *one in *kSame[row].more ? [@(kSame[row].more) componentsSeparatedByString:@" "] : @[]) {
+      NSArray<NSString *> *parts = [one componentsSeparatedByString:@"="];
+      uint32_t field = (uint32_t)[parts[1] substringFromIndex:1].intValue;
+      NSArray<NSNumber *> *list = ApxPBNumbers(p, field);
+      int64_t n = ApxPBInt(p, field, 0);
+      NSMutableArray *set = [NSMutableArray array];
+      id v = nil;
+      switch ([parts[1] characterAtIndex:0]) {
+        case 'i': v = listed(@[ @(n) ]); break;
+        case 'f': v = listed(@[ @(ApxPBReal(p, field, 0)) ]); break;
+        case 'b': v = listed(@[ @(n != 0) ]); break;
+        case 'n': v = listed(@[ @(n == 0) ]); break;
+        case 'l': v = list.count ? listed(list) : nil; break;
+        case 'm': v = n >= 0 && n < 7 ? @[ @"update", @"add", @"sub", @"mul", @"div", @"max", @"min" ][(NSUInteger)n] : @"?"; break;
+        case 'c': v = n ? @"logits" : @"probs"; break;
+        case 's': shape = YES; break;
+        case 'a':
+          for (NSUInteger i = 0; i < list.count; i++) if (list[i].boolValue) [set addObject:@(i)];
+          v = listed(set);
+      }
+      if (v) fixed[parts[0]] = v;
+    }
+    if (kind == 1400) fixed[@" one"] = @1;  // the best box stays, however unsure it is
+    float warm = kind == 1230 ? small(p, 5, 1) : 1;
+    if (warm != 1) return apx_gap("CoreML: a layer that draws with a temperature"), refuse(wrong, @"This Core ML does not draw with a temperature");
+    if (ins > names.count + shape || (shape && !ins)) return refuse(wrong, @"A layer has other inputs than it takes");
+    return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+      NSMutableDictionary *all = [fixed mutableCopy];
+      if (shape) all[@"shape"] = asked(@"shape", @{@"x" : in[0]}, 1, nil, why)[0];
+      else for (NSUInteger i = 0; i < in.count; i++) all[names[i]] = in[i];
+      return asked(name, all, outs, dice, why);
+    };
+  }
+  apx_gap([NSString stringWithFormat:@"CoreML: a network's layer of kind %u does not run", kind].UTF8String);
+  return refuse(wrong, [NSString stringWithFormat:@"This Core ML does not run layers of the kind %u", kind]);
+}
+// A layer that the app has a class for (MLCustomLayer), on the processor.
+static Step ownLayer(ApxPB p, ApxMLAbout *about, NSString **wrong) {
+  Class c = ApxMLOwnClass(p, @protocol(MLCustomLayer), about, MLModelErrorCustomLayer, wrong);
+  if (!c) return nil;
+  if (about->checking) return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) { return nil; };
+  NSMutableArray<NSData *> *all = [NSMutableArray array];
+  for (ApxPB fields = p, *at = &fields; at; at = NULL)
+    for (ApxPBField f; ApxPBNext(at, &f);) {
+      if (f.field != 20 || f.wire != 2) continue;
+      NSData *floats = ApxPBFloats(f.bytes, 1);
+      ApxPB raw;
+      if (!floats.length && (ApxPBHas(f.bytes, 2, &raw) || ApxPBHas(f.bytes, 30, &raw) || ApxPBHas(f.bytes, 31, &raw))) floats = [NSData dataWithBytes:raw.at length:(NSUInteger)(raw.end - raw.at)];
+      [all addObject:floats ?: NSData.data];
+    }
+  NSError *e;
+  id<MLCustomLayer> own = [[c alloc] initWithParameterDictionary:ApxMLOwnParameters(p, 30) error:&e];
+  if (!own || ![own setWeightData:all error:&e]) {
+    about->code = MLModelErrorCustomLayer;
+    return refuse(wrong, e.localizedDescription ?: @"The app's own layer cannot be made");
+  }
+  return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+    NSMutableArray *shapes = [NSMutableArray array], *given = [NSMutableArray array], *room = [NSMutableArray array], *made = [NSMutableArray array];
+    NSError *problem;
+    for (ApxTensor *t in in) {
+      NSMutableArray *shape = [NSMutableArray array];
+      for (int i = 0; i < t->rank; i++) [shape addObject:@(t->dims[i])];
+      MLMultiArray *a = [[MLMultiArray alloc] initWithShape:shape dataType:MLMultiArrayDataTypeFloat32 error:&problem];
+      if (!a) return refuse(why, problem.localizedDescription);
+      memcpy(a.dataPointer, t->v, (size_t)t->count * sizeof(float));
+      [shapes addObject:shape], [given addObject:a];
+    }
+    NSArray<NSArray<NSNumber *> *> *to = [own outputShapesForInputShapes:shapes error:&problem];
+    if (!to || to.count != outs) return refuse(why, problem.localizedDescription ?: @"The app's own layer has not a shape for each output");
+    for (NSArray<NSNumber *> *shape in to) {
+      NSInteger dims[kMostRank];
+      for (NSUInteger i = 0; i < MIN(shape.count, (NSUInteger)kMostRank); i++) dims[i] = shape[i].integerValue;
+      ApxTensor *t = shape.count && shape.count <= kMostRank ? tensor((int)shape.count, dims, why) : refuse(why, @"The app's own layer makes an array of too many dimensions");
+      MLMultiArray *a = t ? [[MLMultiArray alloc] initWithShape:shape dataType:MLMultiArrayDataTypeFloat32 error:&problem] : nil;
+      if (!a) return refuse(why, problem.localizedDescription);
+      [made addObject:t], [room addObject:a];
+    }
+    if (![own evaluateOnCPUWithInputs:given outputs:room error:&problem]) return refuse(why, problem.localizedDescription ?: @"The app's own layer does not run");
+    for (NSUInteger i = 0; i < room.count; i++) memcpy(((ApxTensor *)made[i])->v, [room[i] dataPointer], (size_t)((ApxTensor *)made[i])->count * sizeof(float));
+    return made;
+  };
+}
+
+static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, ApxTaught *t, NSString **wrong) {
+  if (t) t->back = backwards(kind, p, ins);
   One f = unary(kind, p);
   if (f) return STEP(each(X, f, why));
   Two g = binary(kind);
@@ -885,8 +987,8 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
   int64_t axis = ApxPBInt(p, 1, 0);
   NSArray<NSNumber *> *list = ApxPBNumbers(p, 1);
   switch (kind) {
-    case 100: return convolution(p, wrong);
-    case 120: return pooling(p, wrong);
+    case 100: return convolution(p, t, wrong);
+    case 120: return pooling(p, t, wrong);
     case 130: {
       NSData *a = nil, *b = nil;
       One act = activation(p, &a, &b, wrong);
@@ -906,7 +1008,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
         return y ? @[ y ] : nil;
       };
     }
-    case 140: return inner(p, wrong);
+    case 140: return inner(p, t, wrong);
     case 150: return embedding(p, NO, wrong);
     case 1040: return embedding(p, YES, wrong);
     case 160: case 165: case 170: return normalize(kind, p, wrong);
@@ -941,16 +1043,44 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       NSInteger top = e[0], bottom = e[1], left = e[2], right = e[3], y0 = at[0], x0 = at[1];
       return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
         int r = X->rank;
-        ApxTensor *like = in.count > 1 ? in[1] : nil;
-        if (r < 3 || (like && like->rank != r)) return refuse(why, @"A crop layer wants arrays of the same number of dimensions");
+        ApxTensor *model = in.count > 1 ? in[1] : nil;
+        if (r < 3 || (model && model->rank != r)) return refuse(why, @"A crop layer wants arrays of the same number of dimensions");
         NSInteger h = X->dims[r - 2], w = X->dims[r - 1];
-        ApxTensor *y = cut(X, r - 2, like ? y0 : top, 1, like ? like->dims[r - 2] : h - top - bottom, why);
-        y = y ? cut(y, r - 1, like ? x0 : left, 1, like ? like->dims[r - 1] : w - left - right, why) : nil;
+        ApxTensor *y = cut(X, r - 2, model ? y0 : top, 1, model ? model->dims[r - 2] : h - top - bottom, why);
+        y = y ? cut(y, r - 1, model ? x0 : left, 1, model ? model->dims[r - 1] : w - left - right, why) : nil;
         return y ? @[ y ] : nil;
       };
     }
     case 200: return padding(p, wrong);
     case 210: return upsample(p, wrong);
+    case 211: {
+      NSInteger to[2];
+      int64_t how = ApxPBInt(ApxPBSub(p, 2), 1, 0);
+      if (!two(p, 1, 1, to) || how < 0 || how > kRoi) return refuse(wrong, @"A layer that resizes has sizes that do not go together");
+      NSInteger h = to[0], w = to[1];
+      return STEP(resized(X, h, w, NO, (Sampling)how, why));
+    }
+    case 212: {
+      NSInteger to[2];
+      int64_t how = ApxPBInt(ApxPBSub(p, 3), 1, 0), order = ApxPBInt(ApxPBSub(p, 4), 1, 0);
+      BOOL normal = ApxPBInt(p, 2, 0) != 0;
+      float scale = small(p, 5, 1);
+      if (ins != 2 || !two(p, 1, 1, to) || how < 0 || how > kRoi) return refuse(wrong, @"A layer that crops and resizes has sizes that do not go together");
+      NSInteger h = to[0], w = to[1];
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        ApxTensor *boxes = in[1];
+        if (X->rank != 5 || X->dims[0] != 1 || boxes->rank != 5 || boxes->dims[1] * boxes->dims[3] * boxes->dims[4] != 1) return refuse(why, @"A layer that crops wants an array [1, batch, C, H, W] and boxes [N, 1, 4 or 5, 1, 1]");
+        ApxTensor *y = cropped(X, boxes, h, w, normal, scale, order, (Sampling)how, NAN, why);
+        return y ? @[ y ] : nil;
+      };
+    }
+    case 345: {
+      static const Blocks how[] = {kSpaceToDepth, kDepthToSpace, kPixelShuffle};
+      NSInteger size = sized(p, 2, 0);
+      if (axis < 0 || axis > 2 || size < 2) return refuse(wrong, @"A layer that reorganizes is of no known kind");
+      Blocks b = how[axis];
+      return STEP(blocks(X, size, b, why));
+    }
     case 245:
     case 250: {
       BOOL scales = kind == 245;
@@ -1064,18 +1194,8 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
     }
     case 320: axis = ApxPBInt(p, 100, 0) ? -5 : -3;  // fall through
     case 980: {
-      BOOL mixed = kind == 980 && ApxPBInt(p, 2, 0) != 0;
-      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
-        ApxTensor *y = joined(in, axis, why);
-        if (!y || !mixed) return y ? @[ y ] : nil;
-        // Interleaved: the first of each, then the second of each.
-        int at = axisOf(axis, y->rank);
-        NSInteger n = X->dims[at], count = (NSInteger)in.count, inner = product(y->dims, at + 1, y->rank), outer = product(y->dims, 0, at);
-        ApxTensor *z = y->dims[at] == n * count ? like(y, why) : refuse(why, @"Only arrays of the same shape can be interleaved");
-        for (NSInteger o = 0; z && o < outer; o++)
-          for (NSInteger i = 0; i < n * count; i++) memcpy(z->v + (o * n * count + i) * inner, y->v + (o * n * count + i % count * n + i / count) * inner, (size_t)inner * sizeof(float));
-        return z ? @[ z ] : nil;
-      };
+      BOOL inTurn = kind == 980 && ApxPBInt(p, 2, 0) != 0;
+      return STEP((inTurn ? mixed : joined)(in, axis, why));
     }
     case 330: return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) { return (int64_t)n == axis ? split(X, -3, n, nil, why) : refuse(why, @"A split layer has another number of outputs"); };
     case 975: {
@@ -1105,31 +1225,13 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       };
     }
     case 995: {
-      NSArray<NSNumber *> *begins = list, *beginMasks = ApxPBNumbers(p, 2), *ends = ApxPBNumbers(p, 3), *endMasks = ApxPBNumbers(p, 4), *strides = ApxPBNumbers(p, 5), *squeeze = ApxPBNumbers(p, 6);
-      NSUInteger r = begins.count;
-      if (beginMasks.count != r || ends.count != r || endMasks.count != r || strides.count != r || (squeeze.count && squeeze.count != r)) return refuse(wrong, @"A slice has not a value for each dimension");
+      ApxSliced s = {list, ApxPBNumbers(p, 3), ApxPBNumbers(p, 5), ApxPBNumbers(p, 2), ApxPBNumbers(p, 4), ApxPBNumbers(p, 6)};
+      if (!s.squeeze.count) s.squeeze = nil;
       return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) {
-        ApxTensor *y = X;
-        if ((NSUInteger)y->rank != r) return refuse(why, @"A slice has not a value for each dimension");
-        NSInteger left[kMostRank];
-        int kept = 0;
-        for (NSUInteger i = 0; y && i < r; i++) {
-          NSInteger size = y->dims[i], step = strides[i].integerValue, a = begins[i].integerValue, b = ends[i].integerValue, count;
-          if (a < 0) a += size;
-          if (b < 0) b += size;
-          if (squeeze.count && squeeze[i].boolValue) step = 1, count = 1;
-          else {
-            if (!step || step > 1 << 26 || step < -(1 << 26)) return refuse(why, @"A slice has a step of nothing");
-            if (beginMasks[i].boolValue) a = step > 0 ? 0 : size - 1;
-            if (endMasks[i].boolValue) b = step > 0 ? size : -1;
-            a = MIN(MAX(a, 0), size - (step < 0)), b = MIN(MAX(b, -1), size);
-            count = step > 0 ? (b - a + step - 1) / step : (a - b - step - 1) / -step;
-            left[kept++] = count;
-          }
-          y = cut(y, (int)i, a, step, count, why);
-        }
-        if (!kept) left[kept++] = 1;
-        y = y ? shaped(y, kept, left, why) : nil;
+        ApxSlice to;
+        if (!slicing(X, s, &to, why)) return nil;
+        if (!to.rank) to.dims[0] = to.steps[0] = to.rank = 1;
+        ApxTensor *y = taken(X, to.from, to.rank, to.dims, to.steps, why);
         return y ? @[ y ] : nil;
       };
     }
@@ -1232,8 +1334,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       };
     }
   }
-  apx_gap([NSString stringWithFormat:@"CoreML: a network's layer of kind %u does not run", kind].UTF8String);
-  return refuse(wrong, [NSString stringWithFormat:@"This Core ML does not run layers of the kind %u", kind]);
+  return operation(kind, p, ins, wrong);
 }
 
 // ---- What goes in and out ----
@@ -1266,7 +1367,7 @@ static ApxTensor *pixels(CVPixelBufferRef b, int64_t space, BOOL four, ApxPB pre
   }
   return t;
 }
-static ApxTensor *entering(MLFeatureDescription *f, MLFeatureValue *v, BOOL exact, BOOL four, ApxPB prepare, NSString **why) {
+ApxTensor *entering(MLFeatureDescription *f, MLFeatureValue *v, BOOL exact, BOOL four, ApxPB prepare, NSString **why) {
   if (v.type == MLFeatureTypeImage && (!f.imageConstraint || !v.imageBufferValue)) return refuse(why, [f.name stringByAppendingString:@" is a picture, and the network does not take one there"]);
   if (v.type == MLFeatureTypeImage) return pixels(v.imageBufferValue, f.imageConstraint->_space, four, prepare, f.name, why);
   NSInteger dims[kMostRank] = {1, 1, 1, 1, 1, 1};
@@ -1286,7 +1387,7 @@ static ApxTensor *entering(MLFeatureDescription *f, MLFeatureValue *v, BOOL exac
   if (t) ApxMLEach(a, ^(NSInteger i, void *at) { t->v[i] = (float)ApxMLGet(at, a.dataType); });
   return t;
 }
-static MLFeatureValue *leaving(MLFeatureDescription *f, ApxTensor *t, BOOL exact, NSString **why) {
+MLFeatureValue *leaving(MLFeatureDescription *f, ApxTensor *t, BOOL exact, NSString **why) {
   if (f.type == MLFeatureTypeInt64) return [MLFeatureValue featureValueWithInt64:llroundf(t->v[0])];
   if (f.type == MLFeatureTypeDouble) return [MLFeatureValue featureValueWithDouble:t->v[0]];
   NSMutableArray<NSNumber *> *shape = [NSMutableArray array];
@@ -1332,84 +1433,331 @@ static MLFeatureValue *leaving(MLFeatureDescription *f, ApxTensor *t, BOOL exact
   return [MLFeatureValue featureValueWithMultiArray:a];
 }
 
+// ---- Running ----
 @interface ApxLayer : NSObject {
 @public
+  uint32_t kind;
   Step step;
   NSArray<NSString *> *ins, *outs, *done;  // done: what no later layer reads
   BOOL loose;                              // an input may be missing
+  ApxTaught *taught;                       // of a network that is to learn
+  // Of a branch, the two networks; of a loop, its condition, the name of what that makes, its body, and how often at most.
+  NSArray<ApxLayer *> *first, *second;
+  NSString *verdict;
+  int64_t most;
 }
 @end
 @implementation ApxLayer
 @end
+typedef enum { kFailed, kOn, kBreak, kContinue } Flow;
+enum { kMostNested = 8, kMostTurns = 1 << 20 };
 
-ApxMLRun ApxMLMakeNetwork(uint32_t kind, ApxPB m, MLModelDescription *d, NSString **wrong) {
+static NSArray<ApxLayer *> *layersOf(ApxPB m, int depth, BOOL looped, ApxMLAbout *about, NSString **wrong) {
   NSMutableArray<ApxLayer *> *layers = [NSMutableArray array];
-  for (ApxPB all = m, *at = &all; at; at = NULL)
-    for (ApxPBField f; ApxPBNext(at, &f);) {
-      if (f.field != 1 || f.wire != 2) continue;
-      ApxLayer *l = [ApxLayer new];
-      ApxPB fields = f.bytes, params = {0};
-      uint32_t which = 0;
-      for (ApxPBField g; ApxPBNext(&fields, &g);) if (g.field >= 100 && g.wire == 2) which = g.field, params = g.bytes;
-      l->ins = ApxPBTexts(f.bytes, 2), l->outs = ApxPBTexts(f.bytes, 3);
-      l->loose = which >= 400 && which <= 430;
-      if (!l->outs.count || (!l->ins.count && which != 290 && which != 1070)) return refuse(wrong, @"A layer has no input or no output");
-      if (!(l->step = layer(which, params, l->ins.count, l->outs.count, wrong))) {
-        *wrong = [NSString stringWithFormat:@"%@ (layer %@)", *wrong ?: @"A layer does not run", ApxPBText(f.bytes, 1) ?: @""];
-        return nil;
-      }
-      [layers addObject:l];
+  if (depth > kMostNested) return refuse(wrong, @"The networks of loops and branches lie too deep in each other");
+  for (ApxPBField f; ApxPBNext(&m, &f);) {
+    if (f.field != 1 || f.wire != 2) continue;
+    ApxLayer *l = [ApxLayer new];
+    ApxPB fields = f.bytes, params = {0};
+    for (ApxPBField g; ApxPBNext(&fields, &g);) if (g.field >= 100 && g.wire == 2) l->kind = g.field, params = g.bytes;
+    l->ins = ApxPBTexts(f.bytes, 2), l->outs = ApxPBTexts(f.bytes, 3);
+    l->loose = l->kind >= 400 && l->kind <= 430;
+    NSString *problem;
+    switch (l->kind) {
+      case 605:
+        if (l->ins.count != 1 || !ApxPBHas(params, 1, NULL)) problem = @"A branch lacks its condition or its network";
+        else if ((l->first = layersOf(ApxPBSub(params, 1), depth + 1, looped, about, &problem))) l->second = layersOf(ApxPBSub(params, 2), depth + 1, looped, about, &problem);
+        break;
+      case 615:
+        l->verdict = ApxPBText(params, 2), l->most = ApxPBInt(params, 1, 0);
+        if (l->ins.count > 1 || !ApxPBHas(params, 4, NULL) || (l->verdict.length != 0) != ApxPBHas(params, 3, NULL)) problem = @"A loop lacks its body or its condition";
+        else if (!l->verdict.length || (l->first = layersOf(ApxPBSub(params, 3), depth + 1, NO, about, &problem))) l->second = layersOf(ApxPBSub(params, 4), depth + 1, YES, about, &problem);
+        break;
+      case 620: case 625:
+        if (!looped) problem = @"A layer that ends a loop lies in none";
+        break;
+      default:
+        if (!l->outs.count || (!l->ins.count && l->kind != 290 && l->kind != 1070 && l->kind != 635 && l->kind != 1085 && l->kind != 1175 && l->kind != 1195 && l->kind != 1215)) problem = @"A layer has no input or no output";
+        else {
+          if (about->learner && !depth) l->taught = [ApxTaught new], l->taught->learns = ApxPBInt(f.bytes, 10, 0) != 0;
+          l->step = l->kind == 500 ? ownLayer(params, about, &problem) : layer(l->kind, params, l->ins.count, l->outs.count, l->taught, &problem);
+          if (!l->step && !problem) problem = @"A layer does not run";
+        }
     }
+    if (problem) return refuse(wrong, [NSString stringWithFormat:@"%@ (layer %@)", problem, ApxPBText(f.bytes, 1) ?: @""]);
+    [layers addObject:l];
+  }
+  return layers;
+}
+static void names(NSArray<ApxLayer *> *layers, NSMutableArray *to) {  // all that they read and make
+  for (ApxLayer *l in layers) {
+    [to addObjectsFromArray:l->ins], [to addObjectsFromArray:l->outs];
+    if (l->verdict) [to addObject:l->verdict];
+    names(l->first, to), names(l->second, to);
+  }
+}
+static NSArray *stepped(ApxLayer *l, NSDictionary<NSString *, ApxTensor *> *blobs, NSArray **read, NSString **why) {
+  NSMutableArray *given = [NSMutableArray array];
+  for (NSString *n in l->ins) {
+    if (!blobs[n] && (!l->loose || !given.count)) return refuse(why, [NSString stringWithFormat:@"No layer makes %@", n]);
+    [given addObject:blobs[n] ?: (id)NSNull.null];
+  }
+  if (read) *read = given;
+  NSArray *made = l->step(given, l->outs.count, why);
+  return made.count >= l->outs.count ? made : refuse(why, @"A layer did not make all of its outputs");
+}
+static Flow flowing(NSArray<ApxLayer *> *layers, NSMutableDictionary<NSString *, ApxTensor *> *blobs, NSInteger *turns, NSString **why);
+static Flow turning(ApxLayer *l, NSMutableDictionary<NSString *, ApxTensor *> *blobs, NSInteger *turns, NSString **why) {
+  ApxTensor *given = l->ins.count ? blobs[l->ins[0]] : nil;
+  if (l->ins.count && !given) return refuse(why, [NSString stringWithFormat:@"No layer makes %@", l->ins[0]]), kFailed;
+  if (l->kind == 605) return flowing(fabsf(given->v[0]) > 1e-6f ? l->first : l->second, blobs, turns, why);
+  double most = given ? given->v[0] : l->verdict.length && !l->most ? INFINITY : (double)l->most;
+  for (double i = 0; i < most; i++) {
+    if (++*turns > kMostTurns) return refuse(why, @"A loop of the network does not end"), kFailed;
+    if (l->verdict.length) {
+      if (flowing(l->first, blobs, turns, why) == kFailed) return kFailed;
+      if (!blobs[l->verdict]) return refuse(why, [NSString stringWithFormat:@"No layer makes %@", l->verdict]), kFailed;
+      if (fabsf(blobs[l->verdict]->v[0]) <= 1e-6f) break;
+    }
+    Flow f = flowing(l->second, blobs, turns, why);
+    if (f == kFailed) return f;
+    if (f == kBreak) break;
+  }
+  return kOn;
+}
+static Flow flowing(NSArray<ApxLayer *> *layers, NSMutableDictionary<NSString *, ApxTensor *> *blobs, NSInteger *turns, NSString **why) {
+  Flow f = kOn;
+  NSString *problem;  // outlives the pools
+  for (ApxLayer *l in layers) {
+    @autoreleasepool {
+      if (l->kind == 620 || l->kind == 625) f = l->kind == 620 ? kBreak : kContinue;
+      else if (!l->step) f = turning(l, blobs, turns, &problem);
+      else {
+        NSArray *made = stepped(l, blobs, NULL, &problem);
+        for (NSUInteger i = 0; made && i < l->outs.count; i++) blobs[l->outs[i]] = made[i];
+        if (!made) f = kFailed;
+      }
+      if (l->done) [blobs removeObjectsForKeys:l->done];
+    }
+    if (f != kOn) break;
+  }
+  if (f == kFailed) refuse(why, problem);
+  return f;
+}
+static NSMutableDictionary<NSString *, ApxTensor *> *entered(MLModelDescription *d, ApxPB m, ApxMLFeatures *in, NSString **why) {
+  NSMutableDictionary<NSString *, ApxTensor *> *blobs = [NSMutableDictionary dictionary];
+  BOOL exact = ApxPBInt(m, 5, 0) == 1, four = ApxPBInt(m, 6, 0) == 1;
+  for (MLFeatureDescription *f in d._apxInputs) {
+    MLFeatureValue *v = in[f.name];
+    if (!v || v.undefined) continue;
+    if (!(blobs[f.name] = entering(f, v, exact, four, m, why))) return nil;
+  }
+  return blobs;
+}
+
+// ---- Learning ----
+@interface ApxLoss : NSObject {
+@public
+  BOOL square;  // the mean squared error; else the cross entropy
+  NSString *input, *target;
+}
+@end
+@implementation ApxLoss
+@end
+// How far the output is from the target, and which way it grows.
+static ApxTensor *lossOf(ApxLoss *l, ApxTensor *x, MLFeatureValue *v, NSArray *labels, double *loss, NSString **why) {
+  ApxTensor *slope = like(x, why);
+  MLMultiArray *a = v.multiArrayValue;
+  if (!slope) return nil;
+  if (l->square) {
+    if (a ? a.count != x->count : (v.type != MLFeatureTypeDouble && v.type != MLFeatureTypeInt64) || x->count != 1) return refuse(why, [l->target stringByAppendingString:@" has another size than what the network makes"]);
+    __block double sum = 0;
+    void (^visit)(NSInteger, double) = ^(NSInteger i, double want) {
+      double off = x->v[i] - want;
+      sum += off * off, slope->v[i] = (float)(2 * off / (double)x->count);
+    };
+    if (a) ApxMLEach(a, ^(NSInteger i, void *at) { visit(i, ApxMLGet(at, a.dataType)); });
+    else visit(0, v.type == MLFeatureTypeDouble ? v.doubleValue : (double)v.int64Value);
+    *loss += sum / (double)x->count;
+    return slope;
+  }
+  id one = v.type == MLFeatureTypeString ? (id)v.stringValue : v.type == MLFeatureTypeInt64 ? @(v.int64Value) : v.type == MLFeatureTypeDouble ? @(v.doubleValue) : a.count == 1 ? a[0] : nil;
+  double which = labels ? (double)(one ? [labels indexOfObject:one] : NSNotFound) : [one isKindOfClass:NSNumber.class] ? [one doubleValue] : -1;
+  if (!(which >= 0 && which < (double)x->count)) return refuse(why, [l->target stringByAppendingString:@" is none of the classes"]);
+  float p = fmaxf(x->v[(NSInteger)which], 1e-7f);
+  *loss -= log(p), slope->v[(NSInteger)which] = -1 / p;
+  return slope;
+}
+static void teach(NSMutableData *w, NSMutableData *slope, NSMutableData *__strong *held, double share, BOOL adam, NSDictionary<MLParameterKey *, id> *p, uint64_t round) {
+  if (!w) return;
+  for (int i = 0; i < 2; i++) if (!held[i]) held[i] = [NSMutableData dataWithLength:w.length];
+  float *to = w.mutableBytes, *g = slope.mutableBytes, *v = held[0].mutableBytes, *s = held[1].mutableBytes;
+  double rate = [p[MLParameterKey.learningRate] doubleValue], momentum = [p[MLParameterKey.momentum] doubleValue], b1 = [p[MLParameterKey.beta1] doubleValue], b2 = [p[MLParameterKey.beta2] doubleValue], e = [p[MLParameterKey.eps] doubleValue];
+  for (NSUInteger i = 0; i < w.length / 4; i++) {
+    double now = g[i] * share;
+    if (!adam) v[i] = (float)(momentum * v[i] - rate * now), to[i] += v[i];  // UNDOCUMENTED: which of the usual forms of momentum it is
+    else {
+      v[i] = (float)(b1 * v[i] + (1 - b1) * now), s[i] = (float)(b2 * s[i] + (1 - b2) * now * now);
+      to[i] -= (float)(rate * (v[i] / (1 - pow(b1, (double)round))) / (sqrt(s[i] / (1 - pow(b2, (double)round))) + e));
+    }
+  }
+}
+static BOOL learning(ApxPB m, NSArray<ApxLayer *> *layers, MLModelDescription *d, NSArray *labels, ApxMLLearner *learner, NSString **wrong) {
+  ApxPB how = ApxPBSub(m, 10), line = how, optimizer = ApxPBSub(how, 2);
+  NSMutableArray<ApxLoss *> *losses = [NSMutableArray array];
+  NSMutableSet *moving = [NSMutableSet set], *wanted = [NSMutableSet set];
+  NSMutableArray<ApxLayer *> *learnt = [NSMutableArray array];
+  NSMutableIndexSet *active = [NSMutableIndexSet indexSet];
+  BOOL adam = ApxPBHas(optimizer, 11, NULL);
+  for (ApxPBField f; ApxPBNext(&line, &f);) {
+    if (f.field != 1 || f.wire != 2) continue;
+    ApxLoss *l = [ApxLoss new];
+    ApxPB p;
+    l->square = ApxPBHas(f.bytes, 11, &p);
+    if (!l->square && !ApxPBHas(f.bytes, 10, &p)) return refuse(wrong, @"A loss layer is of no known kind") != nil;
+    l->input = ApxPBText(p, 1) ?: @"", l->target = ApxPBText(p, 2) ?: @"";
+    [losses addObject:l], [wanted addObject:l->input];
+  }
+  // The layers between what learns and what the loss is of.
+  [layers enumerateObjectsUsingBlock:^(ApxLayer *l, NSUInteger i, BOOL *stop) {
+    BOOL reached = l->taught && l->taught->learns;
+    for (NSString *n in l->ins) reached |= [moving containsObject:n];
+    if (reached) [active addIndex:i], [moving addObjectsFromArray:l->outs];
+  }];
+  __block NSString *problem = losses.count ? nil : @"The network says no loss that it is to make less";
+  [layers enumerateObjectsWithOptions:NSEnumerationReverse usingBlock:^(ApxLayer *l, NSUInteger i, BOOL *stop) {
+    BOOL needed = NO;
+    for (NSString *n in l->outs) needed |= [wanted containsObject:n];
+    if (l->kind == 605 || l->kind == 615) problem = @"This Core ML does not teach networks with loops and branches";
+    if (!needed) [active removeIndex:i];
+    if (!needed || ![active containsIndex:i]) return;
+    [wanted addObjectsFromArray:l->ins];
+    if (!l->taught->back || (l->taught->learns && !l->taught->w)) {
+      apx_gap([NSString stringWithFormat:@"CoreML: a network does not learn through layers of kind %u", l->kind].UTF8String);
+      problem = [NSString stringWithFormat:@"This Core ML does not teach layers of the kind %u, or what lies before them", l->kind];
+    } else if (l->taught->learns) [learnt addObject:l];
+  }];
+  if (!problem && !learnt.count) problem = @"No layer of the network is to learn";
+  if (problem) return refuse(wrong, problem) != nil;
+  __block uint64_t round = 0;
+  learner->rounds = YES;
+  learner->learn = ^BOOL(NSArray<ApxMLFeatures *> *examples, NSDictionary<MLParameterKey *, id> *parameters, double *loss, NSString **why) {
+    __block NSString *trouble;
+    *loss = 0;
+    for (ApxLayer *l in learnt) {
+      ApxTaught *t = l->taught;
+      t->gw = [NSMutableData dataWithLength:t->w.length], t->gb = t->b ? [NSMutableData dataWithLength:t->b.length] : nil;
+    }
+    for (ApxMLFeatures *one in examples) {
+      @autoreleasepool {
+        NSMutableDictionary<NSString *, ApxTensor *> *blobs = entered(d, m, one, &trouble), *slopes = [NSMutableDictionary dictionary];
+        NSMutableArray *given = [NSMutableArray array], *all = [NSMutableArray array];
+        if (!blobs) break;
+        for (ApxLayer *l in layers) {
+          NSArray *read, *made = stepped(l, blobs, &read, &trouble);
+          if (!made) break;
+          [given addObject:read], [all addObject:made];
+          for (NSUInteger i = 0; i < l->outs.count; i++) blobs[l->outs[i]] = made[i];
+        }
+        if (all.count < layers.count) break;
+        for (ApxLoss *l in losses) {
+          ApxTensor *x = blobs[l->input], *slope = x && one[l->target] ? lossOf(l, x, one[l->target], [l->target isEqual:d.predictedFeatureName] ? labels : nil, loss, &trouble) : refuse(&trouble, @"What a loss is of is missing");
+          if (!slope || (slopes[l->input] && !(slope = combined(slope, slopes[l->input], plus, &trouble)))) break;
+          slopes[l->input] = slope;
+        }
+        if (trouble) break;
+        [active enumerateIndexesWithOptions:NSEnumerationReverse usingBlock:^(NSUInteger i, BOOL *stop) {
+          ApxLayer *l = layers[i];
+          ApxTensor *slope = slopes[l->outs[0]];
+          if (!slope) return;
+          [slopes removeObjectForKey:l->outs[0]];
+          NSArray *back = l->taught->back(given[i], all[i][0], slope, &trouble);
+          for (NSUInteger k = 0; k < MIN(back.count, l->ins.count); k++) {
+            NSString *n = l->ins[k];
+            ApxTensor *more = slopes[n] ? combined(slopes[n], back[k], plus, &trouble) : back[k];
+            if (more) slopes[n] = more;
+          }
+          *stop = trouble != nil;
+        }];
+        if (trouble) break;
+      }
+    }
+    if (trouble) return refuse(why, trouble) != nil;
+    *loss /= (double)examples.count;
+    if (!isfinite(*loss)) return refuse(why, @"The loss is no number any more") != nil;
+    round++;
+    for (ApxLayer *l in learnt) {
+      ApxTaught *t = l->taught;
+      teach(t->w, t->gw, t->held, 1 / (double)examples.count, adam, parameters, round), teach(t->b, t->gb, t->held + 2, 1 / (double)examples.count, adam, parameters, round);
+    }
+    return YES;
+  };
+  learner->result = ^NSData * {
+    __block NSUInteger at = 0;
+    return ApxPBChanged(m, ^NSData *(ApxPBField f) {
+      if (f.field != 1) return nil;
+      ApxLayer *l = layers[at++];
+      ApxTaught *t = l->taught;
+      if (!t->w || !t->learns) return nil;
+      return ApxPBChanged(f.bytes, ^NSData *(ApxPBField g) {
+        if (g.field != l->kind) return nil;
+        return ApxPBChanged(g.bytes, ^NSData *(ApxPBField h) {
+          NSData *now = h.field == (l->kind == 100 ? 90 : 20) ? t->w : h.field == (l->kind == 100 ? 91 : 21) ? t->b : nil;
+          if (!now) return nil;
+          NSMutableData *to = [NSMutableData data];
+          ApxPBPut(to, 1, now.bytes, now.length), ApxPBPutInt(to, 50, 1);
+          return to;
+        });
+      });
+    });
+  };
+  return YES;
+}
+static void described(ApxPB m, MLModelDescription *d) {  // what an app may set before the network learns
+  ApxPB how = ApxPBSub(m, 10), optimizer = ApxPBSub(how, 2), p;
+  BOOL adam = ApxPBHas(optimizer, 11, &p);
+  if (!adam) p = ApxPBSub(optimizer, 10);
+  NSArray<MLParameterKey *> *own = adam ? @[ MLParameterKey.learningRate, MLParameterKey.miniBatchSize, MLParameterKey.beta1, MLParameterKey.beta2, MLParameterKey.eps ] : @[ MLParameterKey.learningRate, MLParameterKey.miniBatchSize, MLParameterKey.momentum ];
+  for (NSUInteger i = 0; i < own.count; i++) if (ApxPBHas(p, (uint32_t)i + 1, NULL)) [d _apxParameter:own[i] message:ApxPBSub(p, (uint32_t)i + 1) kind:i != 1];
+  if (ApxPBHas(how, 3, NULL)) [d _apxParameter:MLParameterKey.epochs message:ApxPBSub(how, 3) kind:0];
+  if (ApxPBHas(how, 10, NULL)) [d _apxParameter:MLParameterKey.shuffle message:ApxPBSub(how, 10) kind:2];
+  if (ApxPBHas(how, 20, NULL)) [d _apxParameter:MLParameterKey.seed message:ApxPBSub(how, 20) kind:0];
+}
+
+ApxMLRun ApxMLMakeNetwork(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong) {
+  NSArray<ApxLayer *> *layers = layersOf(m, 0, NO, about, wrong);
   NSArray *labels = kind == 403 ? ApxMLLabels(m) : nil;
-  NSString *chances = kind == 403 ? ApxPBText(m, 200) : nil;
+  NSString *chances = kind == 403 ? ApxPBText(m, 200) : nil, *last;
+  if (!layers) return nil;
   if (!layers.count || (kind == 403 && !labels.count)) return refuse(wrong, @"A network has no layers, or a classifier no classes");
-  NSString *last = layers.lastObject->outs.lastObject;
+  for (ApxLayer *l in layers) if (l->outs.count) last = l->outs.lastObject;
   if (!chances.length) chances = last;  // UNDOCUMENTED: a classifier that does not name the output with its chances has them in the last one
+  if (d.isUpdatable) described(m, d);
+  if (d.isUpdatable && about->learner && !learning(m, layers, d, labels, about->learner, wrong)) return nil;
   NSMutableSet *read = [NSMutableSet setWithArray:[d._apxOutputs valueForKey:@"name"]];
-  [read addObjectsFromArray:@[ chances, last ]];
+  [read addObjectsFromArray:last ? @[ chances, last ] : @[]];
   for (ApxLayer *l in layers.reverseObjectEnumerator) {
-    NSMutableArray *done = [NSMutableArray array];
-    for (NSString *n in [l->ins arrayByAddingObjectsFromArray:l->outs]) if (![read containsObject:n]) [done addObject:n], [read addObject:n];
+    NSMutableArray *done = [NSMutableArray array], *all = [NSMutableArray array];
+    names(@[ l ], all);
+    for (NSString *n in all) if (![read containsObject:n]) [done addObject:n], [read addObject:n];
     l->done = done;
   }
-  BOOL exact = ApxPBInt(m, 5, 0) == 1, four = ApxPBInt(m, 6, 0) == 1;
+  BOOL exact = ApxPBInt(m, 5, 0) == 1;
   return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) {
-    NSMutableDictionary<NSString *, ApxTensor *> *blobs = [NSMutableDictionary dictionary];
+    NSInteger turns = 0;
     *why = nil;
-    for (MLFeatureDescription *f in d._apxInputs) {
-      MLFeatureValue *v = in[f.name];
-      if (!v || v.undefined) continue;
-      ApxTensor *t = entering(f, v, exact, four, m, why);
-      if (!t) return nil;
-      blobs[f.name] = t;
-    }
-    for (ApxLayer *l in layers) {
-      @autoreleasepool {
-        NSMutableArray *given = [NSMutableArray array];
-        NSString *problem;
-        for (NSString *n in l->ins) {
-          if (!blobs[n] && (!l->loose || !given.count)) problem = [NSString stringWithFormat:@"No layer makes %@", n];
-          [given addObject:blobs[n] ?: (id)NSNull.null];
-        }
-        NSArray *made = problem ? nil : l->step(given, l->outs.count, &problem);
-        if (!made || made.count < l->outs.count) {
-          *why = problem ?: @"A layer did not make all of its outputs";
-          return nil;
-        }
-        for (NSUInteger i = 0; i < l->outs.count; i++) blobs[l->outs[i]] = made[i];
-        [blobs removeObjectsForKeys:l->done];
-      }
-    }
+    NSMutableDictionary<NSString *, ApxTensor *> *blobs = entered(d, m, in, why);
+    if (!blobs || flowing(layers, blobs, &turns, why) == kFailed) return nil;
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     if (labels) {
-      ApxTensor *t = blobs[chances];
+      ApxTensor *t = chances ? blobs[chances] : nil;
       if (!t || t->count != (NSInteger)labels.count) return refuse(why, @"The network does not make a chance for each class");
       NSMutableData *p = [NSMutableData dataWithLength:labels.count * 8];
       for (NSInteger i = 0; i < t->count; i++) ((double *)p.mutableBytes)[i] = t->v[i];
       [out addEntriesFromDictionary:ApxMLClassified(d, labels, p.bytes)];
     }
     for (MLFeatureDescription *f in d._apxOutputs) {
-      ApxTensor *t = blobs[f.name] ?: kind == 303 ? blobs[last] : nil;
+      ApxTensor *t = blobs[f.name] ?: kind == 303 && last ? blobs[last] : nil;
       if (out[f.name] || !t) continue;
       MLFeatureValue *v = leaving(f, t, exact, why);
       if (!v) return nil;

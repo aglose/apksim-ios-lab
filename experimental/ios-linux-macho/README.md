@@ -447,9 +447,10 @@ The Objective-C checks need no Swift libraries.
 - **GameKit** has a Game Center of one device: the player signs in by the control command `gamecenter` or on a sheet, and friends, leaderboards, achievements, challenges and
   saved games are kept in the app's container. Matches in real time connect apps in several runners with the same `--state`, or players whom `gamecenter` plays; turn-based matches go on
   with players whom it plays. The access point, the dashboard and the matchmakers have screens of ours. There is no voice chat. `apps/CheckGames` covers it.
-- **CoreML** runs models from public `.mlmodel` files on the CPU: linear models, vector machines, tree ensembles, nearest neighbours, feature transforms, pipelines and neural networks, recurrent ones and
-  weights of 16 and 8 bits included. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not documented: an error and a gap that say so, so an app needs its `.mlmodel` beside it or downloaded. ML programs
-  (`.mlpackage`), models of Apple's own (sound, words, detectors), custom layers, loops and training are refused by name too. **ARKit** has its sessions, configurations, anchors, geometry and the arithmetic of a camera, and says that
+- **CoreML** runs public models on the CPU, in 32-bit floats: `.mlmodel` files (linear models, vector machines, tree ensembles, nearest neighbours, feature transforms, pipelines, neural networks with loops,
+  branches and layers of the app's own, `MLCustomLayer`) and ML programs (`.mlpackage` with its weights, about 130 operations, functions, states, lists). `MLUpdateTask` teaches nearest neighbours and networks
+  (inner products and convolutions, SGD and Adam). An operation or a layer that does not run is refused by name when the model is compiled. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not
+  documented: an error and a gap that say so, so an app needs its `.mlmodel` or `.mlpackage` beside it or downloaded. So are Apple's own models (sound, words, detectors). **ARKit** has its sessions, configurations, anchors, geometry and the arithmetic of a camera, and says that
   no configuration is supported, as on a device that cannot. `apps/CheckModels` covers both.
 - **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
   in the app's own package for the types that they name (a view, a drawing, data or a file). `NSFileProviderManager` keeps domains, but nothing runs a provider. Wallet can add no card and has no identity documents. What a
