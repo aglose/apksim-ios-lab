@@ -101,6 +101,7 @@ typedef struct ApxItem {
   const ApxSurroundings *probes, *mirrored;  // the diffuse light that light probes give it, and what its surface mirrors, or NULL
   uint8_t probes_replace;                    // instead of the light of the surroundings, not besides it
   uint8_t stages;                            // at which `modify` is called, by several threads
+  uint8_t quads;                             // it gets each place with its neighbors: itself, the one to the right, the one below and the one below that to the right
   void (*modify)(void *context, int stage, ApxBatch *batch);
   void *modifies;
 } ApxItem;
@@ -148,6 +149,8 @@ typedef struct ApxFrame {
   float exposure, white, contrast, saturation, vignette, vignette_power, bloom, bloom_threshold, bloom_radius;
   int develops;  // if any of these has an effect
   const ApxEffects *effects;  // or NULL
+  const V4 *screen;           // what each place mirrors of the picture itself, and how much of that is known: a map of any size over the picture, or NULL
+  int screen_width, screen_height;
   const float *occlusion;     // how much of the light from all around each place gets, a map of any size over the picture, or NULL
   int occlusion_width, occlusion_height;
   // A picture that is drawn in parts: a color and a distance for every sample, (width * samples_x) * (height * samples_y) of each, or NULL for buffers of its own.
@@ -163,6 +166,8 @@ int apx_effects(const ApxFrame *frame, V4 **picture, V4 **spare, const float *de
 float apx_exposure(const ApxEffects *effects, const V4 *picture, size_t count);
 V4 apx_graded(const ApxFrame *frame, V4 color, float x, float y);
 int apx_occlude(const ApxFrame *frame, const float *depth, const ApxOcclusion *how, float *out);  // for a frame with one sample for each pixel
+typedef struct { float furthest, stride; int samples; } ApxTrace;  // the way of a ray: in the scene's units, in pixels
+int apx_trace(const ApxFrame *frame, const float *depth, const V4 *picture, const V4 *normals, const ApxTrace *how, V4 *out);  // for ApxFrame.screen, of a frame with one sample for each pixel
 float apx_away(const ApxFrame *frame, float depth);
 
 float apx_linear(float srgb);

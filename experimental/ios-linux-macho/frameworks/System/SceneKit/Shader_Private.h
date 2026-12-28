@@ -73,7 +73,7 @@ ApxSCNDraw *ApxSCNProgramDraw(SCNProgram *p, id<SCNShadable> shadable, SCNNode *
 @interface ApxSCNModified : NSObject {
  @public
   int stages;
-  BOOL bends, transparent, opaque;  // bends: moves the points
+  BOOL bends, transparent, opaque, quads;  // bends: moves the points; quads: looks at the pixels beside
 }
 + (ApxSCNModified *)geometry:(SCNGeometry *)g material:(SCNMaterial *)m time:(double)time random:(float)random box:(ApxBox)box;  // nil: there are none
 - (ApxSCNMesh *)bend:(ApxSCNMesh *)mesh frame:(const ApxFrame *)frame model:(M4)model;
@@ -92,6 +92,7 @@ void ApxSCNModify(void *modified, int stage, ApxBatch *batch);
   BOOL mixed;  // something in it is not for Raster.c
   ApxEffects effects;
   V2 *motion;
+  V4 *screen;
   float *occlusion;
 }
 - (ApxItem *)items:(uint32_t *)count;

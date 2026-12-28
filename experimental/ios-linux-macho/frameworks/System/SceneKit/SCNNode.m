@@ -254,8 +254,17 @@ APX_SHOWN(BOOL, paused, setPaused)
 }
 - (NSArray<SCNConstraint *> *)constraints { @synchronized(self) { return _constraints; } }
 - (void)setFilters:(NSArray<CIFilter *> *)filters {
+  ApxSCNChanged();
   _filters = [filters copy];
-  if (filters.count) apx_gap("SceneKit: Core Image filters of a node are not applied");
+}
+- (void)setValue:(id)v forKeyPath:(NSString *)path {  // filters.NAME.KEY
+  NSArray<NSString *> *steps = [path hasPrefix:@"filters."] ? [path componentsSeparatedByString:@"."] : nil;
+  if (steps.count < 3) return [super setValue:v forKeyPath:path];
+  for (CIFilter *f in _filters) {
+    if (![f.name isEqual:steps[1]]) continue;
+    ApxSCNChanged();
+    return [f setValue:v forKeyPath:[[steps subarrayWithRange:NSMakeRange(2, steps.count - 2)] componentsJoinedByString:@"."]];
+  }
 }
 - (void)setRendererDelegate:(id<SCNNodeRendererDelegate>)d { ApxSCNChanged(), _rendererDelegate = d; }
 - (void)setPhysicsBody:(SCNPhysicsBody *)body {

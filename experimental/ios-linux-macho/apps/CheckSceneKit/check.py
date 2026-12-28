@@ -10,7 +10,7 @@ ENV = {} if THERE else {"NO_VIDEO": "1"}
 
 GAPS = {"SceneKit: scenes are read from .dae, .obj, .usd, .usda, .usdc, .usdz and its own .scn files",
         "SceneKit: of the shaders of OpenUSD, UsdPreviewSurface and those that read pictures for it are known",
-        "Metal: shader source that does not compile here: program_source:71: error: use of undeclared identifier 'this'",  # on purpose
+        "Metal: shader source that does not compile here: program_source:68: error: use of undeclared identifier 'this'",  # on purpose
         "SceneKit: a shader modifier could not be compiled; the log says why",
         "SceneKit: a file of OpenUSD moves too much: some of it stands still",  # on purpose
         "SceneKit: a pass of a technique was left out, as its functions are missing or do not fit; the log says why"}

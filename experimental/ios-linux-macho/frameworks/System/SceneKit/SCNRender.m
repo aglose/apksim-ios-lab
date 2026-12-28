@@ -41,7 +41,7 @@ static void *more(ApxSCNList *l, size_t size) {
   memset(p, 0, size);
   return p;
 }
-typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; __unsafe_unretained ApxSCNDraw *draw; __unsafe_unretained SCNNode *asks, *node; } Listed;  // draw, asks: not for Raster.c
+typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; __unsafe_unretained ApxSCNDraw *draw; __unsafe_unretained SCNNode *asks, *node, *within, *filters; __unsafe_unretained NSArray<CIFilter *> *changes; } Listed;  // draw, asks: not for Raster.c; within: the node whose filters change it; filters: the place in the order of all that is within that node, and what its filters were when this was listed (an animation shows its values only then)
 static int before(const void *x, const void *y) {
   const Listed *a = x, *b = y;
   if (a->order != b->order) return a->order < b->order ? -1 : 1;
@@ -339,17 +339,17 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   float pixels = projection.columns[1].y * size.height / 2;
   BOOL flat = projection.columns[3].w == 1;
   // each node with what it has from those above it
-  typedef struct { M4 world; float opacity; } Above;
+  typedef struct { M4 world; float opacity; __unsafe_unretained SCNNode *within; } Above;
   NSMutableArray<SCNNode *> *nodes = [NSMutableArray arrayWithObject:under ?: _scene.rootNode];
   NSMutableArray<SCNNode *> *loose = [NSMutableArray new];
   if (!under) [_scene _apxAddParticlesTo:loose];
   ApxSCNList *above = [ApxSCNList new];
   Above *top = more(above, sizeof *top);
   if (!top) return;
-  *top = (Above){under._apxOver ? under._apxOver._apxWorldNow : matrix_identity_float4x4, 1};
+  *top = (Above){under._apxOver ? under._apxOver._apxWorldNow : matrix_identity_float4x4, 1, nil};
   for (SCNNode *n in loose) {
     if (!(top = more(above, sizeof *top))) return;
-    *top = (Above){matrix_identity_float4x4, 1};
+    *top = (Above){matrix_identity_float4x4, 1, nil};
     [nodes addObject:n];
   }
   while (nodes.count) {
@@ -360,6 +360,15 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     a.opacity *= n._apxOpacityNow;
     if (a.opacity <= 0.001f) continue;
     a.world = simd_mul(a.world, n._apxLocalNow);
+    if (n.filters.count && !_with) {
+      Listed *l = more(_list, sizeof *l);
+      if (!l) return;
+      float far = simd_length(apx_point(view, a.world.columns[3].xyz));
+      l->item = (ApxItem){.model = a.world, .transparent = 1, .faces = 3}, l->order = n.renderingOrder, l->far = far, l->number = _list->_count, l->material = -1, l->bounds = ApxNoBox, l->filters = n, l->within = a.within, a.within = n;
+      NSMutableArray<CIFilter *> *changes = [NSMutableArray new];
+      for (CIFilter *f in n.filters) if ([f isKindOfClass:CIFilter.class] && f.enabled && [f.inputKeys containsObject:kCIInputImageKey]) [changes addObject:[f copy]];
+      l->changes = changes, [_keep addObject:n], [_keep addObject:changes];
+    }
     for (SCNNode *c in n._apxChildren) {
       Above *b = more(above, sizeof *b);
       if (!b) return;
@@ -369,14 +378,14 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     V3 at = apx_point(view, a.world.columns[3].xyz);
     if (n.rendererDelegate) {  // UNDOCUMENTED: after what is solid, with what lets something through
       Listed *l = _with ? NULL : more(_list, sizeof *l);
-      if (l) l->item = (ApxItem){.model = a.world, .transparent = 1}, l->order = n.renderingOrder, l->far = flat ? -at.z : simd_length(at), l->number = _list->_count, l->material = -1, l->asks = n, l->bounds = ApxNoBox, [_keep addObject:n];
+      if (l) l->item = (ApxItem){.model = a.world, .transparent = 1}, l->order = n.renderingOrder, l->far = flat ? -at.z : simd_length(at), l->number = _list->_count, l->material = -1, l->asks = n, l->within = a.within, l->bounds = ApxNoBox, [_keep addObject:n];
       continue;
     }
     for (SCNParticleSystem *top in n.particleSystems) for (SCNParticleSystem *p in top._apxAll) {
       Listed *l = more(_list, sizeof *l);
       if (!l) return;
       l->item = (ApxItem){.model = matrix_identity_float4x4, .opacity = a.opacity, .faces = 3, .transparent = 1, .lights = ~0ull};
-      l->order = n.renderingOrder, l->bounds = ApxNoBox, l->categories = n.categoryBitMask, l->far = -at.z, l->number = _list->_count, l->material = -2;
+      l->order = n.renderingOrder, l->bounds = ApxNoBox, l->categories = n.categoryBitMask, l->far = -at.z, l->number = _list->_count, l->material = -2, l->within = a.within;
       [p _apxDraw:&l->item camera:view keep:_keep];
       if (!l->item.indices || !l->item.material) _list->_count--;
     }
@@ -421,7 +430,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
         if (m->color && !l->item.transparent)
           for (uint32_t i = 0; i < m->count; i++) if (m->color[i].w < 1) { l->item.transparent = 1; break; }
         if (modified) {
-          l->item.stages = modified->stages, l->item.modify = ApxSCNModify, l->item.modifies = (__bridge void *)modified;
+          l->item.stages = modified->stages, l->item.quads = modified->quads, l->item.modify = ApxSCNModify, l->item.modifies = (__bridge void *)modified;
           if (modified->transparent) l->item.transparent = 1;
           else if (modified->opaque) l->item.transparent = 0;
         }
@@ -433,7 +442,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
         }
         V3 middle = some ? apx_point(view, apx_point(a.world, (m->box.low + m->box.high) / 2)) : at;
         l->material = made, l->order = n.renderingOrder, l->far = flat ? -middle.z : simd_length(middle), l->number = _list->_count, l->casts = n.castsShadow && !(isFloor && !some), l->floor = isFloor;
-        l->bounds = some ? own->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g, l->node = n;
+        l->bounds = some ? own->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g, l->node = n, l->within = a.within;
         if (_probes.count) [self probes:&l->item at:apx_point(a.world, some ? (m->box.low + m->box.high) / 2 : (V3){0, 0, 0})];
         if (!seen) l->item.faces |= 128;  // it only casts a shadow
         for (uint32_t i = 0; i < _lights->_count; i++) if (_keptLights[i].categoryBitMask & n.categoryBitMask) l->item.lights |= 1ull << i;
@@ -648,7 +657,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (posix_memalign((void **)&items, 16, (_list->_count + 1) * sizeof *items)) return NULL;
   for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
-    if (!(l->item.faces & 128) && !l->draw && !l->asks && !skip(l)) items[(*count)++] = l->item;
+    if (!(l->item.faces & 128) && !l->draw && !l->asks && !l->filters && !skip(l)) items[(*count)++] = l->item;
   }
   return items;
 }
@@ -674,7 +683,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
     if (l->material >= 0) l->item.material = (ApxMaterial *)_materials->_all + l->material;
-    shot->mixed |= l->draw || l->asks;
+    shot->mixed |= l->draw || l->asks || l->filters;
   }
   if (_list->_count) qsort(_list->_all, _list->_count, sizeof(Listed), before);
   [self shade];
@@ -778,6 +787,52 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (items && depth && open && apx_raster(&g, NULL, 0, NULL, depth) && apx_occlude(&g, depth, &o, open)) shot->occlusion = open, open = NULL, f->occlusion = shot->occlusion, f->occlusion_width = g.width, f->occlusion_height = g.height;
   free(items), free(depth), free(open);
 }
+// What the picture has of itself in the physically based materials: it is drawn once before, smaller. UNDOCUMENTED: other materials mirror only what they are
+// told to; bumps of a normal map are left out.
+- (void)mirrors:(ApxSCNShot *)shot {
+  SCNScene *scene = _scene;
+  ApxFrame *f = &shot->f, g = *f;
+  double part = MIN(1, 640. / MAX(f->width, f->height));
+  g.width = MAX(1, f->width * part), g.height = MAX(1, f->height * part), g.samples_x = g.samples_y = 1, g.effects = NULL, g.develops = 0, g.bloom = 0;
+  size_t size = (size_t)g.width * g.height;
+  NSMutableArray *keep = [NSMutableArray new];
+  uint32_t count, solid = 0;
+  ApxItem *items = [shot items:&count], *shape = NULL;
+  ApxMaterial *plain = NULL;
+  V4 *picture = NULL, *normals = NULL, *out = NULL;
+  float *depth = malloc(size * 4);
+  BOOL ready = items && depth && !posix_memalign((void **)&shape, 16, (count + 1) * sizeof *shape) && !posix_memalign((void **)&plain, 16, sizeof *plain) &&
+               !posix_memalign((void **)&picture, 16, size * 16) && !posix_memalign((void **)&normals, 16, size * 16) && !posix_memalign((void **)&out, 16, size * 16), some = NO;
+  if (ready) [[SCNMaterial material] _apxFill:plain keep:keep], plain->model = APX_CONSTANT, plain->diffuse = (ApxMap){.color = {1, 1, 1, 1}, .intensity = 1};
+  for (uint32_t i = 0; ready && i < count; i++) {
+    if (items[i].transparent) continue;
+    ApxItem *o = shape + solid++;
+    *o = items[i];
+    const ApxMaterial *m = o->material;
+    const ApxMap *r = &m->roughness;
+    float rough = r->color.x;
+    if (r->image) rough = r->image->level[r->image->levels - 1][0] / 255.f * r->intensity;  // of all of it
+    BOOL mirrors = m->model == APX_PHYSICAL && o->kind == APX_TRIANGLES && rough < 0.7f;
+    V4 *color = NULL;
+    if (posix_memalign((void **)&color, 16, (o->vertices + 1) * sizeof *color)) { ready = NO; break; }
+    [keep addObject:[NSData dataWithBytesNoCopy:color length:(o->vertices + 1) * sizeof *color freeWhenDone:YES]];
+    M3 a = {{o->model.columns[0].xyz, o->model.columns[1].xyz, o->model.columns[2].xyz}}, turn = simd_determinant(a) != 0 ? simd_transpose(simd_inverse(a)) : a;
+    for (uint32_t k = 0; k < o->vertices; k++) {
+      V3 n = o->normal ? apx_unit(simd_mul(turn, o->normal[k]), (V3){0, 0, 0}) : (V3){0, 0, 0};
+      color[k] = simd_make_float4(mirrors ? n * (1 + MIN(1, MAX(0, rough))) : (V3){0, 0, 9}, 1);
+    }
+    some |= mirrors;
+    o->color = color, o->material = plain, o->normal = NULL, o->uv[0] = o->uv[1] = NULL, o->opacity = 1, o->mirror = 0, o->lights = 0, o->probes = o->mirrored = NULL, o->stages = 0;
+  }
+  if (ready && some) {
+    ApxTrace how = {.furthest = MAX(0, scene.screenSpaceReflectionMaximumDistance), .stride = MAX(1, scene.screenSpaceReflectionStride), .samples = (int)MIN(1024, MAX(0, scene.screenSpaceReflectionSampleCount))};
+    ApxFrame n = {.width = g.width, .height = g.height, .samples_x = 1, .samples_y = 1, .view = f->view, .projection = f->projection, .eye = f->eye, .perspective = f->perspective, .items = shape, .item_count = solid, .exposure = 1};
+    g.items = items, g.item_count = count;
+    if (apx_raster(&g, NULL, 0, (float *)picture, NULL) && apx_raster(&n, NULL, 0, (float *)normals, NULL) && apx_raster(&n, NULL, 0, NULL, depth) && apx_trace(&n, depth, picture, normals, &how, out))
+      shot->screen = out, out = NULL, f->screen = shot->screen, f->screen_width = g.width, f->screen_height = g.height;
+  }
+  free(items), free(shape), free(plain), free(picture), free(normals), free(out), free(depth);
+}
 // How far everything moved since the last picture, drawn like a picture whose colors are distances.
 - (BOOL)motion:(ApxSCNShot *)shot by:(double)amount after:(double)dt {
   ApxFrame *f = &shot->f;
@@ -794,7 +849,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   V2 half = {f->width / 2.f * amount, -f->height / 2.f * amount};
   for (uint32_t i = 0; i < shot->list->_count; i++) {
     Listed *l = (Listed *)shot->list->_all + i;
-    if (!l->node || l->draw || l->asks) continue;
+    if (!l->node || l->draw || l->asks || l->filters) continue;
     [places setObject:[NSData dataWithBytes:&l->item.model length:sizeof(M4)] forKey:l->node];
     NSData *d = [old objectForKey:l->node];
     if (!old || (l->item.faces & 128) || l->item.kind != APX_TRIANGLES) continue;
@@ -904,6 +959,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   [ApxSCNStage apply:^{
     shot = [self shotFrom:eye size:size width:w height:h include:~(NSUInteger)0 exclude:0 under:nil with:nil];
     [self effects:shot eye:eye time:time];
+    if (_scene.wantsScreenSpaceReflection) [self mirrors:shot];
     // UNDOCUMENTED: that of the camera comes first
     if (eye.camera.technique) [techniques addObject:eye.camera.technique];
     id<SCNTechniqueSupport> own = (id<SCNTechniqueSupport>)me;
@@ -958,20 +1014,21 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
 @end
 
 @implementation ApxSCNShot
-- (void)dealloc { free(mirror), free(motion), free(occlusion); }
+- (void)dealloc { free(mirror), free(motion), free(occlusion), free(screen); }
 - (ApxItem *)items:(uint32_t *)count {
   ApxItem *items = NULL;
   *count = 0;
   if (posix_memalign((void **)&items, 16, (list->_count + 1) * sizeof *items)) return NULL;
   for (uint32_t i = 0; i < list->_count; i++) {
     Listed *l = (Listed *)list->_all + i;
-    if (!(l->item.faces & 128) && !l->draw && !l->asks) items[(*count)++] = l->item;
+    if (!(l->item.faces & 128) && !l->draw && !l->asks && !l->filters) items[(*count)++] = l->item;
   }
   return items;
 }
 // All of it, in its order: some by Raster.c, some by Metal.
 - (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner { return [self into:m owner:owner onTop:NO]; }
-- (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner onTop:(BOOL)onTop {
+- (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner onTop:(BOOL)onTop { return [self into:m owner:owner onTop:onTop within:nil]; }
+- (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner onTop:(BOOL)onTop within:(SCNNode *)within {
   [m close];
   size_t samples = (size_t)m->width * m->height;
   V4 *before = NULL;
@@ -994,20 +1051,60 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   BOOL done = YES;
   for (uint32_t i = 0; i <= list->_count && done; i++) {
     Listed *l = i < list->_count ? (Listed *)list->_all + i : NULL;
-    if (l && (l->item.faces & 128)) continue;
-    if (l && !l->draw && !l->asks) { items[count++] = l->item; continue; }
+    if (l && ((l->item.faces & 128) || l->within != within)) continue;
+    if (l && !l->draw && !l->asks && !l->filters) { items[count++] = l->item; continue; }
     if (count || !g.goes_on) {
       [m close];
       g.items = items, g.item_count = count;
       done = apx_raster(&g, NULL, 0, NULL, NULL), g.goes_on = 1, count = 0;
     }
     if (!l || !done) continue;
-    if (l->draw) [l->draw drawIn:m.encoder];
+    if (l->filters) done = [self filter:l->filters with:l->changes into:m owner:owner];
+    else if (l->draw) [l->draw drawIn:m.encoder];
     else [owner using:m do:^{ [self ask:l->asks owner:owner]; }];
   }
   [m close];
   free(items);
   return done;
+}
+// What is within a node goes into a picture of its own, over nothing but behind what is before it; the filters change that, and it goes over the other one.
+// UNDOCUMENTED: the filters get linear colors, and their places and distances are in pixels from the lower left corner of the picture.
+- (BOOL)filter:(SCNNode *)n with:(NSArray<CIFilter *> *)changes into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner {
+  [m close];
+  ApxSCNMetal *own = [ApxSCNMetal of:owner->_owner.commandQueue width:m->width height:m->height];
+  if (!own) return NO;
+  int sx = m->samples_x, sy = m->samples_y, w = m->width / sx, h = m->height / sy;
+  own->samples_x = sx, own->samples_y = sy;
+  memcpy(own->depth, m->depth, (size_t)m->width * m->height * 4);
+  if (![self into:own owner:owner onTop:YES within:n]) return NO;
+  NSMutableData *d = [NSMutableData dataWithLength:(size_t)w * h * sizeof(V4)];
+  V4 *p = d.mutableBytes;
+  if (!p) return NO;
+  for (int y = 0; y < m->height; y++)
+    for (int x = 0; x < m->width; x++) p[(size_t)(y / sy) * w + x / sx] += own->color[(size_t)y * m->width + x] / (sx * sy);
+  CGColorSpaceRef linear = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB) ?: CGColorSpaceCreateDeviceRGB();
+  CIImage *image = [CIImage imageWithBitmapData:d bytesPerRow:w * sizeof(V4) size:CGSizeMake(w, h) format:kCIFormatRGBAf colorSpace:linear];
+  @try {
+    for (CIFilter *one in changes) {
+      CIFilter *c = [one copy];  // it may be drawn more than once
+      [c setValue:image forKey:kCIInputImageKey];
+      if (c.outputImage) image = c.outputImage;
+    }
+    static CIContext *context;
+    @synchronized(ApxSCNShot.class) { if (!context) context = [CIContext contextWithOptions:nil]; }
+    NSMutableData *out = [NSMutableData dataWithLength:d.length];
+    [context render:image toBitmap:out.mutableBytes rowBytes:w * (ptrdiff_t)sizeof(V4) bounds:CGRectMake(0, 0, w, h) format:kCIFormatRGBAf colorSpace:linear];
+    d = out, p = out.mutableBytes;
+  } @catch (NSException *e) { NSLog(@"SceneKit: the filters of a node were left out: %@", e.reason); }
+  CGColorSpaceRelease(linear);
+  for (int y = 0; y < m->height; y++)
+    for (int x = 0; x < m->width; x++) {
+      size_t i = (size_t)y * m->width + x;
+      V4 c = p[(size_t)(y / sy) * w + x / sx];
+      if (c.w > 0) c.w = MIN(1, c.w), m->color[i] = c + m->color[i] * (1 - c.w);
+      m->depth[i] = own->depth[i];
+    }
+  return YES;
 }
 - (void)drawIn:(id<MTLRenderCommandEncoder>)e {
   for (uint32_t i = 0; i < list->_count; i++) {

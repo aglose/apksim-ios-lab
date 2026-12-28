@@ -354,12 +354,13 @@ CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back) {
 
 @implementation CIFilter {
   NSMutableDictionary<NSString *, id> *_inputs;
+  NSString *_kind;  // which filter it is; the app may give it another name
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init {
   if ((self = [super init])) {
     _inputs = [NSMutableDictionary dictionary];
-    _name = NSStringFromClass(self.class);  // an app's own subclass
+    _kind = _name = NSStringFromClass(self.class);  // an app's own subclass
     _enabled = YES;
   }
   return self;
@@ -384,7 +385,7 @@ static NSMutableDictionary<NSString *, NSArray *> *registered(void) {  // name: 
     return nil;
   }
   CIFilter *f = [[name isEqual:@"CIAztecCodeGenerator"] || [name isEqual:@"CIPDF417BarcodeGenerator"] ? ApxNumberedCodeFilter.class : CIFilter.class new];
-  f->_name = [name copy];
+  f->_kind = f->_name = [name copy];
   [f setDefaults];  // on iOS a filter has them from the start
   return f;
 }
@@ -426,7 +427,7 @@ static NSMutableDictionary<NSString *, NSArray *> *registered(void) {  // name: 
 }
 - (instancetype)initWithCoder:(NSCoder *)d {
   if (!(self = [self init])) return nil;
-  _name = [d decodeObjectOfClass:[NSString class] forKey:@"name"];
+  _name = [d decodeObjectOfClass:[NSString class] forKey:@"name"], _kind = [d decodeObjectOfClass:[NSString class] forKey:@"kind"] ?: _name;
   NSSet *classes = [NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class], [NSValue class], [CIColor class], [CIVector class], nil];
   [_inputs setDictionary:[d decodeObjectOfClasses:classes forKey:@"inputs"] ?: @{}];
   return self;
@@ -436,24 +437,25 @@ static NSMutableDictionary<NSString *, NSArray *> *registered(void) {  // name: 
   for (NSString *key in _inputs)
     if ([_inputs[key] isKindOfClass:[CIImage class]]) [kept removeObjectForKey:key];
   [e encodeObject:_name forKey:@"name"];
+  [e encodeObject:_kind forKey:@"kind"];
   [e encodeObject:kept forKey:@"inputs"];
 }
 - (id)copyWithZone:(NSZone *)zone {
   CIFilter *f = [[self class] new];
-  f->_name = _name;
+  f->_name = _name, f->_kind = _kind, f->_enabled = _enabled;
   [f->_inputs setDictionary:_inputs];
   return f;
 }
-- (NSArray<NSString *> *)inputKeys { return kind(_name) ? kind(_name)->inputs : _inputs.allKeys; }
+- (NSArray<NSString *> *)inputKeys { return kind(_kind) ? kind(_kind)->inputs : _inputs.allKeys; }
 - (NSArray<NSString *> *)outputKeys { return @[ kCIOutputImageKey ]; }
 - (void)setDefaults {
-  if (kind(_name)) [_inputs addEntriesFromDictionary:kind(_name)->defaults];
+  if (kind(_kind)) [_inputs addEntriesFromDictionary:kind(_kind)->defaults];
 }
 - (NSDictionary<NSString *, id> *)attributes {
-  ApxFilterKind *k = kind(_name);
+  ApxFilterKind *k = kind(_kind);
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  d[kCIAttributeFilterName] = _name;
-  d[kCIAttributeFilterDisplayName] = [CIFilter localizedNameForFilterName:_name] ?: _name;
+  d[kCIAttributeFilterName] = _kind;
+  d[kCIAttributeFilterDisplayName] = [CIFilter localizedNameForFilterName:_kind] ?: _kind;
   if (!k) return d;
   d[kCIAttributeFilterCategories] = @[ k->category, kCICategoryBuiltIn, kCICategoryStillImage ];
   for (NSString *key in k->inputs) {
@@ -465,21 +467,21 @@ static NSMutableDictionary<NSString *, NSArray *> *registered(void) {  // name: 
   return d;
 }
 - (CIImage *)outputImage {
-  ApxFilterKind *k = kind(_name);
+  ApxFilterKind *k = kind(_kind);
   if (!k) return nil;
   CIImage *image = _inputs[kCIInputImageKey];
   return image || ![k->inputs containsObject:kCIInputImageKey] ? k->make(self, image) : nil;
 }
 - (id)valueForUndefinedKey:(NSString *)key {
   id v = _inputs[key];
-  return v || (kind(_name) && [kind(_name)->inputs containsObject:key]) ? v : [super valueForUndefinedKey:key];
+  return v || (kind(_kind) && [kind(_kind)->inputs containsObject:key]) ? v : [super valueForUndefinedKey:key];
 }
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key {
-  if (kind(_name) && ![kind(_name)->inputs containsObject:key]) { [super setValue:value forUndefinedKey:key]; return; }
+  if (kind(_kind) && ![kind(_kind)->inputs containsObject:key]) { [super setValue:value forUndefinedKey:key]; return; }
   _inputs[key] = value;
 }
 - (void)setNilValueForKey:(NSString *)key { [_inputs removeObjectForKey:key]; }
-- (NSString *)description { return [NSString stringWithFormat:@"<CIFilter: %p %@ %@>", self, _name, _inputs]; }
+- (NSString *)description { return [NSString stringWithFormat:@"<CIFilter: %p %@ %@>", self, _kind, _inputs]; }
 @end
 
 @interface CIFilter (ApxBuiltins) <CIQRCodeGenerator, CIBarcodeGenerator, CICode128BarcodeGenerator>

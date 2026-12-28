@@ -476,7 +476,7 @@ static inline float physical_spread(float nh, float a2) {
   float d = nh * nh * (a2 - 1) + 1;
   return a2 / ((float)M_PI * d * d);
 }
-typedef struct { ApxSurface s; Coordinates c; float far_away; V3 coat; } Look;  // one sample; places and directions of the scene, unless a shader has it
+typedef struct { ApxSurface s; Coordinates c; float far_away; V3 coat; V4 screen; } Look;  // one sample; places and directions of the scene, unless a shader has it
 static ApxMap with_intensity(const ApxMap *m, float intensity) { ApxMap c = *m; c.intensity = intensity; return c; }
 static V3 reflected_picture(const ApxFrame *frame, const ApxMaterial *m, V3 E, V3 N) {
   V3 seen, R = simd_reflect(-E, N);
@@ -549,6 +549,15 @@ static int look(const Work *w, const Face *f, double x, double y, int all, Look 
     const float *o = frame->occlusion + (size_t)iy * ow + ix;
     float top = o[0] + (o[right] - o[0]) * (u - ix), low = o[down] + (o[down + right] - o[down]) * (u - ix);
     s->ambientOcclusion *= top + (low - top) * (v - iy);
+  }
+  k_->screen = (V4){0, 0, 0, 0};
+  if (frame->screen) {
+    int ow = frame->screen_width, oh = frame->screen_height;
+    float u = clampf((float)x / w->width * ow - 0.5f, 0, ow - 1), v = clampf((float)y / w->height * oh - 0.5f, 0, oh - 1);
+    int ix = (int)u, iy = (int)v, right = ix + 1 < ow, down = iy + 1 < oh ? ow : 0;
+    const V4 *o = frame->screen + (size_t)iy * ow + ix;
+    V4 top = o[0] + (o[right] - o[0]) * (u - ix), low = o[down] + (o[down + right] - o[down]) * (u - ix);
+    k_->screen = top + (low - top) * (v - iy);
   }
   s->shininess = m->shininess, s->fresnel = m->fresnel;
   int physical = m->model == APX_PHYSICAL;
@@ -627,6 +636,7 @@ static V3 physically(const ApxFrame *frame, const ApxItem *it, const Look *k) {
   if (it->probes && from != it->probes) around += surrounding_light(it->probes, N);
   const ApxSurroundings *seen = it->mirrored ? it->mirrored : frame->surroundings;
   if (seen) mirrored += looking(seen, simd_reflect(-E, N), rough * 0.9f);
+  mirrored = mirrored * (1 - k->screen.w) + k->screen.xyz;
   if (m->has_self) around = s->selfIllumination.xyz;
   // an approximation of how much of the surroundings is mirrored, from the angle and the roughness
   float r0 = 1 - rough, r1 = 0.0425f - 0.0275f * rough, a004 = fminf(r0 * r0, exp2f(-9.28f * nv)) * r0 + r1;
@@ -816,9 +826,16 @@ static int settle(const Work *w, Queue *q, Tiles t, int solid) {  // shades what
   int done = !q->count || (color && gone);
   for (uint32_t i = 0; i < q->count && done;) {
     uint32_t item = w->triangle[q->all[i].triangle].item, many = 1;
-    while (i + many < q->count && many < MOST_AT_ONCE && w->triangle[q->all[i + many].triangle].item == item) many++;
+    int quads = w->frame->items[item].quads;
+    while (i + many < q->count && many < (quads ? MOST_AT_ONCE / 4 : MOST_AT_ONCE) && w->triangle[q->all[i + many].triangle].item == item) many++;
     const ApxMaterial *m = w->frame->items[item].material;
-    done = shade_all(w, q->all + i, many, color, gone);
+    if (quads) {  // with the places beside each, as if the triangle went on there
+      Waiting *four = malloc(4 * (size_t)many * sizeof *four);
+      for (uint32_t k = 0; four && k < 4 * many; k++) four[k] = q->all[i + k / 4], four[k].cx += k & 1 ? sx : 0, four[k].cy += k & 2 ? w->frame->samples_y : 0;
+      done = four && shade_all(w, four, 4 * many, color, gone);
+      for (uint32_t k = 1; k < many && done; k++) color[k] = color[4 * k], gone[k] = gone[4 * k];
+      free(four);
+    } else done = shade_all(w, q->all + i, many, color, gone);
     for (uint32_t k = 0; k < many && done; k++) {
       const Waiting *p = q->all + i + k;
       V4 c = color[k];

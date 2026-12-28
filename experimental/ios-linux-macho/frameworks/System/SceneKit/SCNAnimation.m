@@ -108,6 +108,10 @@ static int partOf(NSString *name) {
 static id item(id object, NSString *step) {  // one step of a path, which may have a place in brackets
   NSRange r = [step rangeOfString:@"["];
   @try {
+    if (r.location == NSNotFound && [object isKindOfClass:NSArray.class]) {  // filters of a node go by their names
+      for (id one in object) if ([one respondsToSelector:@selector(name)] && [[one name] isEqual:step]) return one;
+      return nil;
+    }
     if (r.location == NSNotFound) return [object valueForKey:step];
     id all = [object valueForKey:[step substringToIndex:r.location]];
     NSUInteger i = MAX(0, [step substringFromIndex:r.location + 1].integerValue);

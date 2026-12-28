@@ -300,3 +300,87 @@ int apx_occlude(const ApxFrame *f, const float *depth, const ApxOcclusion *o, fl
   free(raw);
   return 1;
 }
+
+// What the picture shows of itself in what mirrors: a ray from each such place goes over the picture until it is behind something that the picture has there.
+// The normals are as long as one more than the roughness; one that is longer than two belongs to what does not mirror, and a place without one (w is 0) neither.
+typedef struct { const ApxFrame *f; const float *depth; const V4 *picture, *normals; const ApxTrace *how; V4 *out; } Trace;
+static V3 placed(const ApxFrame *f, float x, float y, float away) {  // in the camera's coordinates
+  const M4 *p = &f->projection;
+  float w = f->perspective ? away : 1, nx = 2 * x / f->width - 1, ny = 1 - 2 * y / f->height;
+  return (V3){(nx * w + p->columns[2].x * away - p->columns[3].x) / p->columns[0].x, (ny * w + p->columns[2].y * away - p->columns[3].y) / p->columns[1].y, -away};
+}
+static V2 shown(const ApxFrame *f, V3 at) {
+  V4 c = simd_mul(f->projection, simd_make_float4(at, 1));
+  return (V2){(c.x / c.w * 0.5f + 0.5f) * f->width, (0.5f - c.y / c.w * 0.5f) * f->height};
+}
+static void trace_row(void *context, size_t row) {
+  const Trace *t = context;
+  const ApxFrame *f = t->f;
+  int y = (int)row, w = f->width, h = f->height;
+  for (int x = 0; x < w; x++) {
+    size_t i = row * w + x;
+    V4 *out = t->out + i;
+    *out = (V4){0, 0, 0, 0};
+    V3 n = t->normals[i].xyz;
+    float a0 = apx_away(f, t->depth[i]), long_ = simd_length(n), rough = clampf(long_ - 1, 0, 1);
+    if (t->normals[i].w < 0.5f || !isfinite(a0) || !(long_ > 0.1f) || long_ > 2.2f) continue;
+    n = simd_normalize(simd_mul(f->view, simd_make_float4(n, 0)).xyz);
+    V3 from = placed(f, x + 0.5f, y + 0.5f, a0), to_it = f->perspective ? simd_normalize(from) : (V3){0, 0, -1};
+    if (simd_dot(n, to_it) > 0) n = -n;
+    V3 r = simd_reflect(to_it, n);
+    float far_ = t->how->furthest;
+    if (f->perspective && r.z > 0) far_ = fminf(far_, (a0 * 0.98f) / r.z);  // not behind the eye
+    if (!(far_ > 0)) continue;
+    from += n * (a0 * 1e-3f);
+    V3 to = from + r * far_;
+    V2 p0 = shown(f, from), p1 = shown(f, to), way = p1 - p0;
+    // as far as it is in the picture
+    float part = 1;
+    if (way.x > 0) part = fminf(part, (w - p0.x) / way.x); else if (way.x < 0) part = fminf(part, -p0.x / way.x);
+    if (way.y > 0) part = fminf(part, (h - p0.y) / way.y); else if (way.y < 0) part = fminf(part, -p0.y / way.y);
+    float a1 = -to.z, pixels = length2(way) * part;
+    a0 = -from.z;
+    if (!(pixels > 1)) continue;
+#define AWAY(s) (f->perspective ? 1 / (1 / a0 + (1 / a1 - 1 / a0) * (s)) : a0 + (a1 - a0) * (s))
+#define THERE(s) apx_away(f, t->depth[(size_t)within((int)(p0.y + way.y * (s)), h) * w + within((int)(p0.x + way.x * (s)), w)])
+    int steps = (int)fminf(t->how->samples, ceilf(pixels / fmaxf(t->how->stride, 1)));
+    float last = fminf(part, 1.5f * part / pixels), before = AWAY(last), found = -1;
+    for (int k = 1; k <= steps && found < 0; k++) {
+      float s = part * k / steps;
+      if (s <= last) continue;
+      float now = AWAY(s), there = THERE(s), thick = fmaxf(there * 0.02f, fabsf(now - before));
+      if (fmaxf(now, before) > there * 1.001f && fminf(now, before) < there + thick) {
+        float a = last, b = s;
+        for (int j = 0; j < 7; j++) { float m = (a + b) / 2; if (AWAY(m) > THERE(m) * 1.001f) b = m; else a = m; }
+        float at = THERE(b), past = AWAY(b) - at;
+        if (past >= 0 && past < fmaxf(at * 0.03f, 2 * fabsf(AWAY(b) - AWAY(a)))) found = b;
+      }
+      last = s, before = now;
+    }
+#undef THERE
+    if (found < 0) continue;
+    V2 hit = p0 + way * found;
+    size_t place = (size_t)within((int)hit.y, h) * w + within((int)hit.x, w);
+    V4 other = t->normals[place];
+    if (other.w >= 0.5f && simd_length(other.xyz) < 2.2f && simd_dot(simd_mul(f->view, simd_make_float4(other.xyz, 0)).xyz, r) > 0) continue;  // its back is not in the picture
+    float border = fminf(fminf(hit.x, w - hit.x) / w, fminf(hit.y, h - hit.y) / h), sure = clampf(border / 0.05f, 0, 1);
+    float gone = simd_length(placed(f, hit.x, hit.y, AWAY(found)) - from) / t->how->furthest;
+#undef AWAY
+    sure *= clampf((1 - gone) / 0.2f, 0, 1);
+    // what is rough mirrors the more blurred, the further away the other thing is
+    float spread = clampf(rough * rough * pixels * found / part, 0, 48);
+    V3 sum = {0, 0, 0};
+    int taps = spread < 1 ? 1 : 16;
+    for (int k = 0; k < taps; k++) {
+      float d = taps > 1 ? spread * sqrtf((k + 0.5f) / taps) : 0, angle = k * 2.39996323f;
+      sum += t->picture[(size_t)within((int)(hit.y + d * sinf(angle)), h) * w + within((int)(hit.x + d * cosf(angle)), w)].xyz;
+    }
+    *out = simd_make_float4(sum / taps * sure, sure);
+  }
+}
+int apx_trace(const ApxFrame *f, const float *depth, const V4 *picture, const V4 *normals, const ApxTrace *how, V4 *out) {
+  if (how->samples < 1 || !(how->furthest > 0) || f->projection.columns[0].x == 0 || f->projection.columns[1].y == 0) return 0;
+  Trace t = {f, depth, picture, normals, how, out};
+  dispatch_apply_f(f->height, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), &t, trace_row);
+  return 1;
+}

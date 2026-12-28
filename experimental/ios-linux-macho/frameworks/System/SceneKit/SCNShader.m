@@ -585,7 +585,7 @@ static const Kind *kindOf(NSString *name) {
 @interface ApxSCNSnippet : NSObject {  // one entry of the dictionary, read and compiled
  @public
   NSMutableArray<ApxSCNArgument *> *_arguments;
-  BOOL _transparent, _opaque, _discards;
+  BOOL _transparent, _opaque, _discards, _quads;  // _quads: it asks for the change from pixel to pixel
   id<MTLComputePipelineState> _state;
   size_t _size;
   int _stage;  // 0: geometry
@@ -699,8 +699,10 @@ static NSArray<NSString *> *builtin(void) { return @[@"diffuse", @"ambient", @"s
   }
   _discards = _stage && (has(rest, @"discard_fragment") || has(rest, @"discard"));
   NSMutableString *out = [words mutableCopy];
-  if (has(rest, @"dfdx") || has(rest, @"dfdy") || has(rest, @"fwidth") || has(rest, @"dFdx") || has(rest, @"dFdy")) apx_gap("SceneKit: in shader modifiers the change from pixel to pixel (dfdx, dfdy, fwidth) is 0");
-  [out appendString:@"#define dfdx(x) ((x) * 0.0)\n#define dfdy(x) ((x) * 0.0)\n#define dFdx(x) ((x) * 0.0)\n#define dFdy(x) ((x) * 0.0)\n#define fwidth(x) ((x) * 0.0 + 0.0001)\n#define discard_fragment() apx_gone = true\n#define discard apx_gone = true\n"];
+  for (NSString *name in @[@"dfdx", @"dfdy", @"fwidth", @"dFdx", @"dFdy"]) _quads |= _stage && has(s, name);
+  // a point of a geometry has no neighbors on the screen; in GLSL y goes up there
+  [out appendString:_stage ? @"#define dFdx(x) dfdx(x)\n#define dFdy(x) (-dfdy(x))\n" : @"#define dfdx(x) ((x) * 0.0)\n#define dfdy(x) ((x) * 0.0)\n#define dFdx(x) ((x) * 0.0)\n#define dFdy(x) ((x) * 0.0)\n#define fwidth(x) ((x) * 0.0)\n"];
+  [out appendString:@"#define discard_fragment() apx_gone = true\n#define discard apx_gone = true\n"];
   [out appendString:@"struct ApxArguments { float4 apx_first;"];
   NSMutableString *locals = [NSMutableString new], *formal = [NSMutableString new], *actual = [NSMutableString new], *outside = [NSMutableString new];
   int texture = 0;
@@ -789,7 +791,7 @@ typedef struct { __unsafe_unretained ApxSCNSnippet *snippet; uint8_t *bytes; uin
         NSMutableData *bytes = [NSMutableData dataWithLength:s->_size + 16];
         [all->_keep addObject:s], [all->_keep addObject:bytes];
         r->snippet = s, r->bytes = (uint8_t *)bytes.mutableBytes;
-        all->stages |= order[k], all->bends |= !order[k];
+        all->stages |= order[k], all->bends |= !order[k], all->quads |= s->_quads;
         all->transparent |= s->_transparent || s->_discards, all->opaque |= s->_opaque && !s->_discards;
         SCNMaterialProperty *settings = nil;
         for (ApxSCNArgument *a in s->_arguments) {

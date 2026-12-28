@@ -40,10 +40,8 @@
 - (void)setPaused:(BOOL)on { ApxSCNChanged(), _paused = on; }
 - (void)setFogColor:(id)v { ApxSCNChanged(), _fogColor = v; }
 APX_SHOWN(CGFloat, fogStartDistance, setFogStartDistance) APX_SHOWN(CGFloat, fogEndDistance, setFogEndDistance) APX_SHOWN(CGFloat, fogDensityExponent, setFogDensityExponent)
-- (void)setWantsScreenSpaceReflection:(BOOL)on {
-  _wantsScreenSpaceReflection = on;
-  if (on) apx_gap("SceneKit: a scene does not mirror itself in its materials");
-}
+APX_SHOWN(BOOL, wantsScreenSpaceReflection, setWantsScreenSpaceReflection) APX_SHOWN(NSInteger, screenSpaceReflectionSampleCount, setScreenSpaceReflectionSampleCount)
+APX_SHOWN(CGFloat, screenSpaceReflectionMaximumDistance, setScreenSpaceReflectionMaximumDistance) APX_SHOWN(CGFloat, screenSpaceReflectionStride, setScreenSpaceReflectionStride)
 - (id)attributeForKey:(NSString *)key { return key ? _attributes[key] : nil; }
 - (void)setAttribute:(id)v forKey:(NSString *)key { if (key) _attributes[key] = v; }
 
