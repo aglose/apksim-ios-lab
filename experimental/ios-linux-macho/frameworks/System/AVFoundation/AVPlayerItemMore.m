@@ -59,9 +59,17 @@ static const double LOOKS = 0.03;  // seconds between two looks for the next tex
   if (_timer) dispatch_source_cancel(_timer);
 }
 - (void)setDelegate:(id<AVPlayerItemLegibleOutputPushDelegate>)delegate queue:(dispatch_queue_t)queue {
-  _delegate = delegate;
-  _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
+  @synchronized(self) {
+    _delegate = delegate;
+    _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
+  }
   [self _apxWatch];
+}
+- (id<AVPlayerItemLegibleOutputPushDelegate>)_apxDelegate:(dispatch_queue_t *)queue {  // both of one call
+  @synchronized(self) {
+    *queue = _delegateQueue;
+    return _delegate;
+  }
 }
 - (void)_apxGoesTo:(AVPlayerItem *)item {
   [super _apxGoesTo:item];
@@ -80,14 +88,15 @@ static const double LOOKS = 0.03;  // seconds between two looks for the next tex
   }
 }
 - (void)_apxFlushed {
-  id<AVPlayerItemLegibleOutputPushDelegate> d = _delegate;
-  dispatch_queue_t queue = _delegateQueue;
+  dispatch_queue_t queue = nil;
+  id<AVPlayerItemLegibleOutputPushDelegate> d = [self _apxDelegate:&queue];
   if (queue && [d respondsToSelector:@selector(outputSequenceWasFlushed:)]) dispatch_async(queue, ^{ [d outputSequenceWasFlushed:self]; });
 }
 - (void)_apxLook {
   AVPlayerItem *item = self._apxItem;
-  id<AVPlayerItemLegibleOutputPushDelegate> d = _delegate;
-  if (!item._apxReady || !d) return;
+  dispatch_queue_t queue = nil;
+  id<AVPlayerItemLegibleOutputPushDelegate> d = [self _apxDelegate:&queue];
+  if (!item._apxReady || !d || !queue) return;
   double ahead = item._apxRuns ? MAX(0, MIN(60, _advanceIntervalForDelegateInvocation)) : 0, at = item._apxPlace + ahead;
   NSArray<ApxCue *> *cues = [item _apxTextsAt:at];
   if (cues == _given || (!cues && item._apxTextsWork) || (!cues.count && !_given.count)) return;
@@ -108,7 +117,7 @@ static const double LOOKS = 0.03;  // seconds between two looks for the next tex
   }
   CMTime time = CMTimeMakeWithSeconds(from, 1000);
   if ([d respondsToSelector:@selector(legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:)])
-    dispatch_async(_delegateQueue, ^{ [d legibleOutput:self didOutputAttributedStrings:strings nativeSampleBuffers:@[] forItemTime:time]; });
+    dispatch_async(queue, ^{ [d legibleOutput:self didOutputAttributedStrings:strings nativeSampleBuffers:@[] forItemTime:time]; });
 }
 @end
 

@@ -520,7 +520,7 @@ void ApxH264Free(ApxH264 *e) {
   free(e->motion), free(e->bytes), free(e->out), free(e);
 }
 ApxH264 *ApxH264New(const ApxH264Setup *s) {
-  if (s->width < 1 || s->height < 1 || s->width > 4096 || s->height > 4096) return NULL;
+  if (s->width < 2 || s->height < 2 || (s->width | s->height) & 1 || s->width > 4096 || s->height > 4096) return NULL;
   ApxH264 *e = calloc(1, sizeof *e);
   if (!e) return NULL;
   e->w = s->width, e->h = s->height;
@@ -599,6 +599,7 @@ const uint8_t *ApxH264Encode(ApxH264 *e, const uint8_t *luma, size_t row, const 
     for (int x = 0; x < e->mw; x++) macroblock(e, x, y, qp, key, &skipped);
   if (skipped) ue(e, (uint32_t)skipped);
   size_t n = finish(e, e->out + 4);
+  if (e->full) return NULL;
   for (int i = 0; i < 4; i++) e->out[i] = (uint8_t)(n >> (24 - i * 8));
   for (int i = 0; i < 3; i++) {
     uint8_t *t = e->now[i];

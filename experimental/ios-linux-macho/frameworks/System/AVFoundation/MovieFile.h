@@ -41,6 +41,7 @@
 - (NSError *)add:(ApxMovieTrack *)track sample:(CMSampleBufferRef)buffer;  // with one sample or several, in the order of decoding, in the format of the file
 - (NSError *)closeFrom:(CMTime)start to:(CMTime)end scale:(CMTimeScale)scale metadata:(NSArray<AVMetadataItem *> *)items first:(BOOL)first;  // first: its description comes before the samples
 - (int64_t)length;  // bytes so far
+- (int64_t)tables:(NSArray<AVMetadataItem *> *)items;  // about how many the description would add now
 - (void)drop;  // and the file is gone
 @end
 NSArray<NSArray *> *ApxMetadataForFile(NSArray<AVMetadataItem *> *items, BOOL movie);  // [name of the key, its bytes, its type] each: AVMetadata.m

@@ -425,6 +425,8 @@ static float channelOf(const float *frame, int channels, int wanted, int c) {
 - (void)setTrackID:(CMPersistentTrackID)trackID { _trackID = trackID; }
 - (void)setAudioTimePitchAlgorithm:(NSString *)algorithm { _audioTimePitchAlgorithm = [algorithm copy]; }
 - (void)_apxAddRamp:(ApxMixRamp *)ramp {
+  // Of two that begin at the same time the later one counts. UNDOCUMENTED
+  [_ramps filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(ApxMixRamp *r, NSDictionary *bindings) { return CMTimeCompare(r->range.start, ramp->range.start) != 0; }]];
   [_ramps addObject:ramp];
   [_ramps sortUsingComparator:^NSComparisonResult(ApxMixRamp *a, ApxMixRamp *b) {
     int32_t c = CMTimeCompare(a->range.start, b->range.start);
@@ -731,6 +733,7 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   }
 }
 - (BOOL)startReading {
+  if (self.status == AVAssetReaderStatusCancelled) return NO;  // before it began
   if (self.status != AVAssetReaderStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReader startReading] cannot be called again after reading has already started"];
   NSError *wrong = nil;
   if (apx_is_main_thread() && _asset._apxNeedsMain) {

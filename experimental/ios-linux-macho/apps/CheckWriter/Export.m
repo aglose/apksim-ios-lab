@@ -80,6 +80,49 @@ void check_export(void) {
   NEAR(CMTimeGetSeconds(a.duration), 1, 0.03);
   CHECK(a.commonMetadata.count == 1 && [a.commonMetadata[0].stringValue isEqual:@"Tone"]);
 
+  // Copied, but for two sounds of which one has several pieces: they are mixed. One that is switched off is not heard.
+  for (int off = 0; off < 2; off++) {
+    AVMutableComposition *two = [AVMutableComposition composition];
+    AVMutableCompositionTrack *whole = [two addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:0], *pieces = [two addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:0];
+    [whole insertTimeRange:range(0.1, 0.3) ofTrack:heard(tone) atTime:kCMTimeZero error:NULL];
+    [pieces insertTimeRange:range(0.1, 0.2) ofTrack:heard(tone) atTime:at(0.4) error:NULL];
+    [pieces insertTimeRange:range(0.5, 0.2) ofTrack:heard(tone) atTime:at(0.7) error:NULL];
+    pieces.enabled = !off;
+    s = [[AVAssetExportSession alloc] initWithAsset:two presetName:AVAssetExportPresetPassthrough];
+    a = export(s, F(@"two%d.mov", off), AVFileTypeQuickTimeMovie);
+    INT([a tracksWithMediaType:AVMediaTypeAudio].count, 1);
+    sound_of(a, 0.05, 0.2, &most, &hertz);
+    CHECK(most > 0.2);
+    if (off && CMTimeGetSeconds(a.duration) < 0.85) continue;  // nothing is there
+    sound_of(a, 0.72, 0.1, &most, &hertz);
+    CHECK(off ? most < 0.01 : most > 0.2);
+  }
+
+  // No longer than it may be, with its tables.
+  s = [[AVAssetExportSession alloc] initWithAsset:numbers presetName:AVAssetExportPresetPassthrough];
+  s.fileLengthLimit = 5000;
+  a = export(s, @"short.mp4", AVFileTypeMPEG4);
+  unsigned long long size = [NSFileManager.defaultManager attributesOfItemAtPath:a.URL.path error:NULL].fileSize;
+  CHECK(size > 0 && size <= 5000 && CMTimeGetSeconds(a.duration) < CMTimeGetSeconds(numbers.duration));
+
+  // A cancel at any moment: a whole file or none.
+  for (int i = 0; i < 40; i++) @autoreleasepool {
+    s = [[AVAssetExportSession alloc] initWithAsset:numbers presetName:AVAssetExportPresetPassthrough];
+    s.outputURL = fresh(@"perhaps.mp4");
+    s.outputFileType = AVFileTypeMPEG4;
+    __block BOOL over = NO;
+    [s exportAsynchronouslyWithCompletionHandler:^{ over = YES; }];
+    usleep((useconds_t)(i * 50));
+    [s cancelExport];
+    WAIT(over);
+    BOOL file = [NSFileManager.defaultManager fileExistsAtPath:s.outputURL.path];
+    CHECK(s.status == AVAssetExportSessionStatusCompleted ? file && !s.error : s.status == AVAssetExportSessionStatusCancelled && !file && s.error.code == AVErrorOperationCancelled);
+  }
+  AVAssetReader *r = [AVAssetReader assetReaderWithAsset:numbers error:NULL];
+  [r addOutput:[AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:seen(numbers) outputSettings:nil]];
+  [r cancelReading];
+  CHECK(![r startReading] && r.status == AVAssetReaderStatusCancelled);
+
   // It says what goes wrong, and leaves nothing behind.
   s = [[AVAssetExportSession alloc] initWithAsset:numbers presetName:AVAssetExportPresetLowQuality];
   s.outputURL = a.URL;

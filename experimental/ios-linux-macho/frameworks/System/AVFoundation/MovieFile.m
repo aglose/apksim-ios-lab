@@ -15,6 +15,8 @@
 }
 - (instancetype)initWithWidth:(int)width height:(int)height rate:(double)rate bits:(double)bits keys:(int)keys {
   if ((self = [super init])) {
+    // Colours have half the size, so a picture cannot be cut to an odd one: one more, also in the description.
+    width += width & 1, height += height & 1;
     _width = width, _height = height;
     _matrix = height >= 720 ? 1 : 6;  // as ApxSurfaceCopyBuffer chooses it
     ApxH264Setup s = {.width = width, .height = height, .rate = rate > 0 ? rate : 30, .bits = bits, .keys = keys, .matrix = _matrix};
@@ -210,7 +212,7 @@ static NSData *esdsOf(uint32_t codec, NSData *cookie, const AudioStreamBasicDesc
   }
   const AudioStreamBasicDescription *a = CMAudioFormatDescriptionGetStreamBasicDescription(_format);
   BOOL pcm = _each != 0, big = (a->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0, real = (a->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
-  BOOL two = pcm && a->mBitsPerChannel == 16 && !real && a->mChannelsPerFrame <= 2;
+  BOOL two = pcm && a->mBitsPerChannel == 16 && !real && a->mChannelsPerFrame <= 2 && a->mSampleRate < 65535.5;  // no higher rate has a place in the first version
   NSUInteger e = [d _apxOpen:!pcm ? movie || codec != '.mp3' ? codec == 'aac ' ? 'mp4a' : codec : 'mp4a' : two ? big ? 'twos' : 'sowt' : 'lpcm'];
   [d _apxPut:1 bytes:8];
   if (pcm && !two) {  // QuickTime's second version, which says all
@@ -442,6 +444,8 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
   NSString *_path;
   BOOL _movie;  // QuickTime's kind
   uint64_t _place, _data;  // where the next bytes go; where the box of the samples begins
+  NSUInteger _measured;    // for how many tracks _fixed is
+  int64_t _fixed;          // bytes of the description that do not grow with the samples
   NSMutableArray<ApxMovieTrack *> *_tracks;  // in which something is
 }
 static NSError *writing(int number) {
@@ -506,6 +510,19 @@ static int put(int fd, const void *bytes, size_t n, uint64_t at) {  // 0, or err
   unlink(_path.fileSystemRepresentation);
 }
 - (int64_t)length { return (int64_t)_place; }
+- (int64_t)tables:(NSArray<AVMetadataItem *> *)items {
+  if (!_fixed || _measured != _tracks.count) {
+    NSMutableData *d = [NSMutableData data];
+    metadata(d, items, _movie);
+    for (ApxMovieTrack *t in _tracks) metadata(d, t->_metadata, _movie);
+    _measured = _tracks.count;
+    _fixed = 1024 + 2048 * (int64_t)_measured + (int64_t)d.length;
+  }
+  int64_t n = _fixed;
+  for (ApxMovieTrack *t in _tracks)
+    n += (int64_t)(t->_lengths.length + t->_shifts.length + t->_sizes.length + t->_keys.length + t->_chunks.length / sizeof(Chunk) * 20);
+  return n;
+}
 static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @"Cannot Save", @"The samples are not of the format that the track has."); }
 - (NSError *)add:(ApxMovieTrack *)t sample:(CMSampleBufferRef)buffer {
   if (_fd < 0) return ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file is closed.");
@@ -543,7 +560,8 @@ static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   }
   size_t size = CMBlockBufferGetDataLength(block);
   if (t->_each && (CMItemCount)(size / t->_each) < count) return unlike();
-  if (t->_count > MOST_SAMPLES - MIN(count, MOST_SAMPLES)) return ApxMediaError(AVErrorMaximumDurationReached, @"Cannot Save", @"The film is too long.");
+  uint32_t limit = t->_each ? UINT32_MAX : MOST_SAMPLES;  // only samples that have entries of their own take memory
+  if (count > limit || t->_count > limit - (uint32_t)count) return ApxMediaError(AVErrorMaximumDurationReached, @"Cannot Save", @"The film is too long.");
   NSMutableData *own = nil;
   char *bytes = NULL;
   size_t together = 0;

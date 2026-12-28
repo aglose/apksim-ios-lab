@@ -178,6 +178,95 @@ static void sounds(void) {
     NEAR(hertz, 300, 8);
   }
 }
+static void times(void) {  // a file without times of its own has what lies in the session, and silence for a pause
+  for (NSString *kind in @[ @"wav", @"aiff", @"caf" ]) {
+    NSURL *url = fresh([@"times." stringByAppendingString:kind]);
+    AVFileType type = [kind isEqual:@"wav"] ? AVFileTypeWAVE : [kind isEqual:@"aiff"] ? AVFileTypeAIFF : AVFileTypeCoreAudioFormat;
+    AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:url fileType:type error:NULL];
+    AVAssetWriterInput *s = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
+        outputSettings:@{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @44100, AVNumberOfChannelsKey : @1, AVLinearPCMBitDepthKey : [kind isEqual:@"wav"] ? @8 : @16}];
+    [w addInput:s];
+    [w startWriting];
+    [w startSessionAtSourceTime:at(0.15)];
+    for (int i = 0; i < 6; i++) {
+      if (i == 3) continue;
+      CMSampleBufferRef b = tone(i * 0.1, 4410, 44100, 1, 300, NO);
+      CHECK([s appendSampleBuffer:b]);
+      CFRelease(b);
+    }
+    [w endSessionAtSourceTime:at(0.55)];
+    finish(w);
+    AVURLAsset *a = [AVURLAsset URLAssetWithURL:url options:nil];
+    NEAR(CMTimeGetSeconds(a.duration), 0.4, 1e-4);
+    double most, hertz;
+    sound_of(a, 0.02, 0.1, &most, &hertz);
+    NEAR(most, 0.5, 0.02);
+    sound_of(a, 0.17, 0.06, &most, &hertz);
+    NEAR(most, 0, 0.001);
+    sound_of(a, 0.27, 0.1, &most, &hertz);
+    NEAR(most, 0.5, 0.02);
+    NEAR(hertz, 300, 11);
+  }
+}
+static void shapes(void) {  // a rate that the old description of PCM has no room for, and pictures of an odd size
+  NSURL *url = fresh(@"fast.mov");
+  AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:NULL];
+  AVAssetWriterInput *s = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
+      outputSettings:@{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @96000, AVNumberOfChannelsKey : @1, AVLinearPCMBitDepthKey : @16}];
+  AVAssetWriterInput *v = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{AVVideoCodecKey : AVVideoCodecTypeH264, AVVideoWidthKey : @65, AVVideoHeightKey : @49}];
+  AVAssetWriterInputPixelBufferAdaptor *p = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:nil];
+  [w addInput:s];
+  [w addInput:v];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  CMSampleBufferRef b = tone(0, 9600, 96000, 1, 300, NO);
+  CHECK([s appendSampleBuffer:b]);
+  CFRelease(b);
+  CVPixelBufferRef picture;
+  CVPixelBufferCreate(NULL, 128, 96, kCVPixelFormatType_32BGRA, NULL, &picture);
+  CHECK([p appendPixelBuffer:picture withPresentationTime:kCMTimeZero]);
+  CVPixelBufferRelease(picture);
+  finish(w);
+  AVURLAsset *a = [AVURLAsset URLAssetWithURL:url options:nil];
+  NEAR(CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMFormatDescriptionRef)heard(a).formatDescriptions.firstObject)->mSampleRate, 96000, 0);
+  NEAR(CMTimeGetSeconds(heard(a).timeRange.duration), 0.1, 1e-3);
+  CGImageRef image = [[AVAssetImageGenerator assetImageGeneratorWithAsset:a] copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
+  INT(CGImageGetWidth(image), 66);
+  INT(CGImageGetHeight(image), 50);
+  CHECK(CGSizeEqualToSize(seen(a).naturalSize, CGSizeMake(66, 50)));
+  CGImageRelease(image);
+}
+static void hours(void) {  // more frames than 2^26, which are 25 minutes at 44100 Hz
+  NSURL *url = fresh(@"hours.mov");
+  AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:NULL];
+  AVAssetWriterInput *s = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:nil];
+  [w addInput:s];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  enum { SOME = 1 << 20 };
+  AudioStreamBasicDescription d = {.mSampleRate = 8000, .mFormatID = kAudioFormatLinearPCM, .mFramesPerPacket = 1, .mChannelsPerFrame = 1, .mBitsPerChannel = 8, .mBytesPerFrame = 1,
+                                   .mBytesPerPacket = 1, .mFormatFlags = kAudioFormatFlagIsPacked | kAudioFormatFlagIsSignedInteger};
+  CMFormatDescriptionRef format;
+  CMAudioFormatDescriptionCreate(NULL, &d, 0, NULL, 0, NULL, NULL, &format);
+  CMBlockBufferRef block;
+  CMBlockBufferCreateWithMemoryBlock(NULL, NULL, SOME, NULL, NULL, 0, SOME, kCMBlockBufferAssureMemoryNowFlag, &block);
+  CMBlockBufferFillDataBytes(0, block, 0, SOME);
+  BOOL fine = YES;
+  for (int i = 0; i < 66 && fine; i++) @autoreleasepool {
+    CMSampleTimingInfo time = {CMTimeMake(1, 8000), CMTimeMake((int64_t)i * SOME, 8000), kCMTimeInvalid};
+    size_t each = 1;
+    CMSampleBufferRef b;
+    CMSampleBufferCreateReady(NULL, block, format, SOME, 1, &time, 1, &each, &b);
+    fine = [s appendSampleBuffer:b];
+    CFRelease(b);
+  }
+  CFRelease(block);
+  CFRelease(format);
+  CHECK(fine);
+  finish(w);
+  NEAR(CMTimeGetSeconds([AVURLAsset URLAssetWithURL:url options:nil].duration), 66.0 * SOME / 8000, 0.01);
+  [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+}
 static void copies(void) {  // as they are, from the reader; behind each other and with a beginning that is not theirs
   NSURL *url = fresh(@"copy.mov");
   AVURLAsset *from = film(@"numbers.mp4"), *tone = film(@"tone.m4a");
@@ -239,6 +328,9 @@ void check_writer(void) {
   film_of(AVFileTypeMPEG4, @"film.mp4", YES);
   film_of(AVFileTypeQuickTimeMovie, @"film.mov", NO);
   sounds();
+  times();
+  shapes();
+  hours();
   copies();
   mistakes();
 }

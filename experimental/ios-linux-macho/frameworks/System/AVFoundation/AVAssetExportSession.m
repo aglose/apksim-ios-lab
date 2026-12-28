@@ -6,6 +6,7 @@
 
 @interface AVAssetWriter ()
 - (int64_t)_apxLength;
+- (int64_t)_apxTables;
 @end
 
 typedef struct {
@@ -180,13 +181,14 @@ static uint32_t codecOf(AVAssetTrack *t) {
   CGSize own = t.naturalSize, most = within(own, _preset.box);
   return (codec == 'avc1' || (_preset.hevc && codec == 'hvc1')) && most.width >= own.width - 1 && most.height >= own.height - 1;
 }
-- (AVAssetReaderOutput *)_apxOutput:(AVAssetTrack *)t input:(AVAssetWriterInput **)input {
+- (AVAssetReaderOutput *)_apxOutput:(AVAssetTrack *)t sounds:(NSArray<AVAssetTrack *> *)sounds input:(AVAssetWriterInput **)input {
   AVMediaType type = t.mediaType;
   BOOL seen = [type isEqual:AVMediaTypeVideo], movie = [@[ AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A ] containsObject:_outputFileType];
   AVAssetReaderOutput *o;
   if (movie && [self _apxCopies:t]) {
     o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:t outputSettings:nil];
     *input = [AVAssetWriterInput assetWriterInputWithMediaType:type outputSettings:nil sourceFormatHint:(__bridge CMFormatDescriptionRef)t.formatDescriptions.firstObject];
+    if (_preset.copies) (*input).marksOutputTrackAsEnabled = t.enabled;
   } else if (seen) {
     NSDictionary *planes = @{(__bridge id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
     CGSize size = t.naturalSize;
@@ -218,7 +220,7 @@ static uint32_t codecOf(AVAssetTrack *t) {
   } else {
     BOOL big = [_outputFileType isEqual:AVFileTypeAIFF] || [_outputFileType isEqual:AVFileTypeAIFC];
     NSDictionary *pcm = @{AVFormatIDKey : @(kAudioFormatLinearPCM), AVLinearPCMBitDepthKey : @16, AVLinearPCMIsBigEndianKey : @(big)};
-    AVAssetReaderAudioMixOutput *mixed = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:[_asset tracksWithMediaType:type] audioSettings:nil];
+    AVAssetReaderAudioMixOutput *mixed = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:sounds audioSettings:nil];
     mixed.audioMix = _audioMix;
     mixed.audioTimePitchAlgorithm = _audioTimePitchAlgorithm;
     o = mixed;
@@ -253,15 +255,19 @@ static uint32_t codecOf(AVAssetTrack *t) {
   NSArray<AVAssetTrack *> *sounds = [_asset tracksWithMediaType:AVMediaTypeAudio], *films = _preset.sound ? @[] : [_asset tracksWithMediaType:AVMediaTypeVideo];
   if (!_preset.copies || _videoComposition) films = films.count ? @[ first(_asset, AVMediaTypeVideo) ] : @[];
   [tracks addObjectsFromArray:films];
-  BOOL each = YES;
-  for (AVAssetTrack *t in sounds) each &= [self _apxCopies:t];
-  if (sounds.count) [tracks addObjectsFromArray:sounds.count == 1 || (_preset.copies && each) ? sounds : @[ sounds.firstObject ]];
-  if (!_preset.copies && sounds.count > 1 && !_audioMix) _audioMix = [AVMutableAudioMix audioMix];  // they go into one, none is copied
+  BOOL each = _preset.copies;
+  for (AVAssetTrack *t in sounds) each = each && [self _apxCopies:t];
+  if (!each && sounds.count) {  // one sound of all that are to be heard
+    NSArray *on = [sounds filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(AVAssetTrack *t, NSDictionary *bindings) { return t.enabled; }]];
+    sounds = on.count ? on : @[ sounds.firstObject ];
+    if (sounds.count > 1 && !_audioMix) _audioMix = [AVMutableAudioMix audioMix];  // none is copied
+  }
+  if (sounds.count) [tracks addObjectsFromArray:each ? sounds : @[ sounds.firstObject ]];
   NSMutableArray<AVAssetReaderOutput *> *outputs = [NSMutableArray array];
   NSMutableArray<AVAssetWriterInput *> *inputs = [NSMutableArray array];
   for (AVAssetTrack *t in tracks) {
     AVAssetWriterInput *input = nil;
-    AVAssetReaderOutput *output = [self _apxOutput:t input:&input];
+    AVAssetReaderOutput *output = [self _apxOutput:t sounds:sounds input:&input];
     if (!output || ![reader canAddOutput:output] || ![writer canAddInput:input]) return cannot(AVErrorOperationNotSupportedForAsset, @"A track of the asset cannot be written.");
     output.alwaysCopiesSampleData = NO;
     [reader addOutput:output];
@@ -271,14 +277,18 @@ static uint32_t codecOf(AVAssetTrack *t) {
   }
   if (!tracks.count) return cannot(AVErrorNoSourceTrack, @"The asset has no track to write.");
   @synchronized(self) { _reader = reader, _writer = writer; }
-  if (![reader startReading]) return reader.error;
-  if (![writer startWriting]) return writer.error;
+  if (![reader startReading]) return _cancelled ? cannot(AVErrorOperationCancelled, @"The export was cancelled.") : reader.error ?: cannot(AVErrorUnknown, @"The media could not be read.");
+  if (![writer startWriting]) {
+    [reader cancelReading];
+    return writer.error ?: cannot(AVErrorUnknown, @"The file could not be written.");
+  }
   [writer startSessionAtSourceTime:range.start];
   double begin = CMTimeGetSeconds(range.start), lasts = CMTimeGetSeconds(range.duration);
   NSUInteger n = outputs.count;
   NSMutableArray<NSNumber *> *places = [NSMutableArray array];
   for (NSUInteger i = 0; i < n; i++) [places addObject:@(-INFINITY)];
   CMTime end = CMTimeRangeGetEnd(range);
+  int64_t most = 0;  // that a piece added to the file: how large a picture becomes is not known before
   for (;;) @autoreleasepool {  // always the track that is least far, so that they lie beside each other in the file
     NSUInteger next = NSNotFound;
     for (NSUInteger i = 0; i < n; i++)
@@ -291,13 +301,15 @@ static uint32_t codecOf(AVAssetTrack *t) {
       continue;
     }
     CMTime at = CMSampleBufferGetPresentationTimeStamp(b);
-    if (_fileLengthLimit > 0 && writer._apxLength + (int64_t)CMSampleBufferGetTotalSampleSize(b) + (1 << 14) > _fileLengthLimit) {
+    if (_fileLengthLimit > 0 && writer._apxLength + writer._apxTables + MAX(most, (int64_t)CMSampleBufferGetTotalSampleSize(b)) + 1024 > _fileLengthLimit) {
       end = CMTimeMaximum(range.start, at);
       CFRelease(b);
       break;
     }
+    int64_t before = writer._apxLength;
     BOOL fine = [inputs[next] appendSampleBuffer:b];
     CFRelease(b);
+    most = MAX(most, writer._apxLength - before);
     if (!fine) break;
     places[next] = @(MAX(places[next].doubleValue, CMTimeGetSeconds(at)));
     double least = INFINITY;

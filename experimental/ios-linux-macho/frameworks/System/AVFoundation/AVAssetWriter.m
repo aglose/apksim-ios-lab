@@ -17,7 +17,7 @@ AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationInt
 - (BOOL)_apxWrites;
 - (BOOL)_apxBegun;  // a session
 - (NSError *)_apxPut:(CMSampleBufferRef)sample of:(ApxMovieTrack *)track;
-- (NSError *)_apxPutSound:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)format;
+- (NSError *)_apxPutSound:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)format at:(CMTime)time;
 - (AVFileType)_apxType;
 @end
 static BOOL isMovie(AVFileType t) {
@@ -277,7 +277,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
       e = [_writer _apxPut:b of:self._apxTrack];
       CFRelease(b);
     } else {
-      e = [_writer _apxPutSound:room.bytes frames:n as:&_to];
+      e = [_writer _apxPutSound:room.bytes frames:n as:&_to at:CMTimeAdd(_begins, CMTimeMake(_given, (int32_t)_to.mSampleRate))];
     }
     _given += n;
     if (e) return e;
@@ -413,6 +413,9 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   NSRecursiveLock *_lock;
   ApxMovieFile *_file;
   ExtAudioFileRef _sound;
+  int64_t _heard;  // frames in it
+  UInt32 _frame;   // bytes of one
+  double _rate;
   NSMutableArray<AVAssetWriterInput *> *_inputs;
   NSMutableArray<AVAssetWriterInputGroup *> *_groups;
   CMTime _from, _until;
@@ -576,15 +579,38 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (NSError *)_apxPut:(CMSampleBufferRef)sample of:(ApxMovieTrack *)track {
   return _file ? [_file add:track sample:sample] : misfit();
 }
-- (NSError *)_apxPutSound:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)a {
+// Such a file has no times of its own: it begins with the session, and what comes before that is left out.
+- (NSError *)_apxPutSound:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)a at:(CMTime)time {
+  double off = round(CMTimeGetSeconds(CMTimeSubtract(time, _from)) * a->mSampleRate);
+  if (!(fabs(off) < 1e15)) return misfit();
+  int64_t place = (int64_t)off, early = MAX(0, -place);
+  if (early >= frames) return nil;
   if (!_sound && ExtAudioFileCreateWithURL((__bridge CFURLRef)_outputURL, soundType(_outputFileType), a, NULL, 0, &_sound)) {
     _sound = NULL;
     return misfit();
   }
-  AudioBufferList list = {1, {{a->mChannelsPerFrame, frames * a->mBytesPerFrame, (void *)bytes}}};
-  return ExtAudioFileWrite(_sound, frames, &list) ? ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file could not be written.") : nil;
+  _frame = a->mBytesPerFrame, _rate = a->mSampleRate;
+  if (place > _heard + 2) {  // a pause; what is only rounded is none
+    int64_t left = place - _heard;
+    if (left > UINT32_MAX / _frame) return ApxMediaError(AVErrorMaximumDurationReached, @"Cannot Save", @"The pause between two samples is too long.");
+    NSMutableData *none = [NSMutableData dataWithLength:(NSUInteger)MIN(left, 4096) * _frame];
+    if (!(a->mFormatFlags & (kAudioFormatFlagIsFloat | kAudioFormatFlagIsSignedInteger))) memset(none.mutableBytes, 0x80, none.length);  // WAVE's 8 bits
+    for (NSError *e; left > 0;) {
+      UInt32 n = (UInt32)MIN(left, 4096);
+      if ((e = [self _apxWrite:none.bytes frames:n as:a])) return e;
+      left -= n;
+    }
+  }
+  return [self _apxWrite:(const uint8_t *)bytes + (size_t)early * _frame frames:frames - (UInt32)early as:a];
 }
-- (int64_t)_apxLength { return _file.length; }
+- (NSError *)_apxWrite:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)a {
+  AudioBufferList list = {1, {{a->mChannelsPerFrame, frames * a->mBytesPerFrame, (void *)bytes}}};
+  if (ExtAudioFileWrite(_sound, frames, &list)) return ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file could not be written.");
+  _heard += frames;
+  return nil;
+}
+- (int64_t)_apxLength { return _file ? _file.length : _heard * _frame; }
+- (int64_t)_apxTables { return [_file tables:_metadata]; }
 - (BOOL)finishWriting {
   if (self.status == AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter finishWriting] Cannot call method when status is 0"];
   for (AVAssetWriterInput *i in _inputs)
@@ -597,7 +623,10 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
     } else if (_file) {
       e = [_file closeFrom:_from to:_until scale:_movieTimeScale metadata:_metadata first:_shouldOptimizeForNetworkUse];
     } else if (_sound) {
-      if (ExtAudioFileDispose(_sound)) e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file could not be written.");
+      OSStatus wrong = CMTIME_IS_VALID(_until) ? ApxExtAudioFileCut(_sound, llround(MAX(0, CMTimeGetSeconds(CMTimeSubtract(_until, _from))) * _rate)) : 0;
+      wrong = ExtAudioFileDispose(_sound) ?: wrong;
+      if (wrong) [NSFileManager.defaultManager removeItemAtURL:_outputURL error:NULL];
+      if (wrong) e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file could not be written.");
       _sound = NULL;
     } else {
       e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"There was no sound to write.");

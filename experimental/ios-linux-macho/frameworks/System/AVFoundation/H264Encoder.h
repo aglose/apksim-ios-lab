@@ -8,13 +8,13 @@
 
 typedef struct ApxH264 ApxH264;
 typedef struct {
-  int width, height;   // 1 to 4096 each
+  int width, height;   // 2 to 4096 each, and even
   double rate;         // pictures a second, about
   double bits;         // a second; 0: what looks fine
   int keys;            // so many pictures from one key picture to the next, at most; 0: 60
   int matrix;          // 1: ITU-R BT.709, 6: BT.601, the colours that the picture says it has
 } ApxH264Setup;
-ApxH264 *ApxH264New(const ApxH264Setup *s);  // NULL: too large, or no memory
+ApxH264 *ApxH264New(const ApxH264Setup *s);  // NULL: too large, an odd size (4:2:0 cannot be cut to one), or no memory
 void ApxH264Free(ApxH264 *e);
 // One picture: luma, and the two colours in pairs at half the size, 16 to 235 (as '420v'). It gives the bytes for a file: the length in four bytes
 // before each unit. They stay until the next call.

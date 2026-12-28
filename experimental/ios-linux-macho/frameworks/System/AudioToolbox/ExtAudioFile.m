@@ -251,6 +251,13 @@ OSStatus ExtAudioFileWrite(ExtAudioFileRef ref, UInt32 frames, const AudioBuffer
   }
   return f->_failed;
 }
+OSStatus ApxExtAudioFileCut(ExtAudioFileRef ref, SInt64 frames) {
+  ApxExtFile *f = file(ref);
+  OSStatus status = f->_writes ? ExtAudioFileSeek(ref, (SInt64)(f->_place / f->_file.mBytesPerFrame)) : kExtAudioFileError_InvalidOperationOrder;  // what the mix has goes out
+  if (status || frames < 0 || (uint64_t)frames >= f->_written / f->_file.mBytesPerFrame) return status;
+  f->_written = f->_place = (uint64_t)frames * f->_file.mBytesPerFrame;
+  return ftruncate(f->_fd, (off_t)(f->_head + f->_written)) ? kAudioFileUnspecifiedError : 0;
+}
 OSStatus ExtAudioFileWriteAsync(ExtAudioFileRef f, UInt32 frames, const AudioBufferList *list) { return ExtAudioFileWrite(f, frames, list); }  // no thread here hears a delay
 OSStatus ExtAudioFileDispose(ExtAudioFileRef ref) {
   if (!ref) return kAudio_ParamError;

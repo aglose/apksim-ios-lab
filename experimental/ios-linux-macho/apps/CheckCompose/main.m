@@ -247,6 +247,15 @@ static void check_sound(void) {
   NEAR(loud(d, 1.1, 0.5), 0.125, 0.02);
   CHECK(loud(d, 2.1, 0.3) > 0.2);
 
+  // Of two settings for the same time the later one counts.
+  float from, to;
+  CMTimeRange when;
+  [p setVolume:1 atTime:kCMTimeZero];
+  CHECK([p getVolumeRampForTime:at(0.1) startVolume:&from endVolume:&to timeRange:&when] && from == 1 && to == 1);
+  for (int i = 0; i < 20; i++) [p setVolumeRampFromStartVolume:1 toEndVolume:(float)i / 40 timeRange:range(0, 0.5)];
+  CHECK([p getVolumeRampForTime:at(0.1) startVolume:&from endVolume:&to timeRange:&when] && from == 1 && to == 19.0f / 40);
+  CHECK([p getVolumeRampForTime:at(1.5) startVolume:&from endVolume:&to timeRange:&when] && from == 0.25f);
+
   // Two pieces that belong together make no noise where they meet.
   c = [AVMutableComposition composition];
   one = [c addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:0];
