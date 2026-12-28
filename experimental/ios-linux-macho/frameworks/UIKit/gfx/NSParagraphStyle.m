@@ -91,6 +91,7 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
 #undef X
   NSArray<NSTextTab *> *_tabStops;
   ApxTextCells *_cells;  // not kept in archives
+  NSArray<NSTextList *> *_textLists;
 }
 @end
 
@@ -101,6 +102,7 @@ SCALARS(X)
 #undef X
 - (NSArray<NSTextTab *> *)tabStops { return _tabStops; }
 - (ApxTextCells *)_apxCells { return _cells; }
+- (NSArray<NSTextList *> *)textLists { return _textLists ?: @[]; }
 
 - (instancetype)init {
   if ((self = [super init])) {
@@ -135,6 +137,7 @@ SCALARS(X)
 #undef X
   _tabStops = o->_tabStops;
   _cells = o->_cells;
+  _textLists = o->_textLists;
 }
 - (id)copyWithZone:(NSZone *)zone {
   if ([self class] == [NSParagraphStyle class]) return self;
@@ -155,7 +158,8 @@ SCALARS(X)
   if (_##name != o->_##name) return NO;
   SCALARS(X)
 #undef X
-  return _cells == o->_cells && (_tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops]);
+  return _cells == o->_cells && (_tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops]) &&
+         (_textLists == o->_textLists || [self.textLists isEqual:o.textLists]);
 }
 - (NSUInteger)hash {
   return _alignment + 7 * _lineBreakMode + 31 * (NSUInteger)(long)_lineSpacing +
@@ -176,6 +180,7 @@ SCALARS(X)
   SCALARS(X)
 #undef X
   if (_tabStops) [coder encodeObject:_tabStops forKey:@"NSTabStops"];
+  if (_textLists.count) [coder encodeObject:_textLists forKey:@"NSTextLists"];
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
   if (!(self = [self init])) return nil;
@@ -184,6 +189,7 @@ SCALARS(X)
 #undef X
   _tabStops = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextTab class], nil]
                                     forKey:@"NSTabStops"];
+  _textLists = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSTextList class], nil] forKey:@"NSTextLists"];
   return self;
 }
 @end
@@ -192,13 +198,14 @@ SCALARS(X)
 @dynamic lineSpacing, paragraphSpacing, alignment, headIndent, tailIndent, firstLineHeadIndent, minimumLineHeight,
     maximumLineHeight, lineBreakMode, baseWritingDirection, lineHeightMultiple, paragraphSpacingBefore,
     hyphenationFactor, usesDefaultHyphenation, tabStops, defaultTabInterval, allowsDefaultTighteningForTruncation,
-    lineBreakStrategy;
+    lineBreakStrategy, textLists;
 #define X(type, name, setter, coding) \
   -(void)setter : (type)v { _##name = v; }
 SCALARS(X)
 #undef X
 - (void)set_apxCells:(ApxTextCells *)cells { _cells = cells; }
 - (void)setTabStops:(NSArray<NSTextTab *> *)stops { _tabStops = [stops copy]; }
+- (void)setTextLists:(NSArray<NSTextList *> *)lists { _textLists = [lists copy]; }
 - (void)addTabStop:(NSTextTab *)stop {
   _tabStops = [[(_tabStops ?: @[]) arrayByAddingObject:stop] sortedArrayUsingComparator:^NSComparisonResult(
                                                                  NSTextTab *a, NSTextTab *b) {
@@ -273,6 +280,18 @@ SCALARS(X)
 - (UIImage *)image {
   if (!_image && _contents) _image = [UIImage imageWithData:_contents];
   return _image;
+}
+- (CGRect)_apxOwnBounds {
+  if (!CGRectIsEmpty(_bounds) || !self.image) return _bounds;
+  CGSize s = self.image.size;
+  return CGRectMake(_bounds.origin.x, -self.image.baselineOffsetFromBottom, s.width, s.height);
+}
+- (CGRect)attachmentBoundsForTextContainer:(NSTextContainer *)container proposedLineFragment:(CGRect)line
+                             glyphPosition:(CGPoint)position characterIndex:(NSUInteger)index {
+  return [self _apxOwnBounds];
+}
+- (UIImage *)imageForBounds:(CGRect)bounds textContainer:(NSTextContainer *)container characterIndex:(NSUInteger)index {
+  return self.image;
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)coder {

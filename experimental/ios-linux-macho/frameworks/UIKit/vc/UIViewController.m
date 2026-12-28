@@ -820,6 +820,11 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations {
   dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowDevice(); });
 }
+- (BOOL)prefersInterfaceOrientationLocked { return NO; }
+- (UIViewController *)childViewControllerForInterfaceOrientationLock { return nil; }
+- (void)setNeedsUpdateOfPrefersInterfaceOrientationLocked {
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
+}
 - (BOOL)shouldAutorotate { return YES; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationPortrait; }

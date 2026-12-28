@@ -8,6 +8,11 @@ NS_SWIFT_UI_ACTOR
 @protocol UIContextMenuInteractionDelegate <NSObject>
 - (nullable UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
                         configurationForMenuAtLocation:(CGPoint)location;
+@optional
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+    willDisplayMenuForConfiguration:(UIContextMenuConfiguration *)configuration animator:(nullable id<UIContextMenuInteractionAnimating>)animator;
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+       willEndForConfiguration:(UIContextMenuConfiguration *)configuration animator:(nullable id<UIContextMenuInteractionAnimating>)animator;
 @end
 NS_SWIFT_UI_ACTOR
 @interface UIContextMenuInteraction : NSObject <UIInteraction>

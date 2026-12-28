@@ -1,3 +1,4 @@
+#import "../drag/TextDrag_Private.h"
 #import "TextEditing_Private.h"
 #import "UIKit/gfx/UIFont_Private.h"
 
@@ -260,6 +261,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   _sel = range;
   if (range.location < _marked.location || NSMaxRange(range) > NSMaxRange(_marked)) [self unmarkText];
   [self setNeedsDisplay];
+  if (range.length) (void)self.textDragInteraction;  // there is something to drag now
   [_inputDelegate selectionDidChange:self];
   [self _apxTellSelection];
 }

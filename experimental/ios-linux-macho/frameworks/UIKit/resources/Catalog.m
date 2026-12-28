@@ -1,6 +1,7 @@
 // Images, colours and data from compiled asset catalogs, one catalog per bundle.
 #import "Resources_Private.h"
 #import "ApxCar.h"
+#import "../gfx/UIImage_Private.h"
 #import "apx.h"
 #import <objc/runtime.h>
 #include <stdlib.h>
@@ -212,13 +213,19 @@ UIImage *apx_catalog_image(NSString *name, NSBundle *bundle, UITraitCollection *
   NSString *shorter = image ? nil : without_extension(name);
   return shorter ? [c image:shorter traits:traits] : image;
 }
+BOOL apx_image_has_variants(UIImage *image) { return objc_getAssociatedObject(image, &kSource) != nil; }
+UIImage *apx_catalog_copy(UIImage *image) {
+  UIImage *copy = [image _apxTwin];
+  objc_setAssociatedObject(copy, &kSource, objc_getAssociatedObject(image, &kSource), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return copy;
+}
 UIImage *apx_image_for_traits(UIImage *image, UITraitCollection *traits) {
-  ApxCatalogSource *source = image ? objc_getAssociatedObject(image, &kSource) : nil;
-  if (!source) return image;
-  UIImage *other = [source->_catalog image:source->_name traits:traits];
+  UIImage *other = [image._apxAsset _apxImageFor:traits];  // what the app registered counts before the catalog
+  ApxCatalogSource *source = image && !other ? objc_getAssociatedObject(image, &kSource) : nil;
+  if (source) other = [source->_catalog image:source->_name traits:traits];
   if (!other || other == image) return image;
   ApxCatalogSource *now = objc_getAssociatedObject(other, &kSource);
-  if (now && now->_rendition == source->_rendition) return image;
+  if (now && source && now->_rendition == source->_rendition) return image;
   // What the app changed on the image stays changed.
   UIImage *plain = other;
   if (image.renderingMode != plain.renderingMode) other = [other imageWithRenderingMode:image.renderingMode];

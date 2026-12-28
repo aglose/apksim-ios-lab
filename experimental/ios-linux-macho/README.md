@@ -340,6 +340,17 @@ The Objective-C checks need no Swift libraries.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
+- **A calendar and TextKit 2.** `UICalendarView` with its decorations and both ways to choose days (`pickers/UICalendarView.m`; `apps/CheckCalendar`). `NSTextLayoutManager`, `NSTextContentStorage`, their fragments,
+  selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, while its caret and its selection stay
+  with TextKit 1. The markers of lists are not drawn.
+- **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour that neither blurs nor merges), the ticks and the
+  neutral value of a slider, a page control that runs by a timer, search suggestions, items of a text with their menus, the large content viewer, `UIUpdateLink`, `UIImageAsset` and `UIImageReader`, placeholders of drops,
+  `UICollectionViewTransitionLayout`, the document browser (a plain list of the app's documents), `UIDocumentViewController` and `UIManagedDocument`. In UIKit Dynamics: fields of forces, regions and item groups, which collide
+  as the convex outline of their items (`dynamics/`). Text is dragged out of a selection and dropped with a proposal, and pasted through `UITextPasteDelegate` (`drag/`); a drag that rests opens what is `springLoaded`
+  (buttons, segments, tabs, rows and items). `prefersInterfaceOrientationLocked` holds the interface when the device turns, and a scene tells its `effectiveGeometry`.
+- **What stands for a thing outside the app.** The control commands `pencil`, `band` and `hinge` (docs/internals/ios-protocol.md) are a pencil's tap and squeeze, a pointer's band, and the hinge of a device that folds. There is one window
+  scene: a request for another one gets an error, and a `UIWindowSceneActivationAction` gives its place in a menu to its alternate. There are no Writing Tools and no replies suggested by a keyboard, and nothing begins of `UIPreviewInteraction`, for no
+  finger here presses harder. `UICloudSharingController` shows that there is no iCloud and tells its delegate (a gap). Lists do not set `listEnvironment` in the traits of their cells.
 - **The tabs of an iPad (iOS 18).** `UITab`, `UITabGroup` and `UISearchTab` (`frameworks/UIKit/vc/UITab.m`, `TabObjects.inc.h`), the bar at the top, in one row with the navigation bar
   (`TopTabs.m`), and the sidebar with sections, actions, swipes, menus, drops, a header, a footer and a bar below (`TabSidebar.m`). What the user hides, moves and pins is kept by the
   `customizationIdentifier`. An app gets that bar with tabs, and, with plain `viewControllers`, when it is told that it runs on iOS 18 or later, which is so when it is made for no older one. How wide the sidebar is, when it lies beside or over the page by itself, and all

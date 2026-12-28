@@ -306,6 +306,7 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags) {
   BOOL takesText = r && [r conformsToProtocol:@protocol(UIKeyInput)];
   if (runCommand(first, k, takesText && !(flags & ~UIKeyModifierShift))) return 1;
   BOOL taken = NO, heard = sendPresses(first, k, &taken);
+  if (!taken && ApxFocusKey(k->_code, k->_flags, r)) return 1;
   BOOL typed = !taken && r && typeKey(r, k);
   return typed || heard;
 }

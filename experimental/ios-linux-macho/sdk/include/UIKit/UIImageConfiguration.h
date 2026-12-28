@@ -29,6 +29,10 @@ UIKIT_EXTERN UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight f
 NS_SWIFT_NAME(UIImage.Configuration)
 @interface UIImageConfiguration : NSObject <NSCopying, NSSecureCoding>
 @property(nonatomic, readonly, nullable) UITraitCollection *traitCollection;
++ (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection NS_SWIFT_NAME(init(traitCollection:));
++ (instancetype)configurationWithLocale:(nullable NSLocale *)locale NS_SWIFT_NAME(init(locale:));
+@property(nonatomic, readonly, nullable) NSLocale *locale;  // of a symbol's letters; the drawings here have none
+- (instancetype)configurationWithLocale:(nullable NSLocale *)locale;
 - (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection;
 - (instancetype)configurationByApplyingConfiguration:(nullable UIImageConfiguration *)otherConfiguration;
 @end

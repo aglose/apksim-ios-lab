@@ -2,41 +2,7 @@
 // transforms once a frame until everything rests. What a magnitude, a frequency or a density of 1 is comes from
 // Apple's documentation; how a snap swings, and the last digit of a path, is ours.
 #include <math.h>
-#import "../core/UIKitCore_Private.h"
-#include "Physics.h"
-
-@interface ApxItem : NSObject {  // what an animator knows of an item
- @package
-  id<UIDynamicItem> _item;
-  ApxBody _b;
-  CGAffineTransform _upright;  // the item's transform without the turn that the animator gave it
-  double _written, _density, _resistance, _angularResistance;
-  BOOL _anchored, _upOnly;
-}
-@end
-@interface UIDynamicAnimator ()
-- (ApxItem *)_apxOf:(id<UIDynamicItem>)item;
-- (void)_apxWake;  // something changed: go on
-- (void)_apxLeft:(NSArray<id<UIDynamicItem>> *)items;  // by a behavior
-- (void)_apxFrame:(CADisplayLink *)link;
-- (CGRect)_apxBounds;
-- (void)_apxAfter:(dispatch_block_t)block;  // the frame
-- (ApxRow *)_apxRoom:(int)rows;
-- (void)_apxApart:(ApxItem *)a from:(ApxItem *)b along:(ApxV2)away gap:(double)gap;
-@end
-@interface UIDynamicBehavior () {
- @package
-  __weak UIDynamicAnimator *_animator;
-  NSMutableArray<UIDynamicBehavior *> *_children;
-  NSMutableArray<id<UIDynamicItem>> *_all;
-}
-- (void)_apxAdd:(id<UIDynamicItem>)item;
-- (void)_apxRemove:(id<UIDynamicItem>)item;
-- (void)_apxMove:(UIDynamicAnimator *)animator;
-- (void)_apxDescribe:(ApxItem *)item;             // what the items are like
-- (void)_apxPush:(double)h;                       // forces of the next step
-- (void)_apxTie:(double)h;                        // rows of the next step
-@end
+#import "Dynamics_Private.h"
 
 static void flatten(NSArray<UIDynamicBehavior *> *some, NSMutableArray<UIDynamicBehavior *> *all) {
   for (UIDynamicBehavior *b in some) {
@@ -194,6 +160,8 @@ static NSArray<NSValue *> *apx_corners(UIBezierPath *path) {
 - (void)_apxDescribe:(ApxItem *)item {
 }
 - (void)_apxPush:(double)h {
+}
+- (void)_apxRule:(double)h {
 }
 - (void)_apxTie:(double)h {
 }
@@ -420,12 +388,12 @@ WAKES(CGFloat, Frequency, _frequency)
 @end
 
 @implementation UIDynamicItemBehavior {
-  CGFloat _elasticity, _friction, _density, _resistance, _angularResistance;
+  CGFloat _elasticity, _friction, _density, _resistance, _angularResistance, _charge;
   BOOL _anchored, _upOnly;
   NSMapTable *_kicks;  // velocities given before there was an animator
 }
 @synthesize elasticity = _elasticity, friction = _friction, density = _density, resistance = _resistance,
-            angularResistance = _angularResistance, anchored = _anchored;
+            angularResistance = _angularResistance, charge = _charge, anchored = _anchored;
 ITEMS
 - (instancetype)init { return [self initWithItems:nil]; }
 - (instancetype)initWithItems:(NSArray<id<UIDynamicItem>> *)items {
@@ -441,6 +409,7 @@ WAKES(CGFloat, Friction, _friction)
 WAKES(CGFloat, Density, _density)
 WAKES(CGFloat, Resistance, _resistance)
 WAKES(CGFloat, AngularResistance, _angularResistance)
+WAKES(CGFloat, Charge, _charge)
 WAKES(BOOL, Anchored, _anchored)
 - (BOOL)allowsRotation { return !_upOnly; }
 - (void)setAllowsRotation:(BOOL)on {
@@ -491,6 +460,7 @@ WAKES(BOOL, Anchored, _anchored)
   item->_density = _density;
   item->_resistance = _resistance;
   item->_angularResistance = _angularResistance;
+  item->_charge = _charge;
   item->_anchored = _anchored;
   item->_upOnly = _upOnly;
 }
@@ -802,7 +772,7 @@ typedef struct { __unsafe_unretained ApxItem *a, *b; ApxV2 away; double gap; } O
       CFDictionaryRemoveValue(_known, (__bridge void *)i->_item);
       continue;
     }
-    i->_b.elasticity = i->_b.friction = i->_resistance = i->_angularResistance = 0;
+    i->_b.elasticity = i->_b.friction = i->_resistance = i->_angularResistance = i->_charge = 0;
     i->_density = 1;
     i->_anchored = i->_upOnly = NO;
     for (UIDynamicBehavior *b in all) [b _apxDescribe:i];
@@ -847,6 +817,7 @@ typedef struct { __unsafe_unretained ApxItem *a, *b; ApxV2 away; double gap; } O
   NSArray<ApxItem *> *items = [self _apxKnown];
   for (int s = 0; s < steps && _quiet < 0.25; s++) {
     for (UIDynamicBehavior *b in all) [b _apxPush:h];
+    for (UIDynamicBehavior *b in all) [b _apxRule:h];
     for (ApxItem *i in items) {
       double k = 1 / (1 + h * i->_resistance);
       i->_b.v = (ApxV2){i->_b.v.x * k, i->_b.v.y * k};

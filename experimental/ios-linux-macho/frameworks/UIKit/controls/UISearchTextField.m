@@ -1,5 +1,6 @@
 // The search field's tokens: they stand before the text, and the delete key takes the last one when the caret is at the start.
 #import "Bars_Private.h"
+#import "SearchBar_Private.h"
 #import "TextEditing_Private.h"
 #import "Controls_Private.h"
 
@@ -28,6 +29,29 @@
 }
 @end
 
+@implementation UISearchSuggestionItem {
+  NSString *_plain;
+  NSAttributedString *_styled;
+}
+@synthesize localizedDescription = _localizedDescription, iconImage = _iconImage, representedObject = _representedObject;
+- (instancetype)initWithLocalizedSuggestion:(NSString *)s { return [self initWithLocalizedSuggestion:s localizedDescription:nil iconImage:nil]; }
+- (instancetype)initWithLocalizedSuggestion:(NSString *)s localizedDescription:(NSString *)d { return [self initWithLocalizedSuggestion:s localizedDescription:d iconImage:nil]; }
+- (instancetype)initWithLocalizedSuggestion:(NSString *)s localizedDescription:(NSString *)d iconImage:(UIImage *)image {
+  if ((self = [super init])) _plain = [s copy], _localizedDescription = [d copy], _iconImage = image;
+  return self;
+}
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)s { return [self initWithLocalizedAttributedSuggestion:s localizedDescription:nil iconImage:nil]; }
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)s localizedDescription:(NSString *)d {
+  return [self initWithLocalizedAttributedSuggestion:s localizedDescription:d iconImage:nil];
+}
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)s localizedDescription:(NSString *)d iconImage:(UIImage *)image {
+  if ((self = [self initWithLocalizedSuggestion:s.string localizedDescription:d iconImage:image])) _styled = [s copy];
+  return self;
+}
+- (NSString *)localizedSuggestion { return _plain; }
+- (NSAttributedString *)localizedAttributedSuggestion { return _styled ?: _plain ? [[NSAttributedString alloc] initWithString:_plain] : nil; }
+@end
+
 @implementation UISearchTextField {
   NSArray<UISearchToken *> *_tokens;
   UIView *_row;  // of the chips, which it clips
@@ -35,6 +59,10 @@
   UIColor *_tokenColor;
   BOOL _keepsTokens;
   NSRange _picked;  // the selected tokens
+}
+- (void)setSearchSuggestions:(NSArray<id<UISearchSuggestion>> *)all {
+  _searchSuggestions = [all copy];
+  for (UIView *v = self.superview; v; v = v.superview) if ([v isKindOfClass:UISearchBar.class]) [((UISearchBar *)v)._apxOwner _apxSuggestionsChanged];
 }
 - (NSArray<UISearchToken *> *)tokens { return _tokens ?: @[]; }
 - (void)setTokens:(NSArray<UISearchToken *> *)tokens {

@@ -15,21 +15,15 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, UITabBarControllerMode) {
   UITabBarControllerModeAutomatic, UITabBarControllerModeTabBar, UITabBarControllerModeTabSidebar,
 } NS_SWIFT_NAME(UITabBarController.Mode);
-// UNDOCUMENTED: the numbers of these two.
+// UNDOCUMENTED: the numbers of these.
 typedef NS_ENUM(NSInteger, UITabBarMinimizeBehavior) {
   UITabBarMinimizeBehaviorAutomatic, UITabBarMinimizeBehaviorNever, UITabBarMinimizeBehaviorOnScrollDown, UITabBarMinimizeBehaviorOnScrollUp,
 } NS_SWIFT_NAME(UITabBarController.MinimizeBehavior);
-typedef NS_ENUM(NSInteger, UITabAccessoryEnvironment) {
-  UITabAccessoryEnvironmentUnspecified, UITabAccessoryEnvironmentNone, UITabAccessoryEnvironmentRegular, UITabAccessoryEnvironmentInline,
-} NS_SWIFT_NAME(UITabAccessory.Environment);
 NS_SWIFT_UI_ACTOR
 @interface UITabAccessory : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithContentView:(UIView *)contentView NS_DESIGNATED_INITIALIZER;
 @property(nonatomic, strong, readonly) UIView *contentView;
-@end
-@interface UITraitCollection (ApxTabAccessory)
-@property(nonatomic, readonly) UITabAccessoryEnvironment tabAccessoryEnvironment;
 @end
 // ---- The sidebar that the tab bar of an iPad turns into (iOS 18) ----
 typedef NS_ENUM(NSInteger, UITabBarControllerSidebarLayout) {

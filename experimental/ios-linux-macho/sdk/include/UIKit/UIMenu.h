@@ -77,5 +77,16 @@ NS_SWIFT_UI_ACTOR
 + (instancetype)configurationWithIdentifier:(nullable id<NSCopying>)identifier previewProvider:(UIViewController *_Nullable (^_Nullable)(void))previewProvider
                              actionProvider:(UIMenu *_Nullable (^_Nullable)(NSArray<UIMenuElement *> *suggestedActions))actionProvider NS_SWIFT_NAME(init(identifier:previewProvider:actionProvider:));
 @end
+typedef NS_ENUM(NSInteger, UIContextMenuInteractionCommitStyle) { UIContextMenuInteractionCommitStyleDismiss, UIContextMenuInteractionCommitStylePop };
+NS_SWIFT_UI_ACTOR
+@protocol UIContextMenuInteractionAnimating <NSObject>
+@property (nonatomic, readonly, nullable) UIViewController *previewViewController;
+- (void)addAnimations:(void (^)(void))animations;
+- (void)addCompletion:(void (^)(void))completion;
+@end
+NS_SWIFT_UI_ACTOR
+@protocol UIContextMenuInteractionCommitAnimating <UIContextMenuInteractionAnimating>
+@property (nonatomic) UIContextMenuInteractionCommitStyle preferredCommitStyle;
+@end
 NS_ASSUME_NONNULL_END
 #endif

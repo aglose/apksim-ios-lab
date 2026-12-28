@@ -26,7 +26,7 @@ NS_SWIFT_UI_ACTOR
 @interface UIBarItem (UIAppearance) <UIAppearance>
 @end
 typedef NS_ENUM(NSInteger, UIBarButtonItemStyle) {
-  UIBarButtonItemStylePlain, UIBarButtonItemStyleBordered, UIBarButtonItemStyleDone,
+  UIBarButtonItemStylePlain, UIBarButtonItemStyleBordered, UIBarButtonItemStyleDone, UIBarButtonItemStyleProminent = UIBarButtonItemStyleDone,
 } NS_SWIFT_NAME(UIBarButtonItem.Style);
 typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
   UIBarButtonSystemItemDone, UIBarButtonSystemItemCancel, UIBarButtonSystemItemEdit, UIBarButtonSystemItemSave,
@@ -37,6 +37,16 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
   UIBarButtonSystemItemFastForward, UIBarButtonSystemItemUndo, UIBarButtonSystemItemRedo, UIBarButtonSystemItemPageCurl,
   UIBarButtonSystemItemClose,
 } NS_SWIFT_NAME(UIBarButtonItem.SystemItem);
+NS_SWIFT_UI_ACTOR NS_REFINED_FOR_SWIFT
+@interface UIBarButtonItemBadge : NSObject <NSCopying>
++ (instancetype)badgeWithCount:(NSUInteger)count;
++ (instancetype)badgeWithString:(NSString *)stringValue;
++ (instancetype)indicatorBadge;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, copy, readonly, nullable) NSString *stringValue;
+@property (nonatomic, strong, nullable) UIColor *foregroundColor, *backgroundColor;
+@property (nonatomic, strong, nullable) UIFont *font;
+@end
 NS_SWIFT_UI_ACTOR
 @interface UIBarButtonItem : UIBarItem
 - (instancetype)init;
@@ -67,6 +77,9 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, getter=isSelected) BOOL selected;
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic, copy, nullable) UIMenuElement *menuRepresentation;
+@property (nonatomic, strong, nullable) UIBarButtonItemBadge *badge NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy, nullable) NSString *identifier;
+@property (nonatomic) BOOL hidesSharedBackground, sharesBackground;
 - (UIBarButtonItemGroup *)creatingFixedGroup;
 - (UIBarButtonItemGroup *)creatingMovableGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
     NS_SWIFT_NAME(creatingMovableGroup(customizationIdentifier:));

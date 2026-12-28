@@ -6,6 +6,7 @@
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
 #import "Resources_Private.h"
+#import <UIKit/UIImageAsset.h>
 #include "apx.h"
 #include <math.h>
 #include <objc/message.h>
@@ -24,6 +25,7 @@
   BOOL _modeIsColors;  // the rendering mode is there for the configuration's colour, not asked for
   id _tinted;  // CGImage in _tintedWith
   UIColor *_tintedWith;
+  UIImageAsset *_asset;  // the group it was registered in, or that of the catalog, once somebody asked
   NSArray *_parts, *_partColors;  // CGImages from the front to the back, and their colours: NSNull has the tint's
 }
 @property(nonatomic) CGFloat scale;
@@ -342,7 +344,12 @@ static bool aside(UIImageOrientation o) {
   return [_configuration isKindOfClass:[UIImageSymbolConfiguration class]] ? (id)_configuration : nil;
 }
 - (UITraitCollection *)traitCollection { return [UITraitCollection currentTraitCollection]; }
-- (UIImageAsset *)imageAsset { return nil; }
+- (UIImageAsset *)imageAsset {
+  if (!_asset && !_ci && apx_image_has_variants(self)) _asset = [[UIImageAsset alloc] _apxInitWithCatalogImage:self];
+  return _asset;
+}
+- (UIImageAsset *)_apxAsset { return _asset; }
+- (void)_apxSetAsset:(UIImageAsset *)asset { _asset = asset; }
 - (UIGraphicsImageRendererFormat *)imageRendererFormat {
   UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
   CGImageAlphaInfo a = CGImageGetAlphaInfo(_cg);
@@ -365,6 +372,7 @@ static bool aside(UIImageOrientation o) {
   UIImage *i = [[UIImage alloc] init];
   i->_cg = CGImageRetain(_cg);
   i->_ci = _ci;
+  i->_asset = _asset;
   i->_symbol = _symbol;
   i->_variable = _variable;
   i->_how = _how;
@@ -785,6 +793,15 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
 @implementation UIImageConfiguration {
  @protected
   UITraitCollection *_traits;
+  NSLocale *_locale;
+}
+@synthesize locale = _locale;
++ (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits { return [[[self alloc] init] configurationWithTraitCollection:traits]; }
++ (instancetype)configurationWithLocale:(NSLocale *)locale { return [[[self alloc] init] configurationWithLocale:locale]; }
+- (instancetype)configurationWithLocale:(NSLocale *)locale {
+  UIImageConfiguration *c = [self _apxMutate];
+  c->_locale = locale;
+  return (id)c;
 }
 - (UITraitCollection *)traitCollection { return _traits; }
 - (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits {
@@ -796,6 +813,7 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
 - (UIImageConfiguration *)_apxMutate {
   UIImageConfiguration *c = [[[self class] alloc] init];
   c->_traits = _traits;
+  c->_locale = _locale;
   return c;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }

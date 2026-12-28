@@ -351,18 +351,6 @@ static NSAttributedString *rich(NSString *s) { return s ? [[NSAttributedString a
 - (void)setAccessibilityIgnoresInvertColors:(BOOL)on {
   set(self, @"colors", @(on));
 }
-- (BOOL)showsLargeContentViewer {
-  return [get(self, @"large") boolValue];
-}
-- (void)setShowsLargeContentViewer:(BOOL)on {
-  set(self, @"large", @(on));
-}
-- (NSString *)largeContentTitle {
-  return get(self, @"largeTitle");
-}
-- (void)setLargeContentTitle:(NSString *)title {
-  set(self, @"largeTitle", [title copy]);
-}
 @end
 
 @implementation UIAccessibilityElement {

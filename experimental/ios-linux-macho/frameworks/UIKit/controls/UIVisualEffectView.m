@@ -1,7 +1,11 @@
 // Materials without a blur: a flat colour near to what the material looks like over ordinary content.
 #import "Controls_Private.h"
 
+@interface UIVisualEffect (ApxDress)
+- (void)_apxDress:(UIView *)shade;  // the look of its material
+@end
 @implementation UIVisualEffect
+- (void)_apxDress:(UIView *)shade {}
 - (id)copyWithZone:(NSZone *)zone { return self; }
 - (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
 - (void)encodeWithCoder:(NSCoder *)coder {}
@@ -22,6 +26,7 @@
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeInteger:_style forKey:@"UIBlurEffectStyle"]; }
+- (void)_apxDress:(UIView *)shade { shade.backgroundColor = [self _apxColor]; }
 - (BOOL)isEqual:(id)other { return [other isMemberOfClass:[self class]] && ((UIBlurEffect *)other)->_style == _style; }
 - (NSUInteger)hash { return _style + 7; }
 - (UIColor *)_apxColor {
@@ -98,6 +103,15 @@
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)setEffect:(UIVisualEffect *)effect {
   _effect = [effect copy];
-  _shade.backgroundColor = [effect isKindOfClass:[UIBlurEffect class]] ? [(UIBlurEffect *)effect _apxColor] : nil;
+  _shade.backgroundColor = nil;
+  _shade.layer.borderWidth = 0;
+  [_effect _apxDress:_shade];
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  // The material has the shape of the view.
+  _shade.layer.cornerRadius = self.layer.cornerRadius;
+  _shade.layer.cornerCurve = self.layer.cornerCurve;
+  _shade.layer.maskedCorners = self.layer.maskedCorners;
 }
 @end

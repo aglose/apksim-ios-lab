@@ -21,7 +21,12 @@
 - (void)_apxLayoutInvalidated;  // its container's layout manager will lay out again
 - (void)_apxStorageEdited:(NSTextStorageEditActions)mask range:(NSRange)range changeInLength:(NSInteger)delta;
 - (NSArray<NSTextCheckingResult *> *)_apxFoundLinks;  // links that are not in the text itself
+- (void)_apxNeedsDrawing;
+// The TextKit 2 layout manager of its text when it has one, or needs one for the views of attachments; otherwise nil.
+- (NSTextLayoutManager *)_apxNewLayout:(BOOL)views;
 @end
 @interface NSTextContainer ()
 @property(nonatomic, weak) UIView<ApxTextContainerOwner> *_apxOwner;
+@property(nonatomic, weak) NSTextLayoutManager *_apxTextLayoutManager;
+- (NSLayoutManager *)_apxLayoutManager;  // also when there is a textLayoutManager: a text view has both
 @end

@@ -190,6 +190,10 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | Command | Reply | Notes |
 |---|---|---|
 | `appearance [dark\|light\|toggle]` | `ok` (or `dark`/`light`) | Dark/light interface style |
+| `pencil tap [X Y]` / `pencil squeeze [began\|changed\|ended\|cancelled] [X Y]` | `ok` | Linux: a double tap on the pencil or a squeeze of it, with its tip over `(X, Y)` when there is one |
+| `pencil prefers tap\|squeeze ACTION`, `pencil only on\|off`, `pencil hover on\|off` | `ok` | Linux: the user's settings of the pencil. ACTION: `ignore`, `eraser`, `previous`, `palette`, `ink`, `contextual`, `shortcut` |
+| `band X1 Y1 X2 Y2 [shift] [command] [option] [control]` | `ok` | Linux: a pointer drags a band over a view with a `UIBandSelectionInteraction` |
+| `hinge DEGREES\|off` | `ok` | Linux: the device has a hinge, open by so much (180: flat), or none, as at first |
 | `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. Flutter's do so from the first `nodes`, `viewtree` or `tap-text` on, without this command: the first of them waits for it, 5 s at most. On the Linux runner for iOS only |
 | `voiceover elements\|focused\|next\|previous\|focus TEXT\|activate\|action NAME\|increment\|decrement\|scroll up\|down\|left\|right\|next\|previous\|zoom in\|out\|escape\|magic-tap` | the words of the element, `end`, `none`, `ok`, `unhandled` or an error; for `elements` a JSON array | Moves a reader's cursor through the screen, or acts on the element under it. Needs `voiceover on`. On the Linux runner for iOS only |
 | `fontscale NUMBER` | `ok` | Linux maps a positive multiplier of 17-point Body to the nearest Dynamic Type category. Read it back with `text-size`. The shared device aliases `phone` and `tablet` select iPhone 16 and iPad. |

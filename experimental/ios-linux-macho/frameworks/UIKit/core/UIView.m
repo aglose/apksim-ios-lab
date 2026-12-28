@@ -1055,12 +1055,6 @@ static void releaseFirstResponder(UIView *v) {
              ? UIUserInterfaceLayoutDirectionRightToLeft
              : UIUserInterfaceLayoutDirectionLeftToRight;
 }
-- (BOOL)canBecomeFocused {
-  return NO;
-}
-- (BOOL)isFocused {
-  return NO;
-}
 
 // ---- Traits ----
 - (UITraitCollection *)traitCollection {

@@ -411,6 +411,9 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     ApxBiometricsEnrolled();  // --biometrics comes first, also if nobody has asked yet
     return setParameter("biometrics", rest(raw, 1));
   }
+  if (IS("pencil")) return ApxPencilCommand(argc, argv);
+  if (IS("hinge")) return ApxHingeCommand(argc, argv);
+  if (IS("band")) return ApxBandCommand(argc, argv);
   if (IS("network")) return cmdNetwork(argc, argv);
   if (IS("nfc")) {
     char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreNFC", "_ApxNFCCommand", true);

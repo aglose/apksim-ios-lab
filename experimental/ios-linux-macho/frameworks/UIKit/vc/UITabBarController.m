@@ -49,16 +49,6 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
 @end
 
 // What stands over the tab bar, or in it while it is small (iOS 26).
-@interface ApxTabAccessoryTrait : NSObject <UINSIntegerTraitDefinition>
-@end
-@implementation ApxTabAccessoryTrait
-+ (NSString *)identifier { return @"UITraitTabAccessoryEnvironment"; }
-+ (NSString *)name { return @"TabAccessoryEnvironment"; }
-+ (NSInteger)defaultValue { return UITabAccessoryEnvironmentUnspecified; }
-@end
-@implementation UITraitCollection (ApxTabAccessory)
-- (UITabAccessoryEnvironment)tabAccessoryEnvironment { return [self valueForNSIntegerTrait:ApxTabAccessoryTrait.class]; }
-@end
 @implementation UITabAccessory
 - (instancetype)initWithContentView:(UIView *)view {
   if ((self = [super init])) _contentView = view;
@@ -595,7 +585,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   if (_plate.superview != _view) [_view insertSubview:_plate aboveSubview:_tabBar];
   BOOL small = [self _apxIsSmall];
   UITabAccessoryEnvironment now = small ? UITabAccessoryEnvironmentInline : UITabAccessoryEnvironmentRegular;
-  if (_plate.traitCollection.tabAccessoryEnvironment != now) [(id<UIMutableTraits>)_plate.traitOverrides setNSIntegerValue:now forTrait:ApxTabAccessoryTrait.class];
+  if (_plate.traitCollection.tabAccessoryEnvironment != now) [(id<UIMutableTraits>)_plate.traitOverrides setNSIntegerValue:now forTrait:UITraitTabAccessoryEnvironment.class];
   CGRect bar = _tabBar.frame;
   if ([self _apxOnTop]) {  // UNDOCUMENTED: its place under a bar at the top
     CGRect r = [self _apxRoom];

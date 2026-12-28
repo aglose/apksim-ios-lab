@@ -2,6 +2,7 @@
 // and lifts a picture of them, which then follows the finger. The drop interaction under the finger says what it would do.
 #import <UIKit/UIKit.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
+#import "Spring_Private.h"
 #include "apx.h"
 
 @implementation UIDragItem
@@ -116,9 +117,12 @@ static __weak ApxDragSession *running;
 // ---- The picture ----
 - (UITargetedDragPreview *)_previewOf:(UIDragItem *)item {
   id<UIDragInteractionDelegate> d = _from.delegate;
-  UITargetedDragPreview *p = [d respondsToSelector:@selector(dragInteraction:previewForLiftingItem:session:)]
-                                 ? [d dragInteraction:_from previewForLiftingItem:item session:self] : [[UITargetedDragPreview alloc] initWithView:_from.view];
-  return p;
+  if ([d respondsToSelector:@selector(dragInteraction:previewForLiftingItem:session:)]) return [d dragInteraction:_from previewForLiftingItem:item session:self];
+  UIView *from = _from.view;
+  UIDragPreview *own = item.previewProvider ? item.previewProvider() : nil;
+  if (!own.view || !from.superview) return [[UITargetedDragPreview alloc] initWithView:from];
+  return [[UITargetedDragPreview alloc] initWithView:own.view parameters:own.parameters ?: [UIDragPreviewParameters new]
+                                              target:[[UIDragPreviewTarget alloc] initWithContainer:from.superview center:from.center]];
 }
 - (void)liftAt:(CGPoint)point {
   _point = _start = point;
@@ -163,13 +167,15 @@ static __weak ApxDragSession *running;
 
 // ---- The way ----
 - (UIDropInteraction *)_target {
-  for (UIView *v = [_window hitTest:_point withEvent:nil]; v; v = v.superview)
+  for (UIView *v = [_window hitTest:_point withEvent:nil]; v; v = v.superview) {
+    if ([v conformsToProtocol:@protocol(UITextDroppable)]) (void)((UIView<UITextDroppable> *)v).textDropInteraction;  // now it has one
     for (id<UIInteraction> i in v.interactions.reverseObjectEnumerator) {
       if (![(id)i isKindOfClass:UIDropInteraction.class]) continue;
       UIDropInteraction *drop = (UIDropInteraction *)i;
       id<UIDropInteractionDelegate> d = drop.delegate;
       if (![d respondsToSelector:@selector(dropInteraction:canHandleSession:)] || [d dropInteraction:drop canHandleSession:self]) return drop;
     }
+  }
   return nil;
 }
 - (void)moveTo:(CGPoint)point {
@@ -185,6 +191,7 @@ static __weak ApxDragSession *running;
   }
   _lifted.center = CGPointMake(point.x + _grip.x, point.y + _grip.y);
   if ([d respondsToSelector:@selector(dragInteraction:sessionDidMove:)]) [d dragInteraction:from sessionDidMove:self];
+  apx_spring_dragged(_window, point, YES);
   UIDropInteraction *target = [self _target];
   if (target != _over) {
     id<UIDropInteractionDelegate> old = _over.delegate, new = target.delegate;
@@ -197,6 +204,7 @@ static __weak ApxDragSession *running;
   _proposal = [to respondsToSelector:@selector(dropInteraction:sessionDidUpdate:)] ? [to dropInteraction:target sessionDidUpdate:self] : nil;
 }
 - (void)endDropping:(BOOL)drop {
+  apx_spring_dragged(_window, _point, NO);
   UIDragInteraction *from = _from;
   id<UIDragInteractionDelegate> d = from.delegate;
   UIDropInteraction *target = _over;

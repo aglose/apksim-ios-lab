@@ -1,6 +1,9 @@
 // Menus of buttons, bar items and long presses: a list over the window, whose rows are ordinary views for touches.
 #import "Controls_Private.h"
 #import "TitleMenu_Private.h"
+@interface UIWindowSceneActivationAction ()
+- (UIAction *)_apxAlternate;
+@end
 
 @interface UIMenuElement (ApxLoad)
 - (void)_apxLoad:(void (^)(NSArray<UIMenuElement *> *))done;
@@ -51,7 +54,32 @@
 - (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session didEndWithOperation:(UIDropOperation)operation { _ended(); }
 @end
 
+@interface ApxMenuAnimator : NSObject <UIContextMenuInteractionAnimating>
+@end
+@implementation ApxMenuAnimator {
+  NSMutableArray *_animations, *_completions;
+}
+- (UIViewController *)previewViewController { return nil; }
+- (void)addAnimations:(void (^)(void))animations {
+  if (!_animations) _animations = [NSMutableArray array];
+  [_animations addObject:[animations copy]];
+}
+- (void)addCompletion:(void (^)(void))completion {
+  if (!_completions) _completions = [NSMutableArray array];
+  [_completions addObject:[completion copy]];
+}
+- (void)_apxRun {
+  if (!_animations && !_completions) return;
+  [UIView animateWithDuration:0.15 animations:^{
+    for (void (^does)(void) in self->_animations) does();
+  } completion:^(BOOL done) {
+    for (void (^does)(void) in self->_completions) does();
+  }];
+}
+@end
+
 @interface ApxMenuPopup : UIView
+@property(nonatomic, copy) void (^told)(BOOL shows, id<UIContextMenuInteractionAnimating> animator);
 @property(nonatomic) UIContextMenuConfigurationElementOrder order;
 @end
 @implementation ApxMenuPopup {
@@ -108,7 +136,19 @@
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   if (!CGRectContainsPoint(_panel.frame, [touches.anyObject locationInView:self])) [self _apxClose];
 }
+- (void)setTold:(void (^)(BOOL, id<UIContextMenuInteractionAnimating>))told {
+  _told = [told copy];
+  [self _apxTell:YES];
+}
+- (void)_apxTell:(BOOL)shows {
+  if (!_told) return;
+  ApxMenuAnimator *a = [ApxMenuAnimator new];
+  _told(shows, a);
+  [a _apxRun];
+  if (!shows) _told = nil;
+}
 - (void)_apxClose {
+  [self _apxTell:NO];
   UIView *source = _source;
   if ([source isKindOfClass:[UIControl class]] && [source respondsToSelector:@selector(_apxMenuClosed)])
     [(id)source _apxMenuClosed];
@@ -124,7 +164,8 @@
 - (void)_apxMenuClosed {}
 
 - (void)_apxCollect:(UIMenu *)menu into:(NSMutableArray *)rows {
-  for (UIMenuElement *e in menu.children) {
+  for (__strong UIMenuElement *e in menu.children) {
+    if ([e isKindOfClass:[UIWindowSceneActivationAction class]] && !(e = [(UIWindowSceneActivationAction *)e _apxAlternate])) continue;
     if (([e isKindOfClass:[UIAction class]] || [e isKindOfClass:[UICommand class]]) && ((UIAction *)e).attributes & UIMenuElementAttributesHidden) continue;
     // Documented: a command that no responder can carry out is not in the menu.
     if ([e isKindOfClass:[UICommand class]] && ![_first targetForAction:((UICommand *)e).action withSender:e]) continue;
@@ -468,6 +509,12 @@ void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (
                                   document:nil
                                     chosen:chosen];
 }
+void apx_show_menu_beside(UIMenu *menu, UIView *source, CGRect rect, void (^shown)(BOOL, id<UIContextMenuInteractionAnimating>)) {
+  if (!menu || !source.window) return;
+  ApxMenuPopup *p = [[ApxMenuPopup alloc] initWithMenu:menu source:source from:[source convertRect:rect toView:nil]
+                                                 order:UIContextMenuConfigurationElementOrderAutomatic responders:nil document:nil chosen:nil];
+  p.told = shown;
+}
 void apx_show_title_menu(UIMenu *menu, UIView *source, UIResponder *first, UIDocumentProperties *document) {
   if (!source.window) return;
   (void)[[ApxMenuPopup alloc] initWithMenu:menu ?: [UIMenu menuWithChildren:@[]]
@@ -523,6 +570,7 @@ void apx_show_title_menu(UIMenu *menu, UIView *source, UIResponder *first, UIDoc
   if (press.state != UIGestureRecognizerStateBegan || !view.window) return;
   CGPoint p = [press locationInView:view];
   UIMenu *menu = [_next _apxMenu];
+  UIContextMenuConfiguration *shown = _next;
   UIContextMenuConfigurationElementOrder order = _next.preferredMenuElementOrder;
   _next = nil;
   if (!menu) return;  // one with a preview alone, which is not shown here: the press is over with it, and is no tap
@@ -534,6 +582,15 @@ void apx_show_title_menu(UIMenu *menu, UIView *source, UIResponder *first, UIDoc
                                                   document:nil
                                                     chosen:nil];
   _shown = popup;
+  __weak UIContextMenuInteraction *weak = self;
+  popup.told = ^(BOOL shows, id<UIContextMenuInteractionAnimating> animator) {
+    UIContextMenuInteraction *me = weak;
+    id<UIContextMenuInteractionDelegate> d = me.delegate;
+    if (shows && [d respondsToSelector:@selector(contextMenuInteraction:willDisplayMenuForConfiguration:animator:)])
+      [d contextMenuInteraction:me willDisplayMenuForConfiguration:shown animator:animator];
+    if (!shows && [d respondsToSelector:@selector(contextMenuInteraction:willEndForConfiguration:animator:)])
+      [d contextMenuInteraction:me willEndForConfiguration:shown animator:animator];
+  };
 }
 - (void)dismissMenu { [_shown _apxClose]; }
 @end

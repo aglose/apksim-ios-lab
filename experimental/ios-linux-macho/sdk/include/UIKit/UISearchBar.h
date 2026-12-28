@@ -31,7 +31,27 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, strong, nullable) id representedObject;
 @end
 NS_SWIFT_UI_ACTOR
+@protocol UISearchSuggestion <NSObject>
+@property (nonatomic, readonly, nullable) NSString *localizedSuggestion;
+@property (nonatomic, readonly, nullable) NSString *localizedDescription;
+@property (nonatomic, readonly, nullable) UIImage *iconImage;
+@property (nonatomic, readonly, nullable) NSAttributedString *localizedAttributedSuggestion;
+@property (nonatomic, strong, nullable) id representedObject;
+@end
+NS_SWIFT_UI_ACTOR
+@interface UISearchSuggestionItem : NSObject <UISearchSuggestion>
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion;
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion localizedDescription:(nullable NSString *)description;
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion localizedDescription:(nullable NSString *)description
+                                  iconImage:(nullable UIImage *)iconImage;
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion;
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion localizedDescription:(nullable NSString *)description;
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion localizedDescription:(nullable NSString *)description
+                                            iconImage:(nullable UIImage *)iconImage;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UISearchTextField : UITextField
+@property (nonatomic, copy, nullable) NSArray<id<UISearchSuggestion>> *searchSuggestions;
 @property (nonatomic, copy) NSArray<UISearchToken *> *tokens;
 - (void)insertToken:(UISearchToken *)token atIndex:(NSInteger)tokenIndex;
 - (void)removeTokenAtIndex:(NSInteger)tokenIndex;

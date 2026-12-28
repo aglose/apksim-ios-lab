@@ -17,6 +17,9 @@ NS_SWIFT_UI_ACTOR
 @protocol UISearchResultsUpdating <NSObject>
 @required
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController;
+@optional
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController
+                      selectingSearchSuggestion:(id<UISearchSuggestion>)searchSuggestion NS_SWIFT_NAME(updateSearchResults(for:selecting:));
 @end
 NS_SWIFT_UI_ACTOR
 @interface UISearchController : UIViewController
@@ -34,6 +37,8 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL showsSearchResultsController;
 @property (nonatomic) BOOL automaticallyShowsCancelButton;
 @property (nonatomic) BOOL automaticallyShowsScopeBar;
+@property (nonatomic, copy, nullable) NSArray<id<UISearchSuggestion>> *searchSuggestions;
+@property (nonatomic) BOOL ignoresSearchSuggestionsForSearchBarPlacementStacked;
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -94,11 +94,59 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
   return (SystemItem){apx_kit_string(all[i].title), all[i].symbol, apx_kit_string(all[i].label)};
 }
 
+@interface UIBarButtonItemBadge ()
+- (instancetype)_apxInit __attribute__((objc_method_family(init)));
+@end
+@implementation UIBarButtonItemBadge
+- (instancetype)_apxInit { return [super init]; }
++ (instancetype)badgeWithString:(NSString *)string {
+  UIBarButtonItemBadge *b = [[self alloc] _apxInit];
+  b->_stringValue = [string copy];
+  return b;
+}
++ (instancetype)badgeWithCount:(NSUInteger)count { return [self badgeWithString:apx_number((NSInteger)MIN(count, (NSUInteger)NSIntegerMax), 1, NSLocale.currentLocale)]; }
++ (instancetype)indicatorBadge { return [[self alloc] _apxInit]; }
+- (id)copyWithZone:(NSZone *)zone {
+  UIBarButtonItemBadge *b = [[self.class alloc] _apxInit];
+  b->_stringValue = _stringValue, b->_foregroundColor = _foregroundColor, b->_backgroundColor = _backgroundColor, b->_font = _font;
+  return b;
+}
+@end
+
 // The button of an item. The item is what its action gets as sender.
 @interface ApxBarButton : UIButton
 @property(nonatomic, weak) UIBarButtonItem *item;
 @end
-@implementation ApxBarButton
+@implementation ApxBarButton {
+  UILabel *_badge;
+}
+// UNDOCUMENTED: over the upper trailing corner of what the button shows, 18 points high, or a dot of 10.
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  UIBarButtonItemBadge *b = _item.badge;
+  if (!b) {
+    [_badge removeFromSuperview], _badge = nil;
+    return;
+  }
+  if (!_badge) {
+    _badge = [[UILabel alloc] initWithFrame:CGRectZero];
+    _badge.textAlignment = NSTextAlignmentCenter;
+    _badge.clipsToBounds = YES;
+    [self addSubview:_badge];
+  }
+  _badge.text = b.stringValue;
+  _badge.font = b.font ?: [UIFont systemFontOfSize:13];
+  _badge.textColor = b.foregroundColor ?: UIColor.whiteColor;
+  _badge.backgroundColor = b.backgroundColor ?: UIColor.systemRedColor;
+  CGSize t = _badge.intrinsicContentSize;
+  double h = b.stringValue ? MAX(18, ceil(t.height) + 2) : 10, w = b.stringValue ? MAX(h, ceil(t.width) + 10) : 10;
+  UIView *on = self.currentImage ? self.imageView : self.titleLabel;
+  BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+  double x = rtl ? CGRectGetMinX(on.frame) - w / 2 : CGRectGetMaxX(on.frame) - w / 2;
+  _badge.frame = CGRectMake(x, MAX(CGRectGetMinY(on.frame) - h / 2, -4), w, h);
+  _badge.layer.cornerRadius = h / 2;
+  [self bringSubviewToFront:_badge];
+}
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
   return CGRectContainsPoint(CGRectInset(self.bounds, -8, -8), p);
 }
@@ -110,7 +158,10 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
 
 @implementation UIBarButtonItem
 @synthesize selected = _selected;
-- (instancetype)init { return [super init]; }
+- (instancetype)init {
+  if ((self = [super init])) _sharesBackground = YES;
+  return self;
+}
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _style = [c decodeIntegerForKey:@"UIStyle"];
@@ -208,6 +259,7 @@ CHANGE(CGFloat, setWidth, _width)
 CHANGE(UIMenu *, setMenu, _menu)
 - (void)_apxSetMenuQuietly:(UIMenu *)menu { _menu = menu; }
 CHANGE(BOOL, setSelected, _selected)
+CHANGE(UIBarButtonItemBadge *, setBadge, _badge)
 CHANGE(BOOL, setHidden, _hidden)
 CHANGE(UIColor *, setTintColor, _tintColor)
 - (void)setCustomView:(UIView *)view {
@@ -339,7 +391,8 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
   b.showsMenuAsPrimaryAction = _menu && !_action && !_primaryAction;
   b.accessibilityLabel = self.accessibilityLabel ?: self.title ?: s.label ?: image.accessibilityLabel;
   b.accessibilityHint = self.accessibilityHint;
-  b.accessibilityValue = self.accessibilityValue;
+  b.accessibilityValue = self.accessibilityValue ?: _badge.stringValue;
+  [b setNeedsLayout];
   b.accessibilityIdentifier = self.accessibilityIdentifier;
   return b;
 }

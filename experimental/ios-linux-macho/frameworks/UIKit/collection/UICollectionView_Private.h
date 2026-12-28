@@ -38,6 +38,9 @@
   NSMutableDictionary<id, UICollectionViewLayoutAttributes *> *_before, *_arriving;  // places, by old and by new key
   unsigned _updateNumber, _applyingNumber;
   BOOL _reloadedInUpdate;
+  id _holding;  // the placeholders of drops (drag/Placeholders.m)
+  UICollectionViewTransitionLayout *_transition;  // that follows a finger
+  UICollectionViewLayoutInteractiveTransitionCompletion _transitionDone;
   // Prefetching
   NSMutableSet<NSIndexPath *> *_prefetched;
   CGPoint _prefetchedAt;
@@ -56,6 +59,7 @@
   BOOL _indexLoaded;
 }
 - (void)_apxUpdateSight;
+- (void)_apxAttach:(UICollectionViewLayout *)layout;
 - (void)_apxPut:(UICollectionReusableView *)v at:(UICollectionViewLayoutAttributes *)a;
 - (UICollectionViewLayoutAttributes *)_apxPlaceOf:(id)key;
 - (void)_apxApply:(ApxListUpdates *)u animated:(BOOL)animated reconfigure:(NSArray<NSIndexPath *> *)again

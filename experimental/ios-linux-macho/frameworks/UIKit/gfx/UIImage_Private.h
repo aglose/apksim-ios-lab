@@ -1,5 +1,6 @@
 #import <UIKit/UIGraphics.h>
 #import <UIKit/UIImage.h>
+#import <UIKit/UIImageAsset.h>
 @interface UIImage (Apx)
 @property(nonatomic, readonly) CGImageRef _apxPixels;  // CGImage, or the CIImage drawn
 // What UIImageView, buttons and bars show: the pixels to put in a layer. Template images (and symbols) come in the tint
@@ -8,6 +9,17 @@
 - (UIImage *)_apxTinted:(UIColor *)color;  // as a view shows it: parts with colours of their own keep them
 @property(nonatomic, readonly) BOOL _apxIsTemplate;  // drawn in the tint colour: by its rendering mode, or a symbol
 @end
+@interface UIImage (ApxAsset)
+- (UIImageAsset *)_apxAsset;  // one that is there already
+- (void)_apxSetAsset:(UIImageAsset *)asset;
+- (UIImage *)_apxTwin;
+@end
+@interface UIImageAsset (Apx)
+- (instancetype)_apxInitWithCatalogImage:(UIImage *)image __attribute__((objc_method_family(init)));
+- (UIImage *)_apxImageFor:(UITraitCollection *)traits;  // nil: it has none registered
+@end
+BOOL apx_image_has_variants(UIImage *image);  // it is from a catalog (UIKit/resources/Catalog.m)
+UIImage *apx_catalog_copy(UIImage *image);  // that also follows the traits
 #ifdef __cplusplus
 extern "C" {
 #endif

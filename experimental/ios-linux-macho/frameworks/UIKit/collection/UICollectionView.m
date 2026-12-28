@@ -2,6 +2,7 @@
 // takes views that went out of sight for others. Updates are the same step with the places from before remembered.
 // Touches, selection and moving items are in CollectionTouch.m.
 #import "UICollectionView_Private.h"
+#import "../drag/Placeholders_Private.h"
 #include <math.h>
 
 static NSString *const kCells = @"UICollectionElementKindCell";
@@ -118,6 +119,8 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   _dataSource = source;
   [self reloadData];
 }
+- (void)_apxHold:(ApxHolders *)holders source:(id)source { _holding = holders, _dataSource = source; }
+- (id)_apxSource { return _dataSource; }
 - (void)_apxLoadCounts {
   if (_counts) return;
   _indexLoaded = NO;
@@ -150,6 +153,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
          path.item < _counts[path.section].integerValue;
 }
 - (void)reloadData {
+  [_holding forget];
   _counts = nil;
   [_selection removeAllObjects];
   [_touchedCell setHighlighted:NO];
@@ -400,7 +404,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (UICollectionViewLayoutAttributes *)_apxAttributesForDequeue:(id)key {
   if (_making && [[_making _apxKey] isEqual:key]) return _making;
-  if (_drag && [key isKindOfClass:[NSIndexPath class]] && _making) return _making;  // the data source's own path
+  if ((_drag || _holding) && [key isKindOfClass:[NSIndexPath class]] && _making) return _making;  // the data source's own path
   return _ready ? [self _apxPlaceOf:key] : nil;
 }
 - (__kindof UICollectionViewCell *)dequeueReusableCellWithReuseIdentifier:(NSString *)identifier
@@ -965,7 +969,7 @@ static double to_place(double low, double high, double start, double end, double
 - (ApxListUpdates *)_apxNewUpdates {
   return [[ApxListUpdates alloc] initWithOwner:self noun:@"item" view:@"collection view"];
 }
-- (BOOL)hasUncommittedUpdates { return _updates != nil; }
+- (BOOL)hasUncommittedUpdates { return _updates != nil || _holding; }
 // Where everything is now, in sight and around it, for what an update brings in from there.
 - (void)_apxRememberPlaces {
   _before = [NSMutableDictionary dictionary];
@@ -1002,6 +1006,7 @@ static double to_place(double low, double high, double start, double end, double
   _counts = nil;
   [self _apxLoadCounts];
   [u resolveFrom:was to:_counts];
+  [_holding changed:u];
   NSMutableArray *now = [NSMutableArray array];
   for (NSIndexPath *p in again) {
     NSIndexPath *q = [u reloads:p] ? nil : [u pathAfter:p];

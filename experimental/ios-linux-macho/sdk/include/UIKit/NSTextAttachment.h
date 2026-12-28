@@ -4,8 +4,16 @@
 #import <UIKit/UIImage.h>
 #define NSAttachmentCharacter 0xFFFC
 NS_ASSUME_NONNULL_BEGIN
-@class NSFileWrapper;
-@interface NSTextAttachment : NSObject <NSSecureCoding>
+@class NSFileWrapper, NSTextContainer;
+// What a layout manager asks of an attachment; a subclass says how large it is and what it looks like.
+@protocol NSTextAttachmentContainer <NSObject>
+- (nullable UIImage *)imageForBounds:(CGRect)imageBounds textContainer:(nullable NSTextContainer *)textContainer
+                      characterIndex:(NSUInteger)charIndex NS_SWIFT_NAME(image(forBounds:textContainer:characterIndex:));
+- (CGRect)attachmentBoundsForTextContainer:(nullable NSTextContainer *)textContainer proposedLineFragment:(CGRect)lineFrag
+                             glyphPosition:(CGPoint)position characterIndex:(NSUInteger)charIndex
+    NS_SWIFT_NAME(attachmentBounds(for:proposedLineFragment:glyphPosition:characterIndex:));
+@end
+@interface NSTextAttachment : NSObject <NSSecureCoding, NSTextAttachmentContainer>
 - (instancetype)initWithData:(nullable NSData *)contentData ofType:(nullable NSString *)uti;
 + (NSTextAttachment *)textAttachmentWithImage:(UIImage *)image;
 @property(copy, nonatomic, nullable) NSData *contents;

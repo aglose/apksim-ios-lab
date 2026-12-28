@@ -138,6 +138,7 @@ static UIScrollEdgeEffect *edge_effect(UIScrollEdgeEffect *__strong *slot, UIScr
   return *slot;
 }
 - (void)_apxChanged {
+  [NSNotificationCenter.defaultCenter postNotificationName:@"ApxEdgeEffectChanged" object:self];  // for UIScrollEdgeElementContainerInteraction
   for (UIView *v = _of.superview; v; v = v.superview)
     if (v._apxViewController) [v setNeedsLayout];
 }
@@ -179,6 +180,11 @@ static UIScrollEdgeEffect *edge_effect(UIScrollEdgeEffect *__strong *slot, UIScr
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
+@synthesize topEdgeEffect = _topEdge, leftEdgeEffect = _leftEdge, bottomEdgeEffect = _bottomEdge, rightEdgeEffect = _rightEdge;
+- (UIScrollEdgeEffect *)topEdgeEffect { return edge_effect(&_topEdge, self); }
+- (UIScrollEdgeEffect *)leftEdgeEffect { return edge_effect(&_leftEdge, self); }
+- (UIScrollEdgeEffect *)bottomEdgeEffect { return edge_effect(&_bottomEdge, self); }
+- (UIScrollEdgeEffect *)rightEdgeEffect { return edge_effect(&_rightEdge, self); }
 - (void)_apxStart {
   [super _apxStart];
   _bounces = 1;

@@ -57,6 +57,9 @@ typedef NS_ENUM(NSInteger, UINavigationItemStyle) {
 typedef NS_ENUM(NSInteger, UINavigationItemTitleAlignment) {
   UINavigationItemTitleAlignmentAutomatic, UINavigationItemTitleAlignmentCenter, UINavigationItemTitleAlignmentLeading,
 } NS_SWIFT_NAME(UINavigationItem.TitleAlignment);
+@interface UITraitCollection (UINavigationTitleAlignment)
+@property (nonatomic, readonly) UINavigationItemTitleAlignment navigationTitleAlignment;
+@end
 // Swift has a protocol of its own for it, with ranges of strings, in the overlay.
 NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(__UINavigationItemRenameDelegate)
 @protocol UINavigationItemRenameDelegate <NSObject>

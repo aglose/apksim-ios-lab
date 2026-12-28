@@ -108,6 +108,10 @@ NS_SWIFT_UI_ACTOR
 @interface UIViewController (UIViewControllerRotation)
 + (void)attemptRotationToDeviceOrientation;
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations;
+// While the controller that decides about the orientation wants it, the interface stays as it is when the device turns.
+@property (nonatomic, readonly) BOOL prefersInterfaceOrientationLocked;
+@property (nullable, nonatomic, readonly) UIViewController *childViewControllerForInterfaceOrientationLock NS_SWIFT_NAME(childForInterfaceOrientationLock);
+- (void)setNeedsUpdateOfPrefersInterfaceOrientationLocked;
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation;
 @property (nonatomic, readonly) BOOL shouldAutorotate;
 @property (nonatomic, readonly) UIInterfaceOrientationMask supportedInterfaceOrientations;

@@ -88,6 +88,7 @@ extern const double ApxIndexWidth;
   ApxTableIndex *_index;
   BOOL _indexLoaded;
   ApxManyPan *_many;
+  id _holding;               // the placeholders of drops (drag/Placeholders.m)
   NSIndexPath *_prefetched;  // the last row the data source was asked to prepare
 }
 - (void)_apxLoadIfNeeded;

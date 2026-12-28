@@ -6,8 +6,8 @@
 #import <UIKit/UIResponder.h>
 NS_ASSUME_NONNULL_BEGIN
 @class UIWindow, UIView, UIViewController, UIApplication, UIScene, UISceneSession, UISceneConfiguration,
-    UISceneConnectionOptions, UISceneActivationRequestOptions, UIApplicationShortcutItem, UIUserNotificationSettings,
-    UILocalNotification;
+    UISceneConnectionOptions, UISceneActivationRequestOptions, UISceneDestructionRequestOptions, UIApplicationShortcutItem,
+    UIUserNotificationSettings, UILocalNotification;
 @protocol UIApplicationDelegate;
 typedef NS_ENUM(NSInteger, UIApplicationState) {
   UIApplicationStateActive, UIApplicationStateInactive, UIApplicationStateBackground
@@ -86,7 +86,7 @@ NS_SWIFT_UI_ACTOR
                               options:(nullable UISceneActivationRequestOptions *)options
                          errorHandler:(void (^_Nullable)(NSError *error))errorHandler;
 - (void)requestSceneSessionDestruction:(UISceneSession *)sceneSession
-                               options:(nullable id)options
+                               options:(nullable UISceneDestructionRequestOptions *)options
                           errorHandler:(void (^_Nullable)(NSError *error))errorHandler;
 - (void)requestSceneSessionRefresh:(UISceneSession *)sceneSession;
 - (void)registerForRemoteNotifications;
@@ -269,6 +269,16 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, readonly, nullable) NSString *localizedSubtitle;
 @property(nonatomic, copy, readonly, nullable) UIApplicationShortcutIcon *icon;
 @property(nonatomic, copy, readonly, nullable) NSDictionary<NSString *, id<NSSecureCoding>> *userInfo;
+@property(nonatomic, copy, readonly, nullable) id targetContentIdentifier;
+@end
+NS_SWIFT_UI_ACTOR
+@interface UIMutableApplicationShortcutItem : UIApplicationShortcutItem
+@property(nonatomic, copy) NSString *type;
+@property(nonatomic, copy) NSString *localizedTitle;
+@property(nonatomic, copy, nullable) NSString *localizedSubtitle;
+@property(nonatomic, copy, nullable) UIApplicationShortcutIcon *icon;
+@property(nonatomic, copy, nullable) NSDictionary<NSString *, id<NSSecureCoding>> *userInfo;
+@property(nonatomic, copy, nullable) id targetContentIdentifier;
 @end
 NS_ASSUME_NONNULL_END
 #endif

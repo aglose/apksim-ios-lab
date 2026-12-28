@@ -6,6 +6,8 @@
 #import <UIKit/UITextInput.h>
 #import <UIKit/UIFindInteraction.h>
 #import <UIKit/NSTextStorage.h>
+#import <UIKit/NSTextLayoutManager.h>
+#import <UIKit/UITextItem.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
   UIDataDetectorTypePhoneNumber = 1 << 0, UIDataDetectorTypeLink = 1 << 1, UIDataDetectorTypeAddress = 1 << 2,
@@ -25,6 +27,11 @@ NS_SWIFT_UI_ACTOR
 - (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text;
 - (void)textViewDidChange:(UITextView *)textView;
 - (void)textViewDidChangeSelection:(UITextView *)textView;
+- (nullable UIAction *)textView:(UITextView *)textView primaryActionForTextItem:(UITextItem *)textItem defaultAction:(UIAction *)defaultAction;
+- (nullable UITextItemMenuConfiguration *)textView:(UITextView *)textView menuConfigurationForTextItem:(UITextItem *)textItem
+                                       defaultMenu:(UIMenu *)defaultMenu;
+- (void)textView:(UITextView *)textView textItemMenuWillDisplayForTextItem:(UITextItem *)textItem animator:(id<UIContextMenuInteractionAnimating>)animator;
+- (void)textView:(UITextView *)textView textItemMenuWillEndForTextItem:(UITextItem *)textItem animator:(id<UIContextMenuInteractionAnimating>)animator;
 - (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange
      interaction:(UITextItemInteraction)interaction;
 - (BOOL)textView:(UITextView *)textView shouldInteractWithTextAttachment:(NSTextAttachment *)textAttachment
@@ -38,11 +45,11 @@ NS_SWIFT_UI_ACTOR
 - (void)textView:(UITextView *)textView willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator;
 @end
 NS_SWIFT_UI_ACTOR
-@interface UITextView : UIScrollView <UITextInput, NSCoding>
+@interface UITextView : UIScrollView <UITextInput, NSCoding, NSTextViewportLayoutControllerDelegate>
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(nullable NSTextContainer *)textContainer NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(CGRect)frame;
-+ (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager;
++ (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager NS_SWIFT_NAME(init(usingTextLayoutManager:));
 @property (nonatomic, weak, nullable) id<UITextViewDelegate> delegate;
 @property(nonatomic, copy, null_resettable) NSString *text;
 @property(nonatomic, strong, nullable) UIFont *font;
@@ -61,7 +68,8 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) BOOL clearsOnInsertion;
 @property (nonatomic, readonly) NSTextContainer *textContainer;
 @property (nonatomic) UIEdgeInsets textContainerInset;
-@property (nonatomic, readonly) NSLayoutManager *layoutManager;
+@property (nonatomic, readonly) NSLayoutManager *layoutManager;  // once it is asked for, there is no textLayoutManager
+@property (nonatomic, readonly, nullable) NSTextLayoutManager *textLayoutManager;
 @property (nonatomic, readonly, strong) NSTextStorage *textStorage;
 @property(nonatomic, copy, null_resettable) NSDictionary<NSAttributedStringKey, id> *linkTextAttributes;
 @property (nonatomic) BOOL usesStandardTextScaling;

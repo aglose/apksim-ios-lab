@@ -110,8 +110,6 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
 @property(nonatomic) NSInteger tag;
 @property(nonatomic, readonly, strong) CALayer *layer;
-@property(nonatomic, readonly) BOOL canBecomeFocused;
-@property(readonly, nonatomic, getter=isFocused) BOOL focused;
 @property(nonatomic) UISemanticContentAttribute semanticContentAttribute;
 + (UIUserInterfaceLayoutDirection)userInterfaceLayoutDirectionForSemanticContentAttribute:
     (UISemanticContentAttribute)attr;

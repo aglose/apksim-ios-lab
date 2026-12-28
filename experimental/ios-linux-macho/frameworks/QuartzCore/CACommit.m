@@ -9,6 +9,7 @@
 NSArray<CALayer *> *(*ApxCARoots)(void);
 void (*ApxCAPrepareLayout)(CALayer *root);
 void (*ApxCADidCommit)(void);
+void (*ApxCAPhase)(int);
 
 int ApxCAUnmet;
 
@@ -38,7 +39,9 @@ static void changed(void) {
 // SwiftUI's animations that repeat for ever, and its clocks: `settle` does not wait for what is changed between 1 and -1, nor for the
 // commit that takes in nothing else. Main thread.
 void ApxCAEndless(int by) { gEndless += by; }
+static int gActing;  // actions of an update run, and its commit comes right after them
 static void schedule(void) {
+  if (gActing && apx_is_main_thread()) return;
   // Another thread that makes a tree of layers comes here as well.
   if (__atomic_exchange_n(&gScheduled, 1, __ATOMIC_SEQ_CST)) return;
   apx_main_async(runCommit, NULL);
@@ -47,6 +50,7 @@ void ApxCASetDirty(void) {
   changed();
   schedule();
 }
+void ApxCAUpdate(void) { schedule(); }
 // SwiftUI's updates: `f` runs at the beginning of the next commit, so that what it changes is in it, a touch that comes first finds
 // it done, and `settle` waits for it. Main thread. What a commit's layout adds is for the commit after it.
 typedef struct Before { struct Before *next; apx_fn f; void *context; } Before;
@@ -108,7 +112,9 @@ void ApxCAFrameNow(void) {
   double now = apx_now();
   // Display links count in multiples of a frame, so one that is called late is on time again for the next.
   double shown = fmin(now, floor(now / FRAME + 1e-3) * FRAME);
+  if (ApxCAPhase) ApxCAPhase(ApxPhaseFrame);
   for (CADisplayLink *l in [gLinks copy]) [l _apxFire:shown];
+  if (ApxCAPhase) ApxCAPhase(ApxPhaseLinked);
   int state = movement();
   if (state == 1 || (!state && ApxFilmsState(gRenders) == 2)) gOnlyEndless = 1;
   else if (state) gNeedsRender = 1;
@@ -127,6 +133,11 @@ void ApxCACommit(void) {
   if (gCommitting) return;
   int endless = !__atomic_exchange_n(&gWaited, 0, __ATOMIC_SEQ_CST);
   gEndless += endless;
+  if (ApxCAPhase) {
+    gActing++;
+    ApxCAPhase(ApxPhaseCommit);
+    gActing--;
+  }
   if (gBefore) runBefore();
   gCommitting = 1;
   apx_count(APX_COUNT_commits);
@@ -158,6 +169,7 @@ void ApxCACommit(void) {
   gEndless -= endless;
   gCommitting = 0;
   if (ApxCADidCommit) ApxCADidCommit();
+  if (ApxCAPhase) ApxCAPhase(ApxPhaseCommitted);
 }
 int ApxCABusy(void) {
   // An update of SwiftUI's waits, and nothing else: only when it is done is it known whether it changes the picture. It may ask for one more.

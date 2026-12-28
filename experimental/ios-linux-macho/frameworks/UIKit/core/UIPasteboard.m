@@ -228,6 +228,13 @@ static UIColor *colorOf(NSDictionary *item) { return item[COLOR]; }
 }
 @end
 
+@implementation UICanvasFeedbackGenerator
+- (void)alignmentOccurredAtLocation:(CGPoint)location {
+}
+- (void)pathCompletedAtLocation:(CGPoint)location {
+}
+@end
+
 // ---- Motion effects: the device lies still, which is the resting value of every effect ----
 @implementation UIMotionEffect
 - (NSDictionary<NSString *, id> *)keyPathsAndRelativeValuesForViewerOffset:(UIOffset)offset {

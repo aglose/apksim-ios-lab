@@ -73,8 +73,6 @@ UIKIT_EXTERN UIBezierPath *UIAccessibilityConvertPathToScreenCoordinates(UIBezie
 @end
 @interface UIView (UIAccessibilityIdentification) <UIAccessibilityIdentification>
 @property(nonatomic) BOOL accessibilityIgnoresInvertColors;
-@property(nonatomic) BOOL showsLargeContentViewer;
-@property(nonatomic, copy, nullable) NSString *largeContentTitle;
 @end
 typedef BOOL (^UIAccessibilityCustomActionHandler)(UIAccessibilityCustomAction *customAction);
 NS_SWIFT_UI_ACTOR

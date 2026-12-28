@@ -215,7 +215,9 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
                      ^UIMenu *(NSArray<UIMenuElement *> *suggested) { return [self _apxEditMenu:suggested]; });
 }
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
-  if (action == @selector(paste:)) return [self _apxMayEdit] && UIPasteboard.generalPasteboard.hasStrings;
+  if (action == @selector(paste:))
+    return [self _apxMayEdit] && (apx_text_has_paste((id)self) ? apx_text_takes((id)self, UIPasteboard.generalPasteboard.itemProviders)
+                                                              : UIPasteboard.generalPasteboard.hasStrings);
   if (action == @selector(copy:)) return _sel.length > 0 && !self.secureTextEntry;
   if (action == @selector(cut:)) return [self _apxMayEdit] && _sel.length > 0 && !self.secureTextEntry;
   if (action == @selector(delete:)) return [self _apxMayEdit] && _sel.length > 0;
@@ -295,6 +297,7 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   if (_sel.length) [self _apxEdit:_sel with:@""];
 }
 - (void)paste:(id)sender {
+  if (apx_text_has_paste((id)self)) return [self pasteItemProviders:UIPasteboard.generalPasteboard.itemProviders];
   NSString *text = UIPasteboard.generalPasteboard.string;
   if (text.length) [self _apxEdit:_sel with:[self _apxPasted:text]];
 }

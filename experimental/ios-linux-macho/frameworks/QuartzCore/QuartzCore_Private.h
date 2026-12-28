@@ -165,6 +165,10 @@ int ApxCABusy(void);
 extern NSArray<CALayer *> *(*ApxCARoots)(void);
 extern void (*ApxCAPrepareLayout)(CALayer *root);
 extern void (*ApxCADidCommit)(void);
+// The steps of an update, for UIKit's update links: a frame begins, its display links are done, a commit begins, and is over.
+enum { ApxPhaseFrame, ApxPhaseLinked, ApxPhaseCommit, ApxPhaseCommitted };
+extern void (*ApxCAPhase)(int step);
+void ApxCAUpdate(void);  // a commit at the end of this turn, though nothing has changed
 // Draws the roots into a cairo context scaled to device pixels.
 // Whether the renderer does all of them, see "Effects" there.
 // An effect that somebody else computes: a shader of SwiftUI's (Metal). `pixels` are premultiplied, 0xAARRGGBB; `matrix` takes the layer's

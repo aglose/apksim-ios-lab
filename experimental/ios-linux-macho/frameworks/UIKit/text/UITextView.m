@@ -1,8 +1,9 @@
 // The text view: a scroll view over one container of a TextKit stack. What is on screen (and a little around it) is
 // drawn by one subview, so an app's own drawRect: of the text view shows below the text, as on iOS.
+#import "../drag/TextDrag_Private.h"
 #import "TextEditing_Private.h"
 #import "UIKit/gfx/UIFont_Private.h"
-#import "TextKit_Private.h"
+#import "TextKit2_Private.h"
 #import "Find_Private.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 
@@ -44,11 +45,51 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 @interface NSDataDetector ()
 + (NSArray<NSValue *> *)_apxParcelsIn:(NSString *)s;
 @end
+NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttributeName";
+@interface UITextItem () {
+ @public
+  UITextItemContentType _contentType;
+  NSRange _range;
+  NSURL *_link;
+  NSTextAttachment *_textAttachment;
+  NSString *_tagIdentifier;
+}
+@end
+@implementation UITextItem
+@end
+@implementation UITextItemMenuPreview {
+ @public
+  UIView *_view;
+}
++ (instancetype)defaultPreview { return [[self alloc] initWithView:nil]; }
+- (instancetype)initWithView:(UIView *)view {
+  if ((self = [super init])) _view = view;
+  return self;
+}
+@end
+@implementation UITextItemMenuConfiguration {
+ @public
+  UITextItemMenuPreview *_preview;
+  UIMenu *_menu;
+}
++ (instancetype)configurationWithMenu:(UIMenu *)menu { return [self configurationWithPreview:UITextItemMenuPreview.defaultPreview menu:menu]; }
++ (instancetype)configurationWithPreview:(UITextItemMenuPreview *)preview menu:(UIMenu *)menu {
+  UITextItemMenuConfiguration *c = [[self alloc] init];
+  c->_preview = preview, c->_menu = menu;
+  return c;
+}
+@end
+
 @implementation UITextView {
+  BOOL _pressedItem, _pressedSelection;
   UILabel *_placeholderLabel;  // only key-value coding sets it, as on iOS: it shows while there is no text
   NSTextContainer *_container;
   NSLayoutManager *_layoutManager;
   NSTextStorage *_storage;
+  NSTextLayoutManager *_newLayout;  // of TextKit 2, for the app: made when it is asked for, and none once layoutManager was
+  NSTextContentStorage *_content2;
+  BOOL _oldKit;
+  NSArray<NSTextAttachmentViewProvider *> *_shownViews;
   NSMutableDictionary *_plain;  // the style of text typed into an empty view
   NSDictionary *_typing;        // set by the app, until the selection moves
   NSRange _sel;
@@ -74,7 +115,11 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
   if ((self = [super initWithFrame:frame])) [self _apxSetUp:container];
   return self;
 }
-+ (instancetype)textViewUsingTextLayoutManager:(BOOL)uses { return [[self alloc] initWithFrame:CGRectZero]; }
++ (instancetype)textViewUsingTextLayoutManager:(BOOL)uses {
+  UITextView *v = [[self alloc] initWithFrame:CGRectZero textContainer:nil];
+  v->_oldKit = !uses;
+  return v;
+}
 - (void)_apxSetUp:(NSTextContainer *)container {
   _plain = [NSMutableDictionary dictionary];
   _editable = _selectable = YES;
@@ -88,9 +133,20 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
     container.widthTracksTextView = YES;
   }
   _container = container;
-  _layoutManager = container.layoutManager ?: [[NSLayoutManager alloc] init];
-  if (!container.layoutManager) [_layoutManager addTextContainer:container];
-  _storage = _layoutManager.textStorage ?: [[NSTextStorage alloc] init];
+  NSTextLayoutManager *given = container.textLayoutManager;
+  _oldKit = [container _apxLayoutManager] && !given;
+  _layoutManager = [container _apxLayoutManager] ?: [[NSLayoutManager alloc] init];
+  if (![container _apxLayoutManager]) [_layoutManager addTextContainer:container];
+  _storage = _layoutManager.textStorage;
+  if (given) {
+    _newLayout = given;
+    NSTextContentManager *content = given.textContentManager;
+    if ([content isKindOfClass:NSTextContentStorage.class]) _content2 = (NSTextContentStorage *)content;
+    else if (content) apx_gap("a UITextView shows only the text of an NSTextContentStorage");
+    if (_content2 && !_storage) _storage = _content2.textStorage;
+    if (!given.textViewportLayoutController.delegate) given.textViewportLayoutController.delegate = self;
+  }
+  if (!_storage) _storage = [[NSTextStorage alloc] init];
   if (!_layoutManager.textStorage) [_storage addLayoutManager:_layoutManager];
   container._apxOwner = self;
   _linkTextAttributes = @{};
@@ -133,7 +189,63 @@ NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextVie
 - (id<UITextViewDelegate>)_apxDelegate { return self.delegate; }
 
 - (NSTextContainer *)textContainer { return _container; }
-- (NSLayoutManager *)layoutManager { return _layoutManager; }
+// Whoever asks for the old layout manager works with glyphs, which TextKit 2 has none of: the new one goes, as on iOS.
+- (NSLayoutManager *)layoutManager {
+  if (!_oldKit) {
+    _oldKit = YES;
+    [_content2 removeTextLayoutManager:_newLayout];
+    _newLayout.textContainer = nil;
+    _newLayout = nil, _content2 = nil;
+  }
+  return _layoutManager;
+}
+- (NSTextLayoutManager *)textLayoutManager {
+  if (_newLayout || _oldKit) return _newLayout;
+  _newLayout = [[NSTextLayoutManager alloc] init];
+  _newLayout._apxLinkAttributes = _layoutManager._apxLinkAttributes;
+  _newLayout._apxEmptyFont = _layoutManager._apxEmptyFont;
+  _content2 = [[NSTextContentStorage alloc] init];
+  _content2.textStorage = _storage;
+  [_content2 addTextLayoutManager:_newLayout];
+  [self _apxMeasure];
+  _newLayout.textContainer = _container;
+  _newLayout.textViewportLayoutController.delegate = self;
+  return _newLayout;
+}
+- (NSTextLayoutManager *)_apxNewLayout:(BOOL)views { return views ? self.textLayoutManager : _newLayout; }
+- (void)_apxNeedsDrawing { [_content setNeedsDisplay]; }
+
+// The viewport of its layout is what shows. The fragments are drawn with everything else (_apxDrawText:), not into surfaces of their own.
+- (CGRect)viewportBoundsForTextViewportLayoutController:(NSTextViewportLayoutController *)controller {
+  return CGRectOffset(self.bounds, -_textContainerInset.left, -_textContainerInset.top);
+}
+- (void)textViewportLayoutController:(NSTextViewportLayoutController *)controller configureRenderingSurfaceForTextLayoutFragment:(NSTextLayoutFragment *)f {}
+- (void)textViewportLayoutControllerWillLayout:(NSTextViewportLayoutController *)controller {}
+- (void)textViewportLayoutControllerDidLayout:(NSTextViewportLayoutController *)controller { [self _apxShowViews]; }
+- (void)textViewportLayoutControllerReceivedSetNeedsLayout:(NSTextViewportLayoutController *)controller {
+  [_content setNeedsDisplay];
+  [self setNeedsLayout];
+}
+// The views of the attachments near what shows.
+- (void)_apxShowViews {
+  NSMutableArray<NSTextAttachmentViewProvider *> *all = [NSMutableArray array];
+  NSTextLayoutManager *m = _newLayout;
+  NSTextRange *seen = m.textViewportLayoutController.viewportRange;
+  if (seen)
+    [m enumerateTextLayoutFragmentsFromLocation:seen.location options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+      if (!apx_text_before(f.rangeInElement.location, seen.endLocation) && !f.rangeInElement.isEmpty) return NO;
+      for (NSTextAttachmentViewProvider *p in f.textAttachmentViewProviders) {
+        CGRect at = [f frameForTextAttachmentAtLocation:p.location], o = f.layoutFragmentFrame;
+        if (!p.view) continue;
+        p.view.frame = CGRectOffset(at, o.origin.x + self->_textContainerInset.left, o.origin.y + self->_textContainerInset.top);
+        if (p.view.superview != self) [self insertSubview:p.view aboveSubview:self->_content];
+        [all addObject:p];
+      }
+      return YES;
+    }];
+  for (NSTextAttachmentViewProvider *p in _shownViews) if (![all containsObject:p]) [p.view removeFromSuperview];
+  _shownViews = all.count ? all : nil;
+}
 - (NSTextStorage *)textStorage { return _storage; }
 
 // ---- Text and its style ----
@@ -258,6 +370,7 @@ static NSParagraphStyle *aligned(NSParagraphStyle *style, NSTextAlignment alignm
 - (void)_apxTintLinks {
   if (!_linksSet) _linkTextAttributes = @{NSForegroundColorAttributeName : self.tintColor ?: UIColor.linkColor};
   _layoutManager._apxLinkAttributes = _linkTextAttributes ?: @{};
+  _newLayout._apxLinkAttributes = _layoutManager._apxLinkAttributes;
 }
 - (void)tintColorDidChange {
   [super tintColorDidChange];
@@ -368,6 +481,7 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   UIFont *font = _storage.length ? [self _apxAttributesAt:_storage.length - 1][NSFontAttributeName]
                                  : [self _apxFilled:_plain][NSFontAttributeName];
   _layoutManager._apxEmptyFont = font;
+  _newLayout._apxEmptyFont = font;
   _placeholderLabel.hidden = _storage.length > 0;
   [self _apxShowMark];
   [self _apxLayoutInvalidated];
@@ -457,6 +571,7 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   if (_editing && !CGSizeEqualToSize(b.size, _shownSize)) [self _apxReveal:_sel];
   _shownSize = b.size;
   [self _apxPlaceContent];
+  [_newLayout.textViewportLayoutController layoutViewport];
   if (!_placeholderLabel) return;
   double beside = _container.lineFragmentPadding, w = MAX(0, [self _apxTextWidth] - 2 * beside);
   if (_placeholderLabel.superview != self) [self addSubview:_placeholderLabel];
@@ -507,7 +622,17 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   CGPoint at = CGPointMake(_textContainerInset.left, _textContainerInset.top);
   CGRect seen = CGRectOffset(content.frame, -at.x, -at.y);
   NSRange glyphs = [_layoutManager glyphRangeForBoundingRect:seen inTextContainer:_container];
-  if (glyphs.length) {
+  if (_newLayout._apxDrawsDifferently) {
+    [_newLayout ensureLayoutForBounds:seen];
+    NSTextLayoutFragment *first = [_newLayout textLayoutFragmentForPosition:CGPointMake(0, MAX(0, seen.origin.y))];
+    if (first)
+      [_newLayout enumerateTextLayoutFragmentsFromLocation:first.rangeInElement.location options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+        CGRect r = f.layoutFragmentFrame;
+        if (r.origin.y >= CGRectGetMaxY(seen)) return NO;
+        [f drawAtPoint:CGPointMake(at.x + r.origin.x, at.y + r.origin.y) inContext:c];
+        return YES;
+      }];
+  } else if (glyphs.length) {
     [_layoutManager drawBackgroundForGlyphRange:glyphs atPoint:at];
     [_layoutManager drawGlyphsForGlyphRange:glyphs atPoint:at];
   }
@@ -534,6 +659,7 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   _typing = nil;
   _run = nil;
   [_content setNeedsDisplay];
+  if (range.length) (void)self.textDragInteraction;  // there is something to drag now
   [_inputDelegate selectionDidChange:self];
   [self _apxTellSelection];
 }
@@ -879,9 +1005,8 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
   if (g == _press || _editable || _sel.length || _tap->_count > 1) return YES;
   CGPoint p = [g locationInView:self];
   NSRange range;
-  return [self _apxTarget:p key:NSLinkAttributeName range:&range] || [self _apxTarget:p
-                                                                                  key:NSAttachmentAttributeName
-                                                                                range:&range];
+  return [self _apxTarget:p key:NSLinkAttributeName range:&range] || [self _apxTarget:p key:NSAttachmentAttributeName range:&range] ||
+         [self _apxTarget:p key:UITextItemTagAttributeName range:&range];
 }
 - (NSUInteger)_apxWordEdge:(CGPoint)p {  // where a tap puts the caret: at the nearer end of a word
   NSUInteger at = [self _apxIndexOf:[self closestPositionToPoint:p]];
@@ -925,8 +1050,77 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
                                               inDirection:UITextStorageDirectionBackward];
   if (r) [self _apxSelect:((ApxTextRange *)r).range];
 }
+// What a tap or a long press at the point is about: a tag of the app's, a link or an attachment.
+- (UITextItem *)_apxItemAt:(CGPoint)p {
+  if (_editable) return nil;
+  UITextItem *i = [UITextItem alloc];
+  id v;
+  if ([v = [self _apxTarget:p key:UITextItemTagAttributeName range:&i->_range] isKindOfClass:NSString.class]) {
+    i->_contentType = UITextItemContentTypeTag, i->_tagIdentifier = v;
+  } else if ((v = [self _apxTarget:p key:NSLinkAttributeName range:&i->_range])) {
+    i->_contentType = UITextItemContentTypeLink, i->_link = [v isKindOfClass:NSURL.class] ? v : [NSURL URLWithString:[v description]];
+    if (!i->_link) return nil;
+  } else if ((v = [self _apxTarget:p key:NSAttachmentAttributeName range:&i->_range])) {
+    i->_contentType = UITextItemContentTypeTextAttachment, i->_textAttachment = v;
+  } else {
+    return nil;
+  }
+  return i;
+}
+// UNDOCUMENTED: what the menu has when the app does not say. A tag has nothing of its own.
+- (UIMenu *)_apxDefaultMenu:(UITextItem *)item {
+  NSURL *link = item->_link;
+  NSTextAttachment *a = item->_textAttachment;
+  NSMutableArray *all = [NSMutableArray array];
+  if (link) {
+    [all addObject:[UIAction actionWithTitle:apx_kit_string(@"Open Link") image:[UIImage systemImageNamed:@"safari"] identifier:nil handler:^(UIAction *x) {
+      [UIApplication.sharedApplication openURL:link options:@{} completionHandler:nil];
+    }]];
+    [all addObject:[UIAction actionWithTitle:apx_kit_string(@"Copy Link") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *x) {
+      UIPasteboard.generalPasteboard.URL = link;
+    }]];
+  } else if (a.image) {
+    [all addObject:[UIAction actionWithTitle:apx_kit_string(@"Copy Image") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *x) {
+      UIPasteboard.generalPasteboard.image = a.image;
+    }]];
+  }
+  return [UIMenu menuWithTitle:@"" children:all];
+}
+- (BOOL)_apxShowMenuOf:(UITextItem *)item {
+  id<UITextViewDelegate> d = [self _apxDelegate];
+  UIMenu *menu = [self _apxDefaultMenu:item];
+  if ([d respondsToSelector:@selector(textView:menuConfigurationForTextItem:defaultMenu:)]) {
+    UITextItemMenuConfiguration *c = [d textView:self menuConfigurationForTextItem:item defaultMenu:menu];
+    menu = c ? c->_menu : nil;
+    if (c->_preview->_view) apx_gap("the menu of a text item shows no preview");
+  } else if (item->_link && [d respondsToSelector:@selector(textView:shouldInteractWithURL:inRange:interaction:)]) {
+    if (![d textView:self shouldInteractWithURL:item->_link inRange:item->_range interaction:UITextItemInteractionPresentActions]) return YES;
+  } else if (item->_textAttachment && [d respondsToSelector:@selector(textView:shouldInteractWithTextAttachment:inRange:interaction:)]) {
+    if (![d textView:self shouldInteractWithTextAttachment:item->_textAttachment inRange:item->_range interaction:UITextItemInteractionPresentActions]) return YES;
+  }
+  if (!menu.children.count) return NO;
+  CGRect at = CGRectNull;
+  for (UITextSelectionRect *r in [self selectionRectsForRange:[ApxTextRange range:item->_range]]) if (!CGRectIsEmpty(r.rect)) at = CGRectUnion(at, r.rect);
+  apx_show_menu_beside(menu, self, CGRectIsNull(at) ? self.bounds : at, ^(BOOL shows, id<UIContextMenuInteractionAnimating> animator) {
+    if (shows && [d respondsToSelector:@selector(textView:textItemMenuWillDisplayForTextItem:animator:)])
+      [d textView:self textItemMenuWillDisplayForTextItem:item animator:animator];
+    if (!shows && [d respondsToSelector:@selector(textView:textItemMenuWillEndForTextItem:animator:)])
+      [d textView:self textItemMenuWillEndForTextItem:item animator:animator];
+  });
+  return YES;
+}
 - (void)_apxPressed:(UILongPressGestureRecognizer *)press {
   CGPoint p = [press locationInView:self];
+  if (press.state == UIGestureRecognizerStateBegan) {
+    UITextItem *item = [self _apxItemAt:p];
+    _pressedItem = item && [self _apxShowMenuOf:item];
+  }
+  if (press.state == UIGestureRecognizerStateBegan) _pressedSelection = !_pressedItem && apx_text_drags_at((id)self, p);
+  if (_pressedSelection) {  // it is dragged; let go where it was, it has a menu
+    if (press.state == UIGestureRecognizerStateEnded && _sel.length && !self.textDragActive) [self _apxShowMenu];
+    return;
+  }
+  if (_pressedItem) return;
   if (press.state == UIGestureRecognizerStateBegan && !self.isFirstResponder && ![self becomeFirstResponder]) return;
   if (!self.isFirstResponder) return;
   if (!_editable) {
@@ -940,6 +1134,18 @@ static NSRange range_of(UITextRange *r) { return ((ApxTextRange *)r).range; }
 - (BOOL)_apxOpenAt:(CGPoint)p {
   NSRange range;
   id<UITextViewDelegate> d = [self _apxDelegate];
+  UITextItem *item = [self _apxItemAt:p];
+  if (item && [d respondsToSelector:@selector(textView:primaryActionForTextItem:defaultAction:)]) {
+    NSURL *to = item->_link;
+    UIAction *standard = [UIAction actionWithTitle:to ? apx_kit_string(@"Open Link") : @"" image:nil identifier:nil handler:^(UIAction *a) {
+      if (to) [UIApplication.sharedApplication openURL:to options:@{} completionHandler:nil];
+    }];
+    UIAction *action = [d textView:self primaryActionForTextItem:item defaultAction:standard];
+    if (action) [action _apxPerformWithSender:self];
+    else [self _apxShowMenuOf:item];  // documented: without an action the menu comes at once
+    return YES;
+  }
+  if (item->_tagIdentifier) return [self _apxShowMenuOf:item];
   NSTextAttachment *attachment = [self _apxTarget:p key:NSAttachmentAttributeName range:&range];
   if (attachment) {
     if ([d respondsToSelector:@selector(textView:shouldInteractWithTextAttachment:inRange:interaction:)])

@@ -4,6 +4,22 @@
 #import <UIKit/UIColor.h>
 #import <UIKit/UIImage.h>
 NS_ASSUME_NONNULL_BEGIN
+typedef NS_ENUM(NSInteger, UISliderStyle) { UISliderStyleDefault, UISliderStyleThumbless } NS_SWIFT_NAME(UISlider.Style);
+NS_REFINED_FOR_SWIFT
+@interface UISliderTick : NSObject <NSCopying>
++ (instancetype)tickWithPosition:(float)position title:(nullable NSString *)title image:(nullable UIImage *)image;
+@property (nonatomic, readonly) float position;  // 0 at the start of the track, 1 at its end
+@property (nonatomic, copy, readwrite, nullable) NSString *title;
+@property (nonatomic, copy, readwrite, nullable) UIImage *image;
+@end
+NS_REFINED_FOR_SWIFT
+@interface UISliderTrackConfiguration : NSObject <NSCopying>
++ (instancetype)configurationWithTicks:(NSArray<UISliderTick *> *)ticks;
++ (instancetype)configurationWithNumberOfTicks:(NSInteger)ticks;
+@property (nonatomic, readwrite) BOOL allowsTickValuesOnly;
+@property (nonatomic, readwrite) float neutralValue, minimumEnabledValue, maximumEnabledValue;
+@property (nonatomic, copy, readonly) NSArray<UISliderTick *> *ticks;
+@end
 NS_SWIFT_UI_ACTOR
 @interface UISlider : UIControl <NSCoding>
 @property (nonatomic) float value;
@@ -15,6 +31,8 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, strong, nullable) UIColor *minimumTrackTintColor;
 @property(nonatomic, strong, nullable) UIColor *maximumTrackTintColor;
 @property(nonatomic, strong, nullable) UIColor *thumbTintColor;
+@property (nonatomic) UISliderStyle sliderStyle;
+@property (nonatomic, copy, nullable) UISliderTrackConfiguration *trackConfiguration NS_REFINED_FOR_SWIFT;
 - (void)setValue:(float)value animated:(BOOL)animated;
 - (void)setThumbImage:(nullable UIImage *)image forState:(UIControlState)state;
 - (void)setMinimumTrackImage:(nullable UIImage *)image forState:(UIControlState)state;
