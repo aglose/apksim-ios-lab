@@ -31,3 +31,6 @@ def check(app):
 
     line = app.wait_for("the result", result, 60)
     app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if "FAIL" in s] + [line]))
+    app.relaunch()
+    line = app.wait_for("the result after a launch", lambda: next((s for s in list(app.log) if "after a launch" in s), None), 30)
+    app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if "FAIL" in s] + [line]))

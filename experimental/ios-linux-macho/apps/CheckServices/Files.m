@@ -443,3 +443,32 @@ void checkFiles(void) {
   checkSteps();
   checkImport();
 }
+
+// What is kept over a launch: a domain with a file that was downloaded, and a change that the provider refused.
+void checkKeep(void) {
+  start();
+  NSFileProviderDomain *d = [[NSFileProviderDomain alloc] initWithIdentifier:@"kept" displayName:@"Kept"];
+  SAME(DONE([NSFileProviderManager addDomain:d completionHandler:done]), nil);
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:d];
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(reads(urlOf(m, @"note")), @"hello");
+  refusal = [NSError errorWithDomain:NSFileProviderErrorDomain code:NSFileProviderErrorServerUnreachable userInfo:nil];
+  writes(urlOf(m, @"note"), @"written before");
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+}
+BOOL checkAgain(void) {  // NO: this is the first launch
+  __block NSArray<NSFileProviderDomain *> *found = nil;
+  [NSFileProviderManager getDomainsWithCompletionHandler:^(NSArray *all, NSError *e) { found = all; }];
+  waits(^{ return (BOOL)(found != nil); });
+  if (![found.firstObject.identifier isEqual:@"kept"]) return NO;
+  start();
+  NSFileProviderManager *m = [NSFileProviderManager managerForDomain:found.firstObject];
+  NSURL *note = urlOf(m, @"note");
+  SAME([NSString stringWithContentsOfURL:note encoding:NSUTF8StringEncoding error:NULL], @"written before");
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(textOf(@"note.txt"), @"written before");
+  CHECK(!wasAsked(@"fetch note.txt"));
+  SAME(reads([urlOf(m, @"docs") URLByAppendingPathComponent:@"plan.txt"]), @"one");
+  SAME(DONE([NSFileProviderManager removeAllDomainsWithCompletionHandler:done]), nil);
+  return YES;
+}
