@@ -8,7 +8,8 @@ static NSAttributeDescription *column(NSString *name, NSAttributeType type) {
   a.name = name, a.attributeType = type, a.optional = YES;
   return a;
 }
-static NSManagedObjectModel *newModel(BOOL later) {  // authors with books; in a later version these have a language
+// Authors with books. In version 1 a book has a language, in 2 it must have a number of copies, too, which is 3 by itself, and in 3 a place.
+static NSManagedObjectModel *newModel(int version) {
   NSEntityDescription *author = [NSEntityDescription new], *book = [NSEntityDescription new];
   author.name = @"Author", book.name = @"Book";
   NSRelationshipDescription *books = [NSRelationshipDescription new], *by = [NSRelationshipDescription new];
@@ -16,12 +17,16 @@ static NSManagedObjectModel *newModel(BOOL later) {  // authors with books; in a
   by.name = @"author", by.destinationEntity = author, by.minCount = 0, by.maxCount = 1, by.optional = YES, by.deleteRule = NSNullifyDeleteRule;
   books.inverseRelationship = by, by.inverseRelationship = books;
   author.properties = @[column(@"name", NSStringAttributeType), column(@"born", NSDateAttributeType), books];
-  book.properties = [@[column(@"title", NSStringAttributeType), column(@"pages", NSInteger64AttributeType), by] arrayByAddingObjectsFromArray:later ? @[column(@"language", NSStringAttributeType)] : @[]];
+  NSAttributeDescription *copies = column(@"copies", NSInteger64AttributeType), *place = column(@"place", NSStringAttributeType);
+  copies.optional = place.optional = NO, copies.defaultValue = @3;
+  NSMutableArray *all = [@[column(@"title", NSStringAttributeType), column(@"pages", NSInteger64AttributeType), by] mutableCopy];
+  [all addObjectsFromArray:[@[column(@"language", NSStringAttributeType), copies, place] subarrayWithRange:NSMakeRange(0, (NSUInteger)version)]];
+  book.properties = all;
   NSManagedObjectModel *model = [NSManagedObjectModel new];
   model.entities = @[author, book];
   return model;
 }
-static NSManagedObjectModel *library(void) { return newModel(NO); }
+static NSManagedObjectModel *library(void) { return newModel(0); }
 static NSURL *newURL(void) { return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]]; }
 static NSManagedObject *add(NSManagedObjectContext *c, NSString *entity, NSDictionary *values) {
   NSManagedObject *o = [NSEntityDescription insertNewObjectForEntityForName:entity inManagedObjectContext:c];
@@ -109,13 +114,20 @@ static BOOL refuses;
 }
 @end
 
-static NSManagedObjectContext *opened(NSString *type, NSURL *url, NSManagedObjectModel *model, NSError **error) {
+static NSManagedObjectContext *openedWith(NSDictionary *options, NSString *type, NSURL *url, NSManagedObjectModel *model, NSError **error) {
   NSPersistentStoreCoordinator *p = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
-  if (![p addPersistentStoreWithType:type configuration:nil URL:url options:nil error:error]) return nil;
+  if (![p addPersistentStoreWithType:type configuration:nil URL:url options:options error:error]) return nil;
   NSManagedObjectContext *c = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
   c.persistentStoreCoordinator = p;
   return c;
 }
+static NSManagedObjectContext *opened(NSString *type, NSURL *url, NSManagedObjectModel *model, NSError **error) { return openedWith(nil, type, url, model, error); }
+static NSDictionary *migrates(void) { return @{NSMigratePersistentStoresAutomaticallyOption:@YES, NSInferMappingModelAutomaticallyOption:@YES}; }
+@interface OwnPolicy : NSMergePolicy
+@end
+@implementation OwnPolicy
+- (BOOL)resolveOptimisticLockingVersionConflicts:(NSArray<NSMergeConflict *> *)list error:(NSError **)error { return [super resolveOptimisticLockingVersionConflicts:list error:error]; }
+@end
 static NSManagedObjectContext *beside(NSManagedObjectContext *c, BOOL below) {  // another context of the same store, or a child
   NSManagedObjectContext *other = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType];
   if (below) other.parentContext = c; else other.persistentStoreCoordinator = c.persistentStoreCoordinator;
@@ -141,12 +153,15 @@ static void merges(NSManagedObjectContext *c, id (^stored)(NSManagedObjectID *, 
   CHECK([[book valueForKey:@"title"] isEqual:@"Theirs again"], "in the object, too: %@", [book valueForKey:@"title"]);
   // Deleted there and changed here: it goes into the store again, under its old reference.
   NSURL *name = book.objectID.URIRepresentation;
-  [other refreshAllObjects];
-  [other deleteObject:theirs], [book setValue:@333 forKey:@"pages"];
-  c.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy;
-  CHECK([other save:&e] && !stored(book.objectID, @"pages"), "it is gone: %@", e);
-  CHECK([c save:&e] && [stored(book.objectID, @"pages") isEqual:@333] && [book.objectID.URIRepresentation isEqual:name], "and back: %@ %@", e, book.objectID.URIRepresentation);
-  CHECK([c.persistentStoreCoordinator managedObjectIDForURIRepresentation:name].hash == book.objectID.hash, "its URI means the same ID");
+  for (NSMergePolicy *policy in @[NSMergeByPropertyObjectTrumpMergePolicy, [[OwnPolicy alloc] initWithMergeType:NSMergeByPropertyObjectTrumpMergePolicyType]]) {
+    [other reset];
+    [other deleteObject:[other objectWithID:book.objectID]], [book setValue:@([[book valueForKey:@"pages"] intValue] + 1) forKey:@"pages"];
+    c.mergePolicy = policy;
+    CHECK([other save:&e] && !stored(book.objectID, @"pages"), "it is gone: %@", e);
+    CHECK([c save:&e] && [stored(book.objectID, @"pages") isEqual:[book valueForKey:@"pages"]] && [book.objectID.URIRepresentation isEqual:name], "and back: %@ %@", e, book.objectID.URIRepresentation);
+    NSManagedObjectID *same = [c.persistentStoreCoordinator managedObjectIDForURIRepresentation:name];
+    CHECK(same.hash == book.objectID.hash && [c objectWithID:same] == book, "its URI leads to the same object, with %@", policy.class);
+  }
   [other reset];
   [c deleteObject:book];
   CHECK([c save:&e], "and gone for good: %@", e);
@@ -248,10 +263,27 @@ static void atomic(void) {
   merges(d, ^(NSManagedObjectID *oid, NSString *key) { return inFile(d, oid, key); });
   handsUp(d, ^(NSManagedObjectID *oid, NSString *key) { return inFile(d, oid, key); });
   nodesGo(url);
+  // Asked to migrate, the store loads an older file when books only got more that they can do without, or that has a default.
+  @autoreleasepool {
+    NSURL *older = newURL();
+    [NSFileManager.defaultManager copyItemAtURL:url toURL:older error:NULL];
+    e = nil;
+    CHECK(!openedWith(migrates(), @"ListStore", older, newModel(3), &e) && e.code == NSPersistentStoreIncompatibleVersionHashError, "books without a place, which they must have: %@", e);
+    e = nil;
+    NSManagedObjectContext *next = openedWith(migrates(), @"ListStore", older, newModel(2), &e);
+    NSManagedObject *book = next ? fetch(next, @"Book", @"title == 'Changed'", nil).firstObject : nil;
+    CHECK(book && [[book valueForKey:@"copies"] isEqual:@3] && ![book valueForKey:@"language"], "an older file: %@ %@", [book valueForKey:@"copies"], e);
+    if (next) {
+      add(next, @"Author", @{@"name":@"Later"});
+      CHECK([next save:&e], "it is saved: %@", e);
+      next = opened(@"ListStore", older, newModel(2), &e);
+      CHECK(next && [[fetch(next, @"Book", @"title == 'Changed'", nil).firstObject valueForKey:@"copies"] isEqual:@3], "and is one of the new version then: %@", e);
+    }
+  }
   // A file of another version of the model is refused before it is read, and stays as it is.
   NSData *file = [NSData dataWithContentsOfURL:url];
   e = nil;
-  CHECK(!opened(@"ListStore", url, newModel(YES), &e) && e.code == NSPersistentStoreIncompatibleVersionHashError, "another version of the model: %@", e);
+  CHECK(!opened(@"ListStore", url, newModel(1), &e) && e.code == NSPersistentStoreIncompatibleVersionHashError, "another version of the model: %@", e);
   CHECK([file isEqual:[NSData dataWithContentsOfURL:url]] && opened(@"ListStore", url, library(), &e), "the right one still opens it: %@", e);
   CHECK([library() isConfiguration:nil compatibleWithStoreMetadata:[NSPropertyListSerialization propertyListWithData:file options:0 format:NULL error:NULL][@"metadata"]], "what was saved names the model");
 }
@@ -263,13 +295,15 @@ static void atomic(void) {
 static int reads, fetches, saves;
 static long uses;
 static BOOL offline;
+static NSString *next;  // the reference of the next new object, or nil for one that nobody else has
+static NSDictionary *kept;  // the metadata, if they are from before
 @implementation RemoteStore
 static NSMutableDictionary *gServer;
 + (NSMutableDictionary *)server { return gServer; }
 + (void)setServer:(NSMutableDictionary *)s { gServer = s; }
 - (NSString *)type { return @"RemoteStore"; }
 - (BOOL)loadMetadata:(NSError **)error {
-  self.metadata = @{NSStoreTypeKey:@"RemoteStore", NSStoreUUIDKey:@"remote-1"};
+  self.metadata = kept ?: @{NSStoreTypeKey:@"RemoteStore", NSStoreUUIDKey:@"remote-1"};
   return YES;
 }
 - (NSManagedObjectID *)idOf:(NSString *)ref {
@@ -324,7 +358,7 @@ static NSMutableDictionary *gServer;
 }
 - (NSArray *)obtainPermanentIDsForObjects:(NSArray<NSManagedObject *> *)objects error:(NSError **)error {
   NSMutableArray *ids = [NSMutableArray array];
-  for (NSManagedObject *o in objects) [ids addObject:[self newObjectIDForEntity:o.entity referenceObject:[NSString stringWithFormat:@"new/%@ ü", NSUUID.UUID.UUIDString]]];
+  for (NSManagedObject *o in objects) [ids addObject:[self newObjectIDForEntity:o.entity referenceObject:next ?: [NSString stringWithFormat:@"new/%@ ü", NSUUID.UUID.UUIDString]]];
   return ids;
 }
 - (void)managedObjectContextDidRegisterObjectsWithIDs:(NSArray *)ids { uses += ids.count; }
@@ -404,6 +438,27 @@ static void incremental(void) {
     return RemoteStore.server[[(NSIncrementalStore *)c.persistentStoreCoordinator.persistentStores.firstObject referenceObjectForObjectID:oid]][@"values"][key];
   };
   merges(c, at), handsUp(c, at);
+  // A reference that is given once more belongs to the new object; the ID of the deleted one leads nowhere.
+  next = @"b99";
+  NSManagedObject *past = add(c, @"Book", @{@"title":@"Past"});
+  CHECK([c save:&e], "a book: %@", e);
+  NSManagedObjectID *old = past.objectID;
+  [c deleteObject:past];
+  CHECK([c save:&e], "deleted: %@", e);
+  NSManagedObject *heir = add(c, @"Book", @{@"title":@"Heir"});
+  CHECK([c save:&e] && [at(heir.objectID, @"title") isEqual:@"Heir"], "another with its reference: %@", e);
+  next = nil, e = nil;
+  NSManagedObject *wrong = [c existingObjectWithID:old error:&e];
+  CHECK(!wrong && e && ![old isEqual:heir.objectID], "the old ID is not of the new one: %@", wrong ? [wrong valueForKey:@"title"] : e);
+  CHECK([[(NSIncrementalStore *)c.persistentStoreCoordinator.persistentStores.firstObject referenceObjectForObjectID:old] isEqual:@"b99"], "it still says what it was");
+  [c deleteObject:heir];
+  CHECK([c save:&e], "%@", e);
+  // An older version: what books can do without is no matter. The rows are not here, so nobody could give them a default for good.
+  kept = [c.persistentStoreCoordinator.persistentStores.firstObject metadata];
+  CHECK(!opened(@"RemoteStore", newURL(), newModel(1), &e), "another version: %@", e);
+  CHECK(openedWith(migrates(), @"RemoteStore", newURL(), newModel(1), &e), "with a language: %@", e);
+  CHECK(!openedWith(migrates(), @"RemoteStore", newURL(), newModel(2), &e), "with copies: %@", e);
+  kept = nil;
   NSManagedObjectID *gone = [(NSIncrementalStore *)c.persistentStoreCoordinator.persistentStores.firstObject newObjectIDForEntity:model.entitiesByName[@"Book"] referenceObject:@"nowhere"];
   CHECK(![c existingObjectWithID:gone error:&e] && e, "an object that the store has not");
   CHECK(uses > 0, "the store knows what is in use: %ld", uses);

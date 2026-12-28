@@ -68,13 +68,16 @@ and updated. An incremental store is asked for fetches, values, relationships an
 an `NSSaveChangesRequest`. Not with either: history, batch requests, generations and migration, which only the SQLite store has (a gap for
 migration, the documented errors for the others). A store reads the objects themselves, so during a save they have the
 values that the merge policy gave them; one that fails puts theirs back. Objects of a child context get their reference
-when the root context saves. Version hashes that a store sets in `loadMetadata:` have to be those of the model.
+when the root context saves. Version hashes that a store sets in `loadMetadata:` have to be those of the model. With the two options for automatic
+migration an older file loads as well if entities only got properties that are optional or have a default, which the nodes of an
+atomic store get; anything else is a gap. For that the file has to keep all of the store's `metadata`.
 
 UNDOCUMENTED, so chosen: a new object's node is updated once more after all nodes of a save exist, so that new objects can
 name each other; a fetch over several stores asks each, then adds what is pending in the context; to-many relationships
 are read together with the object's row; a store class in `registeredStoreTypes` is an `NSValue` around the class;
 hashes that are set later, in `load:`, are not compared; an object that was deleted in the store and is saved again gets its
-old reference, if no other object has it.
+old reference, if no other object has it; an incremental store of an older version may not lack a value that is required, as
+its rows are not here to be changed.
 
 ## History and snapshots
 

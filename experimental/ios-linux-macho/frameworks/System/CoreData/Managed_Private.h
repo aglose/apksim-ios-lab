@@ -33,12 +33,16 @@ BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictio
 - (id)_apxReferenceIn:(NSManagedObjectID *)oid;
 - (BOOL)_apxName:(NSArray<NSManagedObject *> *)objects references:(NSArray *)references error:(NSError **)error;
 - (BOOL)_apxHasName:(NSString *)key;            // a reference that is this object's, now
+- (BOOL)_apxHadName:(NSString *)key;            // but was deleted: the reference may be another one's by now
 - (void)_apxUnname:(NSString *)key;
 - (void)_apxOpened;
 - (void)_apxEnd;  // no coordinator has it any more
 - (BOOL)_apxKnows:(NSString *)key;
 - (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error;  // new objects get IDs of the store
 - (BOOL)_apxStart:(NSError **)error;  // after the metadata
+// The properties of each entity that an older file has not, if nothing else is new and all can do without a value, or get one; else nil.
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)_apxAdded;
+- (void)_apxFillIn:(NSDictionary<NSString *, NSArray<NSString *> *> *)added;  // their defaults
 - (NSDictionary *)_apxRow:(NSString *)key context:(NSManagedObjectContext *)context;
 - (void)_apxForget:(NSArray<NSString *> *)keys;
 - (void)_apxUses:(NSArray<NSString *> *)keys on:(BOOL)on;  // whether a context has these objects
@@ -52,6 +56,7 @@ BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictio
 - (NSString *)_apxIdentifier;
 - (NSPersistentStore *)_apxStoreOf:(NSString *)key entity:(NSEntityDescription *)entity;  // where an object is, or will be
 - (NSPersistentStore *)_apxAsking:(NSString *)key;  // the incremental store that an object is in, or nil
+- (NSPersistentStore *)_apxAsked:(NSString *)key;   // the same, also of one that was deleted
 @property (nonatomic, readonly) BOOL _apxAsks;  // has it such stores?
 @end
 typedef NS_ENUM(int, ApxChange) { ApxInserted, ApxUpdated, ApxDeleted };

@@ -11,6 +11,7 @@ SKIPPED = "" if THERE else 'trimming a film (the plugin "video" is not there: pl
 GAPS = {
     "CIRAWFilter: a raw file of this sort (DNG without compression or with lossless JPEG is read)",
     "Core Data: only SQLite file and in-memory stores are supported",  # a type that nobody registered
+    "Core Data: migrating a store of the app's own",
     "CoreMotion: batches of values, which only a watch gives",
     "CoreMotion: movement disorders, which only a watch records",
     "CoreMotion: depths under water, which only a watch measures",
@@ -66,6 +67,7 @@ def film(app):
 def check(app):
     app.wait_text("page none")
     page(app, "Stores")
+    app.expect("Core Data: migrating a store of the app's own" in app.gaps(), "a migration that is missing is said")
     page(app, "Pictures")
     app.keep("pictures")
 

@@ -370,6 +370,23 @@ static void fitted(UIView *host) {
     CHECK(fabs(v.frame.size.height - v.contentSize.height) < 0.6 && v.contentSize.height < folded - 20, "all of it left out: %g, %g", v.frame.size.height, v.contentSize.height);
     [v removeFromSuperview], [plain removeFromSuperview];
   }
+  // Another width, in which the lines that show stay as they are.
+  UITextView *v = [UITextView new];
+  Hiding *h = [Hiding new];
+  v.scrollEnabled = NO, v.translatesAutoresizingMaskIntoConstraints = NO;
+  v.attributedText = styled(@"one\n!two three four five six seven eight\nend");
+  v.textLayoutManager.textContentManager.delegate = h;
+  [host addSubview:v];
+  NSLayoutConstraint *wide = [v.widthAnchor constraintEqualToConstant:120];
+  [NSLayoutConstraint activateConstraints:@[[v.topAnchor constraintEqualToAnchor:host.topAnchor], [v.leadingAnchor constraintEqualToAnchor:host.leadingAnchor], wide]];
+  [host layoutIfNeeded];
+  CGFloat first = v.frame.size.height;
+  for (NSNumber *width in @[@330, @110, @340]) {  // the text that is left out would be in one line, in several, in one
+    wide.constant = width.doubleValue;
+    [host layoutIfNeeded];
+    CHECK(!h.shows && fabs(v.frame.size.height - first) < 0.6 && fabs(first - v.contentSize.height) < 0.6, "%@ wide: %g high as before, %g, its content %g", width, first, v.frame.size.height, v.contentSize.height);
+  }
+  [v removeFromSuperview];
 }
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>

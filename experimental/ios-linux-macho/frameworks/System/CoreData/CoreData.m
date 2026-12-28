@@ -352,6 +352,33 @@ static id referenceIn(NSString *text) {
     return [_keys[full] isEqual:key];
   }
 }
+- (BOOL)_apxHadName:(NSString *)key {
+  if (!_keys || !key) return NO;
+  @synchronized (_keys) { return _references[key] && ![_keys[[NSString stringWithFormat:@"%@@%d", _references[key], _number]] isEqual:key]; }
+}
+// What the file was made with is in the metadata, if the app keeps all of them there.
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)_apxAdded {
+  NSDictionary *old, *hashes;
+  @synchronized (self) { old = _extra[@"apxSchema"], hashes = _extra[NSStoreModelVersionHashesKey]; }
+  if (![old isKindOfClass:NSDictionary.class] || !wellFormed(@{}, old) || ![NSJSONSerialization isValidJSONObject:old] || ![ApxVersionHashes(old) isEqual:hashes]) return nil;
+  NSManagedObjectModel *model = self.persistentStoreCoordinator.managedObjectModel;
+  NSMutableDictionary *added = [NSMutableDictionary dictionary];
+  for (NSString *name in old) {
+    NSEntityDescription *e = _schema[name] ? model.entitiesByName[name] : nil;
+    if (!e) return nil;
+    for (NSString *field in old[name]) if (![old[name][field] isEqual:_schema[name][field]]) return nil;
+    NSMutableArray *fields = [NSMutableArray array];
+    for (NSString *field in _schema[name]) {
+      if (old[name][field]) continue;
+      if (!ApxInfers(e, field, nil, old[name], model, old)) return nil;
+      if (self._apxAsks && !e.propertiesByName[field].optional && !e.relationshipsByName[field].toMany) return nil;  // its rows stay as they are
+      [fields addObject:field];
+    }
+    added[name] = fields;
+  }
+  return added;
+}
+- (void)_apxFillIn:(NSDictionary<NSString *, NSArray<NSString *> *> *)added {}
 - (void)_apxEnd {}
 - (void)_apxOpened { @synchronized (self) { [_extra removeObjectForKey:NSStoreModelVersionHashesKey]; } }  // it is saved with this model from now on
 - (BOOL)_apxKnows:(NSString *)key { return _rows[key] != nil; }
@@ -673,8 +700,13 @@ static Class ApxStoreClass(NSString *type);
     return nil;
   }
   NSDictionary *hashes = store.metadata[NSStoreModelVersionHashesKey];
-  if (hashes.count && ![_managedObjectModel isConfiguration:configuration compatibleWithStoreMetadata:store.metadata])
-    return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model used to open the store is incompatible with the one used to create the store."), nil;
+  NSDictionary *added = nil;
+  if (hashes.count && ![_managedObjectModel isConfiguration:configuration compatibleWithStoreMetadata:store.metadata]) {
+    BOOL migrates = [options[NSMigratePersistentStoresAutomaticallyOption] boolValue];
+    if (migrates && [options[NSInferMappingModelAutomaticallyOption] boolValue]) added = store._apxAdded;
+    if (migrates && !added) apx_gap("Core Data: migrating a store of the app's own");
+    if (!added) return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model used to open the store is incompatible with the one used to create the store."), nil;
+  }
   [store didAddToPersistentStoreCoordinator:self];
   if (![store _apxStart:&wrong]) {
     [store _apxEnd];
@@ -682,6 +714,7 @@ static Class ApxStoreClass(NSString *type);
     if (error) *error = wrong;
     return nil;
   }
+  if (added) [store _apxFillIn:added];
   [store _apxOpened];
   _persistentStores = [_persistentStores arrayByAddingObject:store];
   _asks = _asks || store._apxAsks;
@@ -689,6 +722,10 @@ static Class ApxStoreClass(NSString *type);
 }
 - (BOOL)_apxAsks { return _asks; }
 - (NSPersistentStore *)_apxAsking:(NSString *)key {
+  if (_asks) for (NSPersistentStore *s in self.persistentStores) if (s._apxAsks && [s _apxReferenceOf:key] && ![s _apxHadName:key]) return s;
+  return nil;
+}
+- (NSPersistentStore *)_apxAsked:(NSString *)key {
   if (_asks) for (NSPersistentStore *s in self.persistentStores) if (s._apxAsks && [s _apxReferenceOf:key]) return s;
   return nil;
 }

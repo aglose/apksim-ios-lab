@@ -86,6 +86,19 @@ static NSArray<NSString *> *keysOf(id nodes) {
   if (loaded) @synchronized (self) { [self _apxSetRows:[self _apxRowsOfNodes]]; }
   return loaded;
 }
+// The nodes get the defaults, so that the next save writes them.
+- (void)_apxFillIn:(NSDictionary<NSString *, NSArray<NSString *> *> *)added {
+  @synchronized (self) {
+    for (NSAtomicStoreCacheNode *n in _nodes.allValues) {
+      NSEntityDescription *entity = n.objectID.entity;
+      for (NSString *field in added[entity.name]) {
+        id value = [n valueForKey:field], stored = entity._apxDefaults[field];
+        if (stored && (!value || value == NSNull.null)) [n setValue:ApxLiveValue(entity.attributesByName[field], stored) forKey:field];
+      }
+    }
+    [self _apxSetRows:[self _apxRowsOfNodes]];
+  }
+}
 - (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error {
   NSMutableArray *references = [NSMutableArray array];
   for (NSManagedObject *o in objects) {

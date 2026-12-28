@@ -334,7 +334,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   if (!stores._apxAsks) return;
   NSMapTable<NSPersistentStore *, NSMutableArray *> *parts = [NSMapTable strongToStrongObjectsMapTable];
   for (NSString *key in keys) {
-    NSPersistentStore *s = [_told containsObject:key] == on ? nil : [stores _apxAsking:key];
+    NSPersistentStore *s = [_told containsObject:key] == on ? nil : on ? [stores _apxAsking:key] : [stores _apxAsked:key];
     if (!s) continue;
     if (on) [_told addObject:key]; else [_told removeObject:key];
     if (![parts objectForKey:s]) [parts setObject:[NSMutableArray array] forKey:s];
@@ -1020,7 +1020,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   for (NSManagedObject *o in affected) {
     NSString *key = o.objectID._apxKey;
     if (!o.objectID.persistentStore._apxOwn || !rows[key] || [_deleted containsObject:o]) continue;
-    if (!old[key] && ![_inserted containsObject:o]) [again addObject:o];
+    if (!old[key]) [again addObject:o];  // a merge policy may have made it one of the inserted; those that have their name keep it
     NSDictionary *values = withTransients(o, rows[key][@"values"]);
     if (!same(values, o._apxValues)) [before setObject:values forKey:o];
   }
