@@ -181,6 +181,9 @@ void ApxCARenderRoots(cairo_t *cr, double scale);
 void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m, const double *color, BOOL add);
 // Draws one layer's tree in its own coordinates (bounds origin at bounds.origin).
 void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation);
+// The same as it is at `time` of a film that is put together: what is animated begins at its beginTime, not when the layer comes on the screen.
+void ApxCARenderFilmLayer(CALayer *layer, cairo_t *cr, double time);
+extern _Thread_local BOOL ApxDrawingFilm;
 // A picture of the layer's bounds as it was last shown, +1.
 CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) CF_RETURNS_RETAINED;
 // What a transition starts from, +1: the same, but with the layer's opacity, and empty when it is hidden.

@@ -1,0 +1,664 @@
+#import "MovieFile.h"
+#import "VideoComposition_Private.h"
+#import "AudioFile_Private.h"
+#import "../../CoreGraphics/CGPrivate.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+// ---- Pictures to H.264 ----
+@implementation ApxFilmEncoder {
+  ApxH264 *_h264;
+  CMFormatDescriptionRef _format;
+  int _matrix;
+}
+- (instancetype)initWithWidth:(int)width height:(int)height rate:(double)rate bits:(double)bits keys:(int)keys {
+  if ((self = [super init])) {
+    _width = width, _height = height;
+    _matrix = height >= 720 ? 1 : 6;  // as ApxSurfaceCopyBuffer chooses it
+    ApxH264Setup s = {.width = width, .height = height, .rate = rate > 0 ? rate : 30, .bits = bits, .keys = keys, .matrix = _matrix};
+    _h264 = ApxH264New(&s);
+    if (!_h264) return nil;
+    uint8_t config[160];
+    NSData *atom = [NSData dataWithBytes:config length:ApxH264Config(_h264, config, sizeof config)];
+    CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_H264, width, height,
+                                   (__bridge CFDictionaryRef)@{(__bridge id)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms : @{@"avcC" : atom}}, &_format);
+  }
+  return self;
+}
+- (void)dealloc {
+  ApxH264Free(_h264);
+  if (_format) CFRelease(_format);
+}
+- (CMFormatDescriptionRef)format { return _format; }
+- (NSData *)encode:(CVPixelBufferRef)picture mode:(NSString *)mode key:(BOOL)key isKey:(BOOL *)isKey {
+  if (!picture) return nil;
+  size_t w = CVPixelBufferGetWidth(picture), h = CVPixelBufferGetHeight(picture);
+  if (!w || !h) return nil;
+  CVPixelBufferRef planes = NULL;
+  id matrix = CFBridgingRelease(CVBufferCopyAttachment(picture, kCVImageBufferYCbCrMatrixKey, NULL));
+  // Pictures that are already as the encoder wants them, in its own colours.
+  BOOL same = CVPixelBufferGetPixelFormatType(picture) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange && w == (size_t)_width && h == (size_t)_height &&
+              (!matrix || [matrix isEqual:(__bridge id)(_matrix == 1 ? kCVImageBufferYCbCrMatrix_ITU_R_709_2 : kCVImageBufferYCbCrMatrix_ITU_R_601_4)]);
+  if (same) {
+    planes = CVPixelBufferRetain(picture);
+  } else {
+    ApxDrawnPicture *own = [[ApxDrawnPicture alloc] initWithBuffer:picture time:kCMTimeInvalid length:kCMTimeInvalid];
+    cairo_surface_t *s = [own surfaceFor:CGSizeZero];
+    if (!s) return nil;
+    NSDictionary *wanted = @{(__bridge id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
+    cairo_surface_t *to = cairo_image_surface_create(CAIRO_FORMAT_RGB24, _width, _height);
+    cairo_t *cr = cairo_create(to);
+    // UNDOCUMENTED: that Fit, which makes the film smaller by itself, is as ResizeAspect here.
+    double x = (double)_width / (double)w, y = (double)_height / (double)h;
+    if ([mode isEqual:AVVideoScalingModeResizeAspectFill]) x = y = MAX(x, y);
+    else if ([mode isEqual:AVVideoScalingModeResizeAspect] || [mode isEqual:AVVideoScalingModeFit]) x = y = MIN(x, y);
+    CGSize size = CGSizeMake((double)w * x, (double)h * y);
+    ApxFilmPaint(cr, s, size, CGAffineTransformMakeTranslation((_width - size.width) / 2, (_height - size.height) / 2), 1);
+    cairo_destroy(cr);
+    planes = ApxSurfaceCopyBuffer(to, NULL, wanted);
+    cairo_surface_destroy(to);
+  }
+  if (!planes) return nil;
+  size_t n = 0;
+  int itself = 0;
+  CVPixelBufferLockBaseAddress(planes, kCVPixelBufferLock_ReadOnly);
+  const uint8_t *bytes = ApxH264Encode(_h264, CVPixelBufferGetBaseAddressOfPlane(planes, 0), CVPixelBufferGetBytesPerRowOfPlane(planes, 0),
+                                       CVPixelBufferGetBaseAddressOfPlane(planes, 1), CVPixelBufferGetBytesPerRowOfPlane(planes, 1), key, &n, &itself);
+  CVPixelBufferUnlockBaseAddress(planes, kCVPixelBufferLock_ReadOnly);
+  CVPixelBufferRelease(planes);
+  *isKey = itself != 0;
+  return bytes ? [NSData dataWithBytes:bytes length:n] : nil;
+}
+@end
+
+// ---- Boxes ----
+@interface NSMutableData (ApxBoxes)
+@end
+@implementation NSMutableData (ApxBoxes)
+- (void)_apxPut:(uint64_t)v bytes:(int)n {
+  uint8_t b[8];
+  for (int i = 0; i < n; i++) b[i] = (uint8_t)(v >> 8 * (n - 1 - i));
+  [self appendBytes:b length:(NSUInteger)n];
+}
+- (void)_apxZeros:(NSUInteger)n { self.length += n; }
+- (void)_apxFixed:(double)v ones:(double)one { [self _apxPut:(uint32_t)(int32_t)llround(MAX(-2147483648.0, MIN(2147483647.0, v * one))) bytes:4]; }
+- (NSUInteger)_apxOpen:(uint32_t)type {
+  [self _apxPut:0 bytes:4];
+  [self _apxPut:type bytes:4];
+  return self.length - 8;
+}
+- (NSUInteger)_apxOpen:(uint32_t)type version:(int)version flags:(uint32_t)flags {
+  NSUInteger at = [self _apxOpen:type];
+  [self _apxPut:(uint32_t)version << 24 | flags bytes:4];
+  return at;
+}
+- (void)_apxClose:(NSUInteger)at {
+  uint32_t n = CFSwapInt32HostToBig((uint32_t)(self.length - at));
+  [self replaceBytesInRange:NSMakeRange(at, 4) withBytes:&n];
+}
+@end
+CMSampleBufferRef ApxSampleOf(const void *bytes, size_t length, CMFormatDescriptionRef format, CMItemCount count, CMSampleTimingInfo time, size_t each) {
+  CMBlockBufferRef block = NULL;
+  CMSampleBufferRef out = NULL;
+  if (length ? CMBlockBufferCreateWithMemoryBlock(NULL, NULL, length, NULL, NULL, 0, length, kCMBlockBufferAssureMemoryNowFlag, &block) : CMBlockBufferCreateEmpty(NULL, 0, 0, &block)) return NULL;
+  if (!length || !CMBlockBufferReplaceDataBytes(bytes, block, 0, length)) CMSampleBufferCreateReady(NULL, block, format, count, 1, &time, 1, &each, &out);
+  CFRelease(block);
+  return out;
+}
+
+// ---- Tracks ----
+typedef struct { uint32_t count, value; } Run;
+typedef struct { uint64_t at; uint32_t count; } Chunk;
+enum { MOST_IN_CHUNK = 32, MOST_SAMPLES = 1 << 26 };
+@implementation ApxMovieTrack {
+ @package
+  NSMutableData *_lengths, *_shifts, *_sizes, *_keys, *_chunks;  // Run, Run, uint32_t, uint32_t, Chunk
+  uint64_t _bytes;
+  BOOL _shifted, _notKeys;
+  int64_t _zero, _at, _last;  // in _scale: when the first sample is decoded, the present one, and how long that was
+  uint32_t _each;             // PCM: bytes of a frame, which is a sample of its own
+}
+- (instancetype)init {
+  if ((self = [super init])) {
+    _turn = CGAffineTransformIdentity;
+    _volume = 1;
+    _enabled = YES;
+    _first = _end = kCMTimeInvalid;
+    _lengths = [NSMutableData data], _shifts = [NSMutableData data], _sizes = [NSMutableData data], _keys = [NSMutableData data], _chunks = [NSMutableData data];
+  }
+  return self;
+}
+- (void)dealloc {
+  if (_format) CFRelease(_format);
+}
+static void addRun(NSMutableData *all, uint32_t count, uint32_t value) {
+  Run *r = all.mutableBytes;
+  NSUInteger n = all.length / sizeof(Run);
+  if (n && r[n - 1].value == value && r[n - 1].count <= UINT32_MAX - count) {
+    r[n - 1].count += count;
+    return;
+  }
+  Run one = {count, value};
+  [all appendBytes:&one length:sizeof one];
+}
+static int64_t ticks(CMTime t, CMTimeScale scale) { return CMTIME_IS_NUMERIC(t) ? CMTimeConvertScale(t, scale, kCMTimeRoundingMethod_RoundHalfAwayFromZero).value : 0; }
+static uint64_t dataLength(NSData *d) { return d.length; }
+
+// ---- The description of a sample ----
+static NSData *esdsOf(uint32_t codec, NSData *cookie, const AudioStreamBasicDescription *a) {
+  static const int RATES[13] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+  size_t n = 0;
+  const uint8_t *inside = cookie ? ApxMediaDecoderConfig(cookie.bytes, cookie.length, &n) : NULL;
+  NSData *config = inside ? [NSData dataWithBytes:inside length:n] : cookie;
+  if (codec == '.mp3') config = nil;
+  else if (!config.length) {  // ISO/IEC 14496-3: AAC LC, the rate, the channels
+    int i = 0;
+    while (i < 12 && RATES[i] != (int)a->mSampleRate) i++;
+    uint32_t v = 2u << 11 | (uint32_t)i << 7 | (a->mChannelsPerFrame & 15) << 3;
+    uint8_t b[2] = {(uint8_t)(v >> 8), (uint8_t)v};
+    config = [NSData dataWithBytes:b length:2];
+  }
+  if (config.length > 90) return nil;
+  NSUInteger inner = 13 + (config ? 2 + config.length : 0);
+  NSMutableData *d = [NSMutableData data];
+  [d _apxPut:0 bytes:4];
+  [d _apxPut:3 bytes:1];
+  [d _apxPut:3 + 2 + inner + 3 bytes:1];
+  [d _apxPut:0 bytes:3];
+  [d _apxPut:4 bytes:1];
+  [d _apxPut:inner bytes:1];
+  [d _apxPut:codec == '.mp3' ? 0x6B : 0x40 bytes:1];
+  [d _apxPut:0x15 bytes:1];  // sound
+  [d _apxZeros:11];
+  if (config) {
+    [d _apxPut:5 bytes:1];
+    [d _apxPut:config.length bytes:1];
+    [d appendData:config];
+  }
+  [d _apxPut:0x060102 bytes:3];
+  return d;
+}
+- (void)_apxEntry:(NSMutableData *)d movie:(BOOL)movie {
+  uint32_t codec = CMFormatDescriptionGetMediaSubType(_format);
+  if (_kind == 'vide') {
+    CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(_format);
+    NSUInteger e = [d _apxOpen:codec];
+    [d _apxPut:1 bytes:8];
+    [d _apxZeros:16];
+    [d _apxPut:(uint32_t)size.width bytes:2];
+    [d _apxPut:(uint32_t)size.height bytes:2];
+    [d _apxPut:0x00480000 bytes:4];
+    [d _apxPut:0x00480000 bytes:4];
+    [d _apxZeros:4];
+    [d _apxPut:1 bytes:2];
+    [d _apxZeros:32];
+    [d _apxPut:0x18 bytes:2];
+    [d _apxPut:0xffff bytes:2];
+    NSDictionary *atoms = (__bridge NSDictionary *)CMFormatDescriptionGetExtension(_format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+    for (NSString *name in [atoms.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+      id value = [atoms[name] isKindOfClass:NSArray.class] ? [atoms[name] firstObject] : atoms[name];
+      NSData *four = [name dataUsingEncoding:NSISOLatin1StringEncoding];
+      if (four.length != 4 || ![value isKindOfClass:NSData.class]) continue;
+      NSUInteger b = [d _apxOpen:CFSwapInt32BigToHost(*(const uint32_t *)four.bytes)];
+      [d appendData:value];
+      [d _apxClose:b];
+    }
+    [d _apxClose:e];
+    return;
+  }
+  const AudioStreamBasicDescription *a = CMAudioFormatDescriptionGetStreamBasicDescription(_format);
+  BOOL pcm = _each != 0, big = (a->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0, real = (a->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+  BOOL two = pcm && a->mBitsPerChannel == 16 && !real && a->mChannelsPerFrame <= 2;
+  NSUInteger e = [d _apxOpen:!pcm ? movie || codec != '.mp3' ? codec == 'aac ' ? 'mp4a' : codec : 'mp4a' : two ? big ? 'twos' : 'sowt' : 'lpcm'];
+  [d _apxPut:1 bytes:8];
+  if (pcm && !two) {  // QuickTime's second version, which says all
+    union { double d; uint64_t u; } rate = {a->mSampleRate};
+    [d _apxPut:2 bytes:2];
+    [d _apxZeros:6];
+    [d _apxPut:3 bytes:2];
+    [d _apxPut:16 bytes:2];
+    [d _apxPut:0xfffe bytes:2];
+    [d _apxPut:0 bytes:2];
+    [d _apxPut:65536 bytes:4];
+    [d _apxPut:72 bytes:4];
+    [d _apxPut:rate.u bytes:8];
+    [d _apxPut:a->mChannelsPerFrame bytes:4];
+    [d _apxPut:0x7f000000 bytes:4];
+    [d _apxPut:a->mBitsPerChannel bytes:4];
+    [d _apxPut:a->mFormatFlags bytes:4];
+    [d _apxPut:_each bytes:4];
+    [d _apxPut:1 bytes:4];
+  } else {
+    [d _apxZeros:8];
+    [d _apxPut:a->mChannelsPerFrame bytes:2];
+    [d _apxPut:16 bytes:2];
+    [d _apxZeros:4];
+    [d _apxPut:a->mSampleRate < 65536 ? (uint32_t)llround(a->mSampleRate * 65536) : 0 bytes:4];
+    size_t n = 0;
+    const void *bytes = CMAudioFormatDescriptionGetMagicCookie(_format, &n);
+    NSData *cookie = bytes && n ? [NSData dataWithBytes:bytes length:n] : nil;
+    if (codec == kAudioFormatMPEG4AAC || (codec == '.mp3' && !movie)) {
+      NSUInteger b = [d _apxOpen:'esds'];
+      [d appendData:esdsOf(codec, cookie, a)];
+      [d _apxClose:b];
+    } else if (cookie && !pcm) {
+      NSUInteger b = [d _apxOpen:codec == kAudioFormatFLAC ? 'dfLa' : codec];
+      [d appendData:cookie];
+      [d _apxClose:b];
+    }
+  }
+  [d _apxClose:e];
+}
+static void runs(NSMutableData *d, uint32_t type, int version, NSData *all) {
+  NSUInteger b = [d _apxOpen:type version:version flags:0], n = all.length / sizeof(Run);
+  const Run *r = all.bytes;
+  [d _apxPut:n bytes:4];
+  for (NSUInteger i = 0; i < n; i++) {
+    [d _apxPut:r[i].count bytes:4];
+    [d _apxPut:r[i].value bytes:4];
+  }
+  [d _apxClose:b];
+}
+static void words(NSMutableData *d, NSData *all) {
+  const uint32_t *w = all.bytes;
+  [d _apxPut:all.length / 4 bytes:4];
+  for (NSUInteger i = 0; i < all.length / 4; i++) [d _apxPut:w[i] bytes:4];
+}
+static uint32_t languageCode(NSString *language) {
+  const char *s = language.UTF8String;
+  if (!s || strlen(s) != 3) s = "und";
+  uint32_t v = 0;
+  for (int i = 0; i < 3; i++) v = v << 5 | ((uint32_t)s[i] - 0x60 & 31);
+  return v;
+}
+static void matrix(NSMutableData *d, CGAffineTransform t) {
+  [d _apxFixed:t.a ones:65536];
+  [d _apxFixed:t.b ones:65536];
+  [d _apxPut:0 bytes:4];
+  [d _apxFixed:t.c ones:65536];
+  [d _apxFixed:t.d ones:65536];
+  [d _apxPut:0 bytes:4];
+  [d _apxFixed:t.tx ones:65536];
+  [d _apxFixed:t.ty ones:65536];
+  [d _apxPut:0x40000000 bytes:4];
+}
+static void handler(NSMutableData *d, uint32_t kind, BOOL movie) {
+  NSUInteger b = [d _apxOpen:'hdlr' version:0 flags:0];
+  [d _apxPut:movie && kind != 'mdta' ? 'mhlr' : 0 bytes:4];
+  [d _apxPut:kind bytes:4];
+  [d _apxPut:kind == 'mdir' ? 'appl' : 0 bytes:4];
+  [d _apxZeros:9];
+  [d _apxClose:b];
+}
+static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL movie) {
+  NSArray<NSArray *> *all = ApxMetadataForFile(items, movie);
+  if (!all.count) return;
+  NSUInteger outer = movie ? 0 : [d _apxOpen:'udta'], meta = movie ? [d _apxOpen:'meta'] : [d _apxOpen:'meta' version:0 flags:0];
+  handler(d, movie ? 'mdta' : 'mdir', movie);
+  if (movie) {
+    NSUInteger keys = [d _apxOpen:'keys' version:0 flags:0];
+    [d _apxPut:all.count bytes:4];
+    for (NSArray *one in all) {
+      NSUInteger k = [d _apxOpen:'mdta'];
+      [d appendData:[one[0] dataUsingEncoding:NSUTF8StringEncoding]];
+      [d _apxClose:k];
+    }
+    [d _apxClose:keys];
+  }
+  NSUInteger list = [d _apxOpen:'ilst'];
+  uint32_t number = 0;
+  for (NSArray *one in all) {
+    number++;
+    NSData *four = [one[0] dataUsingEncoding:NSISOLatin1StringEncoding];
+    NSUInteger i = [d _apxOpen:movie ? number : CFSwapInt32BigToHost(*(const uint32_t *)four.bytes)], data = [d _apxOpen:'data'];
+    [d _apxPut:[one[2] unsignedIntValue] bytes:4];
+    [d _apxPut:0 bytes:4];
+    [d appendData:one[1]];
+    [d _apxClose:data];
+    [d _apxClose:i];
+  }
+  [d _apxClose:list];
+  [d _apxClose:meta];
+  if (!movie) [d _apxClose:outer];
+}
+// Its part of the film from `start` to `end`, in the film's timescale. 0: it has none.
+- (int64_t)_apxLasts:(CMTime)start to:(CMTime)end scale:(CMTimeScale)scale {
+  CMTime last = CMTIME_IS_NUMERIC(end) ? CMTimeMinimum(end, _end) : _end;
+  return MAX(0, CMTimeConvertScale(CMTimeSubtract(last, start), scale, kCMTimeRoundingMethod_RoundTowardPositiveInfinity).value);
+}
+- (void)_apxBox:(NSMutableData *)d number:(uint32_t)number from:(CMTime)start to:(CMTime)end scale:(CMTimeScale)scale shift:(uint64_t)shift wide:(BOOL)wide movie:(BOOL)movie created:(uint64_t)now {
+  int64_t lasts = [self _apxLasts:start to:end scale:scale], media = _at + _last - _zero;
+  NSUInteger trak = [d _apxOpen:'trak'];
+  NSUInteger b = [d _apxOpen:'tkhd' version:1 flags:_enabled ? 7 : 6];
+  [d _apxPut:now bytes:8];
+  [d _apxPut:now bytes:8];
+  [d _apxPut:number bytes:4];
+  [d _apxPut:0 bytes:4];
+  [d _apxPut:(uint64_t)lasts bytes:8];
+  [d _apxZeros:10];
+  [d _apxPut:(uint32_t)_group bytes:2];
+  [d _apxPut:_kind == 'soun' ? (uint32_t)llround(MAX(0, MIN(127, _volume)) * 256) : 0 bytes:2];
+  [d _apxPut:0 bytes:2];
+  matrix(d, _turn);
+  CGSize size = _size;
+  if (_kind == 'vide' && !(size.width > 0 && size.height > 0)) size = CMVideoFormatDescriptionGetPresentationDimensions(_format, YES, YES);
+  [d _apxFixed:_kind == 'vide' ? size.width : 0 ones:65536];
+  [d _apxFixed:_kind == 'vide' ? size.height : 0 ones:65536];
+  [d _apxClose:b];
+
+  // Where in the samples the film begins, and how long it waits for the first one.
+  int64_t empty = MAX(0, CMTimeConvertScale(CMTimeSubtract(_first, start), scale, kCMTimeRoundingMethod_RoundHalfAwayFromZero).value);
+  if (empty > lasts) empty = lasts;
+  int64_t from = MAX(0, ticks(CMTimeMaximum(_first, start), _scale) - _zero);
+  NSUInteger edts = [d _apxOpen:'edts'], elst = [d _apxOpen:'elst' version:1 flags:0];
+  [d _apxPut:empty ? 2 : 1 bytes:4];
+  for (int i = empty ? 0 : 1; i < 2; i++) {
+    [d _apxPut:(uint64_t)(i ? lasts - empty : empty) bytes:8];
+    [d _apxPut:i ? (uint64_t)from : UINT64_MAX bytes:8];
+    [d _apxPut:0x00010000 bytes:4];
+  }
+  [d _apxClose:elst];
+  [d _apxClose:edts];
+
+  NSUInteger mdia = [d _apxOpen:'mdia'];
+  b = [d _apxOpen:'mdhd' version:1 flags:0];
+  [d _apxPut:now bytes:8];
+  [d _apxPut:now bytes:8];
+  [d _apxPut:(uint32_t)_scale bytes:4];
+  [d _apxPut:(uint64_t)MAX(0, media) bytes:8];
+  [d _apxPut:languageCode(_language) bytes:2];
+  [d _apxPut:0 bytes:2];
+  [d _apxClose:b];
+  handler(d, _kind, movie);
+  if (_tag.UTF8String) {
+    b = [d _apxOpen:'elng' version:0 flags:0];
+    [d appendBytes:_tag.UTF8String length:strlen(_tag.UTF8String) + 1];
+    [d _apxClose:b];
+  }
+  NSUInteger minf = [d _apxOpen:'minf'];
+  b = _kind == 'vide' ? [d _apxOpen:'vmhd' version:0 flags:1] : [d _apxOpen:'smhd' version:0 flags:0];
+  [d _apxZeros:_kind == 'vide' ? 8 : 4];
+  [d _apxClose:b];
+  NSUInteger dinf = [d _apxOpen:'dinf'];
+  b = [d _apxOpen:'dref' version:0 flags:0];
+  [d _apxPut:1 bytes:4];
+  NSUInteger here = [d _apxOpen:'url ' version:0 flags:1];
+  [d _apxClose:here];
+  [d _apxClose:b];
+  [d _apxClose:dinf];
+
+  NSUInteger stbl = [d _apxOpen:'stbl'];
+  b = [d _apxOpen:'stsd' version:0 flags:0];
+  [d _apxPut:1 bytes:4];
+  [self _apxEntry:d movie:movie];
+  [d _apxClose:b];
+  NSMutableData *lengths = [_lengths mutableCopy];
+  addRun(lengths, 1, (uint32_t)MIN(_last, UINT32_MAX));  // the last one, whose length nothing says that comes behind it
+  runs(d, 'stts', 0, lengths);
+  if (_shifted) runs(d, 'ctts', 1, _shifts);
+  if (_notKeys) {
+    b = [d _apxOpen:'stss' version:0 flags:0];
+    words(d, _keys);
+    [d _apxClose:b];
+  }
+  const Chunk *c = _chunks.bytes;
+  NSUInteger chunks = _chunks.length / sizeof(Chunk), kinds = 0, before = 0;
+  b = [d _apxOpen:'stsc' version:0 flags:0];
+  NSUInteger where = d.length;
+  [d _apxPut:0 bytes:4];
+  for (NSUInteger i = 0; i < chunks; i++) {
+    if (c[i].count == before) continue;
+    before = c[i].count;
+    kinds++;
+    [d _apxPut:i + 1 bytes:4];
+    [d _apxPut:before bytes:4];
+    [d _apxPut:1 bytes:4];
+  }
+  uint32_t swapped = CFSwapInt32HostToBig((uint32_t)kinds);
+  [d replaceBytesInRange:NSMakeRange(where, 4) withBytes:&swapped];
+  [d _apxClose:b];
+  b = [d _apxOpen:'stsz' version:0 flags:0];
+  [d _apxPut:_each bytes:4];
+  if (_each) [d _apxPut:_count bytes:4];
+  else words(d, _sizes);
+  [d _apxClose:b];
+  b = [d _apxOpen:wide ? 'co64' : 'stco' version:0 flags:0];
+  [d _apxPut:chunks bytes:4];
+  for (NSUInteger i = 0; i < chunks; i++) [d _apxPut:c[i].at + shift bytes:wide ? 8 : 4];
+  [d _apxClose:b];
+  [d _apxClose:stbl];
+  [d _apxClose:minf];
+  [d _apxClose:mdia];
+  metadata(d, _metadata, movie);
+  [d _apxClose:trak];
+}
+@end
+
+// ---- The file ----
+@implementation ApxMovieFile {
+  int _fd;
+  NSString *_path;
+  BOOL _movie;  // QuickTime's kind
+  uint64_t _place, _data;  // where the next bytes go; where the box of the samples begins
+  NSMutableArray<ApxMovieTrack *> *_tracks;  // in which something is
+}
+static NSError *writing(int number) {
+  NSError *why = [NSError errorWithDomain:NSPOSIXErrorDomain code:number userInfo:nil];
+  NSError *e = number == EEXIST ? ApxMediaError(AVErrorFileAlreadyExists, @"Cannot Save", @"A file with that name already exists.")
+             : number == ENOSPC || number == EDQUOT ? ApxMediaError(AVErrorDiskFull, @"Cannot Save", @"There is no more space on the disk.")
+                                : ApxMediaError(AVErrorUnknown, @"Cannot Create File", @"The file could not be written.");
+  NSMutableDictionary *more = [e.userInfo mutableCopy];
+  more[NSUnderlyingErrorKey] = why;
+  return [NSError errorWithDomain:e.domain code:e.code userInfo:more];
+}
+static int put(int fd, const void *bytes, size_t n, uint64_t at) {  // 0, or errno
+  for (size_t done = 0; done < n;) {
+    ssize_t some = pwrite(fd, (const uint8_t *)bytes + done, n - done, (off_t)(at + done));
+    if (some < 0 && errno == EINTR) continue;
+    if (some <= 0) return some ? errno : EIO;
+    done += (size_t)some;
+  }
+  return 0;
+}
+- (instancetype)initWithURL:(NSURL *)url type:(AVFileType)type error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  _path = url.path;
+  _fd = open(url.fileSystemRepresentation, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+  if (_fd < 0) {
+    *error = writing(errno);
+    return nil;
+  }
+  _tracks = [NSMutableArray array];
+  _movie = [type isEqual:AVFileTypeQuickTimeMovie];
+  uint32_t brand = _movie ? 'qt  ' : [type isEqual:AVFileTypeAppleM4A] ? 'M4A ' : [type isEqual:AVFileTypeAppleM4V] ? 'M4V ' : [type isEqual:AVFileType3GPP] ? '3gp5' : [type isEqual:AVFileType3GPP2] ? '3g2a' : 'mp42';
+  NSMutableData *d = [NSMutableData data];
+  NSUInteger b = [d _apxOpen:'ftyp'];
+  [d _apxPut:brand bytes:4];
+  [d _apxPut:0 bytes:4];
+  [d _apxPut:brand bytes:4];
+  if (!_movie) {
+    [d _apxPut:'isom' bytes:4];
+    if (brand != 'mp42') [d _apxPut:'mp42' bytes:4];
+  }
+  [d _apxClose:b];
+  _data = d.length;
+  [d _apxPut:1 bytes:4];  // its length has 64 bits, and comes at the end
+  [d _apxPut:'mdat' bytes:4];
+  [d _apxPut:16 bytes:8];
+  int wrong = put(_fd, d.bytes, d.length, 0);
+  _place = d.length;
+  if (wrong) {
+    *error = writing(wrong);
+    [self drop];
+    return nil;
+  }
+  return self;
+}
+- (void)dealloc {
+  if (_fd >= 0) close(_fd);
+}
+- (void)drop {
+  if (_fd < 0) return;
+  close(_fd);
+  _fd = -1;
+  unlink(_path.fileSystemRepresentation);
+}
+- (int64_t)length { return (int64_t)_place; }
+static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @"Cannot Save", @"The samples are not of the format that the track has."); }
+- (NSError *)add:(ApxMovieTrack *)t sample:(CMSampleBufferRef)buffer {
+  if (_fd < 0) return ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file is closed.");
+  CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(buffer);
+  CMBlockBufferRef block = CMSampleBufferGetDataBuffer(buffer);
+  CMItemCount count = CMSampleBufferGetNumSamples(buffer);
+  if (!count) return nil;  // it only carries attachments
+  if (!format || !block || count < 0 || CMFormatDescriptionGetMediaType(format) != t->_kind) return unlike();
+  CMSampleTimingInfo time;
+  if (CMSampleBufferGetSampleTimingInfo(buffer, 0, &time) || !CMTIME_IS_NUMERIC(time.presentationTimeStamp)) return ApxMediaError(AVErrorInvalidSourceMedia, @"Cannot Save", @"A sample has no time.");
+  if (!t->_format) {
+    t->_format = (CMFormatDescriptionRef)CFRetain(format);
+    if (t->_kind == 'soun') {
+      const AudioStreamBasicDescription *a = CMAudioFormatDescriptionGetStreamBasicDescription(format);
+      if (!a || !(a->mSampleRate >= 1 && a->mSampleRate <= 1e6)) return unlike();
+      if (a->mFormatID == kAudioFormatLinearPCM) t->_each = a->mBytesPerFrame;
+      t->_scale = (CMTimeScale)a->mSampleRate;
+    }
+    if (t->_scale <= 0) {  // UNDOCUMENTED: which one it chooses. Here the times' own, or a multiple of it from 600 on
+      CMTimeScale own = time.presentationTimeStamp.timescale;
+      t->_scale = own > 1000000 || own < 1 ? 90000 : own >= 600 ? own : 600 % own ? own * ((600 + own - 1) / own) : 600;
+    }
+    [_tracks addObject:t];
+  } else if (!CFEqual(t->_format, format) && !CMFormatDescriptionEqual(t->_format, format)) {
+    // One description for all samples: what a decoder needs may not change on the way.
+    if (CMFormatDescriptionGetMediaSubType(t->_format) != CMFormatDescriptionGetMediaSubType(format)) return unlike();
+    if (t->_kind == 'vide') {
+      id a = (__bridge id)CMFormatDescriptionGetExtension(t->_format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+      id b = (__bridge id)CMFormatDescriptionGetExtension(format, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+      if (a != b && ![a isEqual:b]) {
+        apx_gap("AVFoundation: a written film whose compressed pictures change their format on the way");
+        return unlike();
+      }
+    }
+  }
+  size_t size = CMBlockBufferGetDataLength(block);
+  if (t->_each && (CMItemCount)(size / t->_each) < count) return unlike();
+  if (t->_count > MOST_SAMPLES - MIN(count, MOST_SAMPLES)) return ApxMediaError(AVErrorMaximumDurationReached, @"Cannot Save", @"The film is too long.");
+  NSMutableData *own = nil;
+  char *bytes = NULL;
+  size_t together = 0;
+  if (size && (CMBlockBufferGetDataPointer(block, 0, &together, NULL, &bytes) || together < size)) {
+    own = [NSMutableData dataWithLength:size];
+    if (CMBlockBufferCopyDataBytes(block, 0, size, own.mutableBytes)) return unlike();
+    bytes = own.mutableBytes;
+  }
+  if (t->_each) size = (size_t)count * t->_each;
+  int wrong = size ? put(_fd, bytes, size, _place) : 0;
+  if (wrong) return writing(wrong);
+
+  // One entry for each sample; a frame of PCM is one too, and they all are alike.
+  uint32_t entries = t->_each ? 1 : (uint32_t)count, frames = t->_each ? (uint32_t)count : 1;
+  NSArray *about = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(buffer, false);
+  for (uint32_t i = 0; i < entries; i++) {
+    if (i && CMSampleBufferGetSampleTimingInfo(buffer, i, &time)) return unlike();
+    CMTime shown = time.presentationTimeStamp, decoded = CMTIME_IS_NUMERIC(time.decodeTimeStamp) ? time.decodeTimeStamp : shown;
+    int64_t at = ticks(decoded, t->_scale), length = t->_each ? 1 : ticks(time.duration, t->_scale);
+    if (t->_count) {
+      int64_t since = at - t->_at;
+      // Times that are only rounded are no pause; those that go back are pushed on.
+      if (t->_kind == 'soun' && llabs(since - t->_last) <= 2) since = t->_last;
+      if (since < 0 || (since == 0 && t->_kind == 'soun')) since = t->_kind == 'soun' ? MAX(1, t->_last) : 0;
+      if (since > UINT32_MAX) return ApxMediaError(AVErrorMaximumDurationReached, @"Cannot Save", @"The pause between two samples is too long.");
+      addRun(t->_lengths, 1, (uint32_t)since);
+      t->_at += since;
+      if (length <= 0) length = since;
+    } else {
+      t->_zero = t->_at = at;
+    }
+    t->_last = length > 0 ? length : t->_count ? t->_last : MAX(1, t->_scale / 30);
+    if (frames > 1) {
+      addRun(t->_lengths, frames - 1, 1);
+      t->_at += frames - 1;
+    }
+    int64_t shift = t->_kind == 'soun' ? 0 : ticks(shown, t->_scale) - t->_at;
+    if (shift > INT32_MAX || shift < INT32_MIN) return unlike();
+    t->_shifted |= shift != 0;
+    if (!t->_each) addRun(t->_shifts, frames, (uint32_t)(int32_t)shift);
+    CMTime end = CMTimeAdd(shown, t->_each ? CMTimeMake((int64_t)frames, t->_scale) : CMTimeMake(t->_last, t->_scale));
+    t->_first = CMTIME_IS_VALID(t->_first) ? CMTimeMinimum(t->_first, shown) : shown;
+    t->_end = CMTIME_IS_VALID(t->_end) ? CMTimeMaximum(t->_end, end) : end;
+    t->_count += frames;
+    if (!t->_each) {
+      uint32_t bytesOfOne = (uint32_t)(count == 1 ? size : CMSampleBufferGetSampleSize(buffer, i));
+      [t->_sizes appendBytes:&bytesOfOne length:4];
+      BOOL needs = t->_kind == 'vide' && i < about.count && [about[i][(__bridge id)kCMSampleAttachmentKey_NotSync] boolValue];
+      if (needs) t->_notKeys = YES;
+      else if (t->_kind == 'vide') [t->_keys appendBytes:&t->_count length:4];
+    }
+  }
+  Chunk *c = t->_chunks.mutableBytes;
+  NSUInteger chunks = t->_chunks.length / sizeof(Chunk);
+  if (chunks && c[chunks - 1].at + t->_bytes == _place && c[chunks - 1].count + count <= (t->_each ? (CMItemCount)t->_scale : MOST_IN_CHUNK)) {
+    c[chunks - 1].count += (uint32_t)count;
+    t->_bytes += size;
+  } else {
+    Chunk one = {_place, (uint32_t)count};
+    [t->_chunks appendBytes:&one length:sizeof one];
+    t->_bytes = size;  // of the last chunk
+  }
+  _place += size;
+  return nil;
+}
+- (NSError *)closeFrom:(CMTime)start to:(CMTime)end scale:(CMTimeScale)scale metadata:(NSArray<AVMetadataItem *> *)items first:(BOOL)first {
+  if (_fd < 0) return ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file is closed.");
+  if (scale <= 0) {  // UNDOCUMENTED: which one it chooses. Here the finest of the tracks
+    scale = 600;
+    for (ApxMovieTrack *t in _tracks) scale = MAX(scale, t->_scale);
+  }
+  uint64_t length = CFSwapInt64HostToBig(_place - _data), now = (uint64_t)MAX(0, (int64_t)time(NULL) + 2082844800);
+  int wrong = put(_fd, &length, 8, _data + 8);
+  int64_t lasts = 0;
+  for (ApxMovieTrack *t in _tracks) lasts = MAX(lasts, [t _apxLasts:start to:end scale:scale]);
+  NSMutableData *d = nil;
+  uint64_t shift = 0;
+  // Written twice when it comes first: how long it is does not depend on the places in it.
+  for (int pass = first ? 0 : 1; pass < 2; pass++) {
+    BOOL wide = _place > UINT32_MAX - (64u << 20) || dataLength(d) > (64u << 20);
+    d = [NSMutableData data];
+    NSUInteger moov = [d _apxOpen:'moov'], b = [d _apxOpen:'mvhd' version:1 flags:0];
+    [d _apxPut:now bytes:8];
+    [d _apxPut:now bytes:8];
+    [d _apxPut:(uint32_t)scale bytes:4];
+    [d _apxPut:(uint64_t)lasts bytes:8];
+    [d _apxPut:0x00010000 bytes:4];
+    [d _apxPut:0x0100 bytes:2];
+    [d _apxZeros:10];
+    matrix(d, CGAffineTransformIdentity);
+    [d _apxZeros:24];
+    [d _apxPut:_tracks.count + 1 bytes:4];
+    [d _apxClose:b];
+    uint32_t number = 1;
+    for (ApxMovieTrack *t in _tracks) [t _apxBox:d number:number++ from:start to:end scale:scale shift:shift wide:wide movie:_movie created:now];
+    metadata(d, items, _movie);
+    [d _apxClose:moov];
+    shift = d.length;
+  }
+  uint64_t at = _place;
+  if (first && !wrong) {  // the samples go back by its length, the last ones first
+    NSMutableData *piece = [NSMutableData dataWithLength:1 << 20];
+    for (uint64_t left = _place; left > _data && !wrong;) {
+      size_t n = (size_t)MIN(piece.length, left - _data);
+      left -= n;
+      ssize_t got = pread(_fd, piece.mutableBytes, n, (off_t)left);
+      wrong = got == (ssize_t)n ? put(_fd, piece.bytes, n, left + d.length) : got < 0 ? errno : EIO;
+    }
+    at = _data;
+  }
+  if (!wrong) wrong = put(_fd, d.bytes, d.length, at);
+  _place += d.length;
+  if (close(_fd) && !wrong) wrong = errno;
+  _fd = -1;
+  if (wrong) unlink(_path.fileSystemRepresentation);
+  return wrong ? writing(wrong) : nil;
+}
+@end

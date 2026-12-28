@@ -33,13 +33,24 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
 - (void)reset;
 @end
 
+// What AVAudio3DMixing says about a source.
+typedef struct {
+  AVAudio3DPoint position;
+  float rate, reverbBlend, obstruction, occlusion;
+  AVAudio3DMixingRenderingAlgorithm renderingAlgorithm;
+  AVAudio3DMixingSourceMode sourceMode;
+  AVAudio3DMixingPointSourceInHeadMode pointSourceInHeadMode;
+} Apx3D;
 @interface ApxAudioEdge : NSObject {
  @package
+  float _gains[2];  // of the last frame that an environment made of it
+  BOOL _heard;
   __weak AVAudioNode *_source, *_destination;  // the engine holds them
   AVAudioNodeBus _from, _to;
   AVAudioMixingDestination *_mixing;  // when the app asked for it
 }
 - (void)give:(UInt32)frames to:(float *const *)to shape:(ApxShape)shape;
+- (void)give:(UInt32)frames to:(float *const *)to shape:(ApxShape)shape speed:(double)speed;
 - (void)reset;
 @end
 
@@ -51,6 +62,7 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
   int64_t _lastFrame;   // of the last cycle's beginning, and when that was
   uint64_t _lastHost, _cycle;
   double _volume, _pan;
+  Apx3D _place;
 }
 @property (readwrite, weak) AVAudioEngine *engine;
 - (ApxShape)_apxShape;                                      // of its output
@@ -61,7 +73,10 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
 - (ApxAudioEdge *)_apxEdgeInto:(AVAudioNodeBus)bus;
 - (double)_apxHostFrames:(uint64_t)host;                    // from the frame that is rendered next until that time
 @end
-@interface AVAudioMixingDestination ()
+@interface AVAudioMixingDestination () {
+ @package
+  Apx3D _place;
+}
 - (instancetype)_initApxWithEdge:(ApxAudioEdge *)edge source:(AVAudioNode *)source __attribute__((objc_method_family(init)));
 @end
 @interface AVAudioEngine () {
@@ -73,8 +88,25 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
 - (ApxShape)_apxHardware;  // of the output, also when that is rendered by hand
 @end
 
+double ApxReverbSeconds(AVAudioUnitReverbPreset preset);
+ApxBiquad ApxFilterOf(AVAudioUnitEQFilterParameters *band, double rate);  // whatever its bypass says
+
+#define APX_PLACED(type, name, Name, value, after) \
+  - (type)name { return _place.name; } \
+  - (void)set##Name:(type)v { _place.name = value; after; }
+#define APX_LIMITED(low, high) (isfinite(v) ? MAX(low, MIN(high, v)) : 0)
+#define APX_PLACE(after) \
+  APX_PLACED(AVAudio3DPoint, position, Position, v, after) \
+  APX_PLACED(float, rate, Rate, v > 0 ? MAX(0.5f, MIN(2, v)) : 1, after) \
+  APX_PLACED(float, reverbBlend, ReverbBlend, APX_LIMITED(0, 1), after) \
+  APX_PLACED(float, obstruction, Obstruction, APX_LIMITED(-100, 0), after) \
+  APX_PLACED(float, occlusion, Occlusion, APX_LIMITED(-100, 0), after) \
+  APX_PLACED(AVAudio3DMixingRenderingAlgorithm, renderingAlgorithm, RenderingAlgorithm, v, after) \
+  APX_PLACED(AVAudio3DMixingSourceMode, sourceMode, SourceMode, v, after) \
+  APX_PLACED(AVAudio3DMixingPointSourceInHeadMode, pointSourceInHeadMode, PointSourceInHeadMode, v, after)
 // Volume and pan of what is connected to a mixer.
 #define APX_MIXING \
+  APX_PLACE([self _apxPlaced]) \
   - (float)volume { return (float)_volume; } \
   - (void)setVolume:(float)v { [self _apxVolume:v pan:_pan]; } \
   - (float)pan { return (float)_pan; } \
@@ -82,6 +114,7 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
   - (AVAudioMixingDestination *)destinationForMixer:(AVAudioNode *)mixer bus:(AVAudioNodeBus)bus { return [self _apxDestination:mixer bus:bus]; }
 @interface AVAudioNode (ApxMixing)
 - (void)_apxVolume:(double)volume pan:(double)pan;
+- (void)_apxPlaced;  // the edges take the place over
 - (AVAudioMixingDestination *)_apxDestination:(AVAudioNode *)mixer bus:(AVAudioNodeBus)bus;
 @end
 #endif

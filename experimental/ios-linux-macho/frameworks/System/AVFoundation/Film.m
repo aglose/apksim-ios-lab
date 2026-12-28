@@ -20,6 +20,7 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   BOOL _tried;
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track {
+  if ([track isKindOfClass:AVCompositionTrack.class] && self.class == ApxTrackSamples.class) return (id)[[ApxComposedSamples alloc] initWithAsset:asset track:track];
   if ((self = [super init])) {
     _source = asset._apxSource;
     _track = track;
@@ -72,17 +73,21 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
 }
 - (NSData *)bytesOf:(uint32_t)number {
   const ApxSample *s = _samples->sample + number;
-  if (s->size > 256 << 20) {  // no picture and no sound is that large, whatever the headers say
+  return [self bytesAt:s->at size:s->size];
+}
+- (NSData *)bytesAt:(int64_t)at size:(uint32_t)size {
+  if (size > 256 << 20) {  // no picture and no sound is that large, whatever the headers say
     _error = damaged();
     return nil;
   }
   if (!_bytes) _bytes = [NSMutableData data];
-  _bytes.length = s->size;
-  int64_t got = [_source readAt:s->at into:_bytes.mutableBytes length:s->size];
-  if (got == (int64_t)s->size) return _bytes;
+  _bytes.length = size;
+  int64_t got = [_source readAt:at into:_bytes.mutableBytes length:size];
+  if (got == (int64_t)size) return _bytes;
   _error = _source->_error ?: damaged();
   return nil;
 }
+- (CMFormatDescriptionRef)formatOf:(uint32_t)number { return (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject; }
 - (CMTime)timeOf:(uint32_t)number {
   int64_t before = llround(_t->start * _t->timescale);
   return CMTimeMake(ApxSampleShown(_samples->sample + number) - _t->from + before, (int32_t)MIN(_t->timescale, INT32_MAX));
@@ -126,7 +131,7 @@ static int usualMatrix(const ApxMediaTrack *t, int height) { return t && t->colo
   return self;
 }
 - (void)dealloc {
-  apx_media_decoder()->drop(_picture);
+  if (_picture) apx_media_decoder()->drop(_picture);
   if (_surface) cairo_surface_destroy(_surface);
 }
 - (CGSize)size { return CGSizeMake(_clean[2], _clean[3]); }

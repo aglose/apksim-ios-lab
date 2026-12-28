@@ -52,12 +52,44 @@ void apx_av_change(id object, const char *key, BOOL will);
 - (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
 - (CGSize)_apxPictureSize;      // as it is shown
 @end
-@interface AVAssetTrack ()
+@interface AVAssetTrack () {
+ @package
+  ApxMediaTrack _t;  // without the pointers in it
+  NSString *_tag;
+  NSData *_config;
+  CMTime _length;
+  NSArray *_formats;
+  NSURL *_url;  // of the asset's file: who puts a track into a composition need not keep its asset
+}
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale;
 - (const ApxMediaTrack *)_apxMedia;  // without what it points to
 - (NSData *)_apxConfig;
 - (NSString *)_apxCodec;  // "H.264"
+- (AVAsset *)_apxHome;    // its asset, or another one of the same file
 - (int)_apxGroup;  // tracks of one number are alternatives, 0: of none
+@end
+// Where a track of a composition has its samples from; of any other track that is itself, as a whole. No part begins before the one in front of it ends.
+@interface ApxPart : NSObject {
+ @package
+  AVAsset *_asset;       // both nil: nothing is seen or heard
+  AVAssetTrack *_track;  // which knows its asset only weakly
+  CMTimeRange _source, _target;
+  double _in, _length, _out, _shown;  // the same in seconds: where it begins and how long it is, there and here
+}
++ (instancetype)partOf:(AVAsset *)asset track:(AVAssetTrack *)track source:(CMTimeRange)source target:(CMTimeRange)target;
+- (double)shows:(double)source;  // here
+- (double)takes:(double)target;  // there
+@end
+@interface AVAssetTrackSegment ()
+- (instancetype)_initApxWithMapping:(CMTimeMapping)mapping __attribute__((objc_method_family(init)));
+@end
+@interface AVCompositionTrack ()
+- (NSArray<ApxPart *> *)_apxParts;
+- (BOOL)_apxTakes:(AVAssetTrack *)track;  // a part of it may lie beside what there is
+@end
+@interface AVAsset (ApxParts)
+- (NSArray<ApxPart *> *)_apxPartsOf:(AVAssetTrack *)track;
+- (BOOL)_apxComposed;
 @end
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace keySpace);  // nil: that of iTunes or QuickTime
 @interface AVMediaSelectionOption ()
@@ -86,6 +118,8 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
   BOOL _stalled;                    // a stream that still grows has no more segments for now
 }
 - (ApxFilmScreen *)_apxScreen;         // nil when there is nothing to see, or no decoder for it; the gap is told
+- (CGSize)_apxOwnSize;                 // of its pictures, before _apxTurn
+- (CGAffineTransform)_apxTurn;
 - (void)_apxCoverChanged;
 - (BOOL)_apxCovered;                   // an app takes the pictures itself, and wants none in layers
 - (void)_apxPrepare;                   // starts to load, once
@@ -99,6 +133,8 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (double)_apxShore;                   // up to where there is something to play: a stream that still grows; else INFINITY
 - (void)_apxStall;                     // it has come there, and waits
 - (NSArray<ApxCue *> *)_apxTexts;      // the subtitles of now, or nil; the same object as long as they stay
+- (NSArray<ApxCue *> *)_apxTextsAt:(double)seconds;     // the same for another time, whoever draws them
+- (void)_apxClock:(double *)place speed:(double *)speed;
 - (BOOL)_apxTextsWork;                 // they are on their way
 - (BOOL)_apxCatchUp;                   // before it runs: YES when its place was gone from its stream, and it stands somewhere else now
 - (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
@@ -107,6 +143,9 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxDropSeek;                  // one that is not over ends here: whoever waits for it hears so, but later
 @end
 
+@interface AVAudioMixInputParameters ()
+- (float)_apxVolumeAt:(double)seconds;
+@end
 @interface AVAssetReaderOutput ()
 - (NSError *)_apxStart:(CMTimeRange)range;
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error;  // NULL without an error: that was all
@@ -115,7 +154,12 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 @interface AVAssetReader ()
 - (CMSampleBufferRef)_apxCopyNextOf:(AVAssetReaderOutput *)output;
 @end
+void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its AVSynchronizedLayers do as well
+@interface AVPlayerItemLegibleOutput ()
+- (void)_apxFlushed;
+@end
 @interface AVPlayerItemOutput ()
+- (AVPlayerItem *)_apxItem;
 - (void)_apxGoesTo:(AVPlayerItem *)item;
 @end
 @interface AVPlayerItemVideoOutput ()

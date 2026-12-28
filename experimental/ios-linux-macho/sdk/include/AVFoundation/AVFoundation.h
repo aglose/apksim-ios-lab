@@ -184,6 +184,20 @@ typedef NSString *AVMediaCharacteristic NS_TYPED_ENUM;
 @property (nonatomic, readonly) NSArray<AVMetadataItem *> *commonMetadata;
 @property (nonatomic, readonly) NSArray<AVMetadataItem *> *metadata;
 @end
+@class AVAssetTrackSegment, AVCompositionTrack, AVVideoComposition, AVAudioMix;
+@protocol AVVideoCompositing;
+typedef NSString *AVTrackAssociationType NS_TYPED_ENUM NS_SWIFT_NAME(AVAssetTrack.AssociationType);
+@interface AVAssetTrack (AVAssetTrackSegments)
+@property (nonatomic, copy, readonly) NSArray<AVAssetTrackSegment *> *segments;
+- (nullable AVAssetTrackSegment *)segmentForTrackTime:(CMTime)trackTime;
+- (CMTime)samplePresentationTimeForTrackTime:(CMTime)trackTime;
+- (void)loadSegmentForTrackTime:(CMTime)trackTime completionHandler:(void (^)(AVAssetTrackSegment *_Nullable_result, NSError *_Nullable))completionHandler;
+- (void)loadSamplePresentationTimeForTrackTime:(CMTime)trackTime completionHandler:(void (^)(CMTime, NSError *_Nullable))completionHandler;
+@property (nonatomic, readonly) NSArray<AVMetadataFormat> *availableMetadataFormats;
+- (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format;
+@property (nonatomic, readonly) NSArray<AVTrackAssociationType> *availableTrackAssociationTypes;
+- (NSArray<AVAssetTrack *> *)associatedTracksOfType:(AVTrackAssociationType)trackAssociationType;
+@end
 FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @interface AVAsset : NSObject <NSCopying, AVAsynchronousKeyValueLoading>
 + (instancetype)assetWithURL:(NSURL *)URL;
@@ -193,6 +207,8 @@ FOUNDATION_EXPORT NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly) CGAffineTransform preferredTransform;
 @property (nonatomic, readonly) BOOL providesPreciseDurationAndTiming;
 @property (nonatomic, readonly) NSArray<AVAssetTrack *> *tracks;
+- (CMPersistentTrackID)unusedTrackID;
+- (nullable AVAssetTrack *)compatibleTrackForCompositionTrack:(AVCompositionTrack *)compositionTrack NS_SWIFT_NAME(compatibleTrack(for:));
 - (nullable AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)trackID;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaCharacteristic:(AVMediaCharacteristic)mediaCharacteristic;
@@ -265,6 +281,8 @@ typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGI
 @property (nonatomic, readonly) AVAsset *asset;
 @property (nonatomic) BOOL appliesPreferredTrackTransform;
 @property (nonatomic) CGSize maximumSize;
+@property (nonatomic, copy, nullable) AVVideoComposition *videoComposition;
+@property (nonatomic, readonly, nullable) id<AVVideoCompositing> customVideoCompositor;
 @property (nonatomic) CMTime requestedTimeToleranceBefore;
 @property (nonatomic) CMTime requestedTimeToleranceAfter;
 - (nullable CGImageRef)copyCGImageAtTime:(CMTime)requestedTime
@@ -457,6 +475,10 @@ typedef NSString *AVAudioTimePitchAlgorithm NS_TYPED_ENUM;
 @property (nonatomic) CGSize preferredMaximumResolution;
 @property (nonatomic) CGSize preferredMaximumResolutionForExpensiveNetworks API_AVAILABLE(ios(15.0));
 @property (nonatomic, copy) AVAudioTimePitchAlgorithm audioTimePitchAlgorithm;
+@property (nonatomic, copy, nullable) AVAudioMix *audioMix;
+@property (nonatomic, copy, nullable) AVVideoComposition *videoComposition;
+@property (nonatomic, readonly, nullable) id<AVVideoCompositing> customVideoCompositor;
+@property (nonatomic) BOOL seekingWaitsForVideoCompositionRendering;
 - (CMTime)currentTime;
 - (nullable NSDate *)currentDate;
 - (void)seekToTime:(CMTime)time completionHandler:(nullable void (^)(BOOL finished))completionHandler;
@@ -795,4 +817,10 @@ NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVConstants.h>
 #import <AVFoundation/AVAssetDownloadTask.h>
 #import <AVFoundation/AVSampleBuffer.h>
+#import <AVFoundation/AVComposition.h>
+#import <AVFoundation/AVVideoComposition.h>
+#import <AVFoundation/AVMetadataGroup.h>
+#import <AVFoundation/AVAssetWriter.h>
+#import <AVFoundation/AVPlayerItemMore.h>
+#import <AVFoundation/AVCaptureMore.h>
 #endif

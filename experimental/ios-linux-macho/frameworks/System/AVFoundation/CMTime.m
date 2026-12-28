@@ -158,6 +158,27 @@ Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b) {
   return !CMTimeCompare(a.start, b.start) && !CMTimeCompare(a.duration, b.duration);
 }
 
+// ---- Mappings of one range to another ----
+const CMTimeMapping kCMTimeMappingInvalid = {{{0}, {0}}, {{0}, {0}}};
+CMTimeMapping CMTimeMappingMake(CMTimeRange source, CMTimeRange target) {
+  return source.duration.epoch || target.duration.epoch ? kCMTimeMappingInvalid : (CMTimeMapping){source, target};
+}
+CMTimeMapping CMTimeMappingMakeEmpty(CMTimeRange target) { return CMTimeMappingMake(kCMTimeRangeInvalid, target); }
+CMTime CMTimeMapDurationFromRangeToRange(CMTime d, CMTimeRange from, CMTimeRange to) {
+  if (d.epoch || !CMTIMERANGE_IS_VALID(from) || !CMTIMERANGE_IS_VALID(to) || CMTIMERANGE_IS_EMPTY(from) || CMTIMERANGE_IS_EMPTY(to)) return kCMTimeInvalid;
+  if (!CMTimeCompare(from.duration, to.duration)) return d;
+  if (!CMTimeCompare(d, from.duration)) return to.duration;
+  return CMTimeMultiplyByFloat64(d, CMTimeGetSeconds(to.duration) / CMTimeGetSeconds(from.duration));
+}
+CMTime CMTimeMapTimeFromRangeToRange(CMTime t, CMTimeRange from, CMTimeRange to) {
+  if (t.epoch != from.start.epoch) return kCMTimeInvalid;
+  return CMTimeAdd(to.start, CMTimeMapDurationFromRangeToRange(CMTimeSubtract(t, from.start), from, to));
+}
+CMTime CMTimeClampToRange(CMTime t, CMTimeRange r) {
+  if (!CMTIME_IS_VALID(t) || !CMTIMERANGE_IS_VALID(r) || CMTIMERANGE_IS_EMPTY(r)) return kCMTimeInvalid;
+  return CMTimeMaximum(r.start, CMTimeMinimum(t, CMTimeRangeGetEnd(r)));
+}
+
 // GUESS: the text of these.
 const CFStringRef kCMTimeValueKey = CFSTR("value"), kCMTimeScaleKey = CFSTR("timescale"), kCMTimeEpochKey = CFSTR("epoch"), kCMTimeFlagsKey = CFSTR("flags");
 CFDictionaryRef CMTimeCopyAsDictionary(CMTime t, CFAllocatorRef a) {
@@ -186,5 +207,10 @@ CMTime CMTimeMakeFromDictionary(CFDictionaryRef from) {
   if (!strcmp(self.objCType, @encode(CMTimeRange))) [self getValue:&r];
   return r;
 }
++ (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)mapping { return [NSValue valueWithBytes:&mapping objCType:@encode(CMTimeMapping)]; }
+- (CMTimeMapping)CMTimeMappingValue {
+  CMTimeMapping m = kCMTimeMappingInvalid;
+  if (!strcmp(self.objCType, @encode(CMTimeMapping))) [self getValue:&m];
+  return m;
+}
 @end
-

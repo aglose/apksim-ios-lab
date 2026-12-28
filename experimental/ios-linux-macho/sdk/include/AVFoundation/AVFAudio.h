@@ -131,12 +131,40 @@ typedef AVAudioBuffer *_Nullable (^AVAudioConverterInputBlock)(AVAudioPacketCoun
 @property (readonly) AudioTimeStamp audioTimeStamp;
 @end
 
-// What a mixer makes of the bus that a node is connected to. AVAudio3DMixing, for the environment node, is not here.
+// A place in metres: x to the right, y up, z to the back. Angles are degrees.
+struct AVAudio3DPoint { float x, y, z; };
+typedef struct AVAudio3DPoint AVAudio3DPoint;
+typedef struct AVAudio3DPoint AVAudio3DVector;
+struct AVAudio3DVectorOrientation { AVAudio3DVector forward, up; };
+typedef struct AVAudio3DVectorOrientation AVAudio3DVectorOrientation;
+struct AVAudio3DAngularOrientation { float yaw, pitch, roll; };
+typedef struct AVAudio3DAngularOrientation AVAudio3DAngularOrientation;
+static inline AVAudio3DPoint AVAudioMake3DPoint(float x, float y, float z) { return (AVAudio3DPoint){x, y, z}; }
+static inline AVAudio3DVector AVAudioMake3DVector(float x, float y, float z) { return (AVAudio3DVector){x, y, z}; }
+static inline AVAudio3DVectorOrientation AVAudioMake3DVectorOrientation(AVAudio3DVector forward, AVAudio3DVector up) { return (AVAudio3DVectorOrientation){forward, up}; }
+static inline AVAudio3DAngularOrientation AVAudioMake3DAngularOrientation(float yaw, float pitch, float roll) { return (AVAudio3DAngularOrientation){yaw, pitch, roll}; }
+// UNDOCUMENTED: the numbers of these enumerations and of the environment's, but for the documented defaults' names.
+typedef NS_ENUM(NSInteger, AVAudio3DMixingRenderingAlgorithm) {
+  AVAudio3DMixingRenderingAlgorithmEqualPowerPanning, AVAudio3DMixingRenderingAlgorithmSphericalHead, AVAudio3DMixingRenderingAlgorithmHRTF, AVAudio3DMixingRenderingAlgorithmSoundField,
+  AVAudio3DMixingRenderingAlgorithmStereoPassThrough, AVAudio3DMixingRenderingAlgorithmHRTFHQ, AVAudio3DMixingRenderingAlgorithmAuto,
+};
+typedef NS_ENUM(NSInteger, AVAudio3DMixingSourceMode) {
+  AVAudio3DMixingSourceModeSpatializeIfMono, AVAudio3DMixingSourceModeBypass, AVAudio3DMixingSourceModePointSource, AVAudio3DMixingSourceModeAmbienceBed,
+};
+typedef NS_ENUM(NSInteger, AVAudio3DMixingPointSourceInHeadMode) { AVAudio3DMixingPointSourceInHeadModeMono, AVAudio3DMixingPointSourceInHeadModeBypass };
+// What a mixer makes of the bus that a node is connected to; the second one is for the environment node.
+@protocol AVAudio3DMixing <NSObject>
+@property (nonatomic) AVAudio3DMixingRenderingAlgorithm renderingAlgorithm;
+@property (nonatomic) AVAudio3DMixingSourceMode sourceMode;
+@property (nonatomic) AVAudio3DMixingPointSourceInHeadMode pointSourceInHeadMode;
+@property (nonatomic) float rate, reverbBlend, obstruction, occlusion;
+@property (nonatomic) AVAudio3DPoint position;
+@end
 @protocol AVAudioStereoMixing <NSObject>
 @property float pan;
 @end
 @class AVAudioEngine, AVAudioNode, AVAudioMixingDestination;
-@protocol AVAudioMixing <AVAudioStereoMixing>
+@protocol AVAudioMixing <AVAudioStereoMixing, AVAudio3DMixing>
 @property float volume;
 - (nullable AVAudioMixingDestination *)destinationForMixer:(AVAudioNode *)mixer bus:(AVAudioNodeBus)bus;
 @end
@@ -242,6 +270,39 @@ typedef NS_ENUM(NSInteger, AVAudioUnitReverbPreset) {
 @interface AVAudioUnitReverb : AVAudioUnitEffect
 - (void)loadFactoryPreset:(AVAudioUnitReverbPreset)preset;
 @property float wetDryMix;
+@end
+// A listener in a space, and what is connected to it around them.
+typedef NS_ENUM(NSInteger, AVAudioEnvironmentDistanceAttenuationModel) {
+  AVAudioEnvironmentDistanceAttenuationModelExponential, AVAudioEnvironmentDistanceAttenuationModelInverse, AVAudioEnvironmentDistanceAttenuationModelLinear,
+};
+typedef NS_ENUM(NSInteger, AVAudioEnvironmentOutputType) {
+  AVAudioEnvironmentOutputTypeAuto, AVAudioEnvironmentOutputTypeHeadphones, AVAudioEnvironmentOutputTypeBuiltInSpeakers, AVAudioEnvironmentOutputTypeExternalSpeakers,
+};
+@interface AVAudioEnvironmentDistanceAttenuationParameters : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic) AVAudioEnvironmentDistanceAttenuationModel distanceAttenuationModel;
+@property (nonatomic) float referenceDistance, maximumDistance, rolloffFactor;
+@end
+@interface AVAudioEnvironmentReverbParameters : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic) BOOL enable;
+@property (nonatomic) float level;
+@property (nonatomic, readonly) AVAudioUnitEQFilterParameters *filterParameters;
+- (void)loadFactoryReverbPreset:(AVAudioUnitReverbPreset)preset;
+@end
+@interface AVAudioEnvironmentNode : AVAudioNode <AVAudioMixing>
+- (instancetype)init NS_DESIGNATED_INITIALIZER;
+@property float volume, pan;
+@property (nonatomic) AVAudioEnvironmentOutputType outputType;
+@property (nonatomic) float outputVolume;
+@property (nonatomic, readonly) AVAudioNodeBus nextAvailableInputBus;
+@property (nonatomic) AVAudio3DPoint listenerPosition;
+@property (nonatomic) AVAudio3DVectorOrientation listenerVectorOrientation;
+@property (nonatomic) AVAudio3DAngularOrientation listenerAngularOrientation;
+@property (nonatomic, getter=isListenerHeadTrackingEnabled) BOOL listenerHeadTrackingEnabled;
+@property (nonatomic, readonly) AVAudioEnvironmentDistanceAttenuationParameters *distanceAttenuationParameters;
+@property (nonatomic, readonly) AVAudioEnvironmentReverbParameters *reverbParameters;
+@property (nonatomic, readonly) NSArray<NSNumber *> *applicableRenderingAlgorithms;
 @end
 typedef NS_ENUM(NSInteger, AVAudioUnitDistortionPreset) {
   AVAudioUnitDistortionPresetDrumsBitBrush, AVAudioUnitDistortionPresetDrumsBufferBeats, AVAudioUnitDistortionPresetDrumsLoFi, AVAudioUnitDistortionPresetMultiBrokenSpeaker,

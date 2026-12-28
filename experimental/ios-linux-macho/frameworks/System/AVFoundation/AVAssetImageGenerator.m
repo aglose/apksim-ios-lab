@@ -4,6 +4,7 @@
 @implementation AVAssetImageGenerator {
   int _round;  // all requests of earlier rounds are cancelled
   ApxFilm *_film;
+  ApxComposedFilm *_composed;  // instead
   NSLock *_one;  // whoever makes a picture
 }
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset { return [[self alloc] initWithAsset:asset]; }
@@ -23,6 +24,11 @@
     apx_gap("AVFoundation: a picture that is asked for on the main thread, while the film's resource loader needs that thread to load it");
     return ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media cannot be read on this thread.");
   }
+  if (_videoComposition || _asset._apxComposed) {
+    NSArray *tracks = _videoComposition ? [_asset tracksWithMediaType:AVMediaTypeVideo] : @[ _asset._apxPicture ];
+    if (!_composed) _composed = [[ApxComposedFilm alloc] initWithAsset:_asset tracks:tracks composition:_videoComposition];
+    return nil;
+  }
   if (!_film) _film = [[ApxFilm alloc] initWithAsset:_asset track:_asset._apxPicture];
   return _film ? nil : ApxMediaError(AVErrorDecoderNotFound, @"Cannot Decode", @"The decoder required for this media cannot be found.");
 }
@@ -32,7 +38,15 @@
   NSError *wrong = CMTIME_IS_NUMERIC(time) ? [self _apxFail] : ApxMediaError(AVErrorNoImageAtTime, @"Cannot Create Image", @"The time is not valid.");
   CGImageRef image = NULL;
   ApxFilmPicture *p = nil;
-  if (!wrong) {
+  if (!wrong && _composed) {  // the exact one: any other would have to be drawn as well
+    @try {
+      p = [_composed pictureAt:MAX(0, CMTimeGetSeconds(time)) early:nil];
+    } @catch (NSException *e) {
+      wrong = ApxMediaRaised(e);
+    }
+    image = [p copyImageTurned:_appliesPreferredTrackTransform && !_videoComposition ? _asset._apxPicture : nil within:_maximumSize];
+    if (!image && !wrong) wrong = _composed.error ?: ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The picture could not be decoded.");
+  } else if (!wrong) {
     double at = MAX(0, CMTimeGetSeconds(time)), before = CMTIME_IS_NUMERIC(_requestedTimeToleranceBefore) ? CMTimeGetSeconds(_requestedTimeToleranceBefore) : INFINITY;
     @try {
       p = [_film keyPictureAt:at notBefore:at - before] ?: [_film pictureAt:at early:nil];
@@ -50,6 +64,13 @@
   if (error) *error = wrong;
   return image;
 }
+- (void)setVideoComposition:(AVVideoComposition *)composition {
+  [_one lock];
+  _videoComposition = [composition copy];
+  _composed = nil;
+  [_one unlock];
+}
+- (id<AVVideoCompositing>)customVideoCompositor { return _composed.compositor; }
 - (CGImageRef)copyCGImageAtTime:(CMTime)time actualTime:(CMTime *)actual error:(NSError **)error { return [self _apxCopyAt:time actual:actual error:error]; }
 - (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)times completionHandler:(AVAssetImageGeneratorCompletionHandler)handler {
   int round = __atomic_load_n(&_round, __ATOMIC_SEQ_CST);

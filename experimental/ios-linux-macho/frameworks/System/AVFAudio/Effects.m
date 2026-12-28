@@ -143,6 +143,13 @@ PARAMETER(float, frequency, Frequency, 20, AVAudioSession.sharedInstance.sampleR
 PARAMETER(float, bandwidth, Bandwidth, 0.05f, 5)
 PARAMETER(float, gain, Gain, -96, 24)
 @end
+ApxBiquad ApxFilterOf(AVAudioUnitEQFilterParameters *b, double rate) {
+  static const int kinds[] = {APX_PEAK, APX_LOW_PASS, APX_HIGH_PASS, APX_LOW_PASS, APX_HIGH_PASS, APX_BAND_PASS, APX_NOTCH, APX_LOW_SHELF, APX_HIGH_SHELF, APX_LOW_SHELF, APX_HIGH_SHELF};
+  AVAudioUnitEQFilterType type = b.filterType;
+  if (type < 0 || type > AVAudioUnitEQFilterTypeResonantHighShelf) return (ApxBiquad){.b0 = 1};
+  BOOL plain = type == AVAudioUnitEQFilterTypeLowPass || type == AVAudioUnitEQFilterTypeHighPass || type == AVAudioUnitEQFilterTypeLowShelf || type == AVAudioUnitEQFilterTypeHighShelf;
+  return ApxBiquadMake(kinds[type], rate, b.frequency, plain ? 0 : b.bandwidth, b.gain);
+}
 @implementation AVAudioUnitEQ {
   NSMutableData *_state;  // two values for each band and channel
 }
@@ -168,11 +175,8 @@ PARAMETER(float, globalGain, GlobalGain, -96, 24)
   if (_state.length != size) _state = [NSMutableData dataWithLength:size];
   double (*state)[2] = _state.mutableBytes;
   for (AVAudioUnitEQFilterParameters *b in _bands) {
-    static const int kinds[] = {APX_PEAK, APX_LOW_PASS, APX_HIGH_PASS, APX_LOW_PASS, APX_HIGH_PASS, APX_BAND_PASS, APX_NOTCH, APX_LOW_SHELF, APX_HIGH_SHELF, APX_LOW_SHELF, APX_HIGH_SHELF};
-    AVAudioUnitEQFilterType type = b.filterType;
-    BOOL works = !b.bypass && type >= 0 && type <= AVAudioUnitEQFilterTypeResonantHighShelf;
-    BOOL plain = type == AVAudioUnitEQFilterTypeLowPass || type == AVAudioUnitEQFilterTypeHighPass || type == AVAudioUnitEQFilterTypeLowShelf || type == AVAudioUnitEQFilterTypeHighShelf;
-    ApxBiquad q = works ? ApxBiquadMake(kinds[type], shape.rate, b.frequency, plain ? 0 : b.bandwidth, b.gain) : (ApxBiquad){.b0 = 1};
+    BOOL works = !b.bypass;
+    ApxBiquad q = ApxFilterOf(b, shape.rate);
     for (UInt32 c = 0; c < shape.channels; c++, state++) {
       if (works) ApxBiquadRun(&q, *state, samples[c], frames);
       else (*state)[0] = (*state)[1] = 0;
@@ -221,6 +225,21 @@ PARAMETER(float, wetDryMix, WetDryMix, 0, 100)
 }
 @end
 
+double ApxReverbSeconds(AVAudioUnitReverbPreset preset) {
+  switch (preset) {  // UNDOCUMENTED: how long each one is heard
+    case AVAudioUnitReverbPresetSmallRoom: return 0.4;
+    case AVAudioUnitReverbPresetMediumRoom: return 0.7;
+    case AVAudioUnitReverbPresetLargeRoom: return 1;
+    case AVAudioUnitReverbPresetLargeRoom2: return 1.2;
+    case AVAudioUnitReverbPresetLargeHall: return 2.6;
+    case AVAudioUnitReverbPresetLargeHall2: return 3;
+    case AVAudioUnitReverbPresetPlate: return 1.5;
+    case AVAudioUnitReverbPresetMediumChamber: return 1.1;
+    case AVAudioUnitReverbPresetLargeChamber: return 1.6;
+    case AVAudioUnitReverbPresetCathedral: return 5;
+    default: return 1.8;
+  }
+}
 @implementation AVAudioUnitReverb {
   ApxRoom _rooms[APX_MOST_CHANNELS];
   ApxShape _shape;
@@ -233,21 +252,7 @@ PARAMETER(float, wetDryMix, WetDryMix, 0, 100)
 - (void)_apxForget { for (int i = 0; i < APX_MOST_CHANNELS; i++) ApxRoomEnd(&_rooms[i]); _shape = (ApxShape){0}; }
 - (void)dealloc { [self _apxForget]; }
 PARAMETER(float, wetDryMix, WetDryMix, 0, 100)
-- (void)loadFactoryPreset:(AVAudioUnitReverbPreset)preset {
-  switch (preset) {  // UNDOCUMENTED: how long each one is heard
-    case AVAudioUnitReverbPresetSmallRoom: _seconds = 0.4; break;
-    case AVAudioUnitReverbPresetMediumRoom: _seconds = 0.7; break;
-    case AVAudioUnitReverbPresetLargeRoom: _seconds = 1; break;
-    case AVAudioUnitReverbPresetLargeRoom2: _seconds = 1.2; break;
-    case AVAudioUnitReverbPresetLargeHall: _seconds = 2.6; break;
-    case AVAudioUnitReverbPresetLargeHall2: _seconds = 3; break;
-    case AVAudioUnitReverbPresetPlate: _seconds = 1.5; break;
-    case AVAudioUnitReverbPresetMediumChamber: _seconds = 1.1; break;
-    case AVAudioUnitReverbPresetLargeChamber: _seconds = 1.6; break;
-    case AVAudioUnitReverbPresetCathedral: _seconds = 5; break;
-    default: _seconds = 1.8;
-  }
-}
+- (void)loadFactoryPreset:(AVAudioUnitReverbPreset)preset { _seconds = ApxReverbSeconds(preset); }
 - (void)reset {
   [super reset];
   ApxAudioLock();

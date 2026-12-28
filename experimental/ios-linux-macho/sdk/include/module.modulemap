@@ -2,6 +2,8 @@
 // Darwin for the C library. A new framework needs its line here: build.py says which one lacks it.
 module AVFAudio [system] { umbrella header "AVFAudio/AVFAudio.h" export * module * { export * } }
 module AVFoundation [system] { umbrella header "AVFoundation/AVFoundation.h" export * module * { export * } }
+module Speech [system] { umbrella header "Speech/Speech.h" export * module * { export * } }
+module SoundAnalysis [system] { umbrella header "SoundAnalysis/SoundAnalysis.h" export * module * { export * } }
 module AVKit [system] { umbrella header "AVKit/AVKit.h" export * module * { export * } }
 module Accelerate [system] { umbrella header "Accelerate/Accelerate.h" export * module * { export * } }
 module Accessibility [system] { umbrella header "Accessibility/Accessibility.h" export * module * { export * } }

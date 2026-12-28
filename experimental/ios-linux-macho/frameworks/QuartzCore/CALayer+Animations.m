@@ -118,8 +118,12 @@ static BOOL within(CAAnimation *a, double s, double dur, double *out, int *run) 
   *run = (int)k;
   return YES;
 }
+_Thread_local BOOL ApxDrawingFilm;
 static double ownTime(ApxAnimRecord *r, double layerTime) {
   CAAnimation *a = r->_anim;
+  // In a film an animation begins when its beginTime says, whether the layer is on a screen or not. Without one it begins at the media time of now, which
+  // is long after the film.
+  if (ApxDrawingFilm) return a->_beginTime == 0 ? -1 : (layerTime - a->_beginTime) * a->_speed + a->_timeOffset;
   if (a->_apxClock) return [a->_apxClock now] - a->_beginTime;
   if (!r->_started) return a->_beginTime == 0 ? a->_timeOffset : -1;
   if (r->_scale <= 0) return HUGE_VAL;

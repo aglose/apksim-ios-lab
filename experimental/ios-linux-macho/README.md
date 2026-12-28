@@ -400,8 +400,18 @@ The Objective-C checks need no Swift libraries.
   format. `VTDecompressionSession` gives B-frames later than their data only when it may (`kVTDecodeFrame_EnableTemporalProcessing`; without the flag it does the same, with a gap). iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
   buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
   `apps/CheckVideo` covers it.
+- **Films that an app makes.** `AVMutableComposition` puts parts of films and sounds after and beside each other, at other speeds too, and the player, `AVAssetReader` and
+  `AVAssetImageGenerator` take it as they take a file. An `AVVideoComposition` draws several tracks into one picture: transforms, opacity and crop rectangles with their ramps, a compositor of
+  the app's, a block with a `CIImage` filter, and layers with their animations; an `AVAudioMix` sets volumes and ramps. `AVAssetWriter` writes `.mp4`, `.m4v`, `.m4a`, `.mov`, `.wav`, `.aiff`, `.aifc` and `.caf` from
+  sample buffers and pixel buffers, and `AVAssetExportSession` copies a film's samples when it can and encodes them when it must. The video encoder is our own (`H264Encoder.c`: H.264 Constrained
+  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no fragments or segments for a
+  delegate, no tracks of texts, metadata or timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
+- **Beside the film.** `AVPlayerItemLegibleOutput` gives the texts as attributed strings, `AVSynchronizedLayer` keeps an item's time. Timed metadata and date ranges of streams are not read, so
+  their outputs and collectors stay silent, with a gap. The phone has no camera and no microphone: the types for formats, ports, several cameras, sound and film outputs are there,
+  no device is found, and recording raises as without a connection. There is no picture in picture. **Speech** asks for permission and has a recognizer that is not available: a task ends with an error.
+  **SoundAnalysis** has no classifier: making a request fails. Both say so in a gap.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
-  size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
+  size read from H.264 parameter sets) and sample buffers work on plain memory. `VTCompressionSession` finds no encoder (`AVAssetWriter` has one), and there is a decoder only with
   the plugin `video`: VideoToolbox answers that none was found. CheckMediaBuffers covers sample buffers and PCM conversion.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
@@ -473,9 +483,9 @@ The Objective-C checks need no Swift libraries.
   ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
 - **AVFAudio** has an engine that mixes: `AVAudioEngine` pulls source, player, mixer, effect and sink nodes, in time with the ALSA device under `--audio on` (with a clock when it is closed) or by
   hand (`enableManualRenderingMode`). Player nodes keep to start times, loops, interrupts and their completion types; volume, pan, rate, taps and nodes that go to
-  several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
+  several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, `AVAudioEnvironmentNode` places mono sources around a listener (the documented distance models, equal-power panning whatever algorithm is chosen, a room), and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
   rates and channel layouts, and `AudioFormatGetProperty` answers about formats, layouts and decoders. The numbers of its properties are UNDOCUMENTED and our own: an app
-  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, the environment node, MIDI. CheckAudioEngine and CheckMediaMore cover it.
+  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, a model of the head (HRTF), MIDI. CheckAudioEngine and CheckMediaMore cover it.
   CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
   choice. There are no system interruptions.

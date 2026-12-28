@@ -136,6 +136,7 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
 - (instancetype)init { if ((self = [super init])) _feed = [ApxAudioFeed new]; return self; }
 - (void)reset {
   [_feed reset];
+  _heard = NO;
   _waits = nil;
 }
 - (void)keep:(float *const *)from frames:(UInt32)n shape:(ApxShape)shape {
@@ -149,10 +150,11 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
   for (UInt32 i = 0; i < n; i++) for (UInt32 c = 0; c < shape.channels; c++) *to++ = from[c][i];
   if (_waits.length > most) [_waits replaceBytesInRange:NSMakeRange(0, _waits.length - most) withBytes:NULL length:0];  // of an edge that leads nowhere, or that is slower than the others: a second is kept
 }
-- (void)give:(UInt32)frames to:(float *const *)to shape:(ApxShape)shape {
+- (void)give:(UInt32)frames to:(float *const *)to shape:(ApxShape)shape { [self give:frames to:to shape:shape speed:1]; }
+- (void)give:(UInt32)frames to:(float *const *)to shape:(ApxShape)shape speed:(double)speed {
   AVAudioNode *source = _source;
   ApxShape from = source._apxShape;
-  [_feed give:frames to:to shape:shape from:from speed:1 source:^(UInt32 n, float *const *planes) {
+  [_feed give:frames to:to shape:shape from:from speed:speed source:^(UInt32 n, float *const *planes) {
     UInt32 had = 0;
     if (self->_waits && self->_channels == from.channels) {
       had = (UInt32)MIN(n, self->_waits.length / sizeof(float) / from.channels);
@@ -185,9 +187,11 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
     _edge = edge;
     _volume = (float)source->_volume;
     _pan = (float)source->_pan;
+    _place = source->_place;
   }
   return self;
 }
+APX_PLACE()
 - (AVAudioConnectionPoint *)connectionPoint {
   ApxAudioEdge *e = _edge;
   return e ? [[AVAudioConnectionPoint alloc] initWithNode:e->_destination bus:e->_to] : nil;
@@ -218,6 +222,7 @@ BOOL ApxPlanesStore(const AudioBufferList *to, const AudioStreamBasicDescription
     _in = [NSMutableArray array];
     _out = [NSMutableArray array];
     _volume = 1;
+    _place.rate = 1;
   }
   return self;
 }
@@ -339,6 +344,9 @@ static BOOL leads(AVAudioNode *node, NSMutableSet *seen, BOOL (^there)(AVAudioNo
     }
   } UNLOCK
 }
+- (void)_apxPlaced {
+  LOCKED { for (ApxAudioEdge *e in _out) if (e->_mixing) e->_mixing->_place = _place; } UNLOCK
+}
 - (AVAudioMixingDestination *)_apxDestination:(AVAudioNode *)mixer bus:(AVAudioNodeBus)bus {
   AVAudioMixingDestination *d = nil;
   LOCKED {
@@ -434,6 +442,7 @@ APX_MIXING
 @end
 
 // ---- The engine ----
+static BOOL mixes(AVAudioNode *node) { return [node isKindOfClass:AVAudioMixerNode.class] || [node isKindOfClass:AVAudioEnvironmentNode.class]; }
 @interface ApxAudioRun : NSObject {
  @package
   _Atomic int _stopped;
@@ -512,7 +521,7 @@ static NSError *failure(OSStatus status, NSString *why) {
 - (void)disconnectNodeInput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in [node->_in copy]) if (e->_to == bus) [self _apxDisconnect:e]; } UNLOCK }
 - (void)disconnectNodeOutput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in [node->_out copy]) if (e->_from == bus) [self _apxDisconnect:e]; } UNLOCK }
 - (void)connect:(AVAudioNode *)src to:(AVAudioNode *)dst format:(AVAudioFormat *)format {
-  AVAudioNodeBus bus = [dst isKindOfClass:AVAudioMixerNode.class] ? [(AVAudioMixerNode *)dst nextAvailableInputBus] : 0;
+  AVAudioNodeBus bus = mixes(dst) ? [(AVAudioMixerNode *)dst nextAvailableInputBus] : 0;
   [self connect:src to:dst fromBus:0 toBus:bus format:format];
 }
 - (void)connect:(AVAudioNode *)src to:(AVAudioNode *)dst fromBus:(AVAudioNodeBus)a toBus:(AVAudioNodeBus)b format:(AVAudioFormat *)format {
@@ -525,7 +534,7 @@ static NSError *failure(OSStatus status, NSString *why) {
     for (AVAudioConnectionPoint *p in points) {
       AVAudioNode *dst = p.node;
       if (!src || src.engine != self || dst.engine != self || src == dst) [NSException raise:NSInvalidArgumentException format:@"Audio connections require two attached nodes."];
-      if (a >= src.numberOfOutputs || !dst.numberOfInputs || (p.bus && ![dst isKindOfClass:AVAudioMixerNode.class]))
+      if (a >= src.numberOfOutputs || !dst.numberOfInputs || (p.bus && !mixes(dst)))
         [NSException raise:NSInvalidArgumentException format:@"There is no such bus."];
       if (leads(dst, [NSMutableSet set], ^BOOL(AVAudioNode *n) { return n == src; })) [NSException raise:NSInvalidArgumentException format:@"The sound of an audio node cannot go back into it."];
     }

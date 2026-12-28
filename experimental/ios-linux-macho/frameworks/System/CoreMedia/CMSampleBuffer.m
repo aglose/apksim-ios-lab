@@ -298,3 +298,7 @@ OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef b, int32
   }
   return 0;
 }
+
+const CFStringRef kCMTextMarkupAttribute_BoldStyle = CFSTR("kCMTextMarkupAttribute_BoldStyle"), kCMTextMarkupAttribute_ItalicStyle = CFSTR("kCMTextMarkupAttribute_ItalicStyle"),
+                  kCMTextMarkupAttribute_UnderlineStyle = CFSTR("kCMTextMarkupAttribute_UnderlineStyle"),
+                  kCMTextMarkupAttribute_ForegroundColorARGB = CFSTR("kCMTextMarkupAttribute_ForegroundColorARGB");

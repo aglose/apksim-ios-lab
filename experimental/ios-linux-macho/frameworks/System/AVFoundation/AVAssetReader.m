@@ -44,6 +44,8 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   NSLock *_lock;  // guards the next three: `cancelReading` may come while `startReading` makes them
   ApxTrackSamples *_file;
   ApxFilm *_film;
+  ApxTrackFilm *_parts;  // of a composition's track instead, whose next picture is asked for by its time
+  double _place;
   BOOL _cancelled;
   ApxSoundReader *_sound;
   uint32_t _next;
@@ -80,7 +82,19 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   _cancelled = YES;
   [_file cancel];
   [_film cancel];
+  [_parts cancel];
   [_lock unlock];
+}
+static CMSampleBufferRef ApxPictureSample(ApxFilmPicture *p, NSDictionary *settings, NSError **error) {
+  CVPixelBufferRef picture = [p copyBuffer:settings];
+  CMVideoFormatDescriptionRef format = NULL;
+  CMSampleBufferRef out = NULL;
+  CMSampleTimingInfo time = {.duration = p->_length, .presentationTimeStamp = p->_time, .decodeTimeStamp = kCMTimeInvalid};
+  if (picture && !CMVideoFormatDescriptionCreateForImageBuffer(NULL, picture, &format)) CMSampleBufferCreateReadyWithImageBuffer(NULL, picture, format, &time, &out);
+  if (format) CFRelease(format);
+  CVPixelBufferRelease(picture);
+  if (!out) *error = ApxUndecodable();
+  return out;
 }
 - (void)_apxFilm:(ApxFilm *)film file:(ApxTrackSamples *)file {
   [_lock lock];
@@ -93,6 +107,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   [_lock unlock];
 }
 - (void)_apxRewind {
+  _parts = nil;
   if (_format) CFRelease(_format);
   _format = NULL;
   _sound = nil;
@@ -105,6 +120,15 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   _from = MAX(0, CMTimeGetSeconds(range.start));
   _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
+  if (_outputSettings && seen && [_track isKindOfClass:AVCompositionTrack.class]) {
+    ApxTrackFilm *film = [[ApxTrackFilm alloc] initWithAsset:asset track:_track];
+    [_lock lock];
+    _parts = film;
+    if (_cancelled) [film cancel];
+    [_lock unlock];
+    _place = _from;
+    return nil;
+  }
   if (_outputSettings && seen) {
     [self _apxFilm:[[ApxFilm alloc] initWithAsset:asset track:_track] file:nil];
     if (!_film) return ApxNoDecoder();
@@ -132,6 +156,7 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   return nil;
 }
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error {
+  if (_parts) return [self _apxCopyPart:error];
   if (!_file || !_file->_samples) return NULL;  // a track without samples
   return _sound ? [self _apxCopySound:error] : _film ? [self _apxCopyPicture:error] : [self _apxCopySample:error];
 }
@@ -187,15 +212,29 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     BOOL unseen = [self _apxUnseen:number];
     if (s->edited && [_track.mediaType isEqual:AVMediaTypeVideo]) time.decodeTimeStamp = [self _apxDecodedAt:number];
     if (unseen) time.presentationTimeStamp = time.decodeTimeStamp;
-    CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject, one->count, time, bytes.length / one->count);
+    CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, [_file formatOf:number], one->count, time, bytes.length / one->count);
     if (!b) *error = ApxUndecodable();
     if (b && !one->key) {
       NSMutableDictionary *about = ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject;
       about[(__bridge id)kCMSampleAttachmentKey_NotSync] = @YES;
       about[(__bridge id)kCMSampleAttachmentKey_DependsOnOthers] = @YES;
     }
-    if (b && unseen) ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] = @YES;
+    if (b && (unseen || ([_file isKindOfClass:ApxComposedSamples.class] && [(ApxComposedSamples *)_file hides:number])))
+      ((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, true)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] = @YES;
     return b;
+  }
+  return NULL;
+}
+- (CMSampleBufferRef)_apxCopyPart:(NSError **)error {  // where nothing is seen, nothing comes
+  while (_place < _until) {
+    double from, until;
+    ApxFilmPicture *p = [_parts pictureAt:_place from:&from until:&until];
+    if (_parts->_error) {
+      *error = _parts->_error;
+      return NULL;
+    }
+    _place = until + 2e-6;  // which was a little less than when the next one comes
+    if (p) return ApxPictureSample(p, _outputSettings, error);
   }
   return NULL;
 }
@@ -214,15 +253,7 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
       return NULL;
     }
     if (p->_rank != rank) continue;  // this one could not be decoded
-    CVPixelBufferRef picture = [p copyBuffer:_outputSettings];
-    CMVideoFormatDescriptionRef format = NULL;
-    CMSampleBufferRef out = NULL;
-    CMSampleTimingInfo time = {.duration = p->_length, .presentationTimeStamp = shown, .decodeTimeStamp = kCMTimeInvalid};
-    if (picture && !CMVideoFormatDescriptionCreateForImageBuffer(NULL, picture, &format)) CMSampleBufferCreateReadyWithImageBuffer(NULL, picture, format, &time, &out);
-    if (format) CFRelease(format);
-    CVPixelBufferRelease(picture);
-    if (!out) *error = ApxUndecodable();
-    return out;
+    return ApxPictureSample(p, _outputSettings, error);
   }
   return NULL;
 }
@@ -593,6 +624,62 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
 }
 @end
 
+// ---- The pictures of several tracks as one ----
+@implementation AVAssetReaderVideoCompositionOutput {
+  NSLock *_lock;  // guards the next two
+  ApxComposedFilm *_film;
+  BOOL _cancelled;
+  double _place, _until;
+}
++ (instancetype)assetReaderVideoCompositionOutputWithVideoTracks:(NSArray<AVAssetTrack *> *)tracks videoSettings:(NSDictionary *)settings {
+  return [[self alloc] initWithVideoTracks:tracks videoSettings:settings];
+}
+- (instancetype)initWithVideoTracks:(NSArray<AVAssetTrack *> *)tracks videoSettings:(NSDictionary *)settings {
+  BOOL fine = tracks.count > 0;
+  for (AVAssetTrack *t in tracks) fine &= [t.mediaType isEqual:AVMediaTypeVideo];
+  if (!fine) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderVideoCompositionOutput initWithVideoTracks:videoSettings:] all tracks must have media type AVMediaTypeVideo, and there must be one"];
+  if ((self = [super init])) {
+    _videoTracks = [tracks copy];
+    _videoSettings = [settings copy];
+    _lock = [NSLock new];
+  }
+  return self;
+}
+- (id<AVVideoCompositing>)customVideoCompositor { return _film.compositor; }
+- (void)_apxCancel {
+  [_lock lock];
+  _cancelled = YES;
+  [_film cancel];
+  [_lock unlock];
+}
+- (NSError *)_apxStart:(CMTimeRange)range {
+  AVAsset *asset = _reader.asset;
+  // UNDOCUMENTED: what happens without one, or without instructions. Here that is an error, as there is nothing to do with the tracks.
+  if (!_videoComposition || !_videoComposition.instructions.count) return ApxMediaError(AVErrorInvalidVideoComposition, @"The operation could not be completed", @"The video composition is not valid.");
+  _place = MAX(0, CMTimeGetSeconds(range.start));
+  _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
+  _until = MIN(_until, CMTimeGetSeconds(asset.duration)) - 1e-6;
+  ApxComposedFilm *film = [[ApxComposedFilm alloc] initWithAsset:asset tracks:_videoTracks composition:_videoComposition];
+  [_lock lock];
+  _film = film;
+  if (_cancelled) [film cancel];
+  [_lock unlock];
+  return nil;
+}
+- (CMSampleBufferRef)_apxCopyNext:(NSError **)error {
+  if (!_film || _place >= _until) return NULL;
+  ApxFilmPicture *p = [_film pictureAt:_place early:nil];
+  if (!p) {
+    *error = _film.error ?: ApxUndecodable();
+    return NULL;
+  }
+  double from, until;
+  [_film from:&from until:&until of:_place];
+  _place = until + 2e-6;
+  return ApxPictureSample(p, _videoSettings, error);
+}
+@end
+
 // ---- The reader ----
 @implementation AVAssetReader {
   NSMutableArray<AVAssetReaderOutput *> *_all;
@@ -620,8 +707,9 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   if (output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
   if ([output isKindOfClass:AVAssetReaderTrackOutput.class])
     return [_asset.tracks containsObject:((AVAssetReaderTrackOutput *)output).track];
-  if ([output isKindOfClass:AVAssetReaderAudioMixOutput.class]) {
-    NSArray<AVAssetTrack *> *tracks = ((AVAssetReaderAudioMixOutput *)output).audioTracks;
+  BOOL seen = [output isKindOfClass:AVAssetReaderVideoCompositionOutput.class];
+  if (seen || [output isKindOfClass:AVAssetReaderAudioMixOutput.class]) {
+    NSArray<AVAssetTrack *> *tracks = seen ? ((AVAssetReaderVideoCompositionOutput *)output).videoTracks : ((AVAssetReaderAudioMixOutput *)output).audioTracks;
     if (!tracks.count) return NO;
     for (AVAssetTrack *t in tracks) if (![_asset.tracks containsObject:t]) return NO;
     return YES;

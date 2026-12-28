@@ -59,6 +59,9 @@ extern const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensio
     kCMSampleBufferAttachmentKey_DrainAfterDecoding, kCMSampleBufferAttachmentKey_EmptyMedia;
 
 // ---- Attachments ----
+// Of the attributed strings that subtitles are. GUESS: the text of the names.
+extern const CFStringRef kCMTextMarkupAttribute_BoldStyle, kCMTextMarkupAttribute_ItalicStyle, kCMTextMarkupAttribute_UnderlineStyle,
+    kCMTextMarkupAttribute_ForegroundColorARGB;
 void CMSetAttachment(CMAttachmentBearerRef target, CFStringRef key, CFTypeRef _Nullable value, CMAttachmentMode attachmentMode);
 CFTypeRef _Nullable CMGetAttachment(CMAttachmentBearerRef target, CFStringRef key, CMAttachmentMode *_Nullable attachmentModeOut);
 void CMRemoveAttachment(CMAttachmentBearerRef target, CFStringRef key);

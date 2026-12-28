@@ -161,9 +161,8 @@ BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
   if (screen && !p && (!screen.failed || screen.retries)) return;
   cairo_rectangle(cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
   cairo_clip(cr);
-  AVAssetTrack *track = item.asset._apxPicture;
-  CGSize own = track.naturalSize;
-  CGAffineTransform turn = track.preferredTransform;
+  CGSize own = item._apxOwnSize;
+  CGAffineTransform turn = item._apxTurn;
   CGRect turned = CGRectApplyAffineTransform((CGRect){CGPointZero, own}, turn);
   if (p && turned.size.width > 0 && turned.size.height > 0) {
     double kx = whole.size.width / turned.size.width, ky = whole.size.height / turned.size.height, dx = 1, zero = 0, dy = 0, dy1 = 1;

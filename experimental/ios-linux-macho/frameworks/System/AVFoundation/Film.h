@@ -23,10 +23,20 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track;  // the asset is loaded
 - (BOOL)open;                               // NO: see _error
 - (NSData *)bytesOf:(uint32_t)number;       // valid until the next call; nil: see _error
+- (NSData *)bytesAt:(int64_t)at size:(uint32_t)size;  // the same, for a piece of one
+- (CMFormatDescriptionRef)formatOf:(uint32_t)number;  // borrowed
 - (CMTime)timeOf:(uint32_t)number;          // when it is shown or heard, in the film
 - (uint32_t)rankAt:(double)seconds;         // the place in _samples->shown of what is to be seen then
 - (double)endOfRank:(uint32_t)rank;         // when the next one is to be seen; INFINITY: there is none
 - (void)cancel;
+@end
+// The samples of a composition's track: of all its parts, one after the other. What initWithAsset:track: gives for one.
+@interface ApxComposedSamples : ApxTrackSamples {
+ @package
+  NSArray<ApxPart *> *_parts;
+  NSArray *_files;  // of each part, ApxTrackSamples or NSNull. Parts of the same track share one
+}
+- (BOOL)hides:(uint32_t)number;  // it is only there for those behind it, and never seen
 @end
 
 // ---- Pictures ----
@@ -43,6 +53,13 @@ uint32_t ApxDecoderCodec(const ApxMediaTrack *t);  // the codec's name in media_
 @end
 void ApxFilmPaint(void *cairo, void *surface, CGSize own, CGAffineTransform turn, double alpha);  // at 0 0, as large as `own`
 CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, const ApxPictureInfo *info, const int clean[4], int matrix, int full, NSDictionary *attributes);
+
+// A picture that was drawn here, or by the app; or one of another film at a time of its own.
+@interface ApxDrawnPicture : ApxFilmPicture
+- (instancetype)initWithSurface:(void *)cairo time:(CMTime)time length:(CMTime)length;  // which it takes over
+- (instancetype)initWithBuffer:(CVPixelBufferRef)buffer time:(CMTime)time length:(CMTime)length;
+- (instancetype)initWithPicture:(ApxFilmPicture *)other time:(CMTime)time length:(CMTime)length;
+@end
 
 // What an ApxFilmScreen shows: a file's pictures (ApxFilm), or those of a stream (Stream.h). For one thread at a time but for `cancel`.
 @protocol ApxPictures <NSObject>
@@ -68,6 +85,25 @@ CVPixelBufferRef ApxPictureCopyBuffer(const ApxMediaDecoder *d, ApxPicture *p, c
 - (BOOL)unread;  // why there was no picture: the source gave nothing. It may the next time
 - (void)cancel;
 @end
+
+// ---- Pictures that come from several places: Composer.m ----
+// Those of one track, part by part. As ApxFilm it waits, and is for one thread at a time.
+@interface ApxTrackFilm : NSObject {
+ @package
+  NSError *_error;  // why there was no picture where there should have been one
+  BOOL _unread;
+}
+- (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track;
+// nil: nothing is seen then, or _error. from and until: for which times that is the answer.
+- (ApxFilmPicture *)pictureAt:(double)seconds from:(double *)from until:(double *)until;
+- (void)cancel;
+@end
+@interface ApxComposedFilm : NSObject <ApxPictures>
+// Without a video composition: the pictures of the first track, and black where it has none.
+- (instancetype)initWithAsset:(AVAsset *)asset tracks:(NSArray<AVAssetTrack *> *)tracks composition:(AVVideoComposition *)composition;
+- (id<AVVideoCompositing>)compositor;  // the app's
+@end
+CGSize ApxRenderedSize(AVVideoComposition *c, AVAsset *asset);  // in the pictures' own pixels
 
 // ---- What an item shows: one for all its layers and outputs ----
 @interface ApxFilmScreen : NSObject

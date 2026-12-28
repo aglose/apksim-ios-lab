@@ -941,10 +941,17 @@ void ApxCARenderRoots(cairo_t *cr, double scale) {
   for (CALayer *root in ApxCARoots ? ApxCARoots() : nil) drawLayer(&pen, root, 1);
   cairo_restore(cr);
 }
-void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation) {
-  Pen pen = {cr, apx_now(), presentation};
+static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, double now);
+void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation) { drawAt(layer, cr, presentation, apx_now()); }
+static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, double now) {
+  Pen pen = {cr, now, presentation};
   CALayer *model = layer->_model ?: layer;
   drawBody(&pen, model, layer->_model ? layer : presentation ? ApxLayerForRender(model, pen.now) : model, 1);
+}
+void ApxCARenderFilmLayer(CALayer *layer, cairo_t *cr, double time) {
+  ApxDrawingFilm = YES;
+  drawAt(layer, cr, YES, time);
+  ApxDrawingFilm = NO;
 }
 static CGImageRef pictureOf(CGRect rect, double scale, void (^draw)(cairo_t *cr, double scale)) {
   if (scale <= 0) {

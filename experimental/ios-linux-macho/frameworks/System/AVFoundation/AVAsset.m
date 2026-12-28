@@ -52,13 +52,7 @@ static BOOL knowsSound(UInt32 format) {
   }
 }
 
-@implementation AVAssetTrack {
-  ApxMediaTrack _t;  // without the pointers in it
-  NSString *_tag;
-  NSData *_config;
-  CMTime _length;
-  NSArray *_formats;
-}
+@implementation AVAssetTrack
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale {
   if ((self = [super init])) {
     _asset = asset;
@@ -74,6 +68,7 @@ static BOOL knowsSound(UInt32 format) {
 }
 - (NSArray *)metadata { return @[]; }  // of single tracks nothing is read
 - (NSArray *)commonMetadata { return @[]; }
+- (AVAsset *)_apxHome { return self.asset ?: _url ? [AVURLAsset URLAssetWithURL:_url options:nil] : nil; }
 - (int)_apxGroup { return (int)_t.group; }
 - (const ApxMediaTrack *)_apxMedia { return &_t; }
 - (NSData *)_apxConfig { return _config; }
@@ -155,6 +150,39 @@ static BOOL knowsSound(UInt32 format) {
 - (NSString *)description {
   return [NSString stringWithFormat:@"<%@: %p, trackID = %d, mediaType = %@>", self.class, self, self.trackID, self.mediaType];
 }
+@end
+@implementation AVAssetTrack (AVAssetTrackSegments)
+- (NSArray<AVAssetTrackSegment *> *)segments {  // UNDOCUMENTED: that an edit list of several parts is told as one, as it is played
+  CMTime from = _t.timescale ? CMTimeMake(_t.from, self.naturalTimeScale) : kCMTimeZero, first = CMTimeMakeWithSeconds(_t.start, _length.timescale ?: 600);
+  NSMutableArray *all = [NSMutableArray array];
+  if (_t.start > 0) [all addObject:[[AVAssetTrackSegment alloc] _initApxWithMapping:CMTimeMappingMakeEmpty(CMTimeRangeMake(kCMTimeZero, first))]];
+  CMTime rest = CMTimeSubtract(_length, first);
+  [all addObject:[[AVAssetTrackSegment alloc] _initApxWithMapping:CMTimeMappingMake(CMTimeRangeMake(from, rest), CMTimeRangeMake(first, rest))]];
+  return all;
+}
+- (AVAssetTrackSegment *)segmentForTrackTime:(CMTime)time {
+  AVAssetTrackSegment *last = nil;
+  for (AVAssetTrackSegment *s in self.segments) {
+    if (last && CMTimeCompare(time, s.timeMapping.target.start) < 0) break;
+    last = s;
+  }
+  return last;
+}
+- (CMTime)samplePresentationTimeForTrackTime:(CMTime)time {
+  AVAssetTrackSegment *s = CMTIME_IS_NUMERIC(time) ? [self segmentForTrackTime:time] : nil;
+  if (!s || s.empty || !CMTimeRangeContainsTime(s.timeMapping.target, time)) return kCMTimeInvalid;
+  return CMTimeMapTimeFromRangeToRange(time, s.timeMapping.target, s.timeMapping.source);
+}
+- (void)loadSegmentForTrackTime:(CMTime)time completionHandler:(void (^)(AVAssetTrackSegment *, NSError *))handler {
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler([self segmentForTrackTime:time], nil); });
+}
+- (void)loadSamplePresentationTimeForTrackTime:(CMTime)time completionHandler:(void (^)(CMTime, NSError *))handler {
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler([self samplePresentationTimeForTrackTime:time], nil); });
+}
+- (NSArray *)availableMetadataFormats { return @[]; }
+- (NSArray *)metadataForFormat:(AVMetadataFormat)format { return @[]; }
+- (NSArray *)availableTrackAssociationTypes { return @[]; }  // 'tref' boxes are not read
+- (NSArray *)associatedTracksOfType:(AVTrackAssociationType)type { return @[]; }
 @end
 
 // ---- AVAsset ----
@@ -287,8 +315,8 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
 }
 - (BOOL)isPlayable { return [self _apxWait] && !_problem && _tracks.count; }
 - (BOOL)isReadable { return self.isPlayable && self._apxSource; }
-- (BOOL)isExportable { return NO; }
-- (BOOL)isComposable { return NO; }
+- (BOOL)isExportable { return self.isReadable; }  // UNDOCUMENTED: what cannot be. Here what is protected or a stream
+- (BOOL)isComposable { return self.isReadable; }
 - (BOOL)hasProtectedContent {
   for (AVAssetTrack *t in self.tracks) if (t._apxEncrypted) return YES;
   return NO;
@@ -307,6 +335,21 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   [self _apxLoad:^{
     if (handler) dispatch_async(dispatch_get_global_queue(0, 0), handler);
   }];
+}
+- (CMPersistentTrackID)unusedTrackID {
+  CMPersistentTrackID most = 0;
+  for (AVAssetTrack *t in self.tracks) most = MAX(most, t.trackID);
+  if (most < INT32_MAX) return most + 1;
+  for (most = 1; [self trackWithTrackID:most];) most++;
+  return most;
+}
+- (AVAssetTrack *)compatibleTrackForCompositionTrack:(AVCompositionTrack *)track {
+  AVAssetTrack *same = nil;
+  for (AVAssetTrack *t in [self tracksWithMediaType:track.mediaType]) {
+    if ([track _apxTakes:t]) return t;
+    if (!same) same = t;
+  }
+  return track.segments.count ? nil : same;
 }
 - (ApxMediaSource *)_apxSource { return nil; }
 - (ApxStream *)_apxStream { return nil; }
@@ -629,6 +672,7 @@ static void readAsset(void *context) {
   else if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
   _duration = r->_length;
   _metadata = r->_metadata;
+  for (AVAssetTrack *t in tracks) t->_url = _URL;
   _tracks = tracks;
   if (!r->_source->_live) [self _apxJudge];
 }

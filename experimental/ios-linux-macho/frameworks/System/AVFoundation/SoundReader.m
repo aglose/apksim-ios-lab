@@ -18,6 +18,7 @@ BOOL ApxSoundCanDecode(const ApxMediaTrack *t) {
   BOOL _drained;
 }
 - (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start {
+  if ([file isKindOfClass:ApxComposedSamples.class] && self.class == ApxSoundReader.class) return (id)[[ApxComposedSound alloc] initWithSamples:file from:start];
   if (!(self = [super init])) return nil;
   _file = file;
   const ApxMediaTrack *t = file->_t;
