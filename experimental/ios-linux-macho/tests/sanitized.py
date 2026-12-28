@@ -106,7 +106,7 @@ def main():
         out.mkdir(), work.mkdir()
         mine = f"ApksimKit-{part}.dylib"
         for path in build.OUT.iterdir():
-            if path.name not in (mine, "apksim-ios-linux"):
+            if path.name not in (mine, "apksim-ios-linux", "plugins"):  # the sanitizer ends a program that loads a plugin the way the runner does
                 if path.suffix == ".dylib":
                     shutil.copy2(path, out)  # the runner looks beside the kit's real place
                 else:
