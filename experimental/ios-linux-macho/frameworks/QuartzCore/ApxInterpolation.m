@@ -272,5 +272,10 @@ static id combine(id a, id b, double sign) {
   for (int i = 0; i < x.n; i++) x.v[i] += sign * y.v[i];
   return fromVec(x);
 }
+BOOL ApxValueIsFinite(id value) {
+  Vec v = toVec(value);
+  for (int i = 0; i < v.n; i++) if (!isfinite(v.v[i])) return NO;
+  return YES;
+}
 id ApxValueAdd(id a, id b) { return combine(a, b, 1); }
 id ApxValueSubtract(id a, id b) { return combine(a, b, -1); }

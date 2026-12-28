@@ -10,4 +10,4 @@ RACES = {f"GCDAsyncSocketConnectionTests/testConnectionWithAnIPv{v}OnlyServer": 
 
 
 def check(app):
-    suite.check(app, 12, races=RACES)
+    suite.check(app, 12, races=RACES, chance=("Address already in use", "it takes a port at random, which another program had"))

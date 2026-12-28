@@ -218,6 +218,7 @@ id ApxInterpolate(id from, id to, double p);
 id ApxCurveThrough(id a, id b, id c, id d, double p);
 id ApxValueAdd(id a, id b);
 id ApxValueSubtract(id a, id b);
+BOOL ApxValueIsFinite(id value);  // YES for what has no numbers too
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);
 
 // ---- Particles (CAEmitterLayer.m) ----

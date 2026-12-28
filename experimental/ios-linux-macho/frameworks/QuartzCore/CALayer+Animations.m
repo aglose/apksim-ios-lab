@@ -352,6 +352,9 @@ static void apply(CALayer *__strong *p, CALayer *l, CAAnimation *a, double s, do
   for (int i = 0; step && i < run && i < 10000; i++) value = ApxValueAdd(value, step);
   value = viaFunction(prop.valueFunction, value);
   if (prop.additive) value = ApxValueAdd(value, base);
+  // UNDOCUMENTED: what is drawn on the way to or from CGRectNull, whose origin is infinite, as CGRectInset has it for a view that is too small.
+  // There is no way there, so the layer is where it belongs.
+  if (!ApxValueIsFinite(value)) return;
   ApxLayerSetPresentationValue(*p, path, value);
   if (!*redraw) {
     NSRange dot = [path rangeOfString:@"."];
