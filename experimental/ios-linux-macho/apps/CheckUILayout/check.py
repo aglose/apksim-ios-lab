@@ -35,7 +35,7 @@ def check(app):
     page("Scale", "row 3")
     # One of a thousand rows costs little beside all of them, however fast the machine is; the time alone is only a stop.
     took = lambda what: [float(m[1]) for m in map(re.compile(rf"changed {what} in ([\d.]+) ms").search, app.log) if m]
-    for n in range(4):
+    for n in range(12):  # the best of them counts: what else the machine does can slow one down
         app.tap_text(f"change {n}")
         app.wait_text(f"change {n + 1}")
         app.wait_text(f"mark {n + 1}")

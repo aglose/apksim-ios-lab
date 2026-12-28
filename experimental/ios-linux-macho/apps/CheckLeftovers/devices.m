@@ -80,6 +80,9 @@
   CMHeadphoneActivityManager *_worn;
   CMHeadphoneMotionManager *_brief;  // these two are stopped as soon as they were started
   CMHeadphoneActivityManager *_briefly;
+  CMPedometer *_steps;  // and so are these
+  CMMotionActivityManager *_moves;
+  CMAltimeter *_height;
   int _late, _values;
   CMWaterSubmersionManager *_water;
   UILabel *_link, *_turned, *_walks;
@@ -124,6 +127,11 @@
   [_brief startDeviceMotionUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMDeviceMotion *m, NSError *e) { late(); }], [_brief stopDeviceMotionUpdates];
   [_briefly startStatusUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMHeadphoneActivityStatus s, NSError *e) { late(); }], [_briefly stopStatusUpdates];
   [_briefly startActivityUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMMotionActivity *a, NSError *e) { late(); }], [_briefly stopActivityUpdates];
+  _steps = [CMPedometer new], _moves = [CMMotionActivityManager new], _height = [CMAltimeter new];
+  [_steps startPedometerUpdatesFromDate:NSDate.distantPast withHandler:^(CMPedometerData *d, NSError *e) { dispatch_async(dispatch_get_main_queue(), late); }], [_steps stopPedometerUpdates];
+  [_moves startActivityUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMMotionActivity *a) { late(); }], [_moves stopActivityUpdates];
+  [_height startRelativeAltitudeUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMAltitudeData *d, NSError *e) { late(); }], [_height stopRelativeAltitudeUpdates];
+  [_height startAbsoluteAltitudeUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMAbsoluteAltitudeData *d, NSError *e) { late(); }], [_height stopAbsoluteAltitudeUpdates];
   [_head startConnectionStatusUpdates];
   CHECK(_head.connectionStatusActive, "listens");
   [_worn startStatusUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMHeadphoneActivityStatus s, NSError *e) {

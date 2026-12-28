@@ -107,6 +107,12 @@ static void asked(BOOL there, void (^then)(NSError *)) {  // on the main thread
 }
 
 static void allowed(void (^then)(NSError *)) { asked(has(), then); }
+// The same for updates that go on: the answer about the permission comes later, and what was stopped or started again by then does not begin.
+// `turn` counts the starts and stops, and `owner` has it.
+static void begins(id owner, _Atomic int *turn, void (^then)(NSError *)) {
+  int mine = ++*turn;
+  allowed(^(NSError *e) { if (owner && mine == *turn) then(e); });
+}
 
 // ---- Values ----
 @implementation CMLogItem {
@@ -315,6 +321,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
 }
 @implementation CMPedometer {
   id _token;
+  _Atomic int _turn;
 }
 + (BOOL)isStepCountingAvailable { return has(); }
 + (BOOL)isDistanceAvailable { return has(); }
@@ -327,14 +334,14 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
   allowed(^(NSError *e) { dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(e ? nil : walked(start, end), e); }); });
 }
 - (void)startPedometerUpdatesFromDate:(NSDate *)start withHandler:(CMPedometerHandler)handler {
-  allowed(^(NSError *e) {
+  begins(self, &_turn, ^(NSError *e) {
     void (^tell)(void) = ^{ dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(e ? nil : walked(start, NSDate.date), e); }); };
     unwatch(&self->_token);
     if (!e) self->_token = watch(@"steps", tell);
     if (e || walked(start, NSDate.date).numberOfSteps.integerValue) tell();
   });
 }
-- (void)stopPedometerUpdates { ApxOnMain(^{ unwatch(&self->_token); }); }
+- (void)stopPedometerUpdates { _turn++, ApxOnMain(^{ unwatch(&self->_token); }); }
 - (void)startPedometerEventUpdatesWithHandler:(CMPedometerEventHandler)handler { dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler(nil, failure(CMErrorNotAvailable)); }); }
 - (void)stopPedometerEventUpdates {}
 - (void)dealloc { unwatch(&_token); }
@@ -364,6 +371,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
 @end
 @implementation CMMotionActivityManager {
   id _token;
+  _Atomic int _turn;
 }
 + (BOOL)isActivityAvailable { return has(); }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
@@ -375,7 +383,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
   });
 }
 - (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMMotionActivity *))handler {
-  allowed(^(NSError *e) {
+  begins(self, &_turn, ^(NSError *e) {
     if (e) return;
     void (^tell)(void) = ^{
       CMMotionActivity *now = CMMotionActivity._apxNow;
@@ -386,7 +394,7 @@ static CMPedometerData *walked(NSDate *from, NSDate *to) {
     tell();
   });
 }
-- (void)stopActivityUpdates { ApxOnMain(^{ unwatch(&self->_token); }); }
+- (void)stopActivityUpdates { _turn++, ApxOnMain(^{ unwatch(&self->_token); }); }
 - (void)dealloc { unwatch(&_token); }
 @end
 
@@ -411,12 +419,13 @@ static double altitude(void) {
 }
 @implementation CMAltimeter {
   id _relative, _absolute;
+  _Atomic int _relativeTurn, _absoluteTurn;
 }
 + (BOOL)isRelativeAltitudeAvailable { return has(); }
 + (BOOL)isAbsoluteAltitudeAvailable { return has(); }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
 - (void)startRelativeAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(void (^)(CMAltitudeData *, NSError *))handler {
-  allowed(^(NSError *e) {
+  begins(self, &_relativeTurn, ^(NSError *e) {
     if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
     double first = altitude();
     void (^tell)(void) = ^{
@@ -431,9 +440,9 @@ static double altitude(void) {
     tell();
   });
 }
-- (void)stopRelativeAltitudeUpdates { ApxOnMain(^{ unwatch(&self->_relative); }); }
+- (void)stopRelativeAltitudeUpdates { _relativeTurn++, ApxOnMain(^{ unwatch(&self->_relative); }); }
 - (void)startAbsoluteAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMAbsoluteAltitudeHandler)handler {
-  allowed(^(NSError *e) {
+  begins(self, &_absoluteTurn, ^(NSError *e) {
     if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
     void (^tell)(void) = ^{
       CMAbsoluteAltitudeData *d = [CMAbsoluteAltitudeData new];
@@ -445,7 +454,7 @@ static double altitude(void) {
     tell();
   });
 }
-- (void)stopAbsoluteAltitudeUpdates { ApxOnMain(^{ unwatch(&self->_absolute); }); }
+- (void)stopAbsoluteAltitudeUpdates { _absoluteTurn++, ApxOnMain(^{ unwatch(&self->_absolute); }); }
 - (void)dealloc { unwatch(&_relative), unwatch(&_absolute); }
 @end
 

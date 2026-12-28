@@ -120,6 +120,7 @@ def check(app):
     app.cmd("permission grant motion")
     app.cmd("motion headphones on")
     app.cmd("motion activity walking")
+    app.cmd("motion steps 5")
     was = page(app, "Motion")
     app.wait_text("linked")
     app.wait_text("walking")
