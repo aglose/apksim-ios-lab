@@ -109,9 +109,11 @@ APX_MIXING
       if (m.a == 0) _bankOf[channel] = m.b << 7 | (_bankOf[channel] & 0x7f);
       else if (m.a == 32) _bankOf[channel] = (_bankOf[channel] & ~0x7f) | m.b;
       return ApxSynthControl(_synth, channel, m.a, m.b);
+    case 0xa0: return ApxSynthPress(_synth, channel, m.a, m.b);
     case 0xc0: _programOf[channel] = m.a; return;
+    case 0xd0: return ApxSynthPress(_synth, channel, -1, m.a);
     case 0xe0: return ApxSynthBend(_synth, channel, m.b << 7 | m.a);
-    default: return;  // pressure changes nothing here, as in a SoundFont without modulators
+    default: return;
   }
 }
 - (void)_apxSend:(ApxMidiMessage)m after:(double)seconds {
@@ -261,7 +263,7 @@ APX_MIXING
     }
     int channels = (int)MIN(2, b.format.channelCount), at = s->_instrument.count;
     ApxZone z = {.floats = b.floatChannelData[0], .count = b.frameLength, .stride = 1, .to = b.frameLength, .rate = b.format.sampleRate, .root = 60, .scale = 100, .highKey = 127,
-                 .highVelocity = 127, .key = -1, .velocity = -1, .release = 0.05};
+                 .highVelocity = 127, .key = -1, .velocity = -1, .volume.release = 0.05};
     NSData *bytes = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
     if (!ApxWavePlace(bytes.bytes, bytes.length, &z) && urls.count > 1) {
       z.root = z.lowKey = z.highKey = MIN(127, next);

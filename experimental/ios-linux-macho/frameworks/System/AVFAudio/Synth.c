@@ -5,6 +5,7 @@
 
 void ApxInstrumentEnd(ApxInstrument *i) {
   free(i->zones);
+  free(i->modulators);
   free(i->own);
   memset(i, 0, sizeof *i);
 }
@@ -16,7 +17,7 @@ static uint32_t small(const uint8_t *p, int n) {
   return v;
 }
 typedef struct { const uint8_t *at; uint32_t count; } Table;
-typedef struct { const uint8_t *samples; int64_t frames; Table phdr, pbag, pgen, inst, ibag, igen, shdr; } Font;
+typedef struct { const uint8_t *samples; int64_t frames; Table phdr, pbag, pmod, pgen, inst, ibag, imod, igen, shdr; } Font;
 static Table tableOf(const uint8_t *p, uint32_t size, uint32_t each) { return (Table){p, size / each}; }
 static bool openFont(const uint8_t *p, size_t size, Font *f) {
   memset(f, 0, sizeof *f);
@@ -33,7 +34,7 @@ static bool openFont(const uint8_t *p, size_t size, Font *f) {
         const uint8_t *body = p + c + 8;
         if (m > stop - c - 8) m = (uint32_t)(stop - c - 8);
 #define TABLE(name, each) if (!memcmp(p + c, #name, 4)) f->name = tableOf(body, m, each);
-        TABLE(phdr, 38) TABLE(pbag, 4) TABLE(pgen, 4) TABLE(inst, 22) TABLE(ibag, 4) TABLE(igen, 4) TABLE(shdr, 46)
+        TABLE(phdr, 38) TABLE(pbag, 4) TABLE(pmod, 10) TABLE(pgen, 4) TABLE(inst, 22) TABLE(ibag, 4) TABLE(imod, 10) TABLE(igen, 4) TABLE(shdr, 46)
         if (!memcmp(p + c, "smpl", 4)) f->samples = body, f->frames = m / 2;
         c += 8 + (size_t)m + (m & 1);
       }
@@ -46,8 +47,9 @@ int ApxSoundFontCount(const uint8_t *file, size_t size) {
   Font f;
   return openFont(file, size, &f) ? (int)(f.phdr.count - 1) : -1;
 }
-enum { GENERATORS = 61, MOST_ZONES = 4096 };
-typedef struct { int16_t value[GENERATORS]; bool set[GENERATORS]; } Zone;
+enum { GENERATORS = APX_GENERATORS, MOST_ZONES = 4096, MOST_MODULATORS = 64 };
+typedef struct { ApxModulator all[MOST_MODULATORS]; int count; } Modulators;  // those of a zone; what comes after so many is left out
+typedef struct { int16_t value[GENERATORS]; bool set[GENERATORS]; Modulators mods; } Zone;
 static void readZone(Zone *z, const Table *gens, uint32_t from, uint32_t to) {
   for (uint32_t i = from; i < to && i < gens->count; i++) {
     uint32_t kind = small(gens->at + 4 * i, 2);
@@ -56,7 +58,72 @@ static void readZone(Zone *z, const Table *gens, uint32_t from, uint32_t to) {
     z->set[kind] = true;
   }
 }
-static double secondsOf(int timecents) { return timecents <= -12000 ? 0 : fmin(100, exp2(timecents / 1200.0)); }
+// Sources that the specification leaves open or forbids make it ignore a modulator.
+static bool sourceIsKnown(uint32_t s) {
+  uint32_t i = s & 0x7f;
+  if (s >> 10 > 3) return false;
+  if (!(s & 0x80)) return i == 0 || i == 2 || i == 3 || i == 10 || i == 13 || i == 14 || i == 16;
+  return !(i == 0 || i == 6 || (i >= 32 && i < 64) || (i >= 98 && i <= 101) || i >= 120);
+}
+static bool canMove(uint32_t g) {  // not where samples lie and which zone plays; the effects are not here
+  return (g >= 5 && g <= 11) || g == 13 || g == 17 || (g >= 21 && g <= 40) || g == 48 || g == 51 || g == 52 || g == 56;
+}
+static void takeModulator(Modulators *to, ApxModulator m, bool adds) {
+  for (int i = 0; i < to->count; i++) {
+    ApxModulator *o = to->all + i;
+    if (o->source != m.source || o->second != m.second || o->to != m.to) continue;
+    o->amount = adds ? o->amount + m.amount : m.amount;
+    return;
+  }
+  if (to->count < MOST_MODULATORS) to->all[to->count++] = m;
+}
+static void readModulators(Modulators *to, const Table *mods, uint32_t from, uint32_t end) {
+  for (uint32_t i = from; i < end && i < mods->count; i++) {
+    const uint8_t *p = mods->at + 10 * i;
+    uint32_t source = small(p, 2), kind = small(p + 2, 2), second = small(p + 6, 2);
+    if (!canMove(kind) || !sourceIsKnown(source) || !sourceIsKnown(second) || small(p + 8, 2)) continue;  // a transform but the linear one
+    takeModulator(to, (ApxModulator){(uint16_t)source, (uint16_t)second, (uint8_t)kind, (int16_t)small(p + 4, 2)}, false);
+  }
+}
+// Section 8.4: velocity to loudness and filter, pressure and wheel to vibrato, volume, place, expression, pitch wheel. Those for effects are left out.
+static const ApxModulator usually[] = {{0x0502, 0, 48, 960}, {0x0102, 0x0d02, 8, -2400}, {0x000d, 0, 6, 50}, {0x0081, 0, 6, 50}, {0x0587, 0, 48, 960},
+                                       {0x028a, 0, 17, 1000}, {0x058b, 0, 48, 960}, {0x020e, 0x0010, 52, 12700}};
+static double secondsOf(double timecents) { return timecents <= -12000 ? 0 : fmin(100, exp2(timecents / 1200.0)); }
+// What generators mean, from their sums.
+static void settle(ApxZone *z, const double *v, int key) {
+#define WITHIN(low, x, high) fmax(low, fmin(high, x))
+  z->scale = v[56];
+  z->cents = 100 * v[51] + v[52] + z->correction;
+  z->pan = WITHIN(-1, v[17] / 500, 1);
+  z->decibels = WITHIN(0, v[48] / 10, 144);
+  z->volume = (ApxEnvelope){secondsOf(v[33]), secondsOf(v[34]), secondsOf(v[35] + v[39] * (60 - key)), secondsOf(v[36] + v[40] * (60 - key)), secondsOf(v[38]), WITHIN(0, v[37] / 10, 144)};
+  z->shape = (ApxEnvelope){secondsOf(v[25]), secondsOf(v[26]), secondsOf(v[27] + v[31] * (60 - key)), secondsOf(v[28] + v[32] * (60 - key)), secondsOf(v[30]), WITHIN(0, 1 - v[29] / 1000, 1)};
+  z->swing = (ApxSwing){secondsOf(v[21]), 8.176 * exp2(WITHIN(-16000, v[22], 4500) / 1200)};
+  z->vibrato = (ApxSwing){secondsOf(v[23]), 8.176 * exp2(WITHIN(-16000, v[24], 4500) / 1200)};
+  z->swingPitch = WITHIN(-12000, v[5], 12000);
+  z->vibratoPitch = WITHIN(-12000, v[6], 12000);
+  z->shapePitch = WITHIN(-12000, v[7], 12000);
+  z->swingCutoff = WITHIN(-12000, v[10], 12000);
+  z->shapeCutoff = WITHIN(-12000, v[11], 12000);
+  z->swingVolume = WITHIN(-96, v[13] / 10, 96);
+  z->cutoff = WITHIN(1500, v[8], 13500);
+  z->resonance = WITHIN(0, v[9] / 10, 96);
+}
+static bool addModulators(ApxInstrument *out, ApxZone *z, const Modulators *m) {
+  // Most zones have the same ones as the zone before.
+  const ApxZone *last = out->count ? out->zones + out->count - 1 : NULL;
+  z->modulatorCount = m->count;
+  if (last && last->modulatorCount == m->count && !memcmp(out->modulators + last->modulators, m->all, (size_t)m->count * sizeof *m->all)) return z->modulators = last->modulators, true;
+  if (!(out->modulatorCount % 256) || out->modulatorCount / 256 != (out->modulatorCount + m->count) / 256) {
+    ApxModulator *all = realloc(out->modulators, (size_t)((out->modulatorCount + m->count) / 256 + 1) * 256 * sizeof *all);
+    if (!all) return false;
+    out->modulators = all;
+  }
+  z->modulators = out->modulatorCount;
+  memcpy(out->modulators + z->modulators, m->all, (size_t)m->count * sizeof *m->all);
+  out->modulatorCount += m->count;
+  return true;
+}
 static bool addZone(ApxInstrument *out, const Font *f, const Zone *inside, const Zone *outside, const uint8_t *s) {
   int v[GENERATORS];
   static const struct { uint8_t kind; int16_t value; } usual[] = {
@@ -87,21 +154,19 @@ static bool addZone(ApxInstrument *out, const Font *f, const Zone *inside, const
   if (z.loopFrom < z.from || z.loopTo > z.to || z.loopTo <= z.loopFrom) z.loop = 0;
   int key = s[40];
   z.root = v[58] >= 0 && v[58] < 128 ? v[58] : key < 128 ? key : 60;
-  z.cents = 100.0 * v[51] + v[52] + (int8_t)s[41];
-  z.scale = v[56];
+  z.correction = (int8_t)s[41];
   z.key = v[46] >= 0 && v[46] < 128 ? v[46] : -1;
   z.velocity = v[47] >= 0 && v[47] < 128 ? v[47] : -1;
-  z.pan = fmax(-1, fmin(1, v[17] / 500.0));
-  z.decibels = fmax(0, fmin(144, v[48] / 10.0));
-  z.delay = secondsOf(v[33]);
-  z.attack = secondsOf(v[34]);
-  z.hold = secondsOf(v[35]);
-  z.decay = secondsOf(v[36]);
-  z.release = secondsOf(v[38]);
-  z.sustain = fmax(0, fmin(144, v[37] / 10.0));
-  z.cutoff = v[8] >= 13500 ? 0 : 8.176 * exp2(fmax(1500, v[8]) / 1200.0);
+  z.font = true;
+  memcpy(z.values, v, sizeof z.values);
   z.group = v[57];
   if (out->count == MOST_ZONES) return true;
+  Modulators mods = {0};
+  memset(&mods, 0, sizeof mods);  // they are compared as bytes
+  for (size_t i = 0; i < sizeof usually / sizeof *usually; i++) takeModulator(&mods, usually[i], false);
+  for (int i = 0; i < inside->mods.count; i++) takeModulator(&mods, inside->mods.all[i], false);
+  for (int i = 0; i < outside->mods.count; i++) takeModulator(&mods, outside->mods.all[i], true);
+  if (!addModulators(out, &z, &mods)) return false;
   if (!(out->count & (out->count - 1))) {
     ApxZone *all = realloc(out->zones, (size_t)(out->count ? out->count * 2 : 1) * sizeof *all);
     if (!all) return false;
@@ -125,6 +190,9 @@ int ApxSoundFontRead(const uint8_t *file, size_t size, int bank, int program, Ap
     uint32_t a = small(f.pbag.at + 4 * p, 2), b = small(f.pbag.at + 4 * (p + 1), 2);
     readZone(&outside, &f.pgen, a, b);
     if ((work -= (int)(b > a ? b - a : 0) + 1) < 0) break;
+    a = small(f.pbag.at + 4 * p + 2, 2), b = small(f.pbag.at + 4 * (p + 1) + 2, 2);
+    readModulators(&outside.mods, &f.pmod, a, b);
+    if ((work -= (int)(b > a ? b - a : 0)) < 0) break;
     if (!outside.set[41]) {
       if (p == first) wide = outside;
       continue;
@@ -138,6 +206,9 @@ int ApxSoundFontRead(const uint8_t *file, size_t size, int bank, int program, Ap
       uint32_t c = small(f.ibag.at + 4 * i, 2), d = small(f.ibag.at + 4 * (i + 1), 2);
       readZone(&inside, &f.igen, c, d);
       if ((work -= (int)(d > c ? d - c : 0) + 1) < 0) break;
+      c = small(f.ibag.at + 4 * i + 2, 2), d = small(f.ibag.at + 4 * (i + 1) + 2, 2);
+      readModulators(&inside.mods, &f.imod, c, d);
+      if ((work -= (int)(d > c ? d - c : 0)) < 0) break;
       if (!inside.set[53]) {
         if (i == from) all = inside;
         continue;
@@ -234,10 +305,10 @@ bool ApxToneMake(int program, bool drums, ApxInstrument *out) {
       ApxZone z = toneZone(wave + WAVE * s, WAVE, 440.0 * WAVE, 69);
       z.lowKey = s ? steps[s - 1].last + 1 : 0;
       z.highKey = steps[s].last;
-      z.attack = families[family].attack;
-      z.decay = families[family].decay;
-      z.sustain = families[family].sustain;
-      z.release = families[family].release;
+      z.volume.attack = families[family].attack;
+      z.volume.decay = families[family].decay;
+      z.volume.sustain = families[family].sustain;
+      z.volume.release = families[family].release;
       out->zones[out->count++] = z;
     }
     return true;
@@ -254,11 +325,11 @@ bool ApxToneMake(int program, bool drums, ApxInstrument *out) {
     ApxZone z = tuned ? toneZone(wave, WAVE, pitch * WAVE, key) : toneZone(wave + WAVE * 4, NOISE, long_ || key == 42 || key == 44 || key == 46 ? 44100 : 22050, key);
     z.lowKey = z.highKey = key;
     z.scale = 0;
-    z.attack = 0.001;
+    z.volume.attack = 0.001;
     // An envelope falls by 100 dB in this time.
-    z.decay = kick ? 1 : tom ? 1.5 : long_ ? 4 : key == 46 ? 1.5 : key == 42 || key == 44 ? 0.2 : 0.7;
-    z.sustain = 100;
-    z.release = z.decay;
+    z.volume.decay = kick ? 1 : tom ? 1.5 : long_ ? 4 : key == 46 ? 1.5 : key == 42 || key == 44 ? 0.2 : 0.7;
+    z.volume.sustain = 100;
+    z.volume.release = z.volume.decay;
     z.group = key == 42 || key == 44 || key == 46 ? 1 : 0;  // a hi-hat is open or closed
     out->zones[out->count++] = z;
   }
@@ -271,6 +342,13 @@ static void channelReset(ApxChannel *c) {
   c->bend = 0;
   c->parameter = -1;
   c->pedal = false;
+  int volume = c->controllers[7], pan = c->controllers[10];
+  memset(c->controllers, 0, sizeof c->controllers);
+  memset(c->keys, 0, sizeof c->keys);
+  c->controllers[7] = (uint8_t)volume, c->controllers[10] = (uint8_t)pan, c->controllers[11] = 127;
+  c->pressure = 0;
+  c->wheel = 8192;
+  c->turn++;
 }
 void ApxSynthBegin(ApxSynth *s, double rate) {
   memset(s, 0, sizeof *s);
@@ -278,20 +356,65 @@ void ApxSynthBegin(ApxSynth *s, double rate) {
   for (int i = 0; i < 16; i++) {
     channelReset(s->channels + i);
     s->channels[i].volume = 100 / 127.0;
+    s->channels[i].controllers[7] = 100;
+    s->channels[i].controllers[10] = 64;
     s->channels[i].range = 2;
   }
 }
-static double stepOf(const ApxSynth *s, const ApxVoice *v) {
+// What a source gives: 0 to 1, or -1 to 1. Curves reach their ends; a line stays short of its end by one part in 128, as the specification has it.
+static double heard(const ApxVoice *v, const ApxChannel *c, uint32_t source) {
+  int i = source & 0x7f, most = 127, at = 0;
+  bool down = source & 0x100, both = source & 0x200;
+  if (source & 0x80) at = c->controllers[i];
+  else switch (i) {
+    case 0: return 1;
+    case 2: at = v->velocity; break;
+    case 3: at = v->now.key >= 0 ? v->now.key : v->key; break;
+    case 10: at = c->keys[v->key]; break;
+    case 13: at = c->pressure; break;
+    case 14: at = c->wheel, most = 16383; break;
+    case 16: return fmin(1, c->range / 127);  // not of 128, or two semitones would be a little less
+  }
+  int from = down ? most - at : at;
+  double x = 0;
+  switch (source >> 10) {
+    case 0:
+      if (both) return (2.0 * at / (most + 1) - 1) * (down ? -1 : 1);
+      return from / (most + 1.0);
+    // -20/96 * log(value^2 / range^2), counted from the end where it is 0
+    case 1: x = from >= most ? 1 : fmin(1, -40 / 96.0 * log10((most - from) / (double)most)); break;
+    case 2: x = from <= 0 ? 0 : 1 - fmin(1, -40 / 96.0 * log10(from / (double)most)); break;
+    case 3: x = from > most / 2; break;
+  }
+  return both ? 2 * x - 1 : x;
+}
+static void listen(ApxVoice *v, const ApxChannel *c) {
   const ApxZone *z = v->zone;
+  v->turn = c->turn;
+  if (!z->font) return;
+  double all[APX_GENERATORS];
+  for (int i = 0; i < APX_GENERATORS; i++) all[i] = z->values[i];
+  for (int i = 0; i < z->modulatorCount; i++) {
+    const ApxModulator *m = v->modulators + i;
+    all[m->to] += m->amount * heard(v, c, m->source) * heard(v, c, m->second);
+  }
+  settle(&v->now, all, z->key >= 0 ? z->key : v->key);
+}
+static double triangle(double turns) {
+  double u = turns - floor(turns);
+  return u < 0.25 ? 4 * u : u < 0.75 ? 2 - 4 * u : 4 * u - 4;
+}
+static double centsOf(const ApxSynth *s, const ApxVoice *v) {
+  const ApxZone *z = &v->now;
   const ApxChannel *c = s->channels + v->channel;
-  double cents = ((z->key >= 0 ? z->key : v->key) - z->root) * z->scale + z->cents + s->tuning + 100 * c->bend * c->range;
-  return fmin(64, z->rate / s->rate * exp2(cents / 1200));
+  double cents = ((z->key >= 0 ? z->key : v->key) - z->root) * z->scale + z->cents + s->tuning;
+  return z->font ? cents : cents + 100 * c->bend * c->range;  // a SoundFont has a modulator for it
 }
 static void letGo(ApxVoice *v) {
-  if (v->part == 4) return;
-  v->part = 4;
-  v->phase = 0;
-  v->from = v->level;
+  for (ApxEnvelopePlace *p = &v->volume;; p = &v->shape) {
+    if (p->part != 4) *p = (ApxEnvelopePlace){.part = 4, .level = p->level, .from = p->level};
+    if (p == &v->shape) return;
+  }
 }
 static void start(ApxSynth *s, const ApxZone *z, int channel, int key, int velocity) {
   ApxVoice *v = s->voices;
@@ -303,18 +426,14 @@ static void start(ApxSynth *s, const ApxZone *z, int channel, int key, int veloc
       break;
     }
     // The one that is ending, or the oldest one, makes room.
-    if ((o->part == 4) != (v->part == 4) ? o->part == 4 : (int32_t)(o->age - v->age) < 0) v = o;
+    if ((o->volume.part == 4) != (v->volume.part == 4) ? o->volume.part == 4 : (int32_t)(o->age - v->age) < 0) v = o;
   }
-  double loud = (z->velocity >= 0 ? z->velocity : velocity) / 127.0;
-  *v = (ApxVoice){.zone = z, .channel = channel, .key = key, .held = true, .at = (double)z->from, .gain = loud * loud * pow(10, -z->decibels / 20), .age = s->age++};
-  if (z->cutoff > 0 && z->cutoff < s->rate * 0.45) {  // Butterworth of second order, by the "Audio EQ Cookbook"
-    double w = 2 * M_PI * z->cutoff / s->rate, alpha = sin(w) * M_SQRT1_2, a0 = 1 + alpha;
-    v->filters = true;
-    v->b0 = v->b2 = (1 - cos(w)) / 2 / a0;
-    v->b1 = (1 - cos(w)) / a0;
-    v->a1 = -2 * cos(w) / a0;
-    v->a2 = (1 - alpha) / a0;
-  }
+  if (z->velocity >= 0) velocity = z->velocity;
+  double loud = z->font ? 1 : velocity / 127.0;  // a SoundFont has a modulator for it
+  const ApxChannel *c = s->channels + channel;
+  *v = (ApxVoice){.zone = z, .now = *z, .modulators = c->instrument->modulators + z->modulators, .channel = channel, .key = key, .velocity = velocity, .held = true, .at = (double)z->from,
+                  .gain = loud * loud, .fresh = true, .age = s->age++};
+  listen(v, c);
 }
 void ApxSynthNote(ApxSynth *s, int channel, int key, int velocity) {
   ApxChannel *c = s->channels + (channel & 15);
@@ -337,6 +456,7 @@ void ApxSynthControl(ApxSynth *s, int channel, int controller, int value) {
   channel &= 15;
   value &= 127;
   ApxChannel *c = s->channels + channel;
+  if (controller >= 0 && controller < 120) c->controllers[controller] = (uint8_t)value, c->turn++;
   switch (controller) {
     case 6: if (c->parameter == 0) c->range = value; break;
     case 7: c->volume = value / 127.0; break;
@@ -364,7 +484,17 @@ void ApxSynthControl(ApxSynth *s, int channel, int controller, int value) {
     default: break;
   }
 }
-void ApxSynthBend(ApxSynth *s, int channel, int value) { s->channels[channel & 15].bend = ((value & 0x3fff) - 8192) / 8192.0; }
+void ApxSynthBend(ApxSynth *s, int channel, int value) {
+  ApxChannel *c = s->channels + (channel & 15);
+  c->wheel = value & 0x3fff;
+  c->bend = (c->wheel - 8192) / 8192.0;
+  c->turn++;
+}
+void ApxSynthPress(ApxSynth *s, int channel, int key, int value) {
+  ApxChannel *c = s->channels + (channel & 15);
+  *(key < 0 ? &c->pressure : c->keys + (key & 127)) = (uint8_t)(value & 127);
+  c->turn++;
+}
 void ApxSynthQuiet(ApxSynth *s) { for (int i = 0; i < APX_VOICES; i++) s->voices[i].zone = NULL; }
 void ApxSynthForget(ApxSynth *s, const ApxInstrument *in) {
   for (int i = 0; i < 16; i++) if (s->channels[i].instrument == in) s->channels[i].instrument = NULL;
@@ -375,47 +505,95 @@ static float frameOf(const ApxZone *z, int64_t i) {
   if (z->floats) return z->floats[i * z->stride];
   return (int16_t)(z->shorts[2 * i] | z->shorts[2 * i + 1] << 8) / 32768.0f;
 }
-// The envelope so many seconds further on. Its attack is a line, what falls does so evenly in decibels: 100 of them in the time that is given.
-static bool shape(ApxVoice *v, double seconds) {
-  const ApxZone *z = v->zone;
-  v->phase += seconds;
-  if (v->part == 0) {
-    if (v->phase < z->delay) return v->level = 0, true;
-    v->phase -= z->delay, v->part = 1;
+// An envelope so many seconds further on, up to where it falls.
+static bool rises(ApxEnvelopePlace *p, const ApxEnvelope *e) {
+  if (p->part == 0) {
+    if (p->phase < e->delay) return p->level = 0, true;
+    p->phase -= e->delay, p->part = 1;
   }
-  if (v->part == 1) {
-    if (v->phase < z->attack) return v->level = v->phase / z->attack, true;
-    v->phase -= z->attack, v->part = 2;
+  if (p->part == 1) {
+    if (p->phase < e->attack) return p->level = p->phase / e->attack, true;
+    p->phase -= e->attack, p->part = 2;
   }
-  if (v->part == 2) {
-    if (v->phase < z->hold) return v->level = 1, true;
-    v->phase -= z->hold, v->part = 3;
+  if (p->part == 2) {
+    if (p->phase < e->hold) return p->level = 1, true;
+    p->phase -= e->hold, p->part = 3;
   }
-  if (v->part == 3) {
-    double down = z->decay > 0 ? 100 * v->phase / z->decay : 144;
-    v->level = pow(10, -fmin(down, z->sustain) / 20);
-    return !(z->sustain >= 100 && down >= 100);
+  return false;
+}
+// The one of the volume. Its attack is a line, what falls does so evenly in decibels: 100 of them in the time that is given.
+static bool sounds(ApxEnvelopePlace *p, const ApxEnvelope *e, double seconds) {
+  p->phase += seconds;
+  if (rises(p, e)) return true;
+  if (p->part == 3) {
+    double down = e->decay > 0 ? 100 * p->phase / e->decay : 144;
+    p->level = pow(10, -fmin(down, e->sustain) / 20);
+    return !(e->sustain >= 100 && down >= 100);
   }
-  double down = 100 * v->phase / fmax(z->release, 0.005);  // never from one sample to the next: that is a click
-  v->level = v->from * pow(10, -down / 20);
-  return down < 100 && v->level > 1e-5;
+  double down = 100 * p->phase / fmax(e->release, 0.005);  // never from one sample to the next: that is a click
+  p->level = p->from * pow(10, -down / 20);
+  return down < 100 && p->level > 1e-5;
+}
+// The one of pitch and filter: 0 to 1, and what falls is a line. Its attack is such that a semitone parameter goes evenly in Hz; with the 96 dB of the curves.
+static double moves(ApxEnvelopePlace *p, const ApxEnvelope *e, double seconds) {
+  p->phase += seconds;
+  if (rises(p, e)) {
+    if (p->part == 1) p->level = p->level > 0 ? fmax(0, 1 + 20 / 96.0 * log10(p->level)) : 0;
+  } else if (p->part == 3) {
+    p->level = fmax(e->sustain, e->decay > 0 ? 1 - p->phase / e->decay : 0);
+  } else {
+    p->level = fmax(0, p->from - (e->release > 0 ? p->phase / e->release : 1));
+  }
+  return p->level;
+}
+// A low-pass filter of second order, by the "Audio EQ Cookbook": its gain at the cutoff is Q. Half of the resonance goes off the whole. false: it changes nothing.
+static bool filter(ApxVoice *v, double cents, double resonance, double rate) {
+  if (!(v->now.cutoff > 0) || (cents >= 13500 && resonance <= 0)) return false;
+  double hertz = 8.176 * exp2(fmax(1500, fmin(13500, cents)) / 1200);
+  if (hertz > rate * 0.45) {
+    if (resonance <= 0) return false;
+    hertz = rate * 0.45;
+  }
+  double q = resonance > 0 ? pow(10, resonance / 20) : M_SQRT1_2, all = pow(10, -resonance / 40);
+  double w = 2 * M_PI * hertz / rate, alpha = sin(w) / (2 * q), a0 = 1 + alpha;
+  v->b0 = v->b2 = all * (1 - cos(w)) / 2 / a0;
+  v->b1 = 2 * v->b0;
+  v->a1 = -2 * cos(w) / a0;
+  v->a2 = (1 - alpha) / a0;
+  return true;
 }
 void ApxSynthRun(ApxSynth *s, float *left, float *right, uint32_t frames) {
-  enum { PIECE = 32 };  // frames for which loudness is a line
+  enum { PIECE = 32 };  // frames for which loudness is a line, and pitch and filter stay
   for (int n = 0; n < APX_VOICES; n++) {
     ApxVoice *v = s->voices + n;
     if (!v->zone) continue;
-    const ApxZone *z = v->zone;
+    const ApxZone *z = &v->now;
     const ApxChannel *c = s->channels + v->channel;
-    double step = stepOf(s, v), pan = fmax(-1, fmin(1, z->pan + c->pan)), gain = v->gain * c->volume * c->volume * c->expression * c->expression;
+    if (v->turn != c->turn) listen(v, c);
+    double cents = centsOf(s, v), pan = z->pan, gain = z->decibels >= 96 ? 0 : v->gain * pow(10, -z->decibels / 20);  // at 96 dB there is nothing left
+    if (!z->font) pan = fmax(-1, fmin(1, pan + c->pan)), gain *= c->volume * c->volume * c->expression * c->expression;
     double l = gain * cos((pan + 1) * M_PI / 4) * M_SQRT2, r = gain * sin((pan + 1) * M_PI / 4) * M_SQRT2;  // in the middle both are as they are
     bool alive = true;
     for (uint32_t done = 0; done < frames && alive;) {
       uint32_t some = frames - done < PIECE ? frames - done : PIECE;
-      double before = v->level;
-      alive = shape(v, some / s->rate);
+      double seconds = some / s->rate, bent = cents, cutoff = z->cutoff, up = 1;
+      if (v->fresh) v->left = v->right = 0;
+      alive = sounds(&v->volume, &z->volume, seconds);
+      if (z->font) {
+        v->lived += seconds;
+        if (v->lived > z->swing.delay) v->swing += fmin(seconds, v->lived - z->swing.delay) * z->swing.hertz;
+        if (v->lived > z->vibrato.delay) v->vibrato += fmin(seconds, v->lived - z->vibrato.delay) * z->vibrato.hertz;
+        double shape = moves(&v->shape, &z->shape, seconds), swing = triangle(v->swing);
+        bent += shape * z->shapePitch + swing * z->swingPitch + triangle(v->vibrato) * z->vibratoPitch;
+        cutoff += shape * z->shapeCutoff + swing * z->swingCutoff;
+        if (z->swingVolume) up = pow(10, swing * z->swingVolume / 20);
+      }
+      double step = fmin(64, z->rate / s->rate * exp2(bent / 1200)), l0 = v->left, r0 = v->right, l1 = l * v->volume.level * up, r1 = r * v->volume.level * up;
+      if (v->fresh && z->volume.delay <= 0 && z->volume.attack <= 0) l0 = l1, r0 = r1;
+      v->fresh = false, v->left = l1, v->right = r1;
+      bool filters = filter(v, cutoff, z->resonance, s->rate);
       for (uint32_t i = 0; i < some; i++) {
-        bool loops = z->loop == 1 || (z->loop == 2 && v->part != 4);
+        bool loops = z->loop == 1 || (z->loop == 2 && v->volume.part != 4);
         if (loops && v->at >= (double)z->loopTo) v->at = (double)z->loopFrom + fmod(v->at - (double)z->loopFrom, (double)(z->loopTo - z->loopFrom));
         if (v->at >= (double)z->to) {
           alive = false;
@@ -432,14 +610,11 @@ void ApxSynthRun(ApxSynth *s, float *left, float *right, uint32_t frames) {
         // A curve of third order through the two in the middle.
         double x = y[1] + t * 0.5f * (y[2] - y[0] + t * (2 * y[0] - 5 * y[1] + 4 * y[2] - y[3] + t * (3 * (y[1] - y[2]) + y[3] - y[0])));
         v->at += step;
-        if (v->filters) {
-          double out = v->b0 * x + v->b1 * v->x1 + v->b2 * v->x2 - v->a1 * v->y1 - v->a2 * v->y2;
-          v->x2 = v->x1, v->x1 = x, v->y2 = v->y1, v->y1 = out;
-          x = out;
-        }
-        x *= before + (v->level - before) * (i + 1) / some;
-        left[done + i] += (float)(x * l);
-        right[done + i] += (float)(x * r);
+        double out = filters ? v->b0 * x + v->b1 * v->x1 + v->b2 * v->x2 - v->a1 * v->y1 - v->a2 * v->y2 : x;  // it goes on from here when it begins later
+        v->x2 = v->x1, v->x1 = x, v->y2 = v->y1, v->y1 = out;
+        double t1 = (i + 1) / (double)some;
+        left[done + i] += (float)(out * (l0 + (l1 - l0) * t1));
+        right[done + i] += (float)(out * (r0 + (r1 - r0) * t1));
       }
       done += some;
     }

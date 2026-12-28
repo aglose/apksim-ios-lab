@@ -1020,6 +1020,8 @@ def main():
         for name, file, want in (
             ("a song", mm.midi([(0, b"\xff\x51\x03\x07\xa1\x20")], [(0, b"\x90\x45\x64"), (240, b"\x45\x00"), (0, b"\xf0\x02\x01\xf7")]), "format 1 tracks 2 division 480"),
             ("a bank", mm.soundfont([(tone, 44100, 60, 0, 400)], zones, ((0, 0), (128, 0))), "2 presets\nbank 0: 2 zones, sounds\nbank 128: 2 zones, sounds"),
+            ("a bank with modulators", mm.soundfont([(tone, 44100, 60, 0, 400)], [[*z[:-1], (5, 300), (7, 900), (9, 200), (10, 2400), (11, -900), (13, 60), z[-1]] for z in zones], ((0, 0), (128, 0)), (),
+                                                    [[(0x81, 22, 3000, 0)], [(0x0D, 8, -3000, 0x8A), (0x20A, 52, 700, 0)]], [(0x81, 22, 900, 0)]), "bank 128: 2 zones, sounds"),
         ):
             tunes.append(t / name.replace(" ", ""))
             tunes[-1].write_bytes(file)

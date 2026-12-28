@@ -155,6 +155,70 @@ void check_instruments(void) {
   INT([m componentsMatchingDescription:(AudioComponentDescription){0}].count, 0);
 }
 
+// What a SoundFont does to pitch, filter and loudness while a key sounds.
+void check_modulation(void) {
+  AVAudioUnitSampler *s = [AVAudioUnitSampler new];
+  AVAudioEngine *e = byHand(s);
+  CHECK([e startAndReturnError:NULL]);
+  NSError *error;
+  CHECK([s loadSoundBankInstrumentAtURL:fetched(@"moves.sf2") program:0 bankMSB:kAUSampler_DefaultMelodicBankMSB bankLSB:0 error:&error]);
+  AVAudioPCMBuffer *(^play)(int, int, double) = ^(int key, int velocity, double seconds) {
+    [s sendController:120 withValue:0 onChannel:0];
+    [s startNote:(uint8_t)key withVelocity:(uint8_t)velocity onChannel:0];
+    return render(e, seconds);
+  };
+  AVAudioPCMBuffer *b = play(20, 127, 0.5);
+  double plain = loud(b, 0.1, 0.5, 0);
+  NEAR(plain, 20000 / 32768.0 * M_SQRT1_2 * 0.1 * 100 * 100 / 127.0 / 127, 1e-4);
+  CHECK(tone(b, 0, 0.5, 441, 0) > 0.99);
+
+  // The filter: half of the 20 dB are lost, the peak is 20 dB above that.
+  NEAR(loud(play(21, 127, 0.3), 0.2, 0.3, 0) / plain, pow(10, 0.5), 0.05);
+  NEAR(loud(play(22, 127, 0.3), 0.2, 0.3, 0) / plain, M_SQRT1_2, 0.01);
+  NEAR(loud(play(28, 127, 0.3), 0.2, 0.3, 0) / plain, 1, 0.01);  // opened by two octaves
+  double quiet = loud(play(20, 32, 0.3), 0.2, 0.3, 0);
+  NEAR(quiet / plain, 32 * 32 / 127.0 / 127, 1e-3);
+  CHECK(loud(play(22, 32, 0.3), 0.2, 0.3, 0) / quiet < 0.2);  // and closed by a soft key
+
+  // Vibrato, tremolo, envelope.
+  b = play(23, 127, 0.6);
+  CHECK(tone(b, 0.12, 0.13, 882, 0) > 0.95 && tone(b, 0.245, 0.255, 441, 0) > 0.9 && tone(b, 0.365, 0.385, 220.5, 0) > 0.95);
+  b = play(24, 127, 0.6);
+  NEAR(loud(b, 0.02, 0.09, 0) / plain, 1, 0.01);
+  NEAR(loud(b, 0.22, 0.23, 0) / plain, pow(10, 0.5), 0.1);
+  NEAR(loud(b, 0.47, 0.48, 0) / plain, pow(10, -0.5), 0.03);
+  b = play(25, 127, 0.6);
+  CHECK(tone(b, 0, 0.09, 882, 0) > 0.98 && tone(b, 0.35, 0.6, 441 * M_SQRT2, 0) > 0.98);
+  [s stopNote:25 onChannel:0];
+  CHECK(tone(render(e, 0.2), 0.02, 0.06, 441, 0) > 0.95);
+  b = play(84, 127, 0.1);  // held for a tenth of a second at key 60, a quarter of that two octaves higher
+  CHECK(loud(b, 0.01, 0.024, 0) > plain * 0.9 && loud(b, 0.03, 0.1, 0) < plain * 1e-3);
+
+  // Modulators of the file, and those that every file has.
+  NEAR(loud(play(26, 30, 0.2), 0.1, 0.2, 0), loud(play(26, 127, 0.2), 0.1, 0.2, 0), 1e-4);
+  CHECK(loud(play(26, 30, 0.2), 0.1, 0.2, 0) > plain * 0.99);
+  play(27, 127, 0.1);
+  [s sendController:74 withValue:64 onChannel:0];  // while it sounds; what the preset says adds to the instrument
+  CHECK(tone(render(e, 0.3), 0.01, 0.3, 441 * M_SQRT2, 0) > 0.98);
+  CHECK(tone(play(20, 127, 0.3), 0, 0.3, 441 * exp2(0.25), 0) > 0.98);
+  [s sendController:121 withValue:0 onChannel:0];
+  CHECK(tone(play(20, 127, 0.5), 0, 0.5, 441, 0) > 0.99);
+  [s sendController:1 withValue:127 onChannel:0];
+  CHECK(tone(render(e, 0.5), 0, 0.5, 441, 0) < 0.6);
+  [s sendController:1 withValue:0 onChannel:0];
+  CHECK(tone(render(e, 0.5), 0, 0.5, 441, 0) > 0.99);
+  [s sendPressure:127 onChannel:0];
+  CHECK(tone(render(e, 0.5), 0, 0.5, 441, 0) < 0.6);
+  [s sendPressure:0 onChannel:0];
+  [s sendPitchBend:16383 onChannel:0];
+  CHECK(tone(render(e, 0.5), 0.01, 0.5, 441 * exp2(2 / 12.0), 0) > 0.99);
+  [s sendPitchBend:8192 onChannel:0];
+  [s sendController:10 withValue:127 onChannel:0];
+  b = render(e, 0.1);
+  CHECK(loud(b, 0.01, 0.1, 0) < 1e-4 && loud(b, 0.01, 0.1, 1) > plain);
+  [e stop];
+}
+
 void check_sequences(void) {
   AVAudioUnitSampler *s = [AVAudioUnitSampler new];
   AVAudioEngine *e = byHand(s);

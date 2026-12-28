@@ -1,7 +1,7 @@
 // What a player hears from its stream beside pictures and sound, and what goes beside it: check.py serves the streams that it makes itself.
 #import "Check.h"
 
-#define PARTS(X) X(notes) X(dates) X(live) X(many) X(events) X(asked) X(turns) X(together) X(criteria) X(saved) X(variants) X(metrics) X(loader) X(stops) X(keys) X(instruments) X(sequences) X(midi) X(edges) X(pieces) X(ends) X(screen) X(depth)
+#define PARTS(X) X(notes) X(dates) X(live) X(many) X(events) X(asked) X(turns) X(together) X(criteria) X(saved) X(variants) X(modulation) X(metrics) X(loader) X(stops) X(keys) X(instruments) X(sequences) X(midi) X(edges) X(pieces) X(ends) X(screen) X(depth)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 

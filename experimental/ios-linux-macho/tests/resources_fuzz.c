@@ -715,6 +715,7 @@ static int music(const uint8_t *b, size_t n, int bank) {
     for (int key = 0; key < 128; key += 7) ApxSynthNote(s, key % 16, key, 100);
     for (int t = 0; t < 12; t++) {
       if (t == 6) for (int key = 0; key < 128; key += 7) ApxSynthNote(s, key % 16, key, 0);
+      if (t == 3) for (int c = 0; c < 16; c++) ApxSynthControl(s, c, 1 + 73 * (c & 1), 90), ApxSynthPress(s, c, c & 2 ? -1 : 7 * c, 80), ApxSynthBend(s, c, 12000);
       memset(left, 0, sizeof left), memset(right, 0, sizeof right);
       ApxSynthRun(s, left, right, 512);
       for (int i = 0; i < 512; i++) loud = fmax(loud, fmax(fabs(left[i]), fabs(right[i])));

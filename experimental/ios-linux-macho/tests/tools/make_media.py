@@ -224,14 +224,19 @@ def midi(*tracks, division=480, form=1):
     return b"MThd" + struct.pack(">IHHH", 6, form, len(tracks), division & 0xFFFF) + b"".join(b"MTrk" + struct.pack(">I", len(c)) + c for c in chunks)
 
 
-def soundfont(samples, zones, presets=((0, 0),), outside=()):
-    """A SoundFont 2 file: samples [([16 bits], rate, key, loop from, loop to)], zones of its one instrument [[(generator, value)]], where 53 names the sample."""
+def soundfont(samples, zones, presets=((0, 0),), outside=(), mods=(), outer=()):
+    """A SoundFont 2 file: samples [([16 bits], rate, key, loop from, loop to)], zones of its one instrument [[(generator, value)]], where 53 names the sample.
+    Modulators are (source, generator, amount, second source): mods has a list for each zone, outer those of every preset."""
     def riff(name, body):
         return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) & 1)
 
     def generators(all_):
         return b"".join(struct.pack("<HH", g, v & 0xFFFF) for g, v in all_)
 
+    def modulators(all_):
+        return b"".join(struct.pack("<HHhHH", *m, 0) for m in all_)
+
+    mods = [*mods, *[()] * (len(zones) - len(mods))]
     data, shdr = b"", b""
     for i, (values, rate, key, a, b) in enumerate(samples):
         at = len(data) // 2
@@ -240,14 +245,14 @@ def soundfont(samples, zones, presets=((0, 0),), outside=()):
     shdr += struct.pack("<20sIIIIIBbHH", b"EOS", 0, 0, 0, 0, 0, 0, 0, 0, 0)
     phdr = b"".join(struct.pack("<20sHHHIII", b"preset", p, bank, i, 0, 0, 0) for i, (bank, p) in enumerate(presets)) + struct.pack("<20sHHHIII", b"EOP", 0, 0, len(presets), 0, 0, 0)
     own = [*outside, (41, 0)]
-    pbag = b"".join(struct.pack("<HH", i * len(own), 0) for i in range(len(presets) + 1))
-    ibag, count = b"", 0
-    for z in zones:
-        ibag += struct.pack("<HH", count, 0)
-        count += len(z)
-    ibag += struct.pack("<HH", count, 0)
-    hydra = [(b"phdr", phdr), (b"pbag", pbag), (b"pmod", bytes(10)), (b"pgen", generators(own * len(presets)) + bytes(4)),
-             (b"inst", struct.pack("<20sH", b"one", 0) + struct.pack("<20sH", b"EOI", len(zones))), (b"ibag", ibag), (b"imod", bytes(10)),
+    pbag = b"".join(struct.pack("<HH", i * len(own), i * len(outer)) for i in range(len(presets) + 1))
+    ibag, count, more = b"", 0, 0
+    for z, m in zip(zones, mods):
+        ibag += struct.pack("<HH", count, more)
+        count, more = count + len(z), more + len(m)
+    ibag += struct.pack("<HH", count, more)
+    hydra = [(b"phdr", phdr), (b"pbag", pbag), (b"pmod", modulators(list(outer) * len(presets)) + bytes(10)), (b"pgen", generators(own * len(presets)) + bytes(4)),
+             (b"inst", struct.pack("<20sH", b"one", 0) + struct.pack("<20sH", b"EOI", len(zones))), (b"ibag", ibag), (b"imod", b"".join(modulators(m) for m in mods) + bytes(10)),
              (b"igen", b"".join(generators(z) for z in zones) + bytes(4)), (b"shdr", shdr)]
     body = b"sfbk" + riff(b"LIST", b"INFO" + riff(b"ifil", struct.pack("<HH", 2, 4))) + riff(b"LIST", b"sdta" + riff(b"smpl", data)) + riff(b"LIST", b"pdta" + b"".join(riff(n, d) for n, d in hydra))
     return b"RIFF" + struct.pack("<I", len(body)) + body

@@ -148,6 +148,14 @@ WAVE = [round(20000 * math.sin(2 * math.pi * i / 100)) for i in range(4000)]  # 
 FILES["bank.sf2"] = mm.soundfont(
     [(WAVE, 44100, 69, 0, 4000), (WAVE[:2000], 44100, 69, 0, 2000)],
     [[(43, 0 | 59 << 8), (58, 57), (54, 1), (38, -12000), (53, 0)], [(43, 60 | 127 << 8), (17, 500), (38, -12000), (53, 1)]], ((0, 0), (128, 0), (3, 7)))
+# Every key plays the same 441 Hz, with something else of a SoundFont. Q, delays and rates in the units of the file.
+LOOP = [(58, 57), (54, 1), (38, 0), (56, 0), (48, 200), (53, 0)]
+FILES["moves.sf2"] = mm.soundfont(
+    [(WAVE, 44100, 69, 0, 4000)],
+    [[(43, key | key << 8), *own, *LOOP] for key, own in (
+        (20, []), (21, [(8, 6905), (9, 200)]), (22, [(8, 6905)]), (23, [(6, 1200), (24, -2438)]), (24, [(13, 100), (22, -2438), (21, -3986)]),
+        (25, [(7, 1200), (27, -3986), (28, -1586), (29, 500)]), (26, []), (27, []), (28, [(8, 6905), (11, 2400), (27, 1200)]), (84, [(35, -3986), (37, 1000), (39, 100)]))],
+    outer=[(0x80 | 74, 52, 600, 0)], mods=[(), (), (), (), (), (), [(0x0502, 48, 0, 0)], [(0x80 | 74, 52, 600, 0)]])
 CLOCK = tag((b"PRIV", b"com.apple.streaming.transportStreamTimestamp\0" + bytes(8)))
 for i, text in enumerate(("One", "Two")):
     FILES[f"p{i}.aac"] = CLOCK + title(text) + b"".join(sound(i))

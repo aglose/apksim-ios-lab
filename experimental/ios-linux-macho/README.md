@@ -541,7 +541,7 @@ The Objective-C checks need no Swift libraries.
   several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, `AVAudioEnvironmentNode` places mono sources around a listener (the documented distance models, equal-power panning whatever algorithm is chosen, a room), and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
   rates and channel layouts, and `AudioFormatGetProperty` answers about formats, layouts and decoders. The numbers of its properties are UNDOCUMENTED and our own: an app
   that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, a model of the head (HRTF), MIDI devices.
-  **Music**: `AVAudioSequencer` reads and writes Standard MIDI Files, edits and loops tracks and plays them to the frame, also by hand; `AVAudioUnitSampler` and `AVMIDIPlayer` play SoundFont 2 banks (without modulators and LFOs),
+  **Music**: `AVAudioSequencer` reads and writes Standard MIDI Files, edits and loops tracks and plays them to the frame, also by hand; `AVAudioUnitSampler` and `AVMIDIPlayer` play SoundFont 2 banks (with their filter, both envelopes, LFOs and modulators; not their reverb and chorus),
   WAVE files by their `smpl` and `inst` chunks, and simple tones of our own when no sound is loaded. DLS banks, `.aupreset` and EXS24 files are not read (gaps). CheckPlayback covers it. CheckAudioEngine and CheckMediaMore cover it.
   CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
