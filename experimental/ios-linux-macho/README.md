@@ -596,9 +596,10 @@ The Objective-C checks need no Swift libraries.
   cameras and lights. `MTKMesh` and `MTKTextureLoader` take them to Metal, `<SceneKit/ModelIO.h>` to scenes and back (`MDLScene.m`). Not there: `MDLVoxelArray`, `MDLUtility`,
   light probes taken from a scene, `.abc`. CheckModelIO covers it.
 - **GameplayKit** (`frameworks/System/GameplayKit`) has random sources and distributions, state machines, entities, ways through grids and round obstacles, rule systems,
-  quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in two dimensions. A seed gives the same
-  numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there: `GKMeshGraph`,
-  agents in three dimensions, files of Xcode's scene editor. CheckGameplay covers it.
+  quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in the plane and in space, which move
+  the nodes of SpriteKit and SceneKit, and nets over an area (`GKMeshGraph`, a grid of triangles clear of the obstacles). A seed gives the same
+  numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there:
+  files of Xcode's scene editor. CheckGameplay covers it.
 - **NaturalLanguage**, `NSLinguisticTagger`, Markdown in `NSAttributedString`, `NSURLSessionStreamTask` and the small classes of Foundation, Core Data and Contacts:
   language and words are found by script, short lists and rules, so tags are often plainer than a phone's; stems, moods and the system's word vectors are gaps. CheckFoundationRest covers them.
 

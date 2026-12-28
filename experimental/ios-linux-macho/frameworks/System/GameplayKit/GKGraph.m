@@ -374,6 +374,12 @@ enum { kMostCells = 1 << 22 };
 // ---- Obstacles ----
 @implementation GKObstacle
 - (double)_apxGapFrom:(vector_float2)p away:(vector_float2 *)away { return INFINITY; }
+- (double)_apxGapFrom:(vector_float3)p flat:(BOOL)flat away:(vector_float3 *)away {
+  vector_float2 out = {0, 0};
+  double gap = [self _apxGapFrom:(vector_float2){p.x, p.y} away:&out];
+  *away = (vector_float3){out.x, out.y, 0};
+  return gap;
+}
 @end
 static double gapToPoint(vector_float2 p, vector_float2 c, vector_float2 *away) {
   double d = far2(p, c);
@@ -395,6 +401,13 @@ static double gapToPoint(vector_float2 p, vector_float2 c, vector_float2 *away) 
 }
 + (instancetype)obstacleWithRadius:(float)r { return [[self alloc] initWithRadius:r]; }
 - (double)_apxGapFrom:(vector_float2)p away:(vector_float2 *)away { return gapToPoint(p, (vector_float2){_position.x, _position.y}, away) - _radius; }
+- (double)_apxGapFrom:(vector_float3)p flat:(BOOL)flat away:(vector_float3 *)away {
+  if (flat) return [super _apxGapFrom:p flat:flat away:away];
+  vector_float3 d = p - _position;
+  double l = sqrt((double)d.x * d.x + (double)d.y * d.y + (double)d.z * d.z);
+  *away = l > 0 ? d * (float)(1 / l) : (vector_float3){1, 0, 0};
+  return l - _radius;
+}
 @end
 @implementation GKPolygonObstacle {
   NSData *_corners;
@@ -504,8 +517,7 @@ static double apart(vector_float2 a, vector_float2 b, vector_float2 c, vector_fl
   }
   return least;
 }
-// Whether one can go straight from a to b, `buffer` away from the obstacle. Along its edge is allowed.
-static BOOL passes(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, double buffer) {
+BOOL ApxPasses(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, double buffer) {
   NSUInteger n = o.vertexCount;
   double slack = MAX(1e-3, buffer * 1e-3);
   if (buffer > 0) {
@@ -536,7 +548,7 @@ static BOOL passes(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, doubl
 - (BOOL)_apxFrom:(GKGraphNode2D *)a to:(GKGraphNode2D *)b ignoring:(NSArray *)ignored bare:(NSArray *)bare {
   for (GKPolygonObstacle *o in _obstacles)
     if ([ignored indexOfObjectIdenticalTo:o] == NSNotFound || !ignored)
-      if (!passes(a.position, b.position, o, bare && [bare indexOfObjectIdenticalTo:o] != NSNotFound ? 0 : _bufferRadius)) return NO;
+      if (!ApxPasses(a.position, b.position, o, bare && [bare indexOfObjectIdenticalTo:o] != NSNotFound ? 0 : _bufferRadius)) return NO;
   return YES;
 }
 // The corners, moved out until both sides are `buffer` away; a sharp one gets two, so that they are not far away.
@@ -578,7 +590,7 @@ static BOOL passes(vector_float2 a, vector_float2 b, GKPolygonObstacle *o, doubl
     [_obstacles addObject:o];
     for (GKGraphNode2D *a in _all.array)  // what it stands in the way of
       for (GKGraphNode2D *b in a.connectedNodes)
-        if ([b isKindOfClass:GKGraphNode2D.class] && ![_locked containsObject:@[@((uintptr_t)a), @((uintptr_t)b)]] && !passes(a.position, b.position, o, _bufferRadius))
+        if ([b isKindOfClass:GKGraphNode2D.class] && ![_locked containsObject:@[@((uintptr_t)a), @((uintptr_t)b)]] && !ApxPasses(a.position, b.position, o, _bufferRadius))
           [a removeConnectionsToNodes:@[b] bidirectional:NO];
     NSArray *corners = [self _apxCorners:o];
     [_corners setObject:corners forKey:o];

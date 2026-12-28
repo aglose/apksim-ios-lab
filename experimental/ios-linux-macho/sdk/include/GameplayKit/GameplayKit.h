@@ -3,6 +3,7 @@
 #ifndef APX_GAMEPLAYKIT_H
 #define APX_GAMEPLAYKIT_H
 #import <UIKit/UIKit.h>
+#import <simd/simd.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef __attribute__((__ext_vector_type__(2))) float vector_float2;
 typedef __attribute__((__ext_vector_type__(3))) float vector_float3;
@@ -15,7 +16,7 @@ typedef NS_ENUM(NSInteger, GKRTreeSplitStrategy) { GKRTreeSplitStrategyHalve, GK
 // UNDOCUMENTED: the numbers.
 static const NSInteger GKGameModelMaxScore = 1 << 24;
 static const NSInteger GKGameModelMinScore = -(1 << 24);
-@class SKNode, GKARC4RandomSource, GKAgent, GKAgent2D, GKBehavior, GKBillowNoiseSource, GKCheckerboardNoiseSource, GKCircleObstacle, GKCoherentNoiseSource, GKComponent, GKComponentSystem, GKCompositeBehavior, GKConstantNoiseSource, GKCylindersNoiseSource, GKDecisionNode, GKDecisionTree, GKEntity, GKGaussianDistribution, GKGoal, GKGraph, GKGraphNode, GKGraphNode2D, GKGraphNode3D, GKGridGraph, GKGridGraphNode, GKLinearCongruentialRandomSource, GKMersenneTwisterRandomSource, GKMinmaxStrategist, GKMonteCarloStrategist, GKNSPredicateRule, GKNoise, GKNoiseMap, GKNoiseSource, GKObstacle, GKObstacleGraph, GKOctree, GKOctreeNode, GKPath, GKPerlinNoiseSource, GKPolygonObstacle, GKQuadtree, GKQuadtreeNode, GKRTree, GKRandomDistribution, GKRandomSource, GKRidgedNoiseSource, GKRule, GKRuleSystem, GKSKNodeComponent, GKScene, GKShuffledDistribution, GKSphereObstacle, GKSpheresNoiseSource, GKState, GKStateMachine, GKVoronoiNoiseSource;
+@class SKNode, SCNNode, GKARC4RandomSource, GKAgent, GKAgent2D, GKBehavior, GKBillowNoiseSource, GKCheckerboardNoiseSource, GKCircleObstacle, GKCoherentNoiseSource, GKComponent, GKComponentSystem, GKCompositeBehavior, GKConstantNoiseSource, GKCylindersNoiseSource, GKDecisionNode, GKDecisionTree, GKEntity, GKGaussianDistribution, GKGoal, GKGraph, GKGraphNode, GKGraphNode2D, GKGraphNode3D, GKGridGraph, GKGridGraphNode, GKLinearCongruentialRandomSource, GKMersenneTwisterRandomSource, GKMinmaxStrategist, GKMonteCarloStrategist, GKNSPredicateRule, GKNoise, GKNoiseMap, GKNoiseSource, GKObstacle, GKObstacleGraph, GKOctree, GKOctreeNode, GKPath, GKPerlinNoiseSource, GKPolygonObstacle, GKQuadtree, GKQuadtreeNode, GKRTree, GKRandomDistribution, GKRandomSource, GKRidgedNoiseSource, GKRule, GKRuleSystem, GKSKNodeComponent, GKScene, GKShuffledDistribution, GKSphereObstacle, GKSpheresNoiseSource, GKState, GKStateMachine, GKVoronoiNoiseSource;
 @protocol GKGameModel, GKGameModelPlayer, GKGameModelUpdate, GKRandom;
 
 @protocol GKStrategist <NSObject>
@@ -206,6 +207,31 @@ static const NSInteger GKGameModelMinScore = -(1 << 24);
 - (Class)classForGenericArgumentAtIndex:(NSUInteger)index NS_SWIFT_NAME(classForGenericArgument(at:));
 @end
 
+typedef struct GKTriangle {
+  vector_float3 points[3];
+} GKTriangle;
+typedef NS_OPTIONS(NSUInteger, GKMeshGraphTriangulationMode) {  // UNDOCUMENTED: the bits
+  GKMeshGraphTriangulationModeVertices = 1 << 0,
+  GKMeshGraphTriangulationModeCenters = 1 << 1,
+  GKMeshGraphTriangulationModeEdgeMidpoints = 1 << 2,
+};
+@interface GKMeshGraph<NodeType : GKGraphNode2D *> : GKGraph
+- (instancetype)initWithBufferRadius:(float)bufferRadius minCoordinate:(vector_float2)min maxCoordinate:(vector_float2)max nodeClass:(Class)nodeClass NS_SWIFT_NAME(init(bufferRadius:minCoordinate:maxCoordinate:nodeClass:));
++ (instancetype)graphWithBufferRadius:(float)bufferRadius minCoordinate:(vector_float2)min maxCoordinate:(vector_float2)max nodeClass:(Class)nodeClass;
+- (instancetype)initWithBufferRadius:(float)bufferRadius minCoordinate:(vector_float2)min maxCoordinate:(vector_float2)max NS_SWIFT_NAME(init(bufferRadius:minCoordinate:maxCoordinate:));
++ (instancetype)graphWithBufferRadius:(float)bufferRadius minCoordinate:(vector_float2)min maxCoordinate:(vector_float2)max;
+@property(nonatomic, readonly, nonnull) NSArray<GKPolygonObstacle *> *obstacles;
+@property(nonatomic, readonly) float bufferRadius;
+@property(nonatomic) GKMeshGraphTriangulationMode triangulationMode;
+@property(nonatomic, readonly) NSUInteger triangleCount;
+- (void)addObstacles:(NSArray<GKPolygonObstacle *> *)obstacles NS_SWIFT_NAME(addObstacles(_:));
+- (void)removeObstacles:(NSArray<GKPolygonObstacle *> *)obstacles NS_SWIFT_NAME(removeObstacles(_:));
+- (void)connectNodeUsingObstacles:(NodeType)node NS_SWIFT_NAME(connectUsingObstacles(node:));
+- (void)triangulate NS_SWIFT_NAME(triangulate());
+- (GKTriangle)triangleAtIndex:(NSUInteger)index NS_SWIFT_NAME(triangle(at:));
+- (Class)classForGenericArgumentAtIndex:(NSUInteger)index NS_SWIFT_NAME(classForGenericArgument(at:));
+@end
+
 @interface GKGridGraph<NodeType : GKGridGraphNode *> : GKGraph
 - (instancetype)initFromGridStartingAt:(vector_int2)position width:(int)width height:(int)height diagonalsAllowed:(BOOL)diagonalsAllowed nodeClass:(Class)nodeClass NS_SWIFT_NAME(init(fromGridStartingAt:width:height:diagonalsAllowed:nodeClass:));
 + (instancetype)graphFromGridStartingAt:(vector_int2)position width:(int)width height:(int)height diagonalsAllowed:(BOOL)diagonalsAllowed nodeClass:(Class)nodeClass;
@@ -387,6 +413,14 @@ static const NSInteger GKGameModelMinScore = -(1 << 24);
 @property(nonatomic, readonly) vector_float2 velocity;
 @end
 
+@interface GKAgent3D : GKAgent
+@property(nonatomic, assign) vector_float3 position;
+@property(nonatomic, readonly) vector_float3 velocity;
+@property(nonatomic) BOOL rightHanded;
+@property(nonatomic, assign) matrix_float3x3 rotation;
+- (void)updateWithDeltaTime:(NSTimeInterval)seconds NS_SWIFT_NAME(update(deltaTime:));
+@end
+
 @interface GKGoal : NSObject <NSCopying>
 + (instancetype)goalToSeekAgent:(GKAgent *)agent NS_SWIFT_NAME(init(toSeekAgent:));
 + (instancetype)goalToFleeAgent:(GKAgent *)agent NS_SWIFT_NAME(init(toFleeAgent:));
@@ -544,10 +578,16 @@ static const NSInteger GKGameModelMinScore = -(1 << 24);
 - (void)addGraph:(GKGraph *)graph name:(NSString *)name NS_SWIFT_NAME(addGraph(_:name:));
 @end
 
-@interface GKSKNodeComponent : GKComponent
+@interface GKSKNodeComponent : GKComponent <GKAgentDelegate>
 + (instancetype)componentWithNode:(SKNode *)node;
 - (instancetype)initWithNode:(SKNode *)node NS_SWIFT_NAME(init(node:));
 @property(nonatomic, strong) SKNode *node;
+@end
+
+@interface GKSCNNodeComponent : GKComponent <GKAgentDelegate>
++ (instancetype)componentWithNode:(SCNNode *)node;
+- (instancetype)initWithNode:(SCNNode *)node NS_SWIFT_NAME(init(node:));
+@property(nonatomic, readonly) SCNNode *node;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -15,3 +15,5 @@ void trees(void);
 void noises(void);
 void players(void);
 void agents(void);
+void flyers(void);
+void meshes(void);
