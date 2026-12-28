@@ -385,6 +385,11 @@ static void eval(WebKitWebPage *page, WebKitUserMessage *m)
     g_variant_get(webkit_user_message_get_parameters(m), "(&st&s&s@ay)", &world, &id, &source, &address, &args);
     Frame *f = id ? there(id) : main_of(webkit_web_page_get_id(page));
     WebKitFrame *frame = f && f->page == webkit_web_page_get_id(page) ? f->frame : NULL;
+    // The document after a load that failed may be so new that no script has touched it: then the frame is not in our list yet
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"    // the engine has no newer way to ask
+    if (!frame && !id) frame = webkit_web_page_get_main_frame(page);
+#pragma clang diagnostic pop
     if (!frame) { answer(m, APXWEB_RESULT_GONE, &none, "The frame is no longer there", 0, 0, ""); return; }
     g_autoptr(JSCContext) c = webkit_frame_get_js_context_for_script_world(frame, world_of(world));
     gsize n;
