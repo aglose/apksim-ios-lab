@@ -288,7 +288,7 @@ static id principal(NSString *key, BOOL (^fits)(Class)) {
   }
   return nil;
 }
-// Runs the loop until the extension has answered: 20 s at most, as documented for a bank's.
+// Runs the loop until the extension has answered: 20 s at most (UNDOCUMENTED: how long Wallet waits).
 static BOOL answered(void (^ask)(dispatch_block_t done)) {
   __block _Atomic BOOL over = NO;
   ask(^{ over = YES; });
