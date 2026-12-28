@@ -6,7 +6,7 @@
 #import <ContactsUI/ContactsUI.h>
 #import <CoreData/CoreData.h>
 #import <CoreMotion/CoreMotion.h>
-#import <CoreTelephony/CTTelephonyNetworkInfo.h>
+#import <CoreTelephony/CoreTelephony.h>
 #import <EventKit/EventKit.h>
 #import <MessageUI/MessageUI.h>
 #import <MobileCoreServices/MobileCoreServices.h>
@@ -158,6 +158,19 @@ void check_absent(void) {
   CTTelephonyNetworkInfo *phone = [CTTelephonyNetworkInfo new];
   SAME(phone.subscriberCellularProvider, nil);
   SAME(phone.currentRadioAccessTechnology, nil);
+  __block int answers = 0;
+  [CTCellularPlanStatus requestAuthorizationForPhoneNumber:@"+15550001234" completion:^(CTCellularPlanStatusAuthorization s, NSError *e) { answers += s == CTCellularPlanStatusAuthorizationRestricted && !e; }];
+  [CTCellularPlanStatus getStatusHintForPhoneNumber:@"+15550001234" completion:^(CTCellularPlanStatusAvailability a, CTCellularPlanStatusAvailabilityConfidence c, NSError *e) { answers += a == CTCellularPlanStatusAvailabilityUnavailable && e; }];
+  [CTCellularPlanStatus getTokenWithCompletion:^(NSString *t, NSError *e) { answers += !t && e; }];
+  [CTCellularPlanStatus checkValidityOfToken:@"x" completionHandler:^(BOOL valid, NSError *e) { answers += !valid && e; }];
+  [[CTQuickSwitchManager new] getDeviceState:^(CTQuickSwitchState s, NSError *e) { answers += s == CTQuickSwitchStateNotEnrolled && !e; }];
+  CTCellularPlanProperties *plan = [CTCellularPlanProperties new];
+  plan.associatedIccid = @"89", plan.simCapability = CTCellularPlanCapabilityDataOnly, plan.supportedRegionCodes = @[ @"DE" ], plan.lifecycleProperties = [CTCellularPlanLifecycleProperties new];
+  plan.lifecycleProperties.expirationDate.year = 2030;
+  [[CTCellularPlanProvisioning new] updateCellularPlanProperties:plan completionHandler:^(NSError *e) { answers += e != nil; }];
+  WAIT(answers == 6);
+  plan = [NSKeyedUnarchiver unarchivedObjectOfClass:CTCellularPlanProperties.class fromData:[NSKeyedArchiver archivedDataWithRootObject:plan requiringSecureCoding:YES error:NULL] error:NULL];
+  CHECK([plan.associatedIccid isEqual:@"89"] && plan.simCapability == CTCellularPlanCapabilityDataOnly && [plan.supportedRegionCodes isEqual:@[ @"DE" ]] && plan.lifecycleProperties.expirationDate.year == 2030);
   if (ATTrackingManager.trackingAuthorizationStatus == ATTrackingManagerAuthorizationStatusNotDetermined)
     SAME(ASIdentifierManager.sharedManager.advertisingIdentifier.UUIDString, @"00000000-0000-0000-0000-000000000000");
 

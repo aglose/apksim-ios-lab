@@ -439,19 +439,19 @@ The Objective-C checks need no Swift libraries.
   size read from H.264 parameter sets) and sample buffers work on plain memory. `VTCompressionSession` finds no encoder (`AVAssetWriter` has one), and there is a decoder only with
   the plugin `video`: VideoToolbox answers that none was found. CheckMediaBuffers covers sample buffers and PCM conversion.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
-  with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
+  with their Swift descriptors, workouts, and medical documents (CDA) with their title and names. `--health` and the control command `health` put samples in. CheckHealth and
   CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
   a PDF in the app's container; there are no homes, cars or metrics, as on a device without them (a home can be asked to add an accessory, and says that it cannot); tips keep to their rules.
 - **Other devices** are played by control commands (docs/internals/ios-protocol.md), and until one adds something there is nothing near. **CoreBluetooth** scans, connects,
-  reads, writes and subscribes to devices described in JSON (`bluetooth add`), and `bluetooth central` is the other side of a `CBPeripheralManager`; L2CAP channels, ANCS and
+  reads, writes and subscribes to devices described in JSON (`bluetooth add`), and `bluetooth central` is the other side of a `CBPeripheralManager`; L2CAP channels, channel sounding, ANCS and
   restoring after a launch are not there. **GameController** has pads (extended, micro, Xbox, DualShock, DualSense), a keyboard, mice and the virtual controller on the screen (`gamepad`), with handlers,
   polling, snapshots, live input, motion, light and battery; no pad has haptics. **CoreNFC** reads and writes NDEF, MiFare, ISO 7816, ISO 15693 and FeliCa tags (`nfc tag`): a tag's memory and its
   answers are what the JSON says, and nothing is encrypted or authenticated. **WatchConnectivity** has the phone's half (`watch pair`, `install`, `reach`). `apps/CheckRadios` covers these four and the next item.
 - **MultipeerConnectivity** connects apps in several runners with the same `--state`, or sessions of one app: finding, inviting, up to 8 peers that all know each other, data, streams, resources,
   the two views of the framework and connections that an app arranges by itself. It goes over 127.0.0.1 and is not encrypted, whatever the session asks for, and peers get no certificate.
 - **CallKit and PushKit**: calls that an app reports or starts, with a banner while one rings, groups, holding, DTMF, the audio session's activation, and the directory's extensions (`call`, `push voip`). An app that
-  gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier. `apps/CheckCalls` covers them.
+  gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier, no plan and no quick switch, and says so. `apps/CheckCalls` covers them.
 - **GameKit** has a Game Center of one device: the player signs in by the control command `gamecenter` or on a sheet, and friends, leaderboards, achievements, challenges and
   saved games are kept in the app's container. Matches in real time connect apps in several runners with the same `--state`, or players whom `gamecenter` plays; turn-based matches go on
   with players whom it plays. The access point, the dashboard and the matchmakers have screens of ours. There is no voice chat: `isVoIPAllowed` says no, and a match gives none. `apps/CheckGames` covers it.
@@ -459,7 +459,7 @@ The Objective-C checks need no Swift libraries.
   branches and layers of the app's own, `MLCustomLayer`) and ML programs (`.mlpackage` with its weights, about 130 operations, functions, states, lists). `MLUpdateTask` teaches nearest neighbours and networks
   (inner products and convolutions, SGD and Adam, also through recurrent layers that stay as they are). `MLModelStructure` and `MLComputePlan` say what a model is made of and what share of the work each operation of a program is, on the one device there is, the CPU. An operation or a layer that does not run is refused by name when the model is compiled. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not
   documented: an error and a gap that say so, so an app needs its `.mlmodel` or `.mlpackage` beside it or downloaded. So are Apple's own models (sound, words, detectors). **ARKit** has its sessions, configurations, anchors, geometry and the arithmetic of a camera, and says that
-  no configuration is supported, as on a device that cannot. `ARSCNView` and `ARSKView` show their scenes over black, with the camera at the origin. World maps and scanned objects are read, changed and kept
+  no configuration is supported, as on a device that cannot. The joints of a body's skeleton have their documented names and order of descent, and a neutral pose with measures of ours. `ARSCNView` and `ARSKView` show their scenes over black, with the camera at the origin. World maps and scanned objects are read, changed and kept
   in a form of ours; Apple's own archives of them are refused. `apps/CheckModels` covers both.
 - **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
   in the app's own package for the types that they name (a view, a drawing, data or a file). **File providers** run in the app's own process (`NSFileProviderManager`): a replicated one's items are files in the app's container, what the app changes there through

@@ -14,6 +14,7 @@ FOUNDATION_EXPORT NSString *const CBErrorDomain;
 FOUNDATION_EXPORT NSString *const CBATTErrorDomain;
 typedef NS_OPTIONS(NSUInteger, CBCentralManagerFeature) {
   CBCentralManagerFeatureExtendedScanAndConnect = 1 << 0,
+  CBCentralManagerFeatureChannelSounding = 1 << 1,
 } NS_SWIFT_NAME(CBCentralManager.Feature);
 typedef NS_ENUM(NSInteger, CBConnectionEvent) {
   CBConnectionEventPeerConnected,
@@ -107,6 +108,8 @@ typedef NS_ERROR_ENUM(CBErrorDomain, CBError) {
   CBErrorEncryptionTimedOut,
   CBErrorPeerRemovedPairingInformation,
   CBErrorTooManyLEPairedDevices,
+  CBErrorChannelSoundingConfigurationFailed,  // UNDOCUMENTED: this number and the next
+  CBErrorChannelSoundingProcedureFailed,
 };
 typedef NS_ERROR_ENUM(CBATTErrorDomain, CBATTError) {
   CBATTErrorSuccess = 0x00,
@@ -188,6 +191,14 @@ FOUNDATION_EXPORT NSString *const CBUUIDCharacteristicValidRangeString;
 - (void)centralManager:(CBCentralManager *)central didDisconnectPeripheral:(CBPeripheral *)peripheral
     timestamp:(CFAbsoluteTime)timestamp isReconnecting:(BOOL)isReconnecting error:(nullable NSError *)error;
 @end
+typedef NS_ENUM(NSInteger, CBChannelSoundingSessionConfigurationRole) { CBChannelSoundingSessionConfigurationRoleInitiator } NS_SWIFT_NAME(CBChannelSoundingSessionConfiguration.Role);
+@interface CBChannelSoundingSessionConfiguration : NSObject
+@property (nonatomic, readonly) CBChannelSoundingSessionConfigurationRole role;
+- (instancetype)initWithRole:(CBChannelSoundingSessionConfigurationRole)role;
+@end
+@interface CBChannelSoundingProcedureResults : NSObject  // only a session makes them
+@property (nonatomic, readonly) double distance;
+@end
 @protocol CBPeripheralDelegate <NSObject>
 @optional
 - (void)peripheral:(CBPeripheral *)peripheral didDiscoverServices:(nullable NSError *)error;
@@ -217,6 +228,9 @@ FOUNDATION_EXPORT NSString *const CBUUIDCharacteristicValidRangeString;
 - (void)peripheral:(CBPeripheral *)peripheral didModifyServices:(NSArray<CBService *> *)invalidatedServices;
 - (void)peripheral:(CBPeripheral *)peripheral didOpenL2CAPChannel:(nullable CBL2CAPChannel *)channel
     error:(nullable NSError *)error NS_SWIFT_NAME(peripheral(_:didOpen:error:));
+- (void)peripheral:(CBPeripheral *)peripheral didReceiveChannelSoundingProcedureResults:(nullable CBChannelSoundingProcedureResults *)results
+    error:(nullable NSError *)error NS_SWIFT_NAME(peripheral(_:didReceive:error:));
+- (void)peripheral:(CBPeripheral *)peripheral didCompleteChannelSoundingSession:(nullable NSError *)error;
 @end
 @protocol CBPeripheralManagerDelegate <NSObject>
 - (void)peripheralManagerDidUpdateState:(CBPeripheralManager *)peripheral;
@@ -301,6 +315,8 @@ FOUNDATION_EXPORT NSString *const CBUUIDCharacteristicValidRangeString;
 - (void)readRSSI;
 @property (readonly, nullable) NSNumber *RSSI NS_SWIFT_NAME(rssi);
 - (void)openL2CAPChannel:(CBL2CAPPSM)PSM;
+- (void)startChannelSoundingSession:(CBChannelSoundingSessionConfiguration *)configuration;
+- (void)cancelChannelSoundingSession;
 @property (readonly) BOOL ancsAuthorized;
 @end
 @interface CBL2CAPChannel : NSObject
