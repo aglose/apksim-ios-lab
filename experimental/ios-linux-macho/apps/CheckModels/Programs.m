@@ -143,10 +143,88 @@ static void operations(void) {
   DOES(@"constexpr_lut_to_dense", (@{@"indices" : is(@[ @5 ]), @"lut" : reals(@[ @2 ], @[ @-1, @4 ]), @"shape" : is(@[ @3 ])}), @[], S(@3), @[ @4, @-1, @4 ]);
 }
 
+// What a program is made of, and what each operation costs: a convolution of 8 numbers with kernels of 4 beside 8 numbers that are looked at.
+static NSData *sized(NSString *type, NSDictionary<NSString *, NSData *> *in, NSString *out, NSArray *dims, NSArray<NSData *> *inner) {
+  NSMutableArray *m = [NSMutableArray arrayWithArray:@[ T(1, type), M(3, @[ T(1, out), M(2, typeOf(kFloat, dims)) ]) ]];
+  for (NSString *k in in) [m addObject:M(2, @[ T(1, k), B(2, in[k]) ])];
+  for (NSData *b in inner) [m addObject:B(4, b)];
+  return M(3, m);
+}
+static MLComputePlan *plan(MLModelAsset *a, MLModelConfiguration *c, NSError **error) {
+  __block MLComputePlan *made;
+  __block NSError *bad;
+  [MLComputePlan loadModelAsset:a configuration:c completionHandler:^(MLComputePlan *it, NSError *e) { made = it, bad = e; }];
+  CHECK(waits(^{ return (BOOL)(made || bad); }));
+  if (error) *error = bad;
+  return made;
+}
+static void structures(void) {
+  NSError *e;
+  NSArray *big = S(@1, @1, @3, @3), *small = S(@1, @2, @2, @2);
+  NSArray *ops = @[
+    sized(@"const", @{@"val" : reals(S(@2, @1, @2, @2), @[ @1, @0, @0, @1, @0, @1, @1, @0 ])}, @"w", S(@2, @1, @2, @2), nil), sized(@"conv", (@{@"x" : name(@"x"), @"weight" : name(@"w")}), @"c", small, nil), sized(@"relu", @{@"x" : name(@"c")}, @"y", small, nil) ];
+  NSData *in = M(1, @[ T(1, @"x"), M(2, typeOf(kFloat, big)) ]);
+  NSData *(^called)(NSString *, NSArray *) = ^(NSString *n, NSArray *body) { return M(2, @[ T(1, n), M(2, @[ in, T(2, @"CoreML7"), M(3, @[ T(1, @"CoreML7"), B(2, block(@[], body, @[ @"y" ])) ]) ]) ]); };
+  NSData *made = model(502, @[ array(@"x", big) ], @[ array(@"y", small) ], nil, nil, @[ V(1, 1), called(@"main", ops), called(@"other", @[ sized(@"relu", @{@"x" : name(@"x")}, @"y", big, nil) ]) ]);
+  MLModelAsset *asset = [MLModelAsset modelAssetWithSpecificationData:made error:&e];
+  NEED(asset != nil);
+  MLComputePlan *p = plan(asset, [MLModelConfiguration new], &e);
+  MLModelStructure *s = p.modelStructure;
+  CHECK(s.program.functions.count == 2 && !s.neuralNetwork && !s.pipeline);
+  MLModelStructureProgramFunction *whole1 = s.program.functions[@"main"];
+  SAME(whole1.inputs.firstObject.name, @"x");
+  SAME(whole1.block.outputNames, @[ @"y" ]);
+  NEED(whole1.block.operations.count == 3);
+  MLModelStructureProgramOperation *conv = whole1.block.operations[1];
+  SAME(conv.operatorName, @"conv");
+  SAME([conv.outputs valueForKey:@"name"], @[ @"c" ]);
+  CHECK([conv.inputs[@"weight"].bindings.firstObject.name isEqual:@"w"] && !conv.inputs[@"weight"].bindings.firstObject.value && whole1.block.operations[0].inputs[@"val"].bindings.firstObject.value);
+  double costs[3];
+  for (NSUInteger i = 0; i < 3; i++) costs[i] = [p estimatedCostOfMLProgramOperation:whole1.block.operations[i]].weight;
+  CHECK(costs[0] == 0);
+  NEAR(costs[1], .8, 1e-9);
+  NEAR(costs[2], .2, 1e-9);
+  MLComputePlanDeviceUsage *usage = [p computeDeviceUsageForMLProgramOperation:conv];
+  CHECK(usage.supportedComputeDevices.count == 1 && [(id)usage.preferredComputeDevice isKindOfClass:MLCPUComputeDevice.class]);
+  // Of the function that does not run nothing is known; with its name it is the other way round.
+  MLModelStructureProgramOperation *(^alone)(MLComputePlan *) = ^(MLComputePlan *it) { return it.modelStructure.program.functions[@"other"].block.operations.firstObject; };
+  CHECK(alone(p) && ![p estimatedCostOfMLProgramOperation:alone(p)] && ![p computeDeviceUsageForMLProgramOperation:alone(p)]);
+  MLModelConfiguration *c = [MLModelConfiguration new];
+  c.functionName = @"other";
+  CHECK(c.optimizationHints.reshapeFrequency == MLReshapeFrequencyHintFrequent && c.optimizationHints.specializationStrategy == MLSpecializationStrategyDefault);
+  c.optimizationHints.reshapeFrequency = MLReshapeFrequencyHintInfrequent;
+  CHECK([[c copy] optimizationHints].reshapeFrequency == MLReshapeFrequencyHintInfrequent);
+  p = plan(asset, c, &e);
+  NEAR([p estimatedCostOfMLProgramOperation:alone(p)].weight, 1, 0);
+  // A condition holds both of its ways, and costs as much as they do.
+  NSArray *ways = @[ block(@[], @[ sized(@"relu", @{@"x" : name(@"x")}, @"a", big, nil) ], @[ @"a" ]), block(@[], @[ sized(@"identity", @{@"x" : name(@"x")}, @"b", big, nil) ], @[ @"b" ]) ];
+  made = program(@[ array(@"x", big) ], @[ array(@"y", big) ], @[ @"x" ], @[ sized(@"reduce_sum", @{@"x" : name(@"x")}, @"s", @[], nil), sized(@"greater", (@{@"x" : name(@"s"), @"y" : f(0)}), @"p", @[], nil), sized(@"cond", @{@"pred" : name(@"p")}, @"y", big, ways) ], @[ @"y" ]);
+  asset = [MLModelAsset modelAssetWithSpecificationData:made error:&e];
+  p = asset ? plan(asset, [MLModelConfiguration new], &e) : nil;
+  NSArray<MLModelStructureProgramOperation *> *all = p.modelStructure.program.functions[@"main"].block.operations;
+  NEED(all.count == 3 && all[2].blocks.count == 2);
+  double whole = [p estimatedCostOfMLProgramOperation:all[2]].weight, half = [p estimatedCostOfMLProgramOperation:all[2].blocks[0].operations[0]].weight;
+  CHECK(whole > 0 && fabs(whole - 2 * half) < 1e-9);
+  // Networks, in a pipeline that names them.
+  NSData *(^net)(NSString *, NSString *) = ^(NSString *from, NSString *to) { return model(500, @[ array(from, @[ @2 ]) ], @[ array(to, @[ @2 ]) ], nil, nil, @[ M(1, @[ T(1, @"first"), T(2, from), T(3, to), M(230, @[ M(1, @[]) ]) ]) ]); };
+  made = model(202, @[ array(@"x", @[ @2 ]) ], @[ array(@"z", @[ @2 ]) ], nil, nil, @[ B(1, net(@"x", @"y")), B(1, net(@"y", @"z")), T(2, @"one"), T(2, @"two") ]);
+  asset = [MLModelAsset modelAssetWithSpecificationData:made error:&e];
+  p = asset ? plan(asset, [MLModelConfiguration new], &e) : nil;
+  SAME(p.modelStructure.pipeline.subModelNames, (@[ @"one", @"two" ]));
+  MLModelStructureNeuralNetworkLayer *l = p.modelStructure.pipeline.subModels.lastObject.neuralNetwork.layers.firstObject;
+  CHECK([l.type isEqual:@"add"] && [l.name isEqual:@"first"] && [l.inputNames isEqual:@[ @"y" ]] && [l.outputNames isEqual:@[ @"z" ]]);
+  CHECK([p computeDeviceUsageForNeuralNetworkLayer:l].supportedComputeDevices.count == 1);
+  // What is no model has no structure, and a folder that is not there no plan.
+  __block NSError *bad;
+  [MLComputePlan loadContentsOfURL:[NSURL fileURLWithPath:@"/none.mlmodelc"] configuration:c completionHandler:^(MLComputePlan *it, NSError *why) { bad = it ? nil : why; }];
+  CHECK(waits(^{ return (BOOL)(bad != nil); }));
+}
+
 void checkPrograms(void) {
   NSError *e;
   NSData *x = name(@"x"), *in = array(@"x", @[ @2 ]), *y = array(@"y", @[ @2 ]);
   operations();
+  structures();
 
   // Conditions and loops: x doubles until it is over 10, and what is over 0 at first gets a minus.
   NSData *over = op(@"greater", (@{@"x" : x, @"y" : f(0)}), @[ @"p" ], nil);

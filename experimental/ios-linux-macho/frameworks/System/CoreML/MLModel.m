@@ -63,13 +63,17 @@ static ApxMLRun pipeline(ApxPB m, MLModelDescription *d, ApxMLAbout *about, int 
   }
   return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) { return worked(runs, all, runs.count, in, why); };
 }
-static ApxMLRun make(ApxPB m, MLModelDescription **description, ApxMLAbout *how, int depth, NSString **wrong) {
-  ApxPB about, sub = {0};
+uint32_t ApxMLKind(ApxPB m, ApxPB *sub) {
   uint32_t kind = 0;
+  *sub = (ApxPB){0};
+  for (ApxPBField f; ApxPBNext(&m, &f);) if (f.field >= 200 && f.wire == 2) kind = f.field, *sub = f.bytes;
+  return kind;
+}
+static ApxMLRun make(ApxPB m, MLModelDescription **description, ApxMLAbout *how, int depth, NSString **wrong) {
+  ApxPB about, sub;
+  uint32_t kind = ApxMLKind(m, &sub);
   *wrong = @"The file is not a model";
   if (depth > kMostNested || !ApxPBHas(m, 2, &about) || ApxPBInt(m, 1, 0) < 1) return nil;
-  for (ApxPB all = m, *at = &all; at; at = NULL)
-    for (ApxPBField f; ApxPBNext(at, &f);) if (f.field >= 200 && f.wire == 2) kind = f.field, sub = f.bytes;
   MLModelDescription *d = *description = [[MLModelDescription alloc] initApxMessage:about function:how->function];
   [d _apxLabels:kind >= 400 && kind < 500 ? ApxMLLabels(sub) : nil updatable:ApxPBInt(m, 10, 0) != 0];
   *wrong = nil;
@@ -157,15 +161,29 @@ ApxMLRun ApxMLMakeCustom(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSSt
   };
 }
 
+// Nothing here is made for one shape or one speed beforehand, so what an app expects of its model changes nothing.
+@implementation MLOptimizationHints
++ (BOOL)supportsSecureCoding { return YES; }
+- (id)copyWithZone:(NSZone *)z {
+  MLOptimizationHints *h = [[self.class allocWithZone:z] init];
+  h.reshapeFrequency = _reshapeFrequency, h.specializationStrategy = _specializationStrategy;
+  return h;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if ((self = [super init])) _reshapeFrequency = [c decodeIntegerForKey:@"reshape"], _specializationStrategy = [c decodeIntegerForKey:@"strategy"];
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c { [c encodeInteger:_reshapeFrequency forKey:@"reshape"], [c encodeInteger:_specializationStrategy forKey:@"strategy"]; }
+@end
 @implementation MLModelConfiguration
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)init {
-  if ((self = [super init])) _computeUnits = MLComputeUnitsAll;
+  if ((self = [super init])) _computeUnits = MLComputeUnitsAll, _optimizationHints = [MLOptimizationHints new];
   return self;
 }
 - (id)copyWithZone:(NSZone *)z {
   MLModelConfiguration *c = [[self.class allocWithZone:z] init];
-  for (NSString *k in @[ @"modelDisplayName", @"computeUnits", @"allowLowPrecisionAccumulationOnGPU", @"preferredMetalDevice", @"parameters", @"functionName" ]) [c setValue:[self valueForKey:k] forKey:k];
+  for (NSString *k in @[ @"modelDisplayName", @"computeUnits", @"allowLowPrecisionAccumulationOnGPU", @"preferredMetalDevice", @"parameters", @"functionName", @"optimizationHints" ]) [c setValue:[self valueForKey:k] forKey:k];
   return c;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
@@ -174,6 +192,7 @@ ApxMLRun ApxMLMakeCustom(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSSt
   _functionName = [c decodeObjectOfClass:NSString.class forKey:@"function"];
   _computeUnits = [c decodeIntegerForKey:@"units"];
   _allowLowPrecisionAccumulationOnGPU = [c decodeBoolForKey:@"low"];
+  _optimizationHints = [c decodeObjectOfClass:MLOptimizationHints.class forKey:@"hints"] ?: _optimizationHints;
   _parameters = [c decodeObjectOfClasses:[NSSet setWithObjects:NSDictionary.class, MLParameterKey.class, NSNumber.class, NSString.class, nil] forKey:@"parameters"];
   return self;
 }
@@ -182,6 +201,7 @@ ApxMLRun ApxMLMakeCustom(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSSt
   [c encodeObject:_functionName forKey:@"function"];
   [c encodeInteger:_computeUnits forKey:@"units"];
   [c encodeBool:_allowLowPrecisionAccumulationOnGPU forKey:@"low"];
+  [c encodeObject:_optimizationHints forKey:@"hints"];
   [c encodeObject:_parameters forKey:@"parameters"];
 }
 @end
@@ -192,6 +212,11 @@ ApxMLRun ApxMLMakeCustom(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSSt
 }
 @end
 @implementation MLCPUComputeDevice
+@end
+// Apps ask what kind of device one is: there is never one of these.
+@implementation MLGPUComputeDevice
+@end
+@implementation MLNeuralEngineComputeDevice
 @end
 NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void) { return @[ [MLCPUComputeDevice new] ]; }
 
@@ -233,6 +258,7 @@ static void later(void (^work)(void)) { dispatch_async(dispatch_get_global_queue
   if (a) a->_data = d, a->_folder = folder, a->_files = files ?: filesIn(folder);
   return a;
 }
+- (NSData *)_apxData { return _data; }
 - (MLModel *)_apxModel:(MLModelConfiguration *)c checking:(BOOL)checking error:(NSError **)error {
   ApxMLAbout *about = [ApxMLAbout new];
   about->files = _files, about->checking = checking;

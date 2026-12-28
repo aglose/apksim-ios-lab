@@ -153,6 +153,15 @@ static void layers(void) {
   ONE(1465, (@[ V(1, 1), V(2, 2), V(3, 2), V(4, 2), V(15, 1) ]), @[ cube ], S(@1, @1, @1, @1, @1), @[ @4.5 ]);
   ONE(1466, @[], @[ cube ], S(@1, @1, @1, @1, @1), @[ @8 ]);
   ONE(1471, (@[ V(1, 1), V(2, 1), V(20, 2), V(21, 1), V(22, 1), V(50, 1), W(60, @[ @1, @1 ]), W(61, @[ @.5 ]), V(70, 1) ]), @[ cube ], S(@1, @1, @1, @2, @2), @[ @6.5, @8.5, @10.5, @12.5 ]);
+  // The other way round, with weights that lie as in two dimensions; a convolution whose weights come in; and weights of 1, 3 and 4 bits.
+  ONE(1471, (@[ V(1, 1), V(2, 1), V(20, 2), V(21, 1), V(22, 1), V(31, 2), W(60, @[ @1, @10 ]), V(70, 1), V(86, 1) ]), @[ shaped(S(@1, @1, @2, @1, @1), @[ @1, @2 ]) ], S(@1, @1, @4, @1, @1), @[ @1, @10, @2, @20 ]);
+  MLMultiArray *twelve = shaped(S(@1, @1, @2, @2), @[ @1, @2, @3, @4 ]);
+  NSArray *flat = @[ V(1, 2), V(2, 1), Is(20, @[ @1, @2 ]), M(50, @[]) ];
+  ONE(100, flat, (@[ twelve, shaped(S(@2, @1, @1, @2), @[ @1, @1, @1, @-1 ]) ]), S(@1, @2, @2, @1), @[ @3, @7, @-1, @-1 ]);
+  NSData *(^few)(int, const char *, NSUInteger, NSData *) = ^(int bits, const char *raw, NSUInteger n, NSData *how) { return M(90, @[ B(30, [NSData dataWithBytes:raw length:n]), M(40, @[ V(1, bits), how ]) ]); };
+  ONE(100, ([flat arrayByAddingObject:few(1, "\x07", 1, M(102, @[ Fs(1, @[ @-1, @1 ]) ]))]), @[ twelve ], S(@1, @2, @2, @1), @[ @3, @7, @-1, @-1 ]);
+  ONE(100, ([flat arrayByAddingObject:few(4, "\x21\x03", 2, M(101, @[ Fs(1, @[ @1, @2 ]), Fs(2, @[ @0, @-1 ]) ]))]), @[ twelve ], S(@1, @2, @2, @1), @[ @5, @11, @3, @11 ]);
+  ONE(100, ([flat arrayByAddingObject:few(3, "\x88\x06", 2, M(101, @[ Fs(1, @[ @1 ]) ]))]), @[ twelve ], S(@1, @2, @2, @1), @[ @2, @4, @8, @18 ]);
   // Boxes: of three one lies on a better one; when none is good enough the best stays all the same.
   MLMultiArray *places = shaped(S(@1, @3, @4), @[ @5, @5, @2, @2, @5, @5, @2, @2.2, @20, @20, @2, @2 ]), *scores = shaped(S(@1, @3, @1), @[ @.5, @.9, @.3 ]);
   NSArray *outs = S(@"b", @"s", @"y", @"n");
@@ -262,6 +271,42 @@ static void learning(void) {
   NSURL *refused = compiled(branched, &e);
   if (refused) CHECK(!learn(refused, @[ example ], nil, nil, &e));
   CHECK([e.localizedDescription containsString:@"branches"]);
+
+  // Recurrent layers pass on what is to be learnt before them. Held against the loss itself: each weight of an inner product moved a little to either side.
+  NSArray *steps = S(@3, @1, @2, @1, @1);
+  NSData *tanh1 = M(10, @[ M(30, @[]) ]), *sigmoid = M(10, @[ M(40, @[]) ]), *ends = M(11, @[ M(30, @[]) ]), *half = M(11, @[ M(40, @[]) ]);
+  NSData *(^square2)(int, double) = ^(int field, double by) { return W(field, @[ @(.3 * by), @(-.5 * by), @(.7 * by), @(.2 * by) ]); };
+  NSMutableArray *simple = [NSMutableArray arrayWithArray:@[ V(1, 2), V(2, 2), tanh1, V(100, 1), V(15, 1), square2(30, 1), square2(31, .8) ]], *gru = [NSMutableArray arrayWithArray:@[ V(1, 2), V(2, 2), sigmoid, tanh1 ]], *gates = [NSMutableArray array];
+  for (int k = 0; k < 3; k++) [gru addObjectsFromArray:@[ square2(30 + k, 1 + .3 * k), square2(50 + k, .9 - .4 * k) ]];
+  for (int k = 0; k < 4; k++) [gates addObjectsFromArray:@[ square2(1 + k, 1 - .3 * k), square2(20 + k, .4 + .3 * k), W(40 + k, @[ @.1, @-.2 ]) ]];
+  for (int k = 0; k < 3; k++) [gates addObject:W(60 + k, @[ @.5, @-.4 ])];
+  NSArray *lstm = @[ V(1, 2), V(2, 2), sigmoid, tanh1, tanh1, M(15, @[ V(10, 1), V(20, 1), V(30, 1), V(40, 1) ]), M(20, gates) ];
+  NSArray *tested = @[ @[ @400, simple, @6 ], @[ @410, gru, @2 ], @[ @420, lstm, @6 ], @[ @430, [lstm arrayByAddingObjectsFromArray:@[ half, ends, ends, M(20, gates) ]], @12 ] ];
+  for (NSArray *kind in tested) {
+    NSMutableArray *aim = [NSMutableArray array];
+    for (int k = 0; k < [kind[2] intValue]; k++) [aim addObject:@(.1 * k - .3)];
+    NSDictionary *given = @{@"x" : shaped(steps, @[ @1, @0, @0, @1, @0, @0 ]), @"y_true" : row(aim)};
+    MLUpdateContext *(^with)(int, double) = ^MLUpdateContext *(int moved, double by) {
+      double w[6] = {.4, -.3, .2, .6, .1, -.1};
+      if (moved >= 0) w[moved] += by;
+      NSArray *body = @[ fields(@"in", @[ @"x" ], @[ @"h" ], 140, @[ V(1, 2), V(2, 2), V(10, 1), M(20, @[ Fs(1, @[ @(w[0]), @(w[1]), @(w[2]), @(w[3]) ]), V(50, 1) ]), M(21, @[ Fs(1, @[ @(w[4]), @(w[5]) ]), V(50, 1) ]) ], YES), fields(@"re", @[ @"h" ], @[ @"y" ], [kind[0] intValue], kind[1], NO), V(5, 1) ];
+      NSData *x = array(@"x", steps);
+      NSURL *u = compiled(updatable(500, @[ B(1, x), B(10, array(@"y", @[])), B(10, array(@"h", steps)), B(50, x), B(50, array(@"y_true", @[ kind[2] ])) ], [body arrayByAddingObjectsFromArray:how(1, @[ parameter(1, R(1, 1)), steady(2, 1), parameter(3, R(1, 0)) ], 10, square)]), NULL);
+      return u ? learn(u, @[ given ], nil, nil, NULL) : nil;
+    };
+    MLMultiArray *h = [ask(with(-1, 0).model, @{@"x" : given[@"x"]}) featureValueForName:@"h"].multiArrayValue;  // rows: the first weights and the bias, the second and the bias, the bias
+    NEED(h.count == 6);
+    double least = 1e9;
+    for (int k = 0; k < 6; k++) {
+      static const double was[] = {.4, -.3, .2, .6, .1, -.1};
+      int o = k < 4 ? k / 2 : k - 4;
+      double now = k < 4 ? h[k % 2 * 2 + o].doubleValue - h[4 + o].doubleValue : h[4 + o].doubleValue;
+      double slope = ([with(k, .02).metrics[MLMetricKey.lossValue] doubleValue] - [with(k, -.02).metrics[MLMetricKey.lossValue] doubleValue]) / .04;
+      NEAR(was[k] - now, slope, 1e-3 + .01 * fabs(slope));
+      least = fmin(least, fabs(slope));
+    }
+    CHECK(least > 1e-5);
+  }
 
   // A picture classifier: a convolution, the activation, pooling and an inner product learn which of two pixels is bright. What the way back computes is
   // held against the loss itself: a small step along it makes the loss less in every round.

@@ -1,6 +1,8 @@
 """The app checks itself: Core ML with models that it writes, compiles, runs and teaches, and ARKit on a device without support."""
 GAPS = {
     "CoreML: a model that Xcode compiled is of a layout that is not public: only one that the app compiles itself (compileModelAtURL:) loads",
+    "CoreML: weights of fewer than 8 bits are read with the lowest bits first, as those of programs are: for networks it is not documented",
+    "CoreML: the weights of a transposed convolution in three dimensions are taken to lie as in two: the order is not documented",
     "CoreML: the operation of_no_kind of a program does not run",
     "ARKit: a world map that this runner has not kept is not read",
     "ARKit: a scanned object that this runner has not written is not read",

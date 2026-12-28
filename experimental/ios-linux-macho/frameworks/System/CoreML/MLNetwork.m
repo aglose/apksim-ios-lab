@@ -18,7 +18,7 @@ typedef NSArray *(^Back)(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString
 static NSData *own(ApxTaught *t, NSMutableData *__strong *place, NSData *w) { return t && t->learns && w ? (*place = [w mutableCopy]) : w; }
 
 // ---- Weights ----
-// `last`: the scales of 8-bit weights go with the last dimension, not the first.
+// `last`: the scales of weights in few bits go with the last dimension, not the first.
 static NSData *weights(ApxPB m, NSInteger need, NSInteger channels, BOOL last, NSString **wrong) {
   if (need < 1 || need > kMostNumbers) return refuse(wrong, @"A layer has weights of no size");
   NSData *plain = ApxPBFloats(m, 1);
@@ -35,16 +35,19 @@ static NSData *weights(ApxPB m, NSInteger need, NSInteger channels, BOOL last, N
     }
     return w;
   }
-  if (!ApxPBHas(m, 40, &q) || raw.end - raw.at != need || ApxPBInt(q, 1, 0) != 8) {
-    if (raw.at != raw.end) apx_gap("CoreML: weights of fewer than 8 bits: how they are packed is not documented");
-    return refuse(wrong, @"A layer has no weights, or in a form that does not run");
-  }
+  NSInteger bits = ApxPBHas(m, 40, &q) ? (NSInteger)ApxPBInt(q, 1, 0) : 0;
+  if (bits < 1 || bits > 8 || raw.end - raw.at != (need * bits + 7) / 8) return refuse(wrong, @"A layer has no weights, or in a form that does not run");
+  if (bits < 8) apx_gap("CoreML: weights of fewer than 8 bits are read with the lowest bits first, as those of programs are: for networks it is not documented");
   NSData *scale = ApxPBFloats(ApxPBSub(q, 101), 1), *bias = ApxPBFloats(ApxPBSub(q, 101), 2), *table = ApxPBFloats(ApxPBSub(q, 102), 1);
   NSInteger scales = (NSInteger)scale.length / 4, biases = (NSInteger)bias.length / 4;
-  if (table.length ? table.length != 1024 : (scales != 1 && scales != channels) || (biases > 1 && biases != channels)) return refuse(wrong, @"The scales of quantized weights do not go with the layer");
+  if (table.length ? table.length != 4u << bits : (scales != 1 && scales != channels) || (biases > 1 && biases != channels)) return refuse(wrong, @"The scales of quantized weights do not go with the layer");
   for (NSInteger i = 0; i < need; i++) {
     NSInteger at = last ? i % channels : i / (need / channels);
-    to[i] = table.length ? ((const float *)table.bytes)[raw.at[i]] : raw.at[i] * ((const float *)scale.bytes)[scales == 1 ? 0 : at] + (biases ? ((const float *)bias.bytes)[biases == 1 ? 0 : at] : 0);
+    NSInteger bit = i * bits, byte = bit / 8;
+    unsigned two = raw.at[byte];
+    if (bit % 8 + bits > 8) two |= (unsigned)raw.at[byte + 1] << 8;
+    two = two >> bit % 8 & ((1u << bits) - 1);
+    to[i] = table.length ? ((const float *)table.bytes)[two] : (float)two * ((const float *)scale.bytes)[scales == 1 ? 0 : at] + (biases ? ((const float *)bias.bytes)[biases == 1 ? 0 : at] : 0);
   }
   return w;
 }
@@ -187,7 +190,7 @@ static NSInteger fits(const Border *b, int side, NSInteger in, NSInteger kernel,
   *before = b->heavyBefore ? total - total / 2 : total / 2;
   return out;
 }
-static Step convolution(ApxPB p, ApxTaught *t, NSString **wrong) {
+static Step convolution(ApxPB p, ApxTaught *t, BOOL fed, NSString **wrong) {  // `fed`: the weights are an input
   NSInteger outC = sized(p, 1, 0), kernelC = sized(p, 2, 0), groups = sized(p, 10, 1) ?: 1, kernel[2], stride[2], apart[2], fixed[2], need;
   BOOL back = ApxPBInt(p, 60, 0) != 0, given = ApxPBInts(p, 100).length != 0, biased = ApxPBInt(p, 70, 0) != 0;
   Border b;
@@ -195,11 +198,13 @@ static Step convolution(ApxPB p, ApxTaught *t, NSString **wrong) {
     return refuse(wrong, @"A convolution has sizes that do not go together");
   if (back) apart[0] = apart[1] = 1;
   if (__builtin_mul_overflow(back ? outC / groups * kernelC : outC * kernelC, kernel[0] * kernel[1], &need)) need = 0;
-  if (!ApxPBHas(p, 90, NULL)) return refuse(wrong, @"This Core ML does not run convolutions whose weights are an input");
-  NSData *w = weights(ApxPBSub(p, 90), need, back ? kernelC : outC, NO, wrong), *bias = biased ? weights(ApxPBSub(p, 91), outC, 1, NO, wrong) : nil;
-  if (!w || (biased && !bias)) return nil;
+  if (fed && back) return refuse(wrong, @"The weights of a transposed convolution cannot be an input");
+  NSData *w = fed ? nil : weights(ApxPBSub(p, 90), need, back ? kernelC : outC, NO, wrong), *bias = biased ? weights(ApxPBSub(p, 91), outC, 1, NO, wrong) : nil;
+  if ((!w && !fed) || (biased && !bias)) return nil;
+  if (fed) t = nil;  // no way back through both
   if (t) w = own(t, &t->w, w), bias = own(t, &t->b, bias);
   ApxWindow window = {{1, kernel[0], kernel[1]}, {1, stride[0], stride[1]}, {1, apart[0], apart[1]}, {0}, {1}, {1, given ? fixed[0] : 0, given ? fixed[1] : 0}};
+  NSInteger kernel0 = kernel[0], kernel1 = kernel[1];
   ApxTensor *(^lay)(ApxTensor *, ApxWindow *, NSString **) = ^ApxTensor *(ApxTensor *x, ApxWindow *to, NSString **why) {  // where the window goes, and an array for what it makes
     ApxWindow k = window;
     NSInteger batch, c, plane, dims[kMostRank];
@@ -246,9 +251,12 @@ static Step convolution(ApxPB p, ApxTaught *t, NSString **wrong) {
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
     ApxTensor *x = in[0];
     ApxWindow k;
+    ApxTensor *own = fed ? in[1] : nil;
+    const NSInteger *size = own ? own->dims + own->rank - 4 : NULL;
+    if (own && (own->rank < 4 || own->count != need || size[0] != outC || size[1] != kernelC || size[2] != kernel0 || size[3] != kernel1)) return refuse(why, @"A convolution was given weights of another size than it says");
     ApxTensor *y = lay(x, &k, why);
     NSInteger c = back ? kernelC : kernelC * groups;
-    if (y) (back ? unfilter : filter)(x->v, x->count / (c * k.in[1] * k.in[2]), c, w.bytes, outC, groups, &k, bias.bytes, y->v);
+    if (y) (back ? unfilter : filter)(x->v, x->count / (c * k.in[1] * k.in[2]), c, own ? own->v : w.bytes, outC, groups, &k, bias.bytes, y->v);
     return y ? @[ y ] : nil;
   };
 }
@@ -389,6 +397,25 @@ static Step matmul(ApxPB p, NSString **wrong) {
   };
 }
 
+static One slopeOf(ApxPB m) {  // of an activation
+  ApxPBField f, got = {0};
+  while (ApxPBNext(&m, &f)) if (f.wire == 2) got = f;
+  float a = (float)ApxPBReal(got.bytes, 1, 0), b = (float)ApxPBReal(got.bytes, 2, 0);
+  switch (got.field) {
+    case 5: return ONE(((void)x, a));
+    case 10: return ONE(x > 0);
+    case 15: return ONE(x >= 0 ? 1 : a);
+    case 20: return ONE(x >= a);
+    case 30: return ONE(1 - tanhf(x) * tanhf(x));
+    case 31: return ONE(a * b * (1 - tanhf(b * x) * tanhf(b * x)));
+    case 40: return ONE(1 / (1 + expf(-x)) * (1 - 1 / (1 + expf(-x))));
+    case 41: return ONE(a * x + b > 0 && a * x + b < 1 ? a : 0);
+    case 50: return ONE(x >= 0 ? 1 : a * expf(x));
+    case 60: return ONE(1 / ((1 + fabsf(x)) * (1 + fabsf(x))));
+    case 70: return ONE(1 / (1 + expf(-x)));
+  }
+  return nil;
+}
 // ---- Recurrent layers ----
 // The gates of a layer: `parts` triples of a weight matrix [out, in], a recursion matrix [out, out] and a bias.
 typedef struct { const float *w, *r, *b, *p; } Gate;
@@ -402,12 +429,22 @@ static BOOL gate(NSMutableArray *keep, ApxPB m, const uint32_t *fields, BOOL bia
   *g = (Gate){w.bytes, r.bytes, b.bytes, p.bytes};
   return YES;
 }
+static float summed(const Gate *g, NSInteger o, const float *x, NSInteger in, const float *y, NSInteger out, const float *cell, float extra) {
+  float sum = (g->b ? g->b[o] : 0) + extra + (g->p && cell ? g->p[o] * cell[o] : 0);
+  for (NSInteger i = 0; i < in; i++) sum += g->w[o * in + i] * x[i];
+  for (NSInteger i = 0; i < out; i++) sum += g->r[o * out + i] * y[i];
+  return sum;
+}
 static void through(const Gate *g, const float *x, NSInteger in, const float *y, NSInteger out, const float *cell, float extra, One f, float *to) {
+  for (NSInteger o = 0; o < out; o++) to[o] = f(fminf(fmaxf(summed(g, o, x, in, y, out, cell, extra), -50), 50));
+}
+// The other way: from how the loss grows with what the gate gives, how it grows with all that it was given.
+static void behind(const Gate *g, const float *x, NSInteger in, const float *y, NSInteger out, const float *cell, float extra, One slope, const float *d, float *dx, float *dy, float *dcell) {
   for (NSInteger o = 0; o < out; o++) {
-    float sum = (g->b ? g->b[o] : 0) + extra + (g->p && cell ? g->p[o] * cell[o] : 0);
-    for (NSInteger i = 0; i < in; i++) sum += g->w[o * in + i] * x[i];
-    for (NSInteger i = 0; i < out; i++) sum += g->r[o * out + i] * y[i];
-    to[o] = f(fminf(fmaxf(sum, -50), 50));
+    float sum = summed(g, o, x, in, y, out, cell, extra), by = fabsf(sum) < 50 ? slope(sum) * d[o] : 0;
+    for (NSInteger i = 0; i < in; i++) dx[i] += g->w[o * in + i] * by;
+    for (NSInteger i = 0; i < out; i++) dy[i] += g->r[o * out + i] * by;
+    if (g->p && cell && dcell) dcell[o] += g->p[o] * by;
   }
 }
 typedef void (^Advance)(const float *x, float *y, float *cell, float *room);  // one step for one of the batch; `room` holds 4 rows
@@ -432,6 +469,45 @@ static NSArray *run(ApxTensor *x, NSArray *states, NSUInteger from, Recurrent r,
   free(room);
   return y ? @[ y, state[0], state[1] ] : nil;
 }
+// One step back: y and cell are what the step began with; dy and dcell are of what it made, and then of what it began with; dx is added to. `room`: 8 rows.
+typedef void (^Undo)(const float *x, const float *y, const float *cell, float *dy, float *dcell, float *dx, float *room);
+// The way back through all steps of one direction. The slope of its outputs begins at `at` in each row of `slope`; `flip`: the rows are in the order of the
+// words, though it went through them from the end.
+static BOOL unrun(NSArray *in, NSUInteger from, Recurrent r, BOOL back, Advance advance, Undo undo, ApxTensor *slope, NSInteger at, BOOL flip, NSArray<ApxTensor *> *to, NSString **why) {
+  ApxTensor *x = in[0];
+  NSInteger n = x->dims[0], batch = x->dims[1], row = slope->count / (batch * (r.sequence ? n : 1)), out = r.out;
+  ApxTensor *states = tensor(3, (NSInteger[]){n + 1, 2, out}, why), *d = tensor(2, (NSInteger[]){10, out}, why);
+  if (!states || !d) return NO;
+  for (NSInteger b = 0; b < batch; b++) {
+    float *dy = d->v, *dcell = d->v + out, *room = d->v + 2 * out;
+    memset(states->v, 0, (size_t)(2 * out) * sizeof(float)), memset(d->v, 0, (size_t)(2 * out) * sizeof(float));
+    for (NSUInteger i = 0; i < 2; i++)
+      if (from + i < in.count && (i == 0 || r.cells) && in[from + i] != NSNull.null) memcpy(states->v + (NSInteger)i * out, ((ApxTensor *)in[from + i])->v + b * out, (size_t)out * sizeof(float));
+    for (NSInteger t = 0; t < n; t++) {
+      float *now = states->v + t * 2 * out, *next = now + 2 * out;
+      memcpy(next, now, (size_t)(2 * out) * sizeof(float));
+      advance(x->v + ((back ? n - 1 - t : t) * batch + b) * r.in, next, next + out, room);
+    }
+    for (NSInteger t = n - 1; t >= 0; t--) {
+      const float *now = states->v + t * 2 * out;
+      NSInteger word = back ? n - 1 - t : t, line = (r.sequence ? (flip ? n - 1 - t : t) : 0) * batch + b;
+      if (r.sequence || t == n - 1) for (NSInteger k = 0; k < out; k++) dy[k] += slope->v[line * row + at + k];
+      undo(x->v + (word * batch + b) * r.in, now, now + out, dy, dcell, to[0]->v + (word * batch + b) * r.in, room);
+    }
+    for (NSUInteger i = 0; i < 2; i++) if (from + i < in.count && (i == 0 || r.cells) && in[from + i] != NSNull.null) memcpy(to[from + i]->v + b * out, d->v + (NSInteger)i * out, (size_t)out * sizeof(float));
+  }
+  return YES;
+}
+static NSArray<One> *slopesOf(ApxPB m, uint32_t field) {
+  NSMutableArray *all = [NSMutableArray array];
+  for (ApxPBField f; ApxPBNext(&m, &f);) {
+    if (f.field != field || f.wire != 2) continue;
+    One one = slopeOf(f.bytes);
+    if (!one) return nil;
+    [all addObject:one];
+  }
+  return all;
+}
 static NSArray<One> *functions(ApxPB m, uint32_t field, NSUInteger need, NSString **wrong) {
   NSMutableArray *all = [NSMutableArray array];
   for (ApxPBField f; ApxPBNext(&m, &f);) {
@@ -442,13 +518,28 @@ static NSArray<One> *functions(ApxPB m, uint32_t field, NSUInteger need, NSStrin
   }
   return all.count == need ? all : refuse(wrong, @"A recurrent layer has more or fewer activations than it needs");
 }
-static Advance lstm(ApxPB m, ApxPB how, NSArray<One> *f, NSInteger in, NSInteger out, NSString **wrong) {
+static Advance lstm(ApxPB m, ApxPB how, NSArray<One> *f, NSArray<One> *s, NSInteger in, NSInteger out, Undo *undo, NSString **wrong) {
   static const uint32_t fields[4][4] = {{1, 20, 40, 60}, {2, 21, 41, 61}, {3, 22, 42, 0}, {4, 23, 43, 62}};  // input, forget, block input, output
   NSMutableArray *keep = [NSMutableArray array];
   NSMutableData *room = [NSMutableData dataWithLength:4 * sizeof(Gate)];
   if (ApxPBInt(how, 50, 0)) return refuse(wrong, @"This Core ML does not run LSTM layers whose gates are coupled");
   for (int i = 0; i < 4; i++) if (!f || !gate(keep, m, fields[i], ApxPBInt(how, 20, 0) != 0, ApxPBInt(how, 40, 0) != 0, in, out, (Gate *)room.mutableBytes + i, wrong)) return nil;
   float extra = ApxPBInt(how, 30, 0) ? 1 : 0, most = fabsf(small(how, 60, 50));
+  if (undo && s.count == 3) *undo = ^(const float *x, const float *y, const float *cell, float *dy, float *dcell, float *dx, float *r) {
+    const Gate *g = room.bytes;
+    float *i = r, *forget = r + out, *z = r + 2 * out, *o = r + 3 * out, *now = r + 4 * out, *di = r + 5 * out, *dz = r + 6 * out, *df = r + 7 * out;
+    (void)keep;
+    through(g, x, in, y, out, cell, 0, f[0], i), through(g + 1, x, in, y, out, cell, extra, f[0], forget), through(g + 2, x, in, y, out, NULL, 0, f[1], z);
+    for (NSInteger k = 0; k < out; k++) now[k] = fminf(fmaxf(cell[k] * forget[k] + i[k] * z[k], -most), most);
+    through(g + 3, x, in, y, out, now, 0, f[0], o);
+    for (NSInteger k = 0; k < out; k++) dcell[k] += dy[k] * o[k] * s[2](now[k]), di[k] = dy[k] * f[2](now[k]), dy[k] = 0;
+    behind(g + 3, x, in, y, out, now, 0, s[0], di, dx, dy, dcell);
+    for (NSInteger k = 0; k < out; k++) {
+      float d = fabsf(now[k]) < most ? dcell[k] : 0;
+      di[k] = d * z[k], dz[k] = d * i[k], df[k] = d * cell[k], dcell[k] = d * forget[k];
+    }
+    behind(g, x, in, y, out, cell, 0, s[0], di, dx, dy, dcell), behind(g + 1, x, in, y, out, cell, extra, s[0], df, dx, dy, dcell), behind(g + 2, x, in, y, out, NULL, 0, s[1], dz, dx, dy, NULL);
+  };
   return ^(const float *x, float *y, float *cell, float *r) {
     const Gate *g = room.bytes;
     float *i = r, *forget = r + out, *z = r + 2 * out, *o = r + 3 * out;
@@ -465,11 +556,13 @@ static Advance lstm(ApxPB m, ApxPB how, NSArray<One> *f, NSInteger in, NSInteger
   };
 }
 static NSArray *some(NSArray *all, NSUInteger n, NSString **why) { return !all ? nil : n <= all.count ? [all subarrayWithRange:NSMakeRange(0, n)] : refuse(why, @"A layer has more outputs than it makes"); }
-static Step recurrent(uint32_t kind, ApxPB p, NSString **wrong) {
+static Step recurrent(uint32_t kind, ApxPB p, ApxTaught *t, NSString **wrong) {
   Recurrent r = {sized(p, 1, 0), sized(p, 2, 0), ApxPBInt(p, 15, 0) != 0, NO};
   if (!r.in || !r.out || r.in > 1 << 16 || r.out > 1 << 14) return refuse(wrong, @"A recurrent layer has no size");
   BOOL back = ApxPBInt(p, 100, 0) != 0;
   Advance one, other = nil;
+  Undo undo = nil, second = nil;  // nil: with a function that has no slope here
+  NSArray<One> *s = slopesOf(p, 10);
   if (kind == 400) {
     One f = activation(ApxPBSub(p, 10), NULL, NULL, wrong);
     NSMutableArray *keep = [NSMutableArray array];
@@ -479,6 +572,11 @@ static Step recurrent(uint32_t kind, ApxPB p, NSString **wrong) {
       (void)keep;
       through(&g, x, r.in, y, r.out, NULL, 0, f, room);
       memcpy(y, room, (size_t)r.out * sizeof(float));
+    };
+    if (s.count == 1) undo = ^(const float *x, const float *y, const float *cell, float *dy, float *dcell, float *dx, float *room) {
+      (void)keep;
+      memcpy(room, dy, (size_t)r.out * sizeof(float)), memset(dy, 0, (size_t)r.out * sizeof(float));
+      behind(&g, x, r.in, y, r.out, NULL, 0, s[0], room, dx, dy, NULL);
     };
   } else if (kind == 410) {
     NSArray<One> *f = functions(p, 10, 2, wrong);
@@ -496,19 +594,41 @@ static Step recurrent(uint32_t kind, ApxPB p, NSString **wrong) {
       through(&o, x, r.in, rt, r.out, NULL, 0, f[1], ot);
       for (NSInteger k = 0; k < r.out; k++) y[k] = (1 - zt[k]) * ot[k] + zt[k] * y[k];
     };
+    if (s.count == 2) undo = ^(const float *x, const float *y, const float *cell, float *dy, float *dcell, float *dx, float *room) {
+      float *zt = room, *rt = room + r.out, *ot = room + 2 * r.out, *dz = room + 3 * r.out, *dr = room + 4 * r.out, *dot = room + 5 * r.out, *was = room + 6 * r.out;
+      (void)keep;
+      through(&z, x, r.in, y, r.out, NULL, 0, f[0], zt), through(&reset, x, r.in, y, r.out, NULL, 0, f[0], rt);
+      for (NSInteger k = 0; k < r.out; k++) was[k] = rt[k] * y[k];
+      through(&o, x, r.in, was, r.out, NULL, 0, f[1], ot);
+      for (NSInteger k = 0; k < r.out; k++) dz[k] = dy[k] * (y[k] - ot[k]), dot[k] = dy[k] * (1 - zt[k]), dy[k] *= zt[k], dr[k] = 0;
+      behind(&o, x, r.in, was, r.out, NULL, 0, s[1], dot, dx, dr, NULL);
+      for (NSInteger k = 0; k < r.out; k++) dy[k] += dr[k] * rt[k], dr[k] *= y[k];
+      behind(&z, x, r.in, y, r.out, NULL, 0, s[0], dz, dx, dy, NULL), behind(&reset, x, r.in, y, r.out, NULL, 0, s[0], dr, dx, dy, NULL);
+    };
   } else {
     ApxPB how = ApxPBSub(p, 15), sides[2] = {{0}, {0}};
     int n = 0;
     r.sequence = ApxPBInt(how, 10, 0) != 0, r.cells = YES;
     for (ApxPB all = p, *at = &all; at; at = NULL) for (ApxPBField f; ApxPBNext(at, &f);) if (f.field == 20 && n < 2) sides[n++] = f.bytes;
-    one = lstm(sides[0], how, functions(p, 10, 3, wrong), r.in, r.out, wrong);
+    one = lstm(sides[0], how, functions(p, 10, 3, wrong), s, r.in, r.out, &undo, wrong);
     if (kind == 430) {
       back = NO;
-      other = one ? lstm(sides[1], how, functions(p, 11, 3, wrong), r.in, r.out, wrong) : nil;
+      other = one ? lstm(sides[1], how, functions(p, 11, 3, wrong), slopesOf(p, 11), r.in, r.out, &second, wrong) : nil;
       if (!other) return nil;
     }
   }
   if (!one) return nil;
+  // Its own weights stay as they are; what lies before it learns through it.
+  if (t && !t->learns && undo && (!other || second)) t->back = ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why) {
+    NSMutableArray<ApxTensor *> *to = [NSMutableArray array];
+    for (id one in in) {
+      ApxTensor *d = one == NSNull.null ? tensor(1, (NSInteger[]){1}, why) : like(one, why);
+      if (!d) return nil;
+      [to addObject:d];
+    }
+    if (!unrun(in, 1, r, back, one, undo, slope, 0, NO, to, why) || (other && !unrun(in, 3, r, YES, other, second, slope, r.out, YES, to, why))) return nil;
+    return to;
+  };
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
     NSArray *all = run(in[0], in, 1, r, back, one, why), *behind = all && other ? run(in[0], in, 3, r, YES, other, why) : nil;
     if (!other) return some(all, outs, why);
@@ -639,25 +759,6 @@ static ApxTensor *constant(ApxPB shape, uint32_t field, ApxPB data, int least, N
   return w ? t : nil;
 }
 // ---- The way back, for layers that have no weights to learn ----
-static One slopeOf(ApxPB m) {  // of an activation
-  ApxPBField f, got = {0};
-  while (ApxPBNext(&m, &f)) if (f.wire == 2) got = f;
-  float a = (float)ApxPBReal(got.bytes, 1, 0), b = (float)ApxPBReal(got.bytes, 2, 0);
-  switch (got.field) {
-    case 5: return ONE(((void)x, a));
-    case 10: return ONE(x > 0);
-    case 15: return ONE(x >= 0 ? 1 : a);
-    case 20: return ONE(x >= a);
-    case 30: return ONE(1 - tanhf(x) * tanhf(x));
-    case 31: return ONE(a * b * (1 - tanhf(b * x) * tanhf(b * x)));
-    case 40: return ONE(1 / (1 + expf(-x)) * (1 - 1 / (1 + expf(-x))));
-    case 41: return ONE(a * x + b > 0 && a * x + b < 1 ? a : 0);
-    case 50: return ONE(x >= 0 ? 1 : a * expf(x));
-    case 60: return ONE(1 / ((1 + fabsf(x)) * (1 + fabsf(x))));
-    case 70: return ONE(1 / (1 + expf(-x)));
-  }
-  return nil;
-}
 static ApxTensor *shrunk(ApxTensor *slope, ApxTensor *x, NSString **why) {  // of an input that was stretched to the size of the others
   unsigned axes = 0;
   if (slope->rank != x->rank) return slope->count == x->count ? shaped(slope, x->rank, x->dims, why) : refuse(why, @"A network does not learn through arrays of another number of dimensions");
@@ -864,11 +965,18 @@ static Step operation(uint32_t kind, ApxPB p, NSUInteger ins, NSString **wrong) 
     };
     case 1471: {
       NSInteger dims[] = {sized(p, 1, 0), sized(p, 2, 0), sized(p, 20, 0) ?: 3, sized(p, 21, 0) ?: 3, sized(p, 22, 0) ?: 3}, groups = sized(p, 10, 0) ?: 1;
-      if (ApxPBInt(p, 86, 0)) return apx_gap("CoreML: transposed convolutions in three dimensions: the order of their weights is not clear"), refuse(wrong, @"This Core ML does not run transposed convolutions in three dimensions");
-      if (!dims[0] || !dims[1] || dims[1] % groups || whole3(fixed, p, (const uint32_t[]){20, 31, 40}, 70, 80, nil)) return refuse(wrong, @"A convolution has sizes that do not go together");
-      dims[1] /= groups;
-      ApxTensor *w = tensor(5, dims, wrong), *b = ApxPBInt(p, 50, 0) ? tensor(1, dims, wrong) : nil;
-      NSData *numbers = w ? weights(ApxPBSub(p, 60), w->count, dims[0], NO, wrong) : nil, *bias = b ? weights(ApxPBSub(p, 61), dims[0], 1, NO, wrong) : nil;
+      BOOL turn = ApxPBInt(p, 86, 0) != 0;
+      if (!dims[0] || !dims[1] || dims[1] % groups || dims[0] % groups || whole3(fixed, p, (const uint32_t[]){20, 31, 40}, 70, 80, nil)) return refuse(wrong, @"A convolution has sizes that do not go together");
+      if (turn) {
+        apx_gap("CoreML: the weights of a transposed convolution in three dimensions are taken to lie as in two: the order is not documented");
+        NSArray<NSNumber *> *size = ApxPBNumbers(p, 87);
+        NSInteger outC = dims[0];
+        dims[0] = dims[1], dims[1] = outC / groups;
+        if (size.count == 3) fixed[@"output_shape"] = listed(@[ @1, @(outC), size[0], size[1], size[2] ]);
+        [fixed removeObjectForKey:@"dilations"];
+      } else dims[1] /= groups;
+      ApxTensor *w = tensor(5, dims, wrong), *b = ApxPBInt(p, 50, 0) ? tensor(1, (NSInteger[]){sized(p, 1, 0)}, wrong) : nil;
+      NSData *numbers = w ? weights(ApxPBSub(p, 60), w->count, dims[0], NO, wrong) : nil, *bias = b ? weights(ApxPBSub(p, 61), b->count, 1, NO, wrong) : nil;
       if (!numbers || (ApxPBInt(p, 50, 0) && !bias)) return nil;
       memcpy(w->v, numbers.bytes, numbers.length);
       if (b) memcpy(b->v, bias.bytes, bias.length), fixed[@"bias"] = b;
@@ -876,7 +984,7 @@ static Step operation(uint32_t kind, ApxPB p, NSUInteger ins, NSString **wrong) 
       return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
         NSMutableDictionary *all = [fixed mutableCopy];
         all[@"x"] = in[0];
-        return asked(@"conv", all, outs, nil, why);
+        return asked(turn ? @"conv_transpose" : @"conv", all, outs, nil, why);
       };
     }
   }
@@ -987,7 +1095,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, ApxTa
   int64_t axis = ApxPBInt(p, 1, 0);
   NSArray<NSNumber *> *list = ApxPBNumbers(p, 1);
   switch (kind) {
-    case 100: return convolution(p, t, wrong);
+    case 100: return convolution(p, t, ins > 1, wrong);
     case 120: return pooling(p, t, wrong);
     case 130: {
       NSData *a = nil, *b = nil;
@@ -1235,7 +1343,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, ApxTa
         return y ? @[ y ] : nil;
       };
     }
-    case 400: case 410: case 420: case 430: return recurrent(kind, p, wrong);
+    case 400: case 410: case 420: case 430: return recurrent(kind, p, t, wrong);
     case 925: return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) {
       int at = axisOf(axis, X->rank + 1);
       NSMutableArray *all = [NSMutableArray array];

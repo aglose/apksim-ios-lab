@@ -410,16 +410,19 @@ static NSArray *through(ApxBlock *b, NSArray *given, NSMutableDictionary<NSStrin
   return all;
 }
 
+ApxPB ApxMLActive(ApxPB function) {  // of its opset, else the first
+  ApxPB code = {0};
+  NSString *kind = ApxPBText(function, 2) ?: @"";
+  for (ApxPBField f; ApxPBNext(&function, &f);) if (f.field == 3 && f.wire == 2 && (code.at == code.end || [ApxPBText(f.bytes, 1) isEqual:kind])) code = ApxPBSub(f.bytes, 2);
+  return code;
+}
 ApxMLRun ApxMLMakeProgram(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong) {
   ApxPB body = {0};
   NSString *function = about->function ?: @"main";
   for (ApxPBField f; ApxPBNext(&m, &f);) if (f.field == 2 && f.wire == 2 && [ApxPBText(f.bytes, 1) isEqual:function]) body = ApxPBSub(f.bytes, 2);
   if (body.at == body.end) return refuse(wrong, [NSString stringWithFormat:@"The program has no function %@", function]);
-  NSString *kind = ApxPBText(body, 2) ?: @"";
   NSArray<NSString *> *ins = named(body, 1, nil), *labels = nil;
-  ApxPB code = {0};
-  for (ApxPB all = body, *at = &all; at; at = NULL)
-    for (ApxPBField f; ApxPBNext(at, &f);) if (f.field == 3 && f.wire == 2 && (code.at == code.end || [ApxPBText(f.bytes, 1) isEqual:kind])) code = ApxPBSub(f.bytes, 2);
+  ApxPB code = ApxMLActive(body);
   *wrong = nil;
   ApxBlock *b = code.at == code.end ? refuse(wrong, @"The program is empty") : block(code, @{}, about->files, 0, &labels, wrong);
   if (!b) return nil;

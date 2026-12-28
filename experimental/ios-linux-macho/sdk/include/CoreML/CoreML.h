@@ -197,6 +197,13 @@ FOUNDATION_EXPORT MLModelMetadataKey const MLModelDescriptionKey, MLModelVersion
 
 // ---- Models ----
 typedef NS_ENUM(NSInteger, MLComputeUnits) { MLComputeUnitsCPUOnly = 0, MLComputeUnitsCPUAndGPU, MLComputeUnitsAll, MLComputeUnitsCPUAndNeuralEngine };
+typedef NS_ENUM(NSInteger, MLReshapeFrequencyHint) { MLReshapeFrequencyHintFrequent = 0, MLReshapeFrequencyHintInfrequent };
+typedef NS_ENUM(NSInteger, MLSpecializationStrategy) { MLSpecializationStrategyDefault = 0, MLSpecializationStrategyFastPrediction };
+NS_REFINED_FOR_SWIFT
+@interface MLOptimizationHints : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic) MLReshapeFrequencyHint reshapeFrequency;
+@property (nonatomic) MLSpecializationStrategy specializationStrategy;
+@end
 @interface MLModelConfiguration : NSObject <NSCopying, NSSecureCoding>
 @property (copy, nullable) NSString *modelDisplayName;
 @property MLComputeUnits computeUnits;
@@ -204,6 +211,7 @@ typedef NS_ENUM(NSInteger, MLComputeUnits) { MLComputeUnitsCPUOnly = 0, MLComput
 @property (strong, nullable) id<MTLDevice> preferredMetalDevice;
 @property (strong, nullable) NSDictionary<MLParameterKey *, id> *parameters;
 @property (copy, nullable) NSString *functionName;
+@property (copy) MLOptimizationHints *optimizationHints NS_REFINED_FOR_SWIFT;
 @end
 @interface MLPredictionOptions : NSObject
 @property BOOL usesCPUOnly;
@@ -212,6 +220,12 @@ typedef NS_ENUM(NSInteger, MLComputeUnits) { MLComputeUnitsCPUOnly = 0, MLComput
 @protocol MLComputeDeviceProtocol <NSObject>
 @end
 @interface MLCPUComputeDevice : NSObject <MLComputeDeviceProtocol>
+@end
+@interface MLGPUComputeDevice : NSObject <MLComputeDeviceProtocol>
+@property (readonly, strong, nonatomic) id<MTLDevice> metalDevice;
+@end
+@interface MLNeuralEngineComputeDevice : NSObject <MLComputeDeviceProtocol>
+@property (readonly, nonatomic) NSInteger totalCoreCount;
 @end
 FOUNDATION_EXPORT NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void) NS_REFINED_FOR_SWIFT;
 @interface MLModelAsset : NSObject
@@ -252,6 +266,94 @@ FOUNDATION_EXPORT NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void
 - (void)predictionFromFeatures:(id<MLFeatureProvider>)inputFeatures usingState:(MLState *)state options:(MLPredictionOptions *)options
              completionHandler:(void (^)(id<MLFeatureProvider> _Nullable output, NSError *_Nullable error))completionHandler NS_REFINED_FOR_SWIFT;
 - (nullable id)parameterValueForKey:(MLParameterKey *)key error:(NSError **)error NS_SWIFT_NAME(parameterValue(for:));
+@end
+
+// ---- What a model is made of, and what running it takes ----
+@class MLModelStructure, MLModelStructureNeuralNetwork, MLModelStructureNeuralNetworkLayer, MLModelStructurePipeline, MLModelStructureProgram, MLModelStructureProgramFunction, MLModelStructureProgramBlock,
+    MLModelStructureProgramOperation, MLModelStructureProgramArgument, MLModelStructureProgramBinding, MLModelStructureProgramValue, MLModelStructureProgramValueType, MLModelStructureProgramNamedValueType;
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramValueType : NSObject
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramValue : NSObject
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramNamedValueType : NSObject
+@property (readonly, copy, nonatomic) NSString *name;
+@property (readonly, strong, nonatomic) MLModelStructureProgramValueType *type;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramBinding : NSObject
+@property (readonly, copy, nullable, nonatomic) NSString *name;
+@property (readonly, strong, nullable, nonatomic) MLModelStructureProgramValue *value;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramArgument : NSObject
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramBinding *> *bindings;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramOperation : NSObject
+@property (readonly, copy, nonatomic) NSString *operatorName;
+@property (readonly, copy, nonatomic) NSDictionary<NSString *, MLModelStructureProgramArgument *> *inputs;
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramNamedValueType *> *outputs;
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramBlock *> *blocks;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramBlock : NSObject
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramNamedValueType *> *inputs;
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramOperation *> *operations;
+@property (readonly, copy, nonatomic) NSArray<NSString *> *outputNames;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgramFunction : NSObject
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureProgramNamedValueType *> *inputs;
+@property (readonly, strong, nonatomic) MLModelStructureProgramBlock *block;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureProgram : NSObject
+@property (readonly, copy, nonatomic) NSDictionary<NSString *, MLModelStructureProgramFunction *> *functions;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureNeuralNetworkLayer : NSObject
+@property (readonly, copy, nonatomic) NSString *name;
+@property (readonly, copy, nonatomic) NSString *type;
+@property (readonly, copy, nonatomic) NSArray<NSString *> *inputNames;
+@property (readonly, copy, nonatomic) NSArray<NSString *> *outputNames;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructureNeuralNetwork : NSObject
+@property (readonly, copy, nonatomic) NSArray<MLModelStructureNeuralNetworkLayer *> *layers;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructurePipeline : NSObject
+@property (readonly, copy, nonatomic) NSArray<NSString *> *subModelNames;
+@property (readonly, copy, nonatomic) NSArray<MLModelStructure *> *subModels;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLModelStructure : NSObject
+@property (readonly, strong, nullable, nonatomic) MLModelStructureNeuralNetwork *neuralNetwork;
+@property (readonly, strong, nullable, nonatomic) MLModelStructurePipeline *pipeline;
+@property (readonly, strong, nullable, nonatomic) MLModelStructureProgram *program;
++ (void)loadContentsOfURL:(NSURL *)url completionHandler:(void (^)(MLModelStructure *_Nullable modelStructure, NSError *_Nullable error))handler;
++ (void)loadModelAsset:(MLModelAsset *)asset completionHandler:(void (^)(MLModelStructure *_Nullable modelStructure, NSError *_Nullable error))handler;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLComputePlanCost : NSObject
+@property (readonly, nonatomic) double weight;  // of the whole prediction, from 0 to 1
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLComputePlanDeviceUsage : NSObject
+@property (readonly, copy, nonatomic) NSArray<id<MLComputeDeviceProtocol>> *supportedComputeDevices;
+@property (readonly, strong, nonatomic) id<MLComputeDeviceProtocol> preferredComputeDevice;
+@end
+NS_REFINED_FOR_SWIFT
+@interface MLComputePlan : NSObject
+@property (readonly, strong, nonatomic) MLModelStructure *modelStructure;
++ (void)loadContentsOfURL:(NSURL *)url configuration:(MLModelConfiguration *)configuration completionHandler:(void (^)(MLComputePlan *_Nullable computePlan, NSError *_Nullable error))handler;
++ (void)loadModelAsset:(MLModelAsset *)asset configuration:(MLModelConfiguration *)configuration completionHandler:(void (^)(MLComputePlan *_Nullable computePlan, NSError *_Nullable error))handler;
+- (nullable MLComputePlanCost *)estimatedCostOfMLProgramOperation:(MLModelStructureProgramOperation *)operation;
+- (nullable MLComputePlanDeviceUsage *)computeDeviceUsageForMLProgramOperation:(MLModelStructureProgramOperation *)operation;
+- (nullable MLComputePlanDeviceUsage *)computeDeviceUsageForNeuralNetworkLayer:(MLModelStructureNeuralNetworkLayer *)layer;
 @end
 
 // ---- Layers and models of the app's own ----

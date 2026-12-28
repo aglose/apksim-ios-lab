@@ -76,6 +76,8 @@ typedef NSData *(^ApxMLFile)(NSString *name);  // a file that belongs to the mod
 }
 @end
 // The kinds are the field numbers of the Model message.
+uint32_t ApxMLKind(ApxPB m, ApxPB *sub);  // 0: no model
+ApxPB ApxMLActive(ApxPB function);        // the block of a function of a program that runs
 ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
 ApxMLRun ApxMLMakeNetwork(uint32_t kind, ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
 ApxMLRun ApxMLMakeProgram(ApxPB m, MLModelDescription *d, ApxMLAbout *about, NSString **wrong);
@@ -102,6 +104,10 @@ extern NSString *const kApxMLStates;  // among the features: an ApxMLStates
 // ---- Models in memory ----
 @interface MLModel () <MLWritable>
 - (instancetype)initApx:(NSData *)data files:(NSURL *)folder configuration:(MLModelConfiguration *)configuration about:(ApxMLAbout *)about error:(NSError **)error;
+@end
+@interface MLModelAsset ()
+- (NSData *)_apxData;  // its message
+- (MLModel *)_apxModel:(MLModelConfiguration *)c checking:(BOOL)checking error:(NSError **)error;
 @end
 NSData *ApxMLCompiled(NSURL *url, NSError **error);  // the message of a compiled model
 #endif
