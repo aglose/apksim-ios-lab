@@ -156,6 +156,12 @@ static void moving(void) {  // materials, lights, cameras and weights that move,
   NEAR(alpha, .5, .05);
   CHECK(red > .1 && fabs(red - green) < .05 && blue > .1);
   DOT(at(1.999), 100, 100, UIColor.clearColor);
+  // Weights that are not there, or whose numbers are in another place.
+  for (NSString *weights in @[@"#nothing", @"#k-t"]) {
+    NSString *odd = [all stringByReplacingOccurrencesOfString:@"semantic='MORPH_WEIGHT' source='#k-w'" withString:[NSString stringWithFormat:@"semantic='MORPH_WEIGHT' source='%@'", weights]];
+    odd = [odd stringByReplacingOccurrencesOfString:@"k-w(0)" withString:@"k-none(0)"];  // nor is there anything that moves them
+    CHECK(![odd isEqual:all] && [[SCNSceneSource sceneSourceWithData:[odd dataUsingEncoding:NSUTF8StringEncoding] options:nil] sceneWithOptions:nil error:&e]);
+  }
   // Damaged files are read or refused, but do no harm: a few characters of each are others.
   NSArray<NSString *> *words = @[@"-1", @"9", @"99999999", @"0", @"'", @"<", @"nan", @"/", @"(", @".", @" ", @"BEZIER", @"#fy", @"#g"];
   uint32_t seed = 7;

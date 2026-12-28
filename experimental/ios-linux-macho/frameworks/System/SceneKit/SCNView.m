@@ -56,6 +56,7 @@
 APX_SCENE_RENDERER
 - (instancetype)initWithFrame:(CGRect)frame { return [self initWithFrame:frame options:nil]; }
 - (instancetype)initWithFrame:(CGRect)frame options:(NSDictionary<NSString *, id> *)options {
+  [self _apxMakeRender];
   if ((self = [super initWithFrame:frame])) {
     [self _apxBegin];
     if ([options[SCNPreferredDeviceKey] conformsToProtocol:@protocol(MTLDevice)]) _device = options[SCNPreferredDeviceKey];
@@ -63,12 +64,13 @@ APX_SCENE_RENDERER
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
+  [self _apxMakeRender];
   if ((self = [super initWithCoder:coder])) [self _apxBegin];
   return self;
 }
+// Before UIView begins: that sets the frame and what an archive says, and a subclass can ask for the scene meanwhile.
+- (void)_apxMakeRender { _r = [ApxSCNRender new], _r->_owner = self, _r->_clamps = YES, _preferredFramesPerSecond = 60, _dirty = YES; }
 - (void)_apxBegin {
-  _r = [ApxSCNRender new], _r->_owner = self, _r->_clamps = YES;
-  _preferredFramesPerSecond = 60, _dirty = YES;
   self.layer.contentsGravity = kCAGravityResize;
   if (!super.backgroundColor) super.backgroundColor = UIColor.whiteColor;  // UNDOCUMENTED
   _r->_background = super.backgroundColor;

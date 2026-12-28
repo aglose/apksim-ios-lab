@@ -355,16 +355,14 @@ MDLSubmesh *ApxMDLSubmesh(NSString *name, NSData *indexes, NSUInteger points, MD
       uint32_t a = 0, b = 0;
       for (NSUInteger k = 0; k < n; k++, t += 3) {
         // The side (a, b) is walked the other way by a neighbour on the same side of the surface, which way depends on where the strip is.
-        uint32_t from = length & 1 ? a : b, to = length & 1 ? b : a, turn = 3;
+        uint32_t from = length & 1 ? b : a, to = length & 1 ? a : b, turn = 3;
         for (uint32_t s = 0; s < 3 && length; s++) if (t[s] == from && t[(s + 1) % 3] == to) turn = s;
         if (length && turn < 3) { uint32_t p = t[(turn + 2) % 3]; [out appendBytes:&p length:4]; a = b, b = p, length++; continue; }
-        if (length) {
-          uint32_t join[3] = {b, t[0], t[0]};
-          [out appendBytes:join length:length & 1 ? 12 : 8];  // the first triangle of a strip has to begin at an even place
-          length += length & 1 ? 3 : 2;
-          uint32_t rest[2] = {t[1], t[2]};
-          [out appendBytes:rest length:8], length += 2;
-        } else [out appendBytes:t length:12], length = 3;
+        if (length) {  // the first triangle of a strip has to begin at an even place
+          uint32_t join[3] = {b, b, t[0]}, odd = length & 1;
+          [out appendBytes:join + !odd length:(2 + odd) * 4], length += 2 + odd;
+        }
+        [out appendBytes:t length:12], length += 3;
         a = t[1], b = t[2];
       }
     }
@@ -583,12 +581,14 @@ static id raise(NSString *what) { [NSException raise:NSInvalidArgumentException 
   [d removeAttributeNamed:name];
   self.vertexDescriptor = d;
 }
-- (void)replaceAttributeNamed:(NSString *)name withData:(MDLVertexAttributeData *)data { [_vertexDescriptor removeAttributeNamed:name]; [self updateAttributeNamed:name withData:data]; }
-- (void)updateAttributeNamed:(NSString *)name withData:(MDLVertexAttributeData *)data {
+- (void)replaceAttributeNamed:(NSString *)name withData:(MDLVertexAttributeData *)data { [self _apxPut:name data:data anew:YES]; }
+- (void)updateAttributeNamed:(NSString *)name withData:(MDLVertexAttributeData *)data { [self _apxPut:name data:data anew:NO]; }
+- (void)_apxPut:(NSString *)name data:(MDLVertexAttributeData *)data anew:(BOOL)anew {
   size_t size = ApxMDLSize(data.format);
   if (!size || !data.dataStart || _vertexCount > (NSUInteger)1 << 27) return;
   NSMutableData *v = [NSMutableData dataWithLength:_vertexCount * 16];
   for (NSUInteger i = 0; i < _vertexCount; i++) { V4 x = {0, 0, 0, 1}; if (!data.bufferSize || i * data.stride + size <= data.bufferSize) ApxMDLRead(data.format, (const char *)data.dataStart + i * data.stride, (float *)&x); ((V4 *)v.mutableBytes)[i] = x; }
+  if (anew) [self removeAttributeNamed:name];  // after its bytes were read, which can be the same ones
   [self _apxSet:name values:v.bytes format:data.format];
 }
 - (void)flipTextureCoordinatesInAttributeNamed:(NSString *)name {
@@ -619,6 +619,7 @@ static id raise(NSString *what) { [NSException raise:NSInvalidArgumentException 
 }
 - (void)makeVerticesUnique { [self makeVerticesUniqueAndReturnError:NULL]; }
 - (BOOL)makeVerticesUniqueAndReturnError:(NSError **)error {
+  if (!_submeshes.count) return YES;  // no face shares a point with another
   NSMutableData *from = [NSMutableData new];
   NSUInteger points = _vertexCount;
   NSMutableArray *old = [_submeshes mutableCopy];

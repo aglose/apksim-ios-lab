@@ -13,7 +13,7 @@ static NSData *made(NSUInteger seed, NSData *from) {  // some bytes changed, cut
       case 0: ((uint8_t *)d.mutableBytes)[at] ^= 1 << next(8); break;
       case 1: [d replaceBytesInRange:NSMakeRange(at, length) withBytes:NULL length:0]; break;
       case 2: { NSData *p = [d subdataWithRange:NSMakeRange(at, length)]; [d replaceBytesInRange:NSMakeRange(next((uint32_t)d.length), 0) withBytes:p.bytes length:length]; break; }
-      case 3: { static const char *odd[] = {"-1", "0", "4294967295", "9999999999999999999", "nan", "1e999", "/", "//", "\n", "\xff\xfe", "-", "inf", " "}; const char *o = odd[next(13)]; [d replaceBytesInRange:NSMakeRange(at, MIN(length, 3)) withBytes:o length:strlen(o)]; break; }
+      case 3: { static const char *odd[] = {"-1", "0", "4294967295", "9999999999999999999", "nan", "1e999", "/", "//", "\n", "\xff\xfe", "-", "inf", " ", "\\\r", "\\\r\n", "\\\n"}; const char *o = odd[next(16)]; [d replaceBytesInRange:NSMakeRange(at, MIN(length, 3)) withBytes:o length:strlen(o)]; break; }
       default: d.length = at; break;
     }
   }
@@ -74,6 +74,29 @@ void files(void) {
   }
   error = nil;
   CHECK(![out exportAssetToURL:file(@"out.xyz", nil) error:&error] && error);
+  // A material that says nothing about light of its own does not shine after that; one that does, does.
+  NSString *(^paint)(MDLMaterial *) = ^(MDLMaterial *m) {
+    ball.submeshes[0].material = m;
+    NSURL *to = file(@"glow.obj", nil);
+    [out exportAssetToURL:to error:NULL];
+    return [NSString stringWithContentsOfURL:[to.URLByDeletingPathExtension URLByAppendingPathExtension:@"mtl"] encoding:NSUTF8StringEncoding error:NULL];
+  };
+  NSString *dull = paint([[MDLMaterial alloc] initWithName:@"dull" scatteringFunction:[MDLScatteringFunction new]]);
+  CHECK([dull containsString:@"newmtl dull"] && ![dull containsString:@"Ke"]);
+  MDLMaterial *lamp = [[MDLMaterial alloc] initWithName:@"lamp" scatteringFunction:[MDLScatteringFunction new]];
+  lamp.scatteringFunction.emission.float3Value = (V3){1, 0, 0};
+  CHECK([paint(lamp) containsString:@"Ke 1 0 0"]);
+  // The layout names normals, texture coordinates and colors, but there is no memory for them.
+  float corners[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+  d = [MDLVertexDescriptor new];
+  d.attributes[0] = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0];
+  int next = 1;
+  for (NSString *name in @[MDLVertexAttributeNormal, MDLVertexAttributeTextureCoordinate, MDLVertexAttributeColor]) d.attributes[next] = [[MDLVertexAttribute alloc] initWithName:name format:MDLVertexFormatFloat4 offset:0 bufferIndex:next], next++;
+  d.layouts[0] = [[MDLVertexBufferLayout alloc] initWithStride:12];
+  MDLMesh *bare = [[MDLMesh alloc] initWithVertexBuffer:[[MDLMeshBufferData alloc] initWithType:MDLMeshBufferTypeVertex data:[NSData dataWithBytes:corners length:36]] vertexCount:3 descriptor:d submeshes:@[]];
+  MDLAsset *little = [MDLAsset new];
+  [little addObject:bare];
+  for (NSString *kind in @[@"ply", @"obj", @"stl"]) [little exportAssetToURL:file([@"bare." stringByAppendingString:kind], nil) error:NULL];
   // ---- .stl and .ply by hand ----
   MDLMesh *m = first([[MDLAsset alloc] initWithURL:file(@"one.stl", @"solid one\n facet normal 0 0 1\n outer loop\n vertex 0 0 0\n vertex 1 0 0\n vertex 0 1 0\n endloop\n endfacet\nendsolid one\n")]);
   volume(m, &area, NULL), NEAR(area, .5, 1e-6);
@@ -88,6 +111,15 @@ void files(void) {
   volume(first([[MDLAsset alloc] initWithURL:file(@"big.ply", big)]), &area, NULL), NEAR(area, 3, 1e-5);
 
   // ---- Damaged ----
+  // A backslash joins lines only right before the end of one.
+  for (NSString *end in @[@"\\\r", @"\\\rX", @"\\", @"\\X", @"\\\r\r\n", @"\\\r\n", @"\\\n"]) {
+    file(@"joined.mtl", [NSString stringWithFormat:@"newmtl a\nKd 1 0 0 %@\nmap_Kd -s 1 %@", end, end]);
+    [[MDLAsset alloc] initWithURL:file(@"joined.obj", [NSString stringWithFormat:@"mtllib joined.mtl %@\nv 0 0 0\nv 1 0 0\nv 1 1 0\nusemtl a\nf 1 2 3 %@", end, end])];
+    [[MDLAsset alloc] initWithURL:file(@"joined.stl", [NSString stringWithFormat:@"solid a\n%@ facet normal 0 0 1\n outer loop\n vertex 0 0 0 %@", end, end])];
+    [[MDLAsset alloc] initWithURL:file(@"joined.ply", [NSString stringWithFormat:@"ply\nformat ascii 1.0 %@\nelement vertex 1\nproperty float x %@\nend_header\n%@", end, end, end])];
+  }
+  m = first(read_(file(@"joined.obj", @"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 \\\r\n3 \\\n4\n"), NULL));
+  CHECK(m.submeshes[0].indexCount == 4);
   error = nil;
   a = read_(file(@"none.obj", nil), &error);
   CHECK(error && a.count == 0);
@@ -95,7 +127,7 @@ void files(void) {
   a = read_(file(@"bad.ply", @"ply\nformat ascii 1.0\nelement vertex 99999999999\nproperty float x\nend_header\n"), &error);
   CHECK(error && a.count == 0);
   CHECK([[MDLAsset alloc] initWithURL:file(@"empty.stl", NSData.data)].count == 0);
-  int rounds = getenv("CHECK_ROUNDS") ? atoi(getenv("CHECK_ROUNDS")) : 300;
+  int rounds = getenv("CHECK_ROUNDS") ? atoi(getenv("CHECK_ROUNDS")) : 300, from_ = getenv("CHECK_SEED") ? atoi(getenv("CHECK_SEED")) * 1000003 : 0;
   NSDictionary *good = @{@"obj" : [obj dataUsingEncoding:NSUTF8StringEncoding], @"ply" : big, @"stl" : [NSData dataWithContentsOfURL:[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"one.stl"]]],
                          @"mtl" : [@"newmtl red\nKd 1 0 0\nmap_Kd -s 2 2 a.png\nNs 32\nillum 2\nnewmtl b\nPm 1\nKe 1 1 1\nmap_bump -bm 2 b.png\n" dataUsingEncoding:NSUTF8StringEncoding]};
   NSString *ascii = @"ply\nformat ascii 1.0\nelement vertex 3\nproperty double x\nproperty double y\nproperty double z\nproperty list uchar float more\nelement face 2\nproperty list int int vertex_index\nend_header\n0 0 0 1 5\n1 0 0 2 5 5\n0 1 0 0\n3 0 1 2\n3 2 1 0\n";
@@ -103,10 +135,11 @@ void files(void) {
     for (NSString *kind in good) {
       BOOL paint = [kind isEqual:@"mtl"];
       NSData *from = [kind isEqual:@"ply"] && i & 1 ? [ascii dataUsingEncoding:NSUTF8StringEncoding] : good[kind];
-      NSURL *f = file([@"damaged." stringByAppendingString:kind], made(i * 7 + kind.hash % 7, from));
+      NSURL *f = file([@"damaged." stringByAppendingString:kind], made((NSUInteger)(from_ + i) * 7 + kind.hash % 7, from));
       if (paint) f = file(@"painted.obj", @"mtllib damaged.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
       MDLAsset *b = [[MDLAsset alloc] initWithURL:f];
       for (MDLMesh *n in [b childObjectsOfClass:MDLMesh.class]) (void)n.boundingBox, [n addNormalsWithAttributeNamed:nil creaseThreshold:.5];
+      if (i % 10 == 0) for (NSString *to in @[@"obj", @"stl", @"ply"]) [b exportAssetToURL:file([@"again." stringByAppendingString:to], nil) error:NULL];
     }
   }
 }

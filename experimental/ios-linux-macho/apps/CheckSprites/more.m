@@ -43,6 +43,20 @@ static void particles(void) {
   CHECK(alike(dot(p, 150, 100), UIColor.greenColor) && alike(dot(p, 50, 100), UIColor.blackColor));
   [e advanceSimulationTime:1];
   CHECK(alike(dot(shot(s), 150, 100), UIColor.blackColor));  // it took itself away
+  // An action that does nothing to be seen leaves a row of particles as it is, though the first ones have ended.
+  UIImage *rows[2];
+  for (int k = 0; k < 2; k++) {
+    SKNode *g = ground(UIColor.blackColor);
+    SKEmitterNode *row = [SKEmitterNode new];
+    row.particleSize = CGSizeMake(6, 6), row.particleColor = UIColor.whiteColor, row.particleLifetime = 1, row.particleBirthRate = 10, row.particleSpeed = 100, row.position = CGPointMake(50, 100);
+    if (k) row.particleAction = [SKAction moveByX:0 y:0 duration:100];
+    [g addChild:row];
+    for (int i = 0; i < 60; i++) [row advanceSimulationTime:.05];
+    rows[k] = shot(g);
+  }
+  int lit = 0, other = 0;
+  for (int x = 40; x < 160; x++) { UIColor *a = dot(rows[0], x, 100); lit += alike(a, UIColor.whiteColor), other += !alike(a, dot(rows[1], x, 100)); }
+  check(lit > 30 && other < 3, __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%d points are lit, %d are others with an action", lit, other]);
   [e resetSimulation];
   e.particleAction = [SKAction animateWithTextures:@[] timePerFrame:.1], e.numParticlesToEmit = 100;
   [e advanceSimulationTime:3];
@@ -81,6 +95,10 @@ static void archives(void) {
   }
   SKAction *code = through([SKAction sequence:@[[SKAction runBlock:^{ CHECK(NO); }], [SKAction moveByX:5 y:0 duration:0]]], SKAction.class);
   CHECK(after(code, .1).position.x == 5);
+  SKAction *deep = [SKAction moveByX:1 y:0 duration:0];
+  for (int i = 0; i < 300; i++) deep = [SKAction sequence:@[deep, [SKAction moveByX:1 y:0 duration:0]]];
+  NEAR(after(through(deep, SKAction.class), .1).position.x, 301, 1e-6);
+  CHECK([SKAction repeatAction:(id _Nonnull)nil count:0].duration == 0);
   SKAction *textures = through([SKAction animateWithTextures:@[[SKTexture textureWithImage:seen(stage)]] timePerFrame:.1], SKAction.class);
   CHECK(((SKSpriteNode *)after(textures, .2)).texture != nil);
 }
@@ -148,4 +166,22 @@ static void sounds(void) {
   CHECK(left > .1 && own.engine == s.audioEngine);
   [made removeFromParent], on(.1);
 }
-void more(void) { blending(), particles(), archives(), sounds(); }
+// One that another scene has taken over is none of the first one's business.
+static void passed_on(void) {
+  SKScene *s[2];
+  SKRenderer *r[2];
+  for (int k = 0; k < 2; k++) {
+    s[k] = [SKScene sceneWithSize:CGSizeMake(200, 200)], r[k] = [SKRenderer rendererWithDevice:MTLCreateSystemDefaultDevice()];
+    NEED([s[k].audioEngine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:[[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:2] maximumFrameCount:4410 error:NULL]);
+    r[k].scene = s[k];
+  }
+  SKAudioNode *n = [[SKAudioNode alloc] initWithURL:tone()];
+  n.autoplayLooped = NO;
+  [s[0] addChild:n], [n runAction:[SKAction play]], [r[0] updateAtTime:1], [r[0] updateAtTime:1.1];
+  CHECK(n.avAudioNode.engine == s[0].audioEngine);
+  [n removeFromParent], [s[1] addChild:n], [n runAction:[SKAction play]], [r[1] updateAtTime:1], [r[1] updateAtTime:1.1];
+  CHECK(n.avAudioNode.engine == s[1].audioEngine);
+  [r[0] updateAtTime:1.2], [r[0] updateAtTime:1.3];
+  CHECK(n.avAudioNode.engine == s[1].audioEngine);
+}
+void more(void) { blending(), particles(), archives(), sounds(), passed_on(); }

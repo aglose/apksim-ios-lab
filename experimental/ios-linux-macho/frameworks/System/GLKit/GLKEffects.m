@@ -3,6 +3,7 @@
 // says (2.12, 3.7 and 3.8), the reflection as OpenGL 2.1 does (2.11.4).
 #import <GLKit/GLKEffects.h>
 #import <OpenGLES/EAGL.h>
+#import <objc/runtime.h>
 #include "apx.h"
 #include <math.h>
 
@@ -159,6 +160,7 @@ static NSString *const HELPERS = @"vec3 unit(vec3 v) { float l = length(v); retu
 @end
 
 // UNDOCUMENTED: constantColor is white, and so are vertices without a colour: OpenGL ES 1.1's current colour, where version 2 has black.
+// A context gets that white once, when an effect first draws in it with colours for the vertices; a colour that the app sets later stays, black too.
 @implementation GLKBaseEffect { NSArray<GLKEffectPropertyLight *> *_lights; }
 - (instancetype)init {
   if (!(self = [super init])) return nil;
@@ -281,9 +283,14 @@ static NSString *const HELPERS = @"vec3 unit(vec3 v) { float l = length(v); retu
   glUniformMatrix3fv(at[U_reflects], 1, GL_FALSE, mirror.m);
   glUniform4fv(at[U_constant], 1, _constantColor.v);
   if (!_useConstantColor && coloured) {
+    static char whitened;
+    EAGLContext *context = EAGLContext.currentContext;
     GLfloat now[4] = {0};
-    glGetVertexAttribfv(GLKVertexAttribColor, GL_CURRENT_VERTEX_ATTRIB, now);
-    if (now[0] == 0 && now[1] == 0 && now[2] == 0 && now[3] == 1) glVertexAttrib4f(GLKVertexAttribColor, 1, 1, 1, 1);
+    if (context && !objc_getAssociatedObject(context, &whitened)) {
+      objc_setAssociatedObject(context, &whitened, @YES, OBJC_ASSOCIATION_RETAIN);
+      glGetVertexAttribfv(GLKVertexAttribColor, GL_CURRENT_VERTEX_ATTRIB, now);
+      if (now[0] == 0 && now[1] == 0 && now[2] == 0 && now[3] == 1) glVertexAttrib4f(GLKVertexAttribColor, 1, 1, 1, 1);
+    }
   }
   if (lights) {
     GLKVector4 place[3], dark[3], bright[3], shine[3];

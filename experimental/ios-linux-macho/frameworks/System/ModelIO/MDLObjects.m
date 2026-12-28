@@ -314,6 +314,7 @@ static NSData *harmonics(int level, V3 (^light)(V3 direction)) {  // red, then g
   return self;
 }
 - (double)_apxCandela:(V3)d {  // straight down in the file is along -z here, as where lights point
+  if (!_candela) return self.lumens / (4 * M_PI);  // made without a file: the same everywhere
   int row = MIN(179, acosf(MAX(-1, MIN(1, -d.z))) * 180 / M_PI), k = MIN(359, (atan2f(d.y, d.x) + 2 * M_PI) * 180 / M_PI - 360 * (d.y >= 0));
   return ((const double *)_candela.bytes)[row * 360 + MAX(0, k)];
 }

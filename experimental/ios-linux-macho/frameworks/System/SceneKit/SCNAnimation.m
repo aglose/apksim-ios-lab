@@ -431,7 +431,8 @@ void ApxSCNWillChange(id object, NSString *key) {
   ApxSCNEntry *e = [ApxSCNEntry new];
   e->_player = player, e->_key = [key copy] ?: NSUUID.UUID.UUIDString;
   [self put:e];
-  double begin = player.animation->_apxCore.beginTime;  // a time of the clock, or a delay
+  SCNAnimation *a = player.animation;  // a player that was only made has none
+  double begin = a ? a->_apxCore.beginTime : 0;  // a time of the clock, or a delay
   e->_delay = begin > 0 && begin > e->_added - 1 ? MAX(0, begin - e->_added) : MAX(0, begin);
 }
 - (void)change:(NSString *)key from:(id)value {
@@ -444,7 +445,7 @@ void ApxSCNWillChange(id object, NSString *key) {
   [self put:e];
 }
 - (SCNAnimationPlayer *)playerForKey:(NSString *)key { ApxSCNEntry *e = [self entry:key]; return e ? e->_player : nil; }
-- (CAAnimation *)animationForKey:(NSString *)key { SCNAnimationPlayer *p = [self playerForKey:key]; return p ? p.animation->_apxCore : nil; }
+- (CAAnimation *)animationForKey:(NSString *)key { SCNAnimation *a = [self playerForKey:key].animation; return a ? a->_apxCore : nil; }
 - (NSArray<NSString *> *)keys {
   NSMutableArray *a = [NSMutableArray new];
   for (ApxSCNEntry *e in self.now) if (e->_player && !e->_removing) [a addObject:e->_key];
@@ -568,7 +569,7 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
     for (SCNAnimationEvent *one in events)
       for (int back = 0; back <= (a.autoreverses ? 1 : 0); back++) {
         double at = round + (a.autoreverses ? (back ? 2 - one->_time : one->_time) / 2 : one->_time);
-        if (at > from && at <= place) dispatch_async(dispatch_get_main_queue(), ^{ one->_block(e->_player.animation, owner, back); });
+        if (one->_block && at > from && at <= place) dispatch_async(dispatch_get_main_queue(), ^{ one->_block(e->_player.animation, owner, back); });
       }
 }
 - (void)runAt:(double)now sceneTime:(double)sceneTime still:(BOOL)still keep:(NSMutableArray *)keep into:(void (^)(ApxTarget target, id value))use ends:(NSMutableArray<void (^)(void)> *)ends {

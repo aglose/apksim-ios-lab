@@ -126,7 +126,7 @@ static void limit(SKNode *n) {
   limit(self);
   TELL(didApplyConstraints, didApplyConstraintsForScene);
   [self _apxFrame:dt];
-  if (_sounds.count) for (SKAudioNode *n in _sounds.allObjects) if (n.scene != self) [_sounds removeObject:n], [n _apxLeave];
+  if (_sounds.count) for (SKAudioNode *n in _sounds.allObjects) if (n.scene != self) [_sounds removeObject:n], [n _apxLeave:_audioEngine];
   TELL(didFinishUpdate, didFinishUpdateForScene);
 }
 @end

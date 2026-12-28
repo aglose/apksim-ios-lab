@@ -155,4 +155,22 @@ static void bends(void) {
   saved(p, @"bone");
   DOT(p, 160, 100, UIColor.greenColor), DOT(p, 100, 40, UIColor.clearColor), DOT(p, 100, 160, UIColor.greenColor);
 }
-void moves(void) { actions(), animations(), constraints(), particles(), bends(); }
+static void empty(void) {  // a player that was only made, and an event without anything to do
+  SCNNode *eye;
+  SCNScene *s = flat(&eye);
+  SCNNode *n = plain([SCNBox boxWithWidth:2 height:2 length:2 chamferRadius:0], UIColor.redColor);
+  [s.rootNode addChildNode:n];
+  SCNAnimationPlayer *p = [SCNAnimationPlayer new];
+  [n addAnimationPlayer:p forKey:@"none"], [p play];
+  CHECK([n animationPlayerForKey:@"none"] == p && ![n animationForKey:@"none"]);
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"position.x"];
+  a.toValue = @2, a.duration = 1, a.animationEvents = @[[SCNAnimationEvent animationEventWithKeyTime:.5 block:(id _Nonnull)nil]];
+  [n addAnimation:a forKey:@"along"];
+  SCNRenderer *r = [SCNRenderer rendererWithDevice:nil options:nil];
+  r.scene = s;
+  for (int i = 0; i < 4; i++) [r snapshotAtTime:1 + i * .3 withSize:CGSizeMake(20, 20) antialiasingMode:SCNAntialiasingModeNone];
+  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+  [n removeAnimationForKey:@"none"];
+  CHECK(![n animationPlayerForKey:@"none"]);
+}
+void moves(void) { empty(), actions(), animations(), constraints(), particles(), bends(); }

@@ -310,8 +310,9 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return all;
 }
 - (ApxSCNPrim *)child:(NSString *)name in:(ApxSCNPrim *)p {
+  if (!p) return nil;
   ApxSCNPrim *c = p->_known[name];
-  if (c || !p) return c;
+  if (c) return c;
   NSArray *sites = [self child:name of:p->_sites chosen:nil];
   if (!sites.count) return nil;
   c = [ApxSCNPrim new], c->_name = name, c->_path = [p->_path stringByAppendingFormat:@"/%@", name], c->_sites = sites, c->_known = [NSMutableDictionary new], c->_above = p;

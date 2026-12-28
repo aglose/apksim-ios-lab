@@ -39,6 +39,22 @@ void meshes(void) {
   r = [[MDLSubmesh alloc] initWithMDLSubmesh:r indexType:MDLIndexBitDepthUInt32 geometryType:MDLGeometryTypeTriangles];
   CHECK(r.indexCount == 6 && indexAt(r, 3) != indexAt(r, 4) && indexAt(r, 3) + indexAt(r, 4) + indexAt(r, 5) == 6);
 
+  // Strips show the same faces from the same side: some that share a side, and some that share nothing, after an even and an odd number.
+  uint32_t faces[] = {0, 1, 2, 2, 1, 3, 4, 5, 6, 7, 8, 9, 9, 8, 10};
+  for (int n = 1; n <= 5; n++) {
+    MDLSubmesh *each = [[MDLSubmesh alloc] initWithIndexBuffer:[[MDLMeshBufferData alloc] initWithType:MDLMeshBufferTypeIndex data:[NSData dataWithBytes:faces length:n * 12]] indexCount:n * 3 indexType:MDLIndexBitDepthUInt32 geometryType:MDLGeometryTypeTriangles material:nil];
+    MDLSubmesh *joined = [[MDLSubmesh alloc] initWithMDLSubmesh:each indexType:MDLIndexBitDepthUInt32 geometryType:MDLGeometryTypeTriangleStrips];
+    if (n == 2) CHECK(joined.indexCount == 4);
+    NSMutableArray *seen = [NSMutableArray new], *wanted = [NSMutableArray new];
+    for (NSUInteger k = 0; k + 2 < joined.indexCount; k++) {  // as OpenGL and Metal take a strip apart
+      uint32_t p[3] = {indexAt(joined, k), indexAt(joined, k + 1 + (k & 1)), indexAt(joined, k + 2 - (k & 1))};
+      int low = p[0] < p[1] && p[0] < p[2] ? 0 : p[1] < p[2] ? 1 : 2;
+      if (p[0] != p[1] && p[1] != p[2] && p[2] != p[0]) [seen addObject:@[@(p[low]), @(p[(low + 1) % 3]), @(p[(low + 2) % 3])]];
+    }
+    for (int k = 0; k < n; k++) { uint32_t *p = faces + k * 3; int low = p[0] < p[1] && p[0] < p[2] ? 0 : p[1] < p[2] ? 1 : 2; [wanted addObject:@[@(p[low]), @(p[(low + 1) % 3]), @(p[(low + 2) % 3])]]; }
+    SAME(seen, wanted);
+  }
+
   // ---- Normals ----
   MDLMesh *round = cube();
   [round addNormalsWithAttributeNamed:nil creaseThreshold:0];
@@ -70,6 +86,14 @@ void meshes(void) {
   CHECK(![plane vertexAttributeDataForAttributeNamed:@"mark"]);
   [plane addAttributeWithName:MDLVertexAttributeOcclusionValue format:MDLVertexFormatFloat];
   CHECK([plane vertexAttributeDataForAttributeNamed:MDLVertexAttributeOcclusionValue] != nil);
+  // What takes the place of an attribute takes that of its memory too.
+  NSUInteger had = plane.vertexBuffers.count;
+  float grown[9];
+  for (int i = 0; i < 9; i++) grown[i] = i / 10.f;
+  for (int k = 0; k < 5; k++) [plane replaceAttributeNamed:MDLVertexAttributeOcclusionValue withData:({ MDLVertexAttributeData *v = [MDLVertexAttributeData new]; v.dataStart = grown, v.stride = 4, v.format = MDLVertexFormatFloat, v.bufferSize = 36; v; })];
+  CHECK(plane.vertexBuffers.count <= had), NEAR(value(plane, MDLVertexAttributeOcclusionValue, 8).x, .8, 1e-6);
+  [plane replaceAttributeNamed:MDLVertexAttributeOcclusionValue withData:[plane vertexAttributeDataForAttributeNamed:MDLVertexAttributeOcclusionValue]];
+  NEAR(value(plane, MDLVertexAttributeOcclusionValue, 8).x, .8, 1e-6);
   // Another layout moves the bytes; what is new in it is there with its first value.
   d = [MDLVertexDescriptor new];
   [d addOrReplaceAttribute:[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal format:MDLVertexFormatChar4Normalized offset:0 bufferIndex:0]];
@@ -94,6 +118,18 @@ void meshes(void) {
   BOOL within = [ball vertexAttributeDataForAttributeNamed:@"light"] != nil;
   for (NSUInteger i = 0; i < ball.vertexCount; i++) { V4 v = value(ball, @"light", i); within &= v.x >= 0 && v.x <= 1 && v.y >= 0 && v.y <= 1; }
   CHECK(within);
+
+  // Points without faces stay as they are.
+  MDLMesh *points = cube();
+  [points.submeshes removeAllObjects];
+  CHECK([points makeVerticesUniqueAndReturnError:&error] && points.vertexCount == 8 && value(points, MDLVertexAttributePosition, 7).x == 1);
+  // A layout without a stride: the points are close together.
+  MDLMesh *tight = cube();
+  d = [tight.vertexDescriptor copy], d.layouts[0].stride = 0;
+  tight = [[MDLMesh alloc] initWithVertexBuffer:tight.vertexBuffers[0] vertexCount:8 descriptor:d submeshes:tight.submeshes];
+  NEAR(volume(tight, NULL, NULL), 1, 1e-5);
+  tight = [MDLMesh newSubdividedMesh:tight submeshIndex:0 subdivisionLevels:1];
+  CHECK(volume(tight, NULL, NULL) > .3);
 
   // ---- What does not fit together ----
   MDLMesh *odd = cube();

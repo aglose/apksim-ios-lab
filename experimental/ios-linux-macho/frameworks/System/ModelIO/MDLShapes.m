@@ -263,7 +263,9 @@ static void dome(ApxMDLMaker *m, int around, int rows, V3 radii, float from, flo
   // Memory laid out as the mesh had it.
   MDLVertexDescriptor *layout = [[MDLVertexDescriptor alloc] initWithVertexDescriptor:mesh.vertexDescriptor];
   NSMutableArray *buffers = [NSMutableArray new];
-  for (NSUInteger i = 0; i < mesh.vertexBuffers.count && i < layout.layouts.count; i++) [buffers addObject:[self.allocator newBuffer:n * layout.layouts[i].stride type:MDLMeshBufferTypeVertex]];
+  while (layout.layouts.count < mesh.vertexBuffers.count) [layout.layouts addObject:[MDLVertexBufferLayout new]];
+  for (NSUInteger i = 0; i < layout.layouts.count; i++) if (!layout.layouts[i].stride) layout.layouts[i].stride = [layout _apxEnd:i];  // points close together
+  for (NSUInteger i = 0; i < mesh.vertexBuffers.count; i++) [buffers addObject:[self.allocator newBuffer:n * layout.layouts[i].stride type:MDLMeshBufferTypeVertex]];
   self.vertexBuffers = buffers, self.vertexCount = n;
   self.vertexDescriptor = nil;
   self.vertexBuffers = @[], self.vertexDescriptor = layout, self.vertexBuffers = buffers;

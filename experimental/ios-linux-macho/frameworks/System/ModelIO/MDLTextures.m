@@ -69,6 +69,7 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
   NSMutableArray *_bottom;  // by level; NSNull where it was not asked for
   NSData *_floats;
   CGImageRef _shown;
+  NSUInteger _shownLevel;
 }
 @synthesize name = _name;
 - (instancetype)init { return [self initWithData:nil topLeftOrigin:YES name:nil dimensions:(vector_int2){0, 0} rowStride:0 channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO]; }
@@ -80,6 +81,7 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
   _stride = data ? stride : tight;
   if (!data) return self;
   _tried = YES;
+  if (_size.x <= 0 || _size.y <= 0) return self;
   if (stride < tight || !_size.y || data.length < (size_t)stride * (_size.y - 1) + tight) {
     if (stride || !tight || data.length < (size_t)tight * _size.y) { if (stride || tight) NSLog(@"MDLTexture: %lu bytes are too few for a texture of %d by %d", (unsigned long)data.length, _size.x, _size.y); return self; }
     stride = tight;
@@ -91,10 +93,13 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
 }
 - (void)dealloc { CGImageRelease(_shown); }
 - (void)_apxMake {}
-- (void)_apxForget { [_top removeAllObjects], [_bottom removeAllObjects], _floats = nil, _tried = NO, CGImageRelease(_shown), _shown = NULL; }
+- (void)_apxForget { @synchronized(self) { [_top removeAllObjects], [_bottom removeAllObjects], _floats = nil, _tried = NO, CGImageRelease(_shown), _shown = NULL; } }
+// Textures are read by several threads, as when a scene is drawn while an asset loads its textures: what is made when it is first needed is made once.
 - (BOOL)_apxReady {
-  if (!_top.count && !_tried) _tried = YES, [self _apxMake];
-  return _top.count > 0;
+  @synchronized(self) {
+    if (!_top.count && !_tried) _tried = YES, [self _apxMake];
+    return _top.count > 0;
+  }
 }
 - (vector_int2)dimensions { return _size; }
 - (NSInteger)rowStride { return _stride; }
@@ -136,17 +141,22 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
 - (NSData *)texelDataWithTopLeftOrigin { return [self texelDataWithTopLeftOriginAtMipLevel:0 create:NO]; }
 - (NSData *)texelDataWithBottomLeftOrigin { return [self texelDataWithBottomLeftOriginAtMipLevel:0 create:NO]; }
 - (NSData *)texelDataWithTopLeftOriginAtMipLevel:(NSInteger)level create:(BOOL)create {
-  if (level < 0 || level > 30 || ![self _apxReady]) return nil;
-  if (level >= (NSInteger)_top.count && (!create || ![self _apxLevels:level])) return nil;
-  return _top[level];
+  @synchronized(self) {
+    if (level < 0 || level > 30 || ![self _apxReady]) return nil;
+    if (level >= (NSInteger)_top.count && (!create || ![self _apxLevels:level])) return nil;
+    return _top[level];
+  }
 }
 - (NSData *)texelDataWithBottomLeftOriginAtMipLevel:(NSInteger)level create:(BOOL)create {
-  NSData *top = [self texelDataWithTopLeftOriginAtMipLevel:level create:create];
-  if (!top) return nil;
-  if (_bottom[level] == NSNull.null) _bottom[level] = [self _apxTurned:top level:level stride:[self _apxStride:level]];
-  return _bottom[level];
+  @synchronized(self) {
+    NSData *top = [self texelDataWithTopLeftOriginAtMipLevel:level create:create];
+    if (!top) return nil;
+    if (_bottom[level] == NSNull.null) _bottom[level] = [self _apxTurned:top level:level stride:[self _apxStride:level]];
+    return _bottom[level];
+  }
 }
-- (const float *)_apxFloats {
+- (const float *)_apxFloats { @synchronized(self) { return [self _apxMakeFloats]; } }
+- (const float *)_apxMakeFloats {
   if (_floats) return _floats.bytes;
   if (![self _apxReady] || !_channels) return NULL;
   size_t unit = bytes(_encoding);
@@ -201,9 +211,11 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
 
 // ---- Pictures ----
 - (CGImageRef)imageFromTexture { return [self imageFromTextureAtLevel:0]; }
-- (CGImageRef)imageFromTextureAtLevel:(NSUInteger)level {  // kept until the next one is asked for; eight bits for each channel
+- (CGImageRef)imageFromTextureAtLevel:(NSUInteger)level { @synchronized(self) { return [self _apxShow:level]; } }
+- (CGImageRef)_apxShow:(NSUInteger)level {  // kept until another level is asked for; eight bits for each channel
   NSData *d = level < 31 ? [self texelDataWithTopLeftOriginAtMipLevel:level create:NO] : nil;
   if (!d || !_channels) return NULL;
+  if (_shown && _shownLevel == level) return _shown;
   vector_int2 size = [self _apxSize:level];
   NSInteger stride = [self _apxStride:level];
   size_t unit = bytes(_encoding);
@@ -219,7 +231,7 @@ static void put(MDLTextureChannelEncoding e, float f, uint8_t *p) {
   CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)made);
   CGImageRelease(_shown);
-  _shown = CGImageCreate(size.x, size.y, 8, 32, size.x * 4, rgb, (CGBitmapInfo)(_channels == 2 || _channels == 4 ? kCGImageAlphaLast : kCGImageAlphaNoneSkipLast), from, NULL, true, kCGRenderingIntentDefault);
+  _shownLevel = level, _shown = CGImageCreate(size.x, size.y, 8, 32, size.x * 4, rgb, (CGBitmapInfo)(_channels == 2 || _channels == 4 ? kCGImageAlphaLast : kCGImageAlphaNoneSkipLast), from, NULL, true, kCGRenderingIntentDefault);
   CGDataProviderRelease(from), CGColorSpaceRelease(rgb);
   return _shown;
 }

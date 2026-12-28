@@ -94,4 +94,23 @@ static void texture(void) {
   [t getBytes:q bytesPerRow:4 fromRegion:MTLRegionMake2D(5, 25, 1, 1) mipmapLevel:0];
   CHECK(p[0] < 5 && p[1] < 5 && p[2] > 250 && q[0] > 250 && q[2] < 5);
 }
-void views(void) { view(), texture(); }
+// A view asks for its scene as soon as it has a frame or a color, which is before its own beginning is over.
+@interface Early : SCNView
+@end
+@implementation Early
+- (void)setBackgroundColor:(UIColor *)c { [super setBackgroundColor:c], self.autoenablesDefaultLighting = self.scene == nil; }
+- (void)setTag:(NSInteger)tag { [super setTag:tag], self.playing = self.pointOfView != nil; }
+@end
+static void early(void) {
+  Early *v = [[Early alloc] initWithFrame:CGRectMake(0, 0, 40, 40)];
+  v.backgroundColor = UIColor.greenColor, v.tag = 5;
+  NSError *e = nil;
+  NSData *d = [NSKeyedArchiver archivedDataWithRootObject:v requiringSecureCoding:NO error:&e];
+  NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:d error:&e];
+  u.requiresSecureCoding = NO;
+  Early *again = [u decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+  NEED([again isKindOfClass:Early.class]);
+  CHECK(again.tag == 5 && again.preferredFramesPerSecond == 60);
+  DOT(again.snapshot, 20, 20, UIColor.greenColor);
+}
+void views(void) { view(), texture(), early(); }

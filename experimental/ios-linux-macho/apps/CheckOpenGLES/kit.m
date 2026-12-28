@@ -82,6 +82,10 @@ static void light(void) {
   ALL_OVER(1, 1, 1, 1);
   square(effect, YES);
   ALL_OVER(1, .5f, 0, .5f);
+  glVertexAttrib4f(GLKVertexAttribColor, 0, 0, 0, 1);  // black is the app's own wish now
+  square(effect, NO);
+  ALL_OVER(0, 0, 0, 1);
+  glVertexAttrib4f(GLKVertexAttribColor, 1, 1, 1, 1);
   effect.useConstantColor = GL_TRUE;
   effect.constantColor = GLKVector4Make(0, 1, .5f, 1);
   square(effect, YES);

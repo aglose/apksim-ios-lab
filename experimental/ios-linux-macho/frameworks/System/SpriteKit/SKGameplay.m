@@ -26,8 +26,9 @@ static void add(NSMutableArray *all, const CGPoint *p, int n, CGT t) {
   return all;
 }
 static void addBody(NSMutableArray *all, SKPhysicsBody *b, SKNode *n) {
+  if (!b) return;
   const ApxShape *s = b->_shapes.bytes;
-  for (NSUInteger i = 0; b && i < b->_shapes.length / sizeof *s; i++) {
+  for (NSUInteger i = 0; i < b->_shapes.length / sizeof *s; i++) {
     CGPoint p[APX_SHAPE];
     for (int k = 0; k < s[i].n; k++) p[k] = CGPointMake(s[i].p[k].x, s[i].p[k].y);
     add(all, p, s[i].n, ApxSKToScene(n));

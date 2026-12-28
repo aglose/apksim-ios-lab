@@ -63,6 +63,16 @@ void looks(void) {
   MDLTexture *bad = [[MDLURLTexture alloc] initWithURL:file(@"bad.png", @"no picture") name:nil];
   CHECK(!bad.texelDataWithTopLeftOrigin && !bad.imageFromTexture);
   [[MDLTexture alloc] initWithData:[NSData dataWithBytes:"abc" length:3] topLeftOrigin:YES name:nil dimensions:(vector_int2){100000, 100000} rowStride:4 channelCount:4 channelEncoding:MDLTextureChannelEncodingFloat32 isCube:YES].imageFromTexture;
+  // Data for no points at all: there is no picture.
+  bad = [[MDLTexture alloc] initWithData:NSData.data topLeftOrigin:YES name:nil dimensions:(vector_int2){64, 0} rowStride:0 channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO];
+  CHECK(!bad.imageFromTexture && !bad.texelDataWithTopLeftOrigin && !bad.texelDataWithBottomLeftOrigin);
+  // Several threads want the same one, that nobody has asked for yet.
+  __block int without = 0;
+  for (int k = 0; k < 20; k++) {
+    MDLTexture *late = [[MDLNoiseTexture alloc] initScalarNoiseWithSmoothness:.5 name:nil textureDimensions:(vector_int2){64, 64} channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 grayscale:YES];
+    dispatch_apply(4, dispatch_get_global_queue(0, 0), ^(size_t i) { if (!(i & 1 ? late.texelDataWithTopLeftOrigin : late.texelDataWithBottomLeftOrigin)) __atomic_add_fetch(&without, 1, __ATOMIC_RELAXED); });
+  }
+  CHECK(without == 0);
 
   // ---- Cameras ----
   MDLCamera *c = [MDLCamera new];
@@ -86,6 +96,13 @@ void looks(void) {
   [l setColorByTemperature:2000];
   const CGFloat *warm = CGColorGetComponents(l.color);
   CHECK(warm && warm[0] > warm[2] + .2);
+  MDLPhotometricLight *lone = [MDLPhotometricLight new];  // of no file: the same to all sides
+  lone.attenuationEndDistance = 20;
+  const CGFloat *side = CGColorGetComponents([lone irradianceAtPoint:(V3){1, 0, 0}]);
+  CGFloat beside = side ? side[0] : 0;
+  const CGFloat *above = CGColorGetComponents([lone irradianceAtPoint:(V3){0, 1, 0}]);
+  CHECK(beside > 0 && above && fabs(above[0] - beside) < 1e-4);
+  [lone generateSphericalHarmonicsFromLight:2], [lone generateCubemapFromLight:8];
   // ---- Baking: the ground is darker right under a box, and lighter under a lamp ----
   MDLMesh *ground = [[MDLMesh alloc] initPlaneWithExtent:(V3){10, 0, 10} segments:(vector_uint2){10, 10} geometryType:MDLGeometryTypeTriangles allocator:nil], *box = [[MDLMesh alloc] initBoxWithExtent:(V3){2, 1, 2} segments:(vector_uint3){1, 1, 1} inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:nil];
   M4 up = matrix_identity_float4x4;

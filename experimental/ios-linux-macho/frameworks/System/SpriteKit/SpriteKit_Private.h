@@ -104,6 +104,7 @@ void ApxSKDecode(id object, NSCoder *coder);
 @interface SKAudioNode ()
 @property(nonatomic) float _apxVolume, _apxRate, _apxPan, _apxObstruction, _apxOcclusion, _apxReverb;
 - (void)_apxLeave;  // the scene's engine
+- (void)_apxLeave:(AVAudioEngine *)engine;  // only if it is in that one: another scene can have it already
 @end
 @interface SKTexture ()
 - (ApxSKPixels *)_apxTexels;

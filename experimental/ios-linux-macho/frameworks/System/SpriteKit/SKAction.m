@@ -518,7 +518,7 @@ static SKAction *fromFile(void) {
   for (SKAction *a in actions) all = MAX(all, a->_duration);
   return many(kGroup, actions, 1, all);
 }
-+ (SKAction *)repeatAction:(SKAction *)action count:(NSUInteger)count { return many(kRepeat, count ? @[action] : @[], MAX(count, 1), action->_duration * count); }
++ (SKAction *)repeatAction:(SKAction *)action count:(NSUInteger)count { return many(kRepeat, count ? @[action] : @[], MAX(count, 1), action.duration * count); }
 + (SKAction *)repeatActionForever:(SKAction *)action { return many(kRepeat, @[action], 0, INFINITY); }
 
 // ---- Archives ----
@@ -587,7 +587,7 @@ static SKAction *again(NSArray *note) {
   return a;
 }
 static BOOL ends(SKAction *a, int depth, int *left) {  // an archive can put an action into itself
-  if (depth > 100 || --*left < 0) return NO;
+  if (depth > 1000 || --*left < 0) return NO;
   for (SKAction *p in a->_parts) if (!ends(p, depth + 1, left)) return NO;
   id inner = [a->_note.firstObject isEqual:@"runAction:onChildWithName:"] ? a->_note[1] : nil;
   return ![inner isKindOfClass:SKAction.class] || ends(inner, depth + 1, left);
@@ -607,7 +607,10 @@ static BOOL ends(SKAction *a, int depth, int *left) {  // an archive can put an 
   _natural = natural > 0 ? natural : 0, _duration = duration > 0 ? duration : 0, _range = isfinite(range) ? range : 0, _speed = isfinite(speed) ? speed : 1;
   _timingMode = MAX(0, MIN(SKActionTimingEaseInEaseOut, [coder decodeIntegerForKey:@"timing"]));
   int left = 10000;
-  if (!ends(self, 0, &left)) _parts = @[], _note = nil, _start = nil, _back = nil;
+  if (!ends(self, 0, &left)) {
+    apx_gap("SpriteKit: an action from an archive does nothing if it is within itself, more than 1000 deep, or has more than 10000 parts");
+    _parts = @[], _note = nil, _start = nil, _back = nil;
+  }
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)coder {

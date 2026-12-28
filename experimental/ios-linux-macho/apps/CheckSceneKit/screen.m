@@ -61,6 +61,18 @@ static void filters(void) {
   DOT(p, 140, 140, UIColor.yellowColor);
   group.filters = nil, red.filters = nil;
   DOT(taken(s, 0), 60, 60, UIColor.redColor);
+  // What only adds its light covers nothing, and is seen through a filter all the same.
+  SCNScene *night = flat(NULL);
+  night.background.contents = UIColor.blackColor;
+  SCNNode *glow = square(0, 0, 0, 4, UIColor.redColor);
+  glow.geometry.firstMaterial.blendMode = SCNBlendModeAdd;
+  [night.rootNode addChildNode:glow];
+  DOT(taken(night, 0), 100, 100, UIColor.redColor);
+  CIFilter *none = [CIFilter filterWithName:@"CIGaussianBlur"];
+  [none setValue:@0 forKey:@"inputRadius"], glow.filters = @[none];
+  p = taken(night, 0);
+  saved(p, @"glow");
+  DOT(p, 100, 100, UIColor.redColor), DOT(p, 20, 20, UIColor.blackColor);
 }
 static void mirrors(void) {
   SCNScene *s = [SCNScene scene];

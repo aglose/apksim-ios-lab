@@ -1092,6 +1092,8 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (!p) return NO;
   for (int y = 0; y < m->height; y++)
     for (int x = 0; x < m->width; x++) p[(size_t)(y / sy) * w + x / sx] += own->color[(size_t)y * m->width + x] / (sx * sy);
+  // What only adds light covers nothing. A picture without alpha has no color to a filter, so it gets as good as none.
+  for (size_t i = 0; i < (size_t)w * h; i++) if (p[i].w <= 0 && simd_reduce_max(p[i].xyz) > 0) p[i].w = 1e-6f;
   CGColorSpaceRef linear = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB) ?: CGColorSpaceCreateDeviceRGB();
   CIImage *image = [CIImage imageWithBitmapData:d bytesPerRow:w * sizeof(V4) size:CGSizeMake(w, h) format:kCIFormatRGBAf colorSpace:linear];
   @try {

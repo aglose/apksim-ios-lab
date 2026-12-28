@@ -59,8 +59,13 @@ static ApxSCNPicture *ofTexture(id<MTLTexture> t) {
   if (!rgba) return nil;
   [t getBytes:rgba bytesPerRow:w * 4 fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
   for (size_t i = 0; bgra && i < w * h; i++) { uint8_t b = rgba[4 * i]; rgba[4 * i] = rgba[4 * i + 2], rgba[4 * i + 2] = b; }
-  ApxSCNPicture *p = [ApxSCNPicture new];
-  return apx_image_make(&p->image, (int)w, (int)h, rgba) ? p : nil;
+  static char pictures;  // the last one stays while the texture shows the same: its sizes, and the light around that is made of it, take long
+  ApxSCNPicture *p = objc_getAssociatedObject(t, &pictures);
+  if (p && p->image.width == (int)w && p->image.height == (int)h && !memcmp(p->image.level[0], rgba, w * h * 4)) return free(rgba), p;
+  p = [ApxSCNPicture new];
+  if (!apx_image_make(&p->image, (int)w, (int)h, rgba)) return nil;
+  objc_setAssociatedObject(t, &pictures, p, OBJC_ASSOCIATION_RETAIN);
+  return p;
 }
 BOOL ApxSCNVideoRuns;
 static ApxSCNPicture *ofVideo(AVPlayer *player) {  // what it shows now

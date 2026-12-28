@@ -55,6 +55,9 @@ uint32_t *ApxMDLPlaces(const V4 *p, NSUInteger n, uint32_t *count);  // one numb
 @end
 
 // ---- Meshes ----
+@interface MDLVertexDescriptor ()
+- (NSUInteger)_apxEnd:(NSUInteger)buffer;  // how far the attributes of a buffer reach
+@end
 @interface MDLMesh ()
 - (NSMutableData *)_apxValues:(NSString *)name;  // a V4 for each point, 0 0 0 1 where the format has no component; nil if there are none
 - (void)_apxSet:(NSString *)name values:(const V4 *)v format:(MDLVertexFormat)otherwise;  // in the format it has already, or else in this one

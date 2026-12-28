@@ -385,7 +385,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
   if (has[@"id"]) _ids[has[@"id"]] = t;
   _now = t;
 }
-- (void)parser:(NSXMLParser *)p didEndElement:(NSString *)name namespaceURI:(NSString *)space qualifiedName:(NSString *)q { _depth--, _now = _now->_above; }
+- (void)parser:(NSXMLParser *)p didEndElement:(NSString *)name namespaceURI:(NSString *)space qualifiedName:(NSString *)q { _depth--, _now = _now ? _now->_above : nil; }
 - (void)parser:(NSXMLParser *)p foundCharacters:(NSString *)s { if (_now) [_now->_text appendString:s]; }
 - (id)wrong:(NSInteger)code with:(ApxSCNTag *)t says:(NSString *)what {
   if (!_error) _error = ApxSCNFailure(code, what, t.name, [t has:@"id"] ?: [t->_above has:@"id"], t->_line);
@@ -684,7 +684,7 @@ static NSString *const ANY_MATERIAL = @"\1any";  // of a spline: lines name no m
     Values weights = {0};
     for (ApxSCNTag *i in [[morph one:@"targets"] all:@"input"]) {
       ApxSCNTag *s = [self linked:i by:@"source" as:@"source"];
-      if ([i->_has[@"semantic"] isEqual:@"MORPH_WEIGHT"]) weights = [self values:s], [self use:node of:s->_has[@"id"]], [self use:node of:[s one:@"float_array"]->_has[@"id"]];
+      if ([i->_has[@"semantic"] isEqual:@"MORPH_WEIGHT"]) weights = [self values:s], [self use:node of:[s has:@"id"]], [self use:node of:[[s one:@"float_array"] has:@"id"]];
       else if ([i->_has[@"semantic"] isEqual:@"MORPH_TARGET"])
         for (NSString *n in ([s one:@"IDREF_array"] ?: [s one:@"Name_array"]).list) {
           SCNGeometry *t = [self geometry:n];

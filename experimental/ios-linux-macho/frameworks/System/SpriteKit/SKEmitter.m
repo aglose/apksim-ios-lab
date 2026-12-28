@@ -115,7 +115,7 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
     q.turn += _particleRotationSpeed * dt, q.scale += _particleScaleSpeed * dt, q.alpha += _particleAlphaSpeed * dt, q.blend += _particleColorBlendFactorSpeed * dt;
     for (int k = 0; k < 4; k++) q.colour[k] += faster[k] * dt;
     if (i < _actors.count && ![self _apxAct:&q with:i by:dt]) continue;
-    if (kept < i && i < _actors.count) _actors[kept] = _actors[i], _runs[kept] = _runs[i];
+    if (kept < i && i < _actors.count) [_actors exchangeObjectAtIndex:kept withObjectAtIndex:i], [_runs exchangeObjectAtIndex:kept withObjectAtIndex:i];  // those that end go to the back
     p[kept++] = q;
   }
   for (NSUInteger i = kept; i < _actors.count; i++) [_actors[i] removeFromParent];

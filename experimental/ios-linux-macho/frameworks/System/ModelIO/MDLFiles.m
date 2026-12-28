@@ -3,18 +3,17 @@
 
 typedef struct { const char *p, *end; } Text;
 static BOOL blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v'; }
-static void gap(Text *t) {  // up to the next word of the line; a line goes on after a backslash
-  while (t->p < t->end) {
-    if (blank(*t->p)) t->p++;
-    else if (*t->p == '\\' && t->p + 1 < t->end && t->p[1] == '\n') t->p += 2;
-    else if (*t->p == '\\' && t->p + 2 < t->end && t->p[1] == '\r' && t->p[2] == '\n') t->p += 3;
-    else break;
-  }
+static int joins(const Text *t) {  // how long the end of the line here is, if the line goes on after it: a backslash and nothing more
+  size_t n = t->end - t->p;
+  return n > 1 && t->p[0] == '\\' && t->p[1] == '\n' ? 2 : n > 2 && t->p[0] == '\\' && t->p[1] == '\r' && t->p[2] == '\n' ? 3 : 0;
+}
+static void gap(Text *t) {  // up to the next word of the line
+  for (int n; t->p < t->end; t->p += n) if (!(n = blank(*t->p) ? 1 : joins(t))) break;
 }
 static BOOL more(Text *t) { gap(t); return t->p < t->end && *t->p != '\n'; }
 static void line(Text *t) { while (more(t)) t->p++; if (t->p < t->end) t->p++; }
 static void next_line(Text *t) { const char *was = t->p; line(t); if (t->p == was && t->p < t->end) t->p++; }
-static Text word(Text *t) { gap(t); Text w = {t->p, t->p}; while (t->p < t->end && !blank(*t->p) && *t->p != '\n' && !(*t->p == '\\' && t->p + 1 < t->end && (t->p[1] == '\n' || t->p[1] == '\r'))) t->p++; w.end = t->p; return w; }
+static Text word(Text *t) { gap(t); Text w = {t->p, t->p}; while (t->p < t->end && !blank(*t->p) && *t->p != '\n' && !joins(t)) t->p++; w.end = t->p; return w; }
 static Text any_word(Text *t) { while (t->p < t->end && (blank(*t->p) || *t->p == '\n')) t->p++; return word(t); }  // on any line
 static BOOL is(Text w, const char *s) { size_t n = strlen(s); return (size_t)(w.end - w.p) == n && !strncasecmp(w.p, s, n); }
 static NSString *text(Text w) {
@@ -461,6 +460,8 @@ static NSData *written(MDLMaterial *m, NSString *name, NSURL *url) {
     BOOL physical = NO;
     for (size_t k = 0; !key && k < sizeof Attributes / sizeof *Attributes; k++) if (Attributes[k].is == p.semantic) key = Attributes[k].name, physical = Attributes[k].physical;
     if (!key || [told containsIndex:p.semantic]) continue;
+    // What a material is made with is no light it gives off: whoever reads the file would see it shine.
+    if (p == m.scatteringFunction.emission && p.type == MDLMaterialPropertyTypeFloat3 && simd_all(p.float3Value == [MDLScatteringFunction new].emission.float3Value)) continue;
     if (p.semantic == MDLMaterialSemanticEmission && ![p.name.lowercaseString hasSuffix:@"ka"]) key = "Ke";
     NSString *file = nil;
     MDLTexture *t = p.type == MDLMaterialPropertyTypeTexture ? p.textureSamplerValue.texture : nil;
@@ -522,10 +523,11 @@ static NSData *written(MDLMaterial *m, NSString *name, NSURL *url) {
     } else for (NSUInteger i = 0; i < n; i++) {
       float f[8] = {p[i].x, p[i].y, p[i].z};
       int k = 3;
-      if (hasNormals) f[k++] = v[i].x, f[k++] = v[i].y, f[k++] = v[i].z;
-      if (hasUVs) f[k++] = t[i].x, f[k++] = t[i].y;
+      // The layout can name what no buffer has.
+      if (hasNormals) f[k++] = v ? v[i].x : 0, f[k++] = v ? v[i].y : 0, f[k++] = v ? v[i].z : 0;
+      if (hasUVs) f[k++] = t ? t[i].x : 0, f[k++] = t ? t[i].y : 0;
       [more appendBytes:f length:k * 4];
-      if (hasColors) { uint8_t q[4]; for (int j = 0; j < 4; j++) q[j] = rintf(MAX(0, MIN(1, c[i][j])) * 255); [more appendBytes:q length:4]; }
+      if (hasColors) { uint8_t q[4]; for (int j = 0; j < 4; j++) q[j] = rintf(MAX(0, MIN(1, c ? c[i][j] : 1)) * 255); [more appendBytes:q length:4]; }
     }
     for (MDLSubmesh *s in mesh.submeshes) {
       NSData *counts, *index = [s _apxFaces:&counts];

@@ -568,6 +568,7 @@ AGAIN(CGFloat, colorBlendFactor, setColorBlendFactor)
   if (!engine.running) { NSError *error = nil; if (![engine startAndReturnError:&error]) { NSLog(@"SKAudioNode: %@", error.localizedDescription); return NO; } }
   return YES;
 }
+- (void)_apxLeave:(AVAudioEngine *)engine { if (_in == engine) [self _apxLeave]; }
 - (void)_apxLeave {  // it is in no scene any more, or in another one
   AVAudioEngine *engine = _in;
   [self _apxStopSound];
