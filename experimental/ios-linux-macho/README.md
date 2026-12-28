@@ -542,7 +542,10 @@ The Objective-C checks need no Swift libraries.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
   system media picker, remote control service or payment authorization. Now Playing state is local to the app.
 - **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
-  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. Whole pages need the plugin `web`
+  gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. A link's
+  context menu is the app's (`WKUIDelegate`) when it answers at once. Of **web extensions** (`WKWebExtension`) the manifest is read, from a folder or a ZIP, in the user's
+  language, and match patterns, permissions with their ends, windows, tabs, commands and the extension's own pages work; its background content, injected scripts, rules
+  and button do not run, which the context's `errors` and a gap say. Whole pages need the plugin `web`
   ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
 - **AVFAudio** has an engine that mixes: `AVAudioEngine` pulls source, player, mixer, effect and sink nodes, in time with the ALSA device under `--audio on` (with a clock when it is closed) or by
   hand (`enableManualRenderingMode`). Player nodes keep to start times, loops, interrupts and their completion types; volume, pan, rate, taps and nodes that go to

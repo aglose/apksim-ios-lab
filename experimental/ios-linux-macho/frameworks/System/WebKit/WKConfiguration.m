@@ -273,6 +273,7 @@ static BOOL is_scheme(NSString *s) { return [s rangeOfString:@"^[A-Za-z][A-Za-z0
   c.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
   c.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
   c.dataDetectorTypes = _dataDetectorTypes;
+  c.webExtensionController = _webExtensionController;
   c.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
   c.upgradeKnownHostsToHTTPS = _upgradeKnownHostsToHTTPS;
   c.allowUniversalAccessFromFileURLs = _allowUniversalAccessFromFileURLs;

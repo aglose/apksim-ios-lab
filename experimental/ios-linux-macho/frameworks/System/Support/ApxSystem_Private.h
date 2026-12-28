@@ -25,6 +25,8 @@ BOOL ApxStoreWrite(NSString *name, id plist);  // nil removes it; NO: what was t
 // For who keeps a store in memory, from a constructor: import-data puts other files there while it holds the lock, and
 // then calls `load`, still under the lock, to read them again.
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));
+// The files of a ZIP archive by their paths, or nil if it is damaged or too large (1,000 files, 64 MB).
+NSDictionary<NSString *, NSData *> *ApxUnzip(NSData *data);
 
 // ---- Permissions ----
 // Services: location, camera, microphone, notifications, photos, contacts, calendar, reminders, tracking, motion,
