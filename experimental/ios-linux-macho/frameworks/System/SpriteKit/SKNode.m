@@ -9,6 +9,11 @@ double ApxSKRandom(void) { return arc4random() / (double)UINT32_MAX; }
 CGT ApxSKLocal(SKNode *n) {
   if (!n || [n isKindOfClass:SKScene.class]) return CGAffineTransformIdentity;
   CGPoint p = n.position;
+  if ([n isKindOfClass:SKTransformNode.class]) {
+    matrix_float3x3 m = ((SKTransformNode *)n).rotationMatrix;
+    double x = n.xScale, y = n.yScale;
+    return CGAffineTransformMake(m.columns[0].x * x, m.columns[0].y * x, m.columns[1].x * y, m.columns[1].y * y, p.x, p.y);
+  }
   return CGAffineTransformScale(CGAffineTransformRotate(CGAffineTransformMakeTranslation(p.x, p.y), n.zRotation), n.xScale, n.yScale);
 }
 CGT ApxSKToScene(SKNode *n) {
@@ -126,8 +131,8 @@ SET(BOOL, hidden, setHidden)
 }
 - (NSMutableDictionary *)userData { return _userData; }
 - (NSDictionary *)attributeValues { return [_attributes copy] ?: @{}; }
-- (void)setAttributeValues:(NSDictionary *)values { _attributes = [values mutableCopy]; }
-- (void)setValue:(SKAttributeValue *)value forAttributeNamed:(NSString *)key { (_attributes ?: (_attributes = [NSMutableDictionary new]))[key] = value; }
+- (void)setAttributeValues:(NSDictionary *)values { _attributes = [values mutableCopy], CHANGED(); }
+- (void)setValue:(SKAttributeValue *)value forAttributeNamed:(NSString *)key { (_attributes ?: (_attributes = [NSMutableDictionary new]))[key] = value, CHANGED(); }
 - (SKAttributeValue *)valueForAttributeNamed:(NSString *)key { return _attributes[key]; }
 
 // ---- Family ----
@@ -313,6 +318,7 @@ static CGPoint moved(CGPoint p, SKNode *from, SKNode *to) {
 
 // ---- Drawing ----
 - (void)_apxDraw:(CGContextRef)c {}
+- (CGRect)_apxReach { return [self _apxBounds]; }
 - (BOOL)_apxIsGroup { return NO; }
 - (SKBlendMode)_apxBlend { return SKBlendModeAlpha; }
 

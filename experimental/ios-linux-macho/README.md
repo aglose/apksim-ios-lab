@@ -539,7 +539,16 @@ The Objective-C checks need no Swift libraries.
   manager report it. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files
   (a signature is not checked: a gap), and the accounts of a password manager.
 - **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
-  and bodies with contacts, joints, fields and rays. Not there, each with a gap or a plain picture: shaders, lights, warps, `.sks` files, `SK3DNode`, `SKRenderer`. CheckSprites covers it.
+  and bodies with contacts, joints, fields and rays. `SKShader` reads GLSL ES (`frameworks/CoreImage/ShaderText.c` is its preprocessor, `KernelLanguage.c` runs it) on
+  the processor: at most 512×512 pixels of a picture are computed and drawn larger, and a shader that takes too many steps is given up with a gap. Also lights with
+  normal maps and shadows, warps, `SKTransformNode`, `SK3DNode` and `SKRenderer`. Not there: structures, `ivec` and array parameters in shaders, uniforms of GLKit's types,
+  `.sks` files. CheckSprites covers it.
+- **SceneKit** (`frameworks/System/SceneKit`) draws on the processor (`Raster.c`): shapes, geometry from an app's own data, text, materials of all lighting models, images
+  around the scene, lights with shadows, fog, morphs, skins, levels of detail, particles, actions, animations, constraints, hit tests and the camera controller. `Bodies.c`
+  moves bodies with contacts, joints, fields and vehicles. It reads `.dae` and `.obj` with `.mtl`, and `.scn` files that it wrote itself; those of Xcode
+  (no public description), `.usdz` and `.abc` are not read and end in the documented error. Not there, each with a gap: shader modifiers,
+  `SCNProgram`, `SCNTechnique`, depth of field, motion blur, ambient occlusion, subdivision, tessellation, video as contents, transitions between scenes, drawing into OpenGL ES.
+  CheckSceneKit covers it.
 - **GameplayKit** (`frameworks/System/GameplayKit`) has random sources and distributions, state machines, entities, ways through grids and round obstacles, rule systems,
   quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in two dimensions. A seed gives the same
   numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there: `GKMeshGraph`,

@@ -1,9 +1,14 @@
 // The nodes that show something: sprites, shapes, texts; the camera, films and sounds.
 #import "SpriteKit_Private.h"
 
-@implementation SKSpriteNode
+@implementation SKSpriteNode {
+  NSData *_outline;  // what its picture covers, for shadows, and of which picture and size
+  SKTexture *_outlined;
+  CGRect _outlineIn;
+}
+@synthesize warpGeometry = _warpGeometry, subdivisionLevels = _subdivisionLevels;
 + (NSArray *)_apxKeys {
-  return [@[@"texture", @"size", @"anchorPoint", @"centerRect", @"color", @"colorBlendFactor", @"blendMode", @"lightingBitMask", @"shadowedBitMask", @"shadowCastBitMask", @"normalTexture"]
+  return [@[@"texture", @"size", @"anchorPoint", @"centerRect", @"color", @"colorBlendFactor", @"blendMode", @"lightingBitMask", @"shadowedBitMask", @"shadowCastBitMask", @"normalTexture", @"shader", @"warpGeometry", @"subdivisionLevels"]
       arrayByAddingObjectsFromArray:[super _apxKeys]];
 }
 - (instancetype)initWithTexture:(SKTexture *)texture color:(UIColor *)color size:(CGSize)size {
@@ -13,6 +18,7 @@
     _size = size;
     _anchorPoint = CGPointMake(0.5, 0.5);
     _centerRect = CGRectMake(0, 0, 1, 1);
+    _subdivisionLevels = 3;
   }
   return self;
 }
@@ -22,7 +28,11 @@
 - (instancetype)initWithColor:(UIColor *)color size:(CGSize)size { return [self initWithTexture:nil color:color size:size]; }
 + (instancetype)spriteNodeWithColor:(UIColor *)color size:(CGSize)size { return [[self alloc] initWithColor:color size:size]; }
 + (instancetype)spriteNodeWithImageNamed:(NSString *)name { return [[self alloc] initWithImageNamed:name]; }
-+ (instancetype)spriteNodeWithImageNamed:(NSString *)name normalMapped:(BOOL)normal { return [self spriteNodeWithImageNamed:name]; }
++ (instancetype)spriteNodeWithImageNamed:(NSString *)name normalMapped:(BOOL)normal {
+  SKSpriteNode *s = [self spriteNodeWithImageNamed:name];
+  if (normal) s.normalTexture = [s.texture textureByGeneratingNormalMap];
+  return s;
+}
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture { return [[self alloc] initWithTexture:texture]; }
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture size:(CGSize)size { return [[self alloc] initWithTexture:texture color:UIColor.whiteColor size:size]; }
 + (instancetype)spriteNodeWithTexture:(SKTexture *)texture normalMap:(SKTexture *)map {
@@ -41,21 +51,76 @@
 - (void)setColor:(UIColor *)color { _color = color ?: UIColor.whiteColor, CHANGED(); }
 - (void)setColorBlendFactor:(CGFloat)f { _colorBlendFactor = MAX(0, MIN(1, f)), CHANGED(); }
 - (void)setBlendMode:(SKBlendMode)mode { _blendMode = mode, CHANGED(); }
-- (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
-}
-- (void)setLightingBitMask:(uint32_t)mask {
-  _lightingBitMask = mask;
-  if (mask) apx_gap("SpriteKit: lights light nothing");
-}
+- (void)setShader:(SKShader *)shader { _shader = shader, CHANGED(); }
+- (void)setLightingBitMask:(uint32_t)mask { _lightingBitMask = mask, CHANGED(); }
+- (void)setShadowedBitMask:(uint32_t)mask { _shadowedBitMask = mask, CHANGED(); }
+- (void)setShadowCastBitMask:(uint32_t)mask { _shadowCastBitMask = mask, CHANGED(); }
+- (void)setNormalTexture:(SKTexture *)t { _normalTexture = t, CHANGED(); }
+- (void)setWarpGeometry:(SKWarpGeometry *)warp { _warpGeometry = warp, CHANGED(); }
+- (void)setSubdivisionLevels:(NSInteger)levels { _subdivisionLevels = levels, CHANGED(); }
 - (void)scaleToSize:(CGSize)size {
   if (_size.width) self.xScale = size.width / _size.width;
   if (_size.height) self.yScale = size.height / _size.height;
 }
 - (CGRect)_apxBounds { return CGRectStandardize(CGRectMake(-_size.width * _anchorPoint.x, -_size.height * _anchorPoint.y, _size.width, _size.height)); }
 - (SKBlendMode)_apxBlend { return _blendMode; }
+- (CGRect)_apxReach { return _shadowCastBitMask && ApxSKLitBy(_shadowCastBitMask) ? CGRectMake(-1e6, -1e6, 2e6, 2e6) : ApxSKWarpedArea([self _apxBounds], _warpGeometry); }
+- (NSData *)_apxShadowed {
+  if (self.physicsBody) return self.physicsBody->_shapes;
+  CGRect r = [self _apxBounds];
+  if (_outline && _outlined == _texture && CGRectEqualToRect(_outlineIn, r)) return _outline;
+  NSMutableData *shapes = [NSMutableData new];
+  if (_texture) {
+    [shapes appendData:[SKPhysicsBody bodyWithTexture:_texture alphaThreshold:0 size:r.size]->_shapes];
+    ApxShape *s = shapes.mutableBytes;  // those are around the middle
+    for (NSUInteger i = 0; i < shapes.length / sizeof *s; i++)
+      for (int k = 0; k < s[i].n; k++) s[i].p[k].x += CGRectGetMidX(r), s[i].p[k].y += CGRectGetMidY(r);
+  } else {
+    double x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height;
+    ApxShape s = {4, {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}};
+    [shapes appendBytes:&s length:sizeof s];
+  }
+  _outline = shapes, _outlined = _texture, _outlineIn = r;
+  return shapes;
+}
+// What is not only a picture is made in steps: the picture, the lights on it, the shader, the warp.
 - (void)_apxDraw:(CGContextRef)c {
+  if (_shadowCastBitMask && ApxSKLitBy(_shadowCastBitMask)) ApxSKShadow(c, self, _shadowCastBitMask, [self _apxShadowed]);
+  BOOL lit = _lightingBitMask && ApxSKLitBy(_lightingBitMask);
+  if (!lit && !_shader && !_warpGeometry) return [self _apxPlain:c];
+  CGRect r = [self _apxBounds];
+  CGFloat scale = ApxSKScale(c);
+  double above = ApxSKAlpha;
+  CGImageRef picture = NULL;
+  if (lit || _warpGeometry) picture = ApxSKPicture(r, &scale, ^(CGContextRef d) {
+    [self _apxPlain:d];
+    if (!lit) return;
+    ApxSKLight(d, r, self, self->_lightingBitMask, self->_shadowedBitMask, self->_normalTexture ? ^(CGContextRef e) { CGContextDrawImage(e, r, self->_normalTexture.CGImage); } : (void (^)(CGContextRef))nil);
+  });
+  if (_shader) {
+    __attribute__((objc_precise_lifetime)) ApxSKPixels *shown = lit && picture ? [ApxSKPixels of:picture] : nil;
+    ApxSKPaint paint = {.area = r, .texture = _texture._apxTexels, .shown = shown, .alpha = above, .near = _texture.filteringMode == SKTextureFilteringNearest};
+    CGFloat k = _texture ? _colorBlendFactor : 1;
+    [_color getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    for (int i = 0; i < 3; i++) paint.mix[i] = 1 + (paint.mix[i] - 1) * k;
+    if (_texture) paint.mix[3] = 1;
+    if (!_warpGeometry) {
+      if (ApxSKShade(c, _shader, self, &paint)) { CGImageRelease(picture); return; }
+      if (!picture) return [self _apxPlain:c];
+    } else {
+      paint.alpha = 1;
+      const ApxSKPaint *p = &paint;
+      __block BOOL done = NO;
+      CGImageRef after = ApxSKPicture(r, &scale, ^(CGContextRef d) { done = ApxSKShade(d, self->_shader, self, p); });
+      if (done) CGImageRelease(picture), picture = after;
+      else CGImageRelease(after);
+    }
+  }
+  if (_warpGeometry) ApxSKWarp(c, r, picture, _warpGeometry, _subdivisionLevels, _texture.filteringMode == SKTextureFilteringNearest && _texture);
+  else if (picture) CGContextDrawImage(c, r, picture);
+  CGImageRelease(picture);
+}
+- (void)_apxPlain:(CGContextRef)c {
   CGRect r = [self _apxBounds];
   if (!_texture) {
     CGContextSetFillColorWithColor(c, _color.CGColor);
@@ -166,8 +231,8 @@ SET(CGLineCap, lineCap, setLineCap)
 SET(CGLineJoin, lineJoin, setLineJoin)
 SET(BOOL, antialiased, setAntialiased)
 SET(SKBlendMode, blendMode, setBlendMode)
-- (void)setFillShader:(SKShader *)s { _fillShader = s, apx_gap("SpriteKit: shaders are not run"); }
-- (void)setStrokeShader:(SKShader *)s { _strokeShader = s, apx_gap("SpriteKit: shaders are not run"); }
+SET(SKShader *, fillShader, setFillShader)
+SET(SKShader *, strokeShader, setStrokeShader)
 - (CGFloat)lineLength {
   __block CGFloat all = 0;
   __block CGPoint last = CGPointZero, first = CGPointZero;
@@ -189,7 +254,7 @@ SET(SKBlendMode, blendMode, setBlendMode)
   });
   return all;
 }
-- (BOOL)_apxStroked { return _strokeColor && _lineWidth > 0 && CGColorGetAlpha(_strokeColor.CGColor) > 0; }
+- (BOOL)_apxStroked { return _lineWidth > 0 && (_strokeShader || (_strokeColor && CGColorGetAlpha(_strokeColor.CGColor) > 0)); }
 - (CGRect)_apxBounds {
   if (!_path || CGPathIsEmpty(_path)) return CGRectNull;
   CGFloat out = (self._apxStroked ? _lineWidth / 2 : 0) + _glowWidth;
@@ -199,7 +264,18 @@ SET(SKBlendMode, blendMode, setBlendMode)
 - (SKBlendMode)_apxBlend { return _blendMode; }
 - (void)_apxDraw:(CGContextRef)c {
   CGContextSetShouldAntialias(c, _antialiased);
-  if (_fillColor && CGColorGetAlpha(_fillColor.CGColor) > 0) {
+  double above = ApxSKAlpha;
+  BOOL filled = NO;
+  if (_fillShader) {
+    ApxSKPaint paint = {.area = CGPathGetPathBoundingBox(_path), .texture = _fillTexture._apxTexels, .alpha = above};
+    [_fillColor getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    CGContextSaveGState(c);
+    CGContextAddPath(c, _path);
+    CGContextClip(c);
+    filled = ApxSKShade(c, _fillShader, self, &paint);
+    CGContextRestoreGState(c);
+  }
+  if (!filled && _fillColor && CGColorGetAlpha(_fillColor.CGColor) > 0) {
     CGContextAddPath(c, _path);
     if (_fillTexture) {
       CGContextSaveGState(c);
@@ -215,6 +291,18 @@ SET(SKBlendMode, blendMode, setBlendMode)
   CGContextSetLineCap(c, _lineCap);
   CGContextSetLineJoin(c, _lineJoin);
   CGContextSetMiterLimit(c, _miterLimit);
+  if (_strokeShader) {
+    ApxSKPaint paint = {.area = CGRectInset(CGPathGetPathBoundingBox(_path), -_lineWidth, -_lineWidth), .alpha = above, .path = _path, .width = _lineWidth};
+    [_strokeColor getRed:paint.mix green:paint.mix + 1 blue:paint.mix + 2 alpha:paint.mix + 3];
+    CGContextSaveGState(c);
+    CGContextSetLineWidth(c, _lineWidth);
+    CGContextAddPath(c, _path);
+    CGContextReplacePathWithStrokedPath(c);
+    CGContextClip(c);
+    BOOL done = ApxSKShade(c, _strokeShader, self, &paint);
+    CGContextRestoreGState(c);
+    if (done) return;
+  }
   if (_glowWidth > 0) {  // some lines on top of each other, the widest the faintest
     CGContextSaveGState(c);
     CGContextSetStrokeColorWithColor(c, [_strokeColor colorWithAlphaComponent:CGColorGetAlpha(_strokeColor.CGColor) * 0.2].CGColor);
@@ -368,21 +456,6 @@ AGAIN(CGFloat, colorBlendFactor, setColorBlendFactor)
   [self didLoadReferenceNode:n];
 }
 - (void)didLoadReferenceNode:(SKNode *)node {}
-@end
-
-@implementation SKLightNode
-- (instancetype)init {
-  if ((self = [super init])) {
-    _enabled = YES;
-    _categoryBitMask = 1;
-    _ambientColor = UIColor.blackColor;
-    _lightColor = UIColor.whiteColor;
-    _shadowColor = [UIColor.blackColor colorWithAlphaComponent:0.5];
-    _falloff = 1;
-    apx_gap("SpriteKit: lights light nothing");
-  }
-  return self;
-}
 @end
 
 // ---- Films ----

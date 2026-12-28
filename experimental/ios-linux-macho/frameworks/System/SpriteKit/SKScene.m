@@ -5,6 +5,7 @@
   __weak SKView *_view;
   SKPhysicsWorld *_physicsWorld;
   AVAudioEngine *_audioEngine;
+  double _clock;
 }
 @synthesize view = _view, physicsWorld = _physicsWorld;
 + (NSArray *)_apxKeys { return [@[@"size", @"scaleMode", @"anchorPoint", @"backgroundColor"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
@@ -101,8 +102,10 @@ static void limit(SKNode *n) {
 #define TELL(method, delegated) \
   if ([d respondsToSelector:@selector(delegated:)]) [d delegated:self]; \
   else [self method]
+- (double)_apxClock { return _clock; }
 - (void)_apxStep:(double)dt at:(double)now {
   if (self.paused) return;
+  _clock += dt;
   id<SKSceneDelegate> d = _delegate;
   if ([d respondsToSelector:@selector(update:forScene:)]) [d update:now forScene:self];
   else [self update:now];

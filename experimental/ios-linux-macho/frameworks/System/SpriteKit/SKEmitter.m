@@ -12,7 +12,6 @@ enum { kMost = 4000 };
   NSUInteger _born;
   CGRect _box;
   NSMutableDictionary<NSNumber *, id> *_tints;
-  NSMutableDictionary *_values;
 }
 + (NSArray *)_apxKeys {
   return [@[@"particleBirthRate", @"numParticlesToEmit", @"particleRenderOrder", @"particleLifetime", @"particleLifetimeRange", @"particlePosition", @"particlePositionRange",
@@ -33,8 +32,7 @@ enum { kMost = 4000 };
   return self;
 }
 - (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
+  _shader = shader, CHANGED();
 }
 - (void)setParticleAction:(SKAction *)action {
   _particleAction = [action copy];
@@ -45,8 +43,6 @@ enum { kMost = 4000 };
   if (mask) apx_gap("SpriteKit: fields do not move particles");
 }
 - (void)setParticleTexture:(SKTexture *)t { _particleTexture = t, _tints = nil, CHANGED(); }
-- (NSDictionary *)attributeValues { return [_values copy] ?: @{}; }
-- (void)setAttributeValues:(NSDictionary *)v { _values = [v mutableCopy]; }
 
 static double vary(double value, double range) { return range ? value + (ApxSKRandom() - 0.5) * range : value; }
 - (void)_apxBear:(double)age {
@@ -145,6 +141,7 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
   CGSize s = [self _apxSize];
   if (!s.width || !s.height) return;
   CGFloat above = ApxSKAlpha;
+  ApxSKPixels *pixels = _shader ? _particleTexture._apxTexels : nil;
   CGContextConcatCTM(c, [self _apxBack]);
   CGContextSetInterpolationQuality(c, kCGInterpolationLow);
   for (NSUInteger i = 0; i < n; i++) {
@@ -164,7 +161,10 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
     CGContextTranslateCTM(c, q->x, q->y);
     CGContextRotateCTM(c, q->turn);
     CGRect r = CGRectMake(-s.width * scale / 2, -s.height * scale / 2, s.width * scale, s.height * scale);
-    if (_particleTexture) CGContextDrawImage(c, r, [self _apxTexture:colour by:blend]);
+    ApxSKPaint paint = {.area = r, .texture = pixels, .alpha = above * MIN(1, alpha), .most = 4096};
+    for (int k = 0; _shader && k < 4; k++) paint.mix[k] = MAX(0, MIN(1, _particleTexture ? k < 3 ? 1 + (colour[k] - 1) * blend : 1 : colour[k]));
+    if (_shader && ApxSKShade(c, _shader, self, &paint)) {}
+    else if (_particleTexture) CGContextDrawImage(c, r, [self _apxTexture:colour by:blend]);
     else {
       CGContextSetRGBFillColor(c, MAX(0, MIN(1, colour[0])), MAX(0, MIN(1, colour[1])), MAX(0, MIN(1, colour[2])), MAX(0, MIN(1, colour[3])));
       CGContextFillRect(c, r);

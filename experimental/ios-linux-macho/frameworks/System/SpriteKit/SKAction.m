@@ -260,45 +260,84 @@ static SKAction *resizeTo(double w, double h, double d) {  // -1: stays
     };
   }, nil);
 }
-+ (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec { return [self animateWithTextures:textures timePerFrame:sec resize:NO restore:NO]; }
-+ (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)given timePerFrame:(NSTimeInterval)sec resize:(BOOL)resize restore:(BOOL)restore {
+static SKAction *frames(NSArray<SKTexture *> *given, double sec, BOOL resize, BOOL restore, BOOL normal) {
+  NSString *key = normal ? @"normalTexture" : @"texture";
   NSArray<SKTexture *> *textures = [given copy];
   NSMapTable<SKNode *, NSArray *> *before = restore ? [NSMapTable weakToStrongObjectsMapTable] : nil;  // for a node that ends it early
   void (^put)(SKNode *) = ^(SKNode *n) {
     NSArray *was = [before objectForKey:n];
     if (!was) return;
-    ((SKSpriteNode *)n).texture = was[0] == NSNull.null ? nil : was[0];
+    [n setValue:was[0] == NSNull.null ? nil : was[0] forKey:key];
     if (resize) ((SKSpriteNode *)n).size = [was[1] CGSizeValue];
     [before removeObjectForKey:n];
   };
   SKAction *a = leaf(sec * textures.count, ^ApxStep(SKNode *n) {
     if (!SPRITE(n) || !textures.count) return nil;
     SKSpriteNode *s = (SKSpriteNode *)n;
-    if (restore) [before setObject:@[s.texture ?: (id)NSNull.null, [NSValue valueWithCGSize:s.size]] forKey:n];
+    if (restore) [before setObject:@[[s valueForKey:key] ?: (id)NSNull.null, [NSValue valueWithCGSize:s.size]] forKey:n];
     __block long shown = -1;
     return ^(SKNode *m, double p, double t) {
       long i = MIN((long)(p * textures.count + 1e-6), (long)textures.count - 1);
       if (i != shown && i >= 0) {
-        ((SKSpriteNode *)m).texture = textures[i];
+        [m setValue:textures[i] forKey:key];
         if (resize) ((SKSpriteNode *)m).size = textures[i].size;
         shown = i;
       }
       if (restore && p >= 1) put(m);
     };
-  }, ^{ return [SKAction animateWithTextures:textures.reverseObjectEnumerator.allObjects timePerFrame:sec resize:resize restore:restore]; });
+  }, ^{ return frames(textures.reverseObjectEnumerator.allObjects, sec, resize, restore, normal); });
   if (restore) a->_stopped = put;
   return a;
 }
-// There are no lights, so what a normal texture says is kept and has no effect.
++ (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec { return [self animateWithTextures:textures timePerFrame:sec resize:NO restore:NO]; }
++ (SKAction *)animateWithTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec resize:(BOOL)resize restore:(BOOL)restore { return frames(textures, sec, resize, restore, NO); }
 + (SKAction *)setNormalTexture:(SKTexture *)texture { return [self setNormalTexture:texture resize:NO]; }
 + (SKAction *)setNormalTexture:(SKTexture *)texture resize:(BOOL)resize {
   return leaf(0, ^ApxStep(SKNode *n) {
-    return !SPRITE(n) ? nil : ^(SKNode *m, double p, double t) { ((SKSpriteNode *)m).normalTexture = texture; };
+    return !SPRITE(n) ? nil : ^(SKNode *m, double p, double t) {
+      ((SKSpriteNode *)m).normalTexture = texture;
+      if (resize) ((SKSpriteNode *)m).size = texture.size;
+    };
   }, nil);
 }
-+ (SKAction *)animateWithNormalTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec { return [self waitForDuration:sec * textures.count]; }
-+ (SKAction *)animateWithNormalTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec resize:(BOOL)resize restore:(BOOL)restore {
-  return [self waitForDuration:sec * textures.count];
++ (SKAction *)animateWithNormalTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec { return [self animateWithNormalTextures:textures timePerFrame:sec resize:NO restore:NO]; }
++ (SKAction *)animateWithNormalTextures:(NSArray<SKTexture *> *)textures timePerFrame:(NSTimeInterval)sec resize:(BOOL)resize restore:(BOOL)restore { return frames(textures, sec, resize, restore, YES); }
+
+// ---- Warps ----
+#define WARPS(n) [n conformsToProtocol:@protocol(SKWarpable)]
++ (SKAction *)warpTo:(SKWarpGeometry *)warp duration:(NSTimeInterval)sec { return warp ? [self animateWithWarps:@[warp] times:@[@(sec)] restore:NO] : nil; }
++ (SKAction *)animateWithWarps:(NSArray<SKWarpGeometry *> *)warps times:(NSArray<NSNumber *> *)times { return [self animateWithWarps:warps times:times restore:NO]; }
+// UNDOCUMENTED: nil for lists of two lengths, for times that go back and for grids that are not alike; a node whose own grid is another one jumps to the first.
++ (SKAction *)animateWithWarps:(NSArray<SKWarpGeometry *> *)warps times:(NSArray<NSNumber *> *)times restore:(BOOL)restore {
+  if (!warps.count || warps.count != times.count) return nil;
+  for (NSUInteger i = 0; i < warps.count; i++) {
+    if (!(times[i].doubleValue >= (i ? times[i - 1].doubleValue : 0)) || !ApxSKWarpBetween(warps[0], warps[i], 1)) return nil;
+    if (i && !ApxSKWarpBetween(warps[i - 1], warps[i], 0.5)) return nil;
+  }
+  warps = [warps copy], times = [times copy];
+  double all = times.lastObject.doubleValue;
+  NSMapTable<SKNode *, id> *before = restore ? [NSMapTable weakToStrongObjectsMapTable] : nil;
+  void (^put)(SKNode *) = !restore ? nil : ^(SKNode *n) {
+    id was = [before objectForKey:n];
+    if (!was) return;
+    ((id<SKWarpable>)n).warpGeometry = was == NSNull.null ? nil : was;
+    [before removeObjectForKey:n];
+  };
+  SKAction *a = leaf(all, ^ApxStep(SKNode *n) {
+    if (!WARPS(n)) return nil;
+    SKWarpGeometry *from = ((id<SKWarpable>)n).warpGeometry;
+    if (restore) [before setObject:from ?: (id)NSNull.null forKey:n];
+    return ^(SKNode *m, double p, double t) {
+      double now = p * all, last = 0;
+      NSUInteger i = 0;
+      while (i + 1 < warps.count && now > times[i].doubleValue) last = times[i].doubleValue, i++;
+      double part = times[i].doubleValue - last, share = p >= 1 || part <= 0 ? 1 : (now - last) / part;
+      ((id<SKWarpable>)m).warpGeometry = ApxSKWarpBetween(i ? warps[i - 1] : from, warps[i], share) ?: warps[i];
+      if (restore && p >= 1) put(m);
+    };
+  }, nil);
+  if (restore) a->_stopped = put;
+  return a;
 }
 static SKAction *colorize(UIColor *color, double factor, double d) {
   return leaf(d, ^ApxStep(SKNode *n) {

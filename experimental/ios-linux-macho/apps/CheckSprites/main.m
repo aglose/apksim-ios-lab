@@ -51,6 +51,7 @@ UIImage *seen(SKView *view) {
     tree();
     actions();
     looks();
+    shading();
     bodies();
     scenes();
     NSLog(@"CheckSprites: %d passed, %d failed", passed, failed);

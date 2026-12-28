@@ -39,13 +39,31 @@ CGImageRef ApxSKPicture(CGRect area, CGFloat *scale, void (^draw)(CGContextRef))
   return image;
 }
 
+@implementation ApxSKPixels
++ (ApxSKPixels *)of:(CGImageRef)image {
+  CGFloat scale = 1;
+  CGRect r = image ? CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image)) : CGRectNull;
+  ApxSKPixels *p = [self new];
+  CGImageRef plain = ApxSKPicture(r, &scale, ^(CGContextRef c) {
+    CGContextDrawImage(c, r, image);
+    size_t row = CGBitmapContextGetBytesPerRow(c), h = CGBitmapContextGetHeight(c);
+    if (!CGBitmapContextGetData(c)) return;
+    p->_w = (int)CGBitmapContextGetWidth(c), p->_h = (int)h, p->_row = row;
+    p->_data = [NSData dataWithBytes:CGBitmapContextGetData(c) length:row * h];
+    p->_p = p->_data.bytes;
+  });
+  CGImageRelease(plain);
+  return p->_p ? p : nil;
+}
+@end
+
 static void list(SKNode *n, CGT t, CGFloat alpha, CGFloat z, NSMutableData *all, CGRect clip) {
   if (n.hidden) return;
   alpha *= n.alpha;
   if (alpha <= 0.001 || all.length / sizeof(Item) > 200000) return;
   t = CGAffineTransformConcat(ApxSKLocal(n), t);
   z += n.zPosition;
-  CGRect own = [n _apxBounds];
+  CGRect own = [n _apxReach];
   if (!CGRectIsNull(own) && CGRectIntersectsRect(CGRectApplyAffineTransform(own, t), clip)) {
     Item i = {n, t, alpha, z, (int)(all.length / sizeof(Item))};
     [all appendBytes:&i length:sizeof i];
@@ -88,26 +106,29 @@ static CGRect seen(SKNode *n, CGContextRef c) {
   }
   return c ? CGRectIntersection(all, CGContextGetClipBoundingBox(c)) : all;
 }
-static CGFloat scaleOf(CGContextRef c) {
+CGFloat ApxSKScale(CGContextRef c) {
   CGT t = CGContextGetCTM(c);
   return MAX(hypot(t.a, t.b), hypot(t.c, t.d));
 }
 
 @implementation SKEffectNode
-+ (NSArray *)_apxKeys { return [@[@"shouldEnableEffects", @"shouldCenterFilter", @"shouldRasterize", @"blendMode"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
+@synthesize warpGeometry = _warpGeometry, subdivisionLevels = _subdivisionLevels;
++ (NSArray *)_apxKeys { return [@[@"shouldEnableEffects", @"shouldCenterFilter", @"shouldRasterize", @"blendMode", @"shader", @"warpGeometry", @"subdivisionLevels"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
 - (instancetype)init {
-  if ((self = [super init])) _shouldCenterFilter = YES;
+  if ((self = [super init])) _shouldCenterFilter = YES, _subdivisionLevels = 3;
   return self;
 }
 - (void)setFilter:(CIFilter *)filter { _filter = filter, CHANGED(); }
 - (void)setShouldEnableEffects:(BOOL)on { _shouldEnableEffects = on, CHANGED(); }
 - (void)setBlendMode:(SKBlendMode)mode { _blendMode = mode, CHANGED(); }
 - (void)setShader:(SKShader *)shader {
-  _shader = shader;
-  if (shader) apx_gap("SpriteKit: shaders are not run");
+  _shader = shader, CHANGED();
 }
+- (void)setWarpGeometry:(SKWarpGeometry *)warp { _warpGeometry = warp, CHANGED(); }
+- (void)setSubdivisionLevels:(NSInteger)levels { _subdivisionLevels = levels, CHANGED(); }
 - (SKBlendMode)_apxBlend { return _blendMode; }
-- (BOOL)_apxIsGroup { return _shouldEnableEffects || _blendMode != SKBlendModeAlpha; }
+- (BOOL)_apxIsGroup { return _shouldEnableEffects || _blendMode != SKBlendModeAlpha || _shader || _warpGeometry; }
+- (CGRect)_apxReach { return ApxSKWarpedArea([self _apxBounds], _warpGeometry); }
 - (CGRect)_apxBounds {
   if (!self._apxIsGroup) return CGRectNull;
   CGRect r = seen(self, NULL);
@@ -117,9 +138,10 @@ static CGFloat scaleOf(CGContextRef c) {
 - (void)_apxDraw:(CGContextRef)c { [self _apxDrawGroup:c with:nil]; }
 // `other` fills what the filter calls its background or target, if it has one.
 - (void)_apxDrawGroup:(CGContextRef)c with:(CIImage *)other {
-  CGRect area = CGRectIntersection(seen(self, NULL), CGRectInset(CGContextGetClipBoundingBox(c), -100, -100));
+  // A shader and a warp speak of the whole: nothing may be cut off for them.
+  CGRect area = _shader || _warpGeometry ? seen(self, NULL) : CGRectIntersection(seen(self, NULL), CGRectInset(CGContextGetClipBoundingBox(c), -100, -100));
   if (CGRectIsNull(area) || CGRectIsEmpty(area)) return;
-  CGFloat scale = scaleOf(c);
+  CGFloat scale = ApxSKScale(c), above = ApxSKAlpha;
   CGImageRef picture = ApxSKPicture(area, &scale, ^(CGContextRef d) { ApxSKDrawChildren(self, d, 1); });
   if (!picture) return;
   CIFilter *filter = _shouldEnableEffects ? _filter : nil;
@@ -139,7 +161,23 @@ static CGFloat scaleOf(CGContextRef c) {
       area = CGRectMake(area.origin.x + extent.origin.x / scale, area.origin.y + extent.origin.y / scale, extent.size.width / scale, extent.size.height / scale);
     }
   }
-  CGContextDrawImage(c, area, picture);
+  if (_shader) {
+    __attribute__((objc_precise_lifetime)) ApxSKPixels *pixels = [ApxSKPixels of:picture];
+    ApxSKPaint paint = {.area = area, .texture = pixels, .mix = {1, 1, 1, 1}, .alpha = above};
+    if (_warpGeometry) {  // shaded first, then warped
+      CGImageRef after = ApxSKPicture(area, &scale, ^(CGContextRef d) {
+        ApxSKPaint whole = paint;
+        whole.alpha = 1;
+        if (!ApxSKShade(d, self->_shader, self, &whole)) CGContextDrawImage(d, area, picture);
+      });
+      if (after) CGImageRelease(picture), picture = after;
+    } else if (ApxSKShade(c, _shader, self, &paint)) {
+      CGImageRelease(picture);
+      return;
+    }
+  }
+  if (_warpGeometry) ApxSKWarp(c, area, picture, _warpGeometry, _subdivisionLevels, NO);
+  else CGContextDrawImage(c, area, picture);
   CGImageRelease(picture);
 }
 @end
@@ -163,7 +201,7 @@ static CGFloat scaleOf(CGContextRef c) {
 - (void)_apxDraw:(CGContextRef)c {
   CGRect area = CGRectIntersection([self _apxArea], CGContextGetClipBoundingBox(c));
   if (CGRectIsNull(area) || CGRectIsEmpty(area)) return;
-  CGFloat scale = scaleOf(c);
+  CGFloat scale = ApxSKScale(c);
   CGImageRef mask = ApxSKPicture(area, &scale, ^(CGContextRef d) { ApxSKDrawNodes(@[self->_maskNode], d, 1); });
   if (!mask) return;
   NSData *covers = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(mask)));

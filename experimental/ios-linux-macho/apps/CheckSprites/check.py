@@ -1,8 +1,7 @@
 """The app checks itself. What comes from outside it asks for with "PLEASE COMMAND"."""
 
 GAPS = {
-    "SpriteKit: shaders are not run",
-    "SpriteKit: lights light nothing",
+    "SpriteKit: a shader that cannot be read or takes too long is not run",
     "SpriteKit: files of Xcode's scene editor (.sks) are not read",
 }
 

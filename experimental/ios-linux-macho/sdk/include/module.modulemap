@@ -226,6 +226,8 @@ module CoreNFC [system] { umbrella header "CoreNFC/CoreNFC.h" export * module * 
 module GameController [system] { umbrella header "GameController/GameController.h" export * module * { export * } }
 module NaturalLanguage [system] { umbrella header "NaturalLanguage/NaturalLanguage.h" export * module * { export * } }
 module EventKitUI [system] { umbrella header "EventKitUI/EventKitUI.h" export * module * { export * } }
+module simd [system] { header "simd/simd.h" export * }
+module SceneKit [system] { umbrella header "SceneKit/SceneKit.h" export * module * { export * } }
 module SpriteKit [system] { umbrella header "SpriteKit/SpriteKit.h" export * module * { export * } }
 module GameplayKit [system] { umbrella header "GameplayKit/GameplayKit.h" export * module * { export * } }
 module ScreenCaptureKit [system] { umbrella header "ScreenCaptureKit/ScreenCaptureKit.h" export * module * { export * } }

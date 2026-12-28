@@ -1,0 +1,911 @@
+// See Raster.h. The picture is drawn in bands of rows, each by one thread with buffers of its own. In a band, solid surfaces first leave only which triangle is
+// in front at every sample; it is shaded once when all are known. Surfaces that let something through are shaded in their order, over what is there.
+#include "Raster.h"
+#include <dispatch/dispatch.h>
+#include <float.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { BAND = 16, MOST_TRIANGLES = 6000000 };
+static float to_linear[256], to_raw[256];
+static uint8_t to_srgb[4097];
+float apx_linear(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
+float apx_srgb(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1 / 2.4f) - 0.055f; }
+static void tables(void) {
+  for (int i = 0; i < 256; i++) to_linear[i] = apx_linear(i / 255.f), to_raw[i] = i / 255.f;
+  for (int i = 0; i <= 4096; i++) to_srgb[i] = (uint8_t)lrintf(apx_srgb(i / 4096.f) * 255);
+}
+static void prepare(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, tables);
+}
+static inline float clampf(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
+static inline V3 max0(V3 v) { return (V3){v.x > 0 ? v.x : 0, v.y > 0 ? v.y : 0, v.z > 0 ? v.z : 0}; }
+static inline V3 mix3(V3 a, V3 b, float t) { return a + (b - a) * t; }
+static inline float luminance(V3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+static inline V4 with(V3 c, float a) { return (V4){c.x, c.y, c.z, a}; }
+static inline V3 unit(V3 v) {
+  float l = simd_dot(v, v);
+  return l > 1e-20f ? v / sqrtf(l) : (V3){0, 0, 1};
+}
+
+// Pictures
+
+void apx_image_free(ApxImage *image) {
+  for (int i = 0; i < image->levels; i++) free(image->level[i]);
+  memset(image, 0, sizeof *image);
+}
+int apx_image_make(ApxImage *image, int width, int height, uint8_t *rgba) {
+  memset(image, 0, sizeof *image);
+  if (!rgba || width < 1 || height < 1) return free(rgba), 0;
+  prepare();
+  image->width = width, image->height = height, image->levels = 1, image->level[0] = rgba, image->opaque = 1;
+  for (size_t i = 0, n = (size_t)width * height; i < n && image->opaque; i++) image->opaque = rgba[4 * i + 3] == 255;
+  for (int w = width, h = height; (w > 1 || h > 1) && image->levels < APX_IMAGE_LEVELS;) {
+    int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+    const uint8_t *from = image->level[image->levels - 1];
+    uint8_t *to = malloc((size_t)nw * nh * 4);
+    if (!to) break;
+    for (int y = 0; y < nh; y++)
+      for (int x = 0; x < nw; x++) {
+        const uint8_t *p[4];
+        for (int k = 0; k < 4; k++) {
+          int sx = 2 * x + (k & 1), sy = 2 * y + (k >> 1);
+          p[k] = from + 4 * ((size_t)(sy < h ? sy : h - 1) * w + (sx < w ? sx : w - 1));
+        }
+        int a = p[0][3] + p[1][3] + p[2][3] + p[3][3];
+        uint8_t *o = to + 4 * ((size_t)y * nw + x);
+        for (int c = 0; c < 3; c++) o[c] = a ? (p[0][c] * p[0][3] + p[1][c] * p[1][3] + p[2][c] * p[2][3] + p[3][c] * p[3][3] + a / 2) / a : 0;
+        o[3] = (a + 2) / 4;
+      }
+    image->level[image->levels++] = to, w = nw, h = nh;
+  }
+  return 1;
+}
+
+static inline V4 texel(const ApxImage *image, int level, int x, int y, const float *table) {
+  int w = image->width >> level;
+  const uint8_t *p = image->level[level] + 4 * ((size_t)y * (w > 1 ? w : 1) + x);
+  float a = to_raw[p[3]];
+  return (V4){table[p[0]] * a, table[p[1]] * a, table[p[2]] * a, a};
+}
+static inline int wrapped(int i, int n, int mode) {
+  if (i >= 0 && i < n) return i;
+  if (mode == APX_REPEAT) return (i %= n) < 0 ? i + n : i;
+  if (mode == APX_MIRROR) return (i %= 2 * n) < 0 ? i += 2 * n : i, i < n ? i : 2 * n - 1 - i;
+  return mode == APX_BORDER ? -1 : i < 0 ? 0 : n - 1;
+}
+static V4 filtered(const ApxImage *image, int level, float u, float v, const ApxMap *map, int linear) {  // v from the bottom
+  int w = image->width >> level, h = image->height >> level;
+  if (w < 1) w = 1;
+  if (h < 1) h = 1;
+  const float *table = map->raw ? to_raw : to_linear;
+  // whole turns are taken off first, so that a large coordinate keeps its fraction
+  u = clampf(u, -1e6f, 1e6f), v = clampf(v, -1e6f, 1e6f);
+  float x = u * w, y = (1 - v) * h;
+  if (!linear) {
+    int i = wrapped((int)floorf(x), w, map->wrap_s), j = wrapped((int)floorf(y), h, map->wrap_t);
+    return i < 0 || j < 0 ? map->border : texel(image, level, i, j, table);
+  }
+  x -= 0.5f, y -= 0.5f;
+  float fx = floorf(x), fy = floorf(y);
+  int x0 = wrapped((int)fx, w, map->wrap_s), x1 = wrapped((int)fx + 1, w, map->wrap_s), y0 = wrapped((int)fy, h, map->wrap_t), y1 = wrapped((int)fy + 1, h, map->wrap_t);
+#define AT(i, j) ((i) < 0 || (j) < 0 ? map->border : texel(image, level, i, j, table))
+  V4 a = AT(x0, y0), b = AT(x1, y0), c = AT(x0, y1), d = AT(x1, y1);
+#undef AT
+  fx = x - fx, fy = y - fy;
+  a += (b - a) * fx, c += (d - c) * fx;
+  return a + (c - a) * fy;
+}
+typedef struct { V2 at[2], dx[2], dy[2]; } Coordinates;
+static V4 sample(const ApxMap *map, const Coordinates *c) {  // linear, multiplied by the alpha, which the intensity does not change
+  V4 color = map->color;
+  if (map->image) {
+    const ApxImage *image = map->image;
+    V2 at = c->at[map->channel], dx = c->dx[map->channel], dy = c->dy[map->channel];
+    float u = map->u[0] * at.x + map->u[1] * at.y + map->u[2], v = map->v[0] * at.x + map->v[1] * at.y + map->v[2];
+    // how many texels a step of a pixel is, along the longer and the shorter direction
+    float ax = (map->u[0] * dx.x + map->u[1] * dx.y) * image->width, ay = (map->v[0] * dx.x + map->v[1] * dx.y) * image->height;
+    float bx = (map->u[0] * dy.x + map->u[1] * dy.y) * image->width, by = (map->v[0] * dy.x + map->v[1] * dy.y) * image->height;
+    float a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, longest = a2 > b2 ? a2 : b2, shortest = a2 > b2 ? b2 : a2;
+    if (longest <= 1.0001f) color = filtered(image, 0, u, v, map, map->magnify != APX_NEAREST);
+    else if (!map->mip || image->levels < 2) color = filtered(image, 0, u, v, map, map->minify != APX_NEAREST);
+    else {  // a surface seen at a flat angle is sampled several times along its length, instead of blurred in both directions
+      float ratio = shortest > longest / 16 ? sqrtf(longest / shortest) : 4;
+      int n = (int)ceilf(ratio - 0.01f);
+      float lod = 0.5f * log2f(longest) - log2f(n);
+      lod = clampf(lod, 0, image->levels - 1);
+      int low = map->mip == APX_LINEAR ? (int)lod : (int)(lod + 0.5f), linear = map->minify != APX_NEAREST;
+      float part = map->mip == APX_LINEAR ? lod - low : 0;
+      float su = (a2 > b2 ? ax : bx) / image->width, sv = (a2 > b2 ? ay : by) / image->height;
+      color = (V4){0, 0, 0, 0};
+      for (int i = 0; i < n; i++) {
+        float t = (i + 0.5f) / n - 0.5f;
+        V4 one = filtered(image, low, u + su * t, v + sv * t, map, linear);
+        if (part > 0.01f && low + 1 < image->levels) one += (filtered(image, low + 1, u + su * t, v + sv * t, map, linear) - one) * part;
+        color += one;
+      }
+      color /= n;
+    }
+  }
+  color.xyz *= map->intensity;
+  return color;
+}
+static inline V3 opaque_color(V4 c) { return c.w > 0 && c.w < 1 ? c.xyz / c.w : c.xyz; }
+static inline float number(const ApxMap *map, const Coordinates *c) {
+  V4 v = sample(map, c);
+  return map->component ? v[map->component - 1] : v.x * 0.2126f + v.y * 0.7152f + v.z * 0.0722f;
+}
+
+static V3 looking(const ApxSurroundings *s, V3 d, float blur) {  // blur: 0 to 1
+  static const ApxMap plain = {.wrap_s = APX_CLAMP, .wrap_t = APX_CLAMP}, round_it = {.wrap_s = APX_REPEAT, .wrap_t = APX_CLAMP};
+  const ApxImage *image;
+  float u, v;
+  const ApxMap *map = &plain;
+  if (s->sphere) {
+    image = s->sphere, map = &round_it;
+    u = atan2f(d.x, -d.z) / (2 * (float)M_PI) + 0.5f, v = 1 - acosf(clampf(d.y, -1, 1)) / (float)M_PI;
+  } else {  // the faces as seen from inside
+    float x = fabsf(d.x), y = fabsf(d.y), z = fabsf(d.z);
+    int face;
+    float m, a, b;
+    if (x >= y && x >= z) face = d.x > 0 ? 0 : 1, m = x, a = d.x > 0 ? d.z : -d.z, b = d.y;
+    else if (y >= z) face = d.y > 0 ? 2 : 3, m = y, a = d.x, b = d.y > 0 ? d.z : -d.z;
+    else face = d.z > 0 ? 4 : 5, m = z, a = d.z > 0 ? -d.x : d.x, b = d.y;
+    image = s->face[face], u = 0.5f + 0.5f * a / m, v = 0.5f + 0.5f * b / m;
+  }
+  if (!image || !image->levels) return (V3){0, 0, 0};
+  float lod = blur * (image->levels - 1);
+  int low = (int)lod;
+  V4 c = filtered(image, low, u, v, map, 1);
+  if (lod > low && low + 1 < image->levels) c += (filtered(image, low + 1, u, v, map, 1) - c) * (lod - low);
+  return c.xyz * s->intensity;
+}
+static void harmonics(V3 d, float h[9]) {
+  h[0] = 0.282095f, h[1] = 0.488603f * d.y, h[2] = 0.488603f * d.z, h[3] = 0.488603f * d.x, h[4] = 1.092548f * d.x * d.y, h[5] = 1.092548f * d.y * d.z;
+  h[6] = 0.315392f * (3 * d.z * d.z - 1), h[7] = 1.092548f * d.x * d.z, h[8] = 0.546274f * (d.x * d.x - d.y * d.y);
+}
+void apx_surroundings_light(ApxSurroundings *s) {  // nine spherical harmonics of the light that comes from every side, each weakened as a diffuse surface does
+  prepare();
+  memset(s->light, 0, sizeof s->light);
+  float intensity = s->intensity, h[9];
+  s->intensity = 1;
+  enum { N = 512 };
+  for (int i = 0; i < N; i++) {  // directions evenly on the sphere, along a spiral
+    float y = 1 - (2 * i + 1) / (float)N, r = sqrtf(1 - y * y), a = i * 2.39996323f;
+    V3 d = {r * cosf(a), y, r * sinf(a)}, c = looking(s, d, 0.6f);
+    harmonics(d, h);
+    for (int k = 0; k < 9; k++) s->light[k] += c * h[k];
+  }
+  static const float weaker[9] = {1, 2 / 3.f, 2 / 3.f, 2 / 3.f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f};
+  for (int k = 0; k < 9; k++) s->light[k] *= 4 * (float)M_PI / N * weaker[k];
+  s->intensity = intensity;
+}
+static V3 surrounding_light(const ApxSurroundings *s, V3 n) {
+  float h[9];
+  V3 c = {0, 0, 0};
+  harmonics(n, h);
+  for (int k = 0; k < 9; k++) c += s->light[k] * h[k];
+  return max0(c) * s->intensity;
+}
+
+// Triangles
+
+typedef struct { float x, y, z, over; V3 at, normal; V2 uv[2]; V4 color; } Vertex;  // x and y in samples from the top left; z: larger is nearer; over: 1 / w
+typedef struct { uint32_t v[3], item; int32_t x0, y0, x1, y1; } Triangle;
+typedef struct {
+  const ApxFrame *frame;
+  Vertex *vertex;
+  Triangle *triangle;
+  size_t vertices, triangles, vertex_room, triangle_room;
+  int width, height;  // in samples
+  int failed;
+} Work;
+typedef struct { V4 clip; V3 at, normal; V2 uv[2]; V4 color; } Corner;
+
+static Vertex *new_vertices(Work *w, int n) {
+  if (w->vertices + n > w->vertex_room) {
+    size_t room = w->vertex_room * 2 + 4096;
+    Vertex *more = room < UINT32_MAX ? realloc(w->vertex, room * sizeof *more) : NULL;
+    if (!more) return w->failed = 1, NULL;
+    w->vertex = more, w->vertex_room = room;
+  }
+  return w->vertex + w->vertices;
+}
+static uint32_t place(Work *w, const Corner *c) {
+  Vertex *v = new_vertices(w, 1);
+  if (!v) return 0;
+  float over = 1 / c->clip.w;
+  v->x = (c->clip.x * over * 0.5f + 0.5f) * w->width, v->y = (0.5f - c->clip.y * over * 0.5f) * w->height;
+  v->z = w->frame->perspective ? over : -c->clip.z * over, v->over = over;
+  v->at = c->at, v->normal = c->normal, v->uv[0] = c->uv[0], v->uv[1] = c->uv[1], v->color = c->color;
+  return (uint32_t)w->vertices++;
+}
+static void add(Work *w, uint32_t a, uint32_t b, uint32_t c, uint32_t item) {
+  if (w->failed) return;
+  const Vertex *v = w->vertex;
+  float x0 = fminf(v[a].x, fminf(v[b].x, v[c].x)), x1 = fmaxf(v[a].x, fmaxf(v[b].x, v[c].x));
+  float y0 = fminf(v[a].y, fminf(v[b].y, v[c].y)), y1 = fmaxf(v[a].y, fmaxf(v[b].y, v[c].y));
+  if (!(x1 > 0 && y1 > 0 && x0 < w->width && y0 < w->height)) return;  // outside, or not a number
+  Triangle t = {{a, b, c}, item, x0 > 0 ? (int)x0 : 0, y0 > 0 ? (int)y0 : 0, x1 < w->width - 1 ? (int)x1 : w->width - 1, y1 < w->height - 1 ? (int)y1 : w->height - 1};
+  if (w->triangles == w->triangle_room) {
+    size_t room = w->triangle_room * 2 + 4096;
+    Triangle *more = room <= MOST_TRIANGLES * 2 ? realloc(w->triangle, room * sizeof *more) : NULL;
+    if (!more) {
+      w->failed = 1;
+      return;
+    }
+    w->triangle = more, w->triangle_room = room;
+  }
+  w->triangle[w->triangles++] = t;
+}
+static Corner between(const Corner *a, const Corner *b, float t) {
+  Corner c;
+  c.clip = a->clip + (b->clip - a->clip) * t, c.at = a->at + (b->at - a->at) * t, c.normal = a->normal + (b->normal - a->normal) * t;
+  c.uv[0] = a->uv[0] + (b->uv[0] - a->uv[0]) * t, c.uv[1] = a->uv[1] + (b->uv[1] - a->uv[1]) * t, c.color = a->color + (b->color - a->color) * t;
+  return c;
+}
+// How far a corner is inside the near side, the far side, and the space in front of the eye.
+static inline float inside(V4 c, int side) { return side == 0 ? c.z + c.w : side == 1 ? c.w - c.z : c.w - 1e-6f; }
+static int clip(Corner *c, int n) {
+  Corner out[10];
+  for (int side = 0; side < 3; side++) {
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+      const Corner *a = c + i, *b = c + (i + 1) % n;
+      float da = inside(a->clip, side), db = inside(b->clip, side);
+      if (da >= 0) out[m++] = *a;
+      if ((da >= 0) != (db >= 0)) out[m++] = between(a, b, da / (da - db));
+    }
+    memcpy(c, out, m * sizeof *c);
+    if ((n = m) < 2) return 0;
+  }
+  return n;
+}
+static void broad(Work *w, const Corner *a, const Corner *b, float half_x, float half_y, uint32_t item) {  // a line, or a point if both are the same: two triangles
+  uint32_t p = place(w, a), q = place(w, a), r = place(w, b), s = place(w, b);
+  if (w->failed) return;
+  Vertex *v = w->vertex;
+  if (a == b) {
+    v[p].x -= half_x, v[p].y -= half_y, v[q].x -= half_x, v[q].y += half_y, v[r].x += half_x, v[r].y += half_y, v[s].x += half_x, v[s].y -= half_y;
+  } else {
+    float dx = v[r].x - v[p].x, dy = v[r].y - v[p].y, l = sqrtf(dx * dx + dy * dy);
+    if (!(l > 1e-6f)) dx = 1, dy = 0, l = 1;
+    dx /= l, dy /= l;
+    v[p].x += dy * half_x, v[p].y -= dx * half_y, v[q].x -= dy * half_x, v[q].y += dx * half_y;
+    v[r].x -= dy * half_x, v[r].y += dx * half_y, v[s].x += dy * half_x, v[s].y -= dx * half_y;
+  }
+  add(w, p, q, r, item), add(w, p, r, s, item);
+}
+static void collect(Work *w, uint32_t number) {
+  const ApxFrame *f = w->frame;
+  const ApxItem *it = f->items + number;
+  if (!it->vertices || !it->index) return;
+  M4 matrix = simd_mul(simd_mul(f->projection, f->view), it->model);
+  M3 turn = {{it->model.columns[0].xyz, it->model.columns[1].xyz, it->model.columns[2].xyz}};
+  float determinant = simd_determinant(turn);
+  M3 across = {{simd_cross(turn.columns[1], turn.columns[2]), simd_cross(turn.columns[2], turn.columns[0]), simd_cross(turn.columns[0], turn.columns[1])}};
+  if (determinant < 0) across = simd_mul(-1.f, across);  // normals keep pointing outward in a mirrored node
+  uint32_t first = (uint32_t)w->vertices;
+  Corner *corner = malloc(it->vertices * sizeof *corner);
+  uint32_t *placed = malloc(it->vertices * sizeof *placed);
+  if (!corner || !placed) {
+    free(corner), free(placed), w->failed = 1;
+    return;
+  }
+  (void)first;
+  for (uint32_t i = 0; i < it->vertices; i++) {
+    V3 p = it->position[i];
+    Corner *c = corner + i;
+    c->clip = simd_mul(matrix, with(p, 1)), c->at = simd_mul(it->model, with(p, 1)).xyz;
+    c->normal = it->normal ? unit(simd_mul(across, it->normal[i])) : (V3){0, 0, 0};
+    c->uv[0] = it->uv[0] ? it->uv[0][i] : (V2){0, 0}, c->uv[1] = it->uv[1] ? it->uv[1][i] : c->uv[0];
+    c->color = it->color ? it->color[i] : (V4){1, 1, 1, 1};
+    placed[i] = UINT32_MAX;
+  }
+  int step = it->kind == APX_TRIANGLES ? 3 : it->kind == APX_LINES ? 2 : 1;
+  for (uint32_t k = 0; k + step <= it->indices && !w->failed; k += step) {
+    const uint32_t *index = it->index + k;
+    int bad = 0, out = 0, whole = 1;
+    for (int j = 0; j < step; j++) bad |= index[j] >= it->vertices;
+    if (bad) continue;
+    unsigned sides = 63;
+    for (int j = 0; j < step; j++) {  // which sides of the view a corner is beyond
+      V4 c = corner[index[j]].clip;
+      sides &= (c.x < -c.w) | (c.x > c.w) << 1 | (c.y < -c.w) << 2 | (c.y > c.w) << 3 | (c.z < -c.w) << 4 | (c.z > c.w) << 5;
+      for (int s = 0; s < 3; s++) whole &= inside(c, s) >= 0;
+      out |= !isfinite(c.x + c.y + c.z + c.w);
+    }
+    if (out || (sides && step > 1)) continue;
+    if (step == 1) {
+      const Corner *c = corner + index[0];
+      if (!whole) continue;
+      // the size is one of the scene's; the least and the most are of the screen
+      float r = it->point_size / 2 * simd_length(f->projection.columns[1].xyz) / c->clip.w * f->height / 2;
+      if (it->point_most > 0 && r > it->point_most) r = it->point_most;
+      if (r < it->point_least) r = it->point_least;
+      if (r > 0) broad(w, c, c, r * f->samples_x, r * f->samples_y, number);
+      continue;
+    }
+    Corner c[10];
+    int n = step;
+    if (!whole) {
+      for (int j = 0; j < step; j++) c[j] = corner[index[j]];
+      if ((n = clip(c, step)) < step) continue;
+    }
+    if (step == 2) {
+      broad(w, whole ? corner + index[0] : c, whole ? corner + index[1] : c + 1, 0.5f * f->samples_x, 0.5f * f->samples_y, number);
+      continue;
+    }
+    uint32_t v[10];
+    for (int j = 0; j < n; j++) {
+      if (!whole) v[j] = place(w, c + j);
+      else if (placed[index[j]] == UINT32_MAX) v[j] = placed[index[j]] = place(w, corner + index[j]);
+      else v[j] = placed[index[j]];
+    }
+    if (w->failed) break;
+    for (int j = 1; j + 1 < n; j++) {
+      const Vertex *a = w->vertex + v[0], *b = w->vertex + v[j], *d = w->vertex + v[j + 1];
+      double area = ((double)b->x - a->x) * ((double)d->y - a->y) - ((double)b->y - a->y) * ((double)d->x - a->x);
+      if (area == 0) continue;
+      int front = (area < 0) == (determinant >= 0);  // y grows downward: counterclockwise is negative
+      if (it->faces & (front ? 1 : 2)) add(w, v[0], v[j], v[j + 1], number);
+    }
+  }
+  free(corner), free(placed);
+}
+
+// Shading
+
+typedef struct {  // what is the same for a whole triangle
+  uint32_t id;
+  const ApxItem *item;
+  const Vertex *v[3];
+  double a[3], b[3], c[3];  // the weight of each corner: a * x + b * y + c
+  V3 flat, tangent, bitangent;
+  int bent;  // if there are a tangent and a bitangent
+} Face;
+static void take_face(const Work *w, uint32_t id, Face *f) {
+  const Triangle *t = w->triangle + id;
+  f->id = id, f->item = w->frame->items + t->item;
+  for (int i = 0; i < 3; i++) f->v[i] = w->vertex + t->v[i];
+  const Vertex *p = f->v[0], *q = f->v[1], *r = f->v[2];
+  double area = ((double)q->x - p->x) * ((double)r->y - p->y) - ((double)q->y - p->y) * ((double)r->x - p->x);
+  for (int i = 0; i < 3; i++) {
+    const Vertex *m = f->v[(i + 1) % 3], *n = f->v[(i + 2) % 3];
+    f->a[i] = ((double)m->y - n->y) / area, f->b[i] = ((double)n->x - m->x) / area, f->c[i] = ((double)m->x * n->y - (double)n->x * m->y) / area;
+  }
+  V3 e1 = q->at - p->at, e2 = r->at - p->at;
+  f->flat = unit(simd_cross(e1, e2)), f->bent = 0;
+  if (f->item->material->has_normal) {
+    int k = f->item->material->normal.channel;
+    V2 u1 = q->uv[k] - p->uv[k], u2 = r->uv[k] - p->uv[k];
+    float d = u1.x * u2.y - u2.x * u1.y;
+    if (fabsf(d) > 1e-12f) f->tangent = unit((e1 * u2.y - e2 * u1.y) / d), f->bitangent = unit((e2 * u1.x - e1 * u2.x) / d), f->bent = 1;
+  }
+}
+static inline void weights(const Face *f, double x, double y, float w[3]) {  // of the corners at a place of the screen, as they are in space
+  float sum = 0;
+  for (int i = 0; i < 3; i++) sum += w[i] = (float)(f->a[i] * x + f->b[i] * y + f->c[i]) * f->v[i]->over;
+  for (int i = 0; i < 3; i++) w[i] /= sum;
+}
+
+static float in_shadow(const ApxLight *l, V3 at, V3 n) {
+  if (!l->map) return 0;
+  float slope = 1 - fabsf(simd_dot(n, l->type == APX_DIRECTIONAL ? l->direction : unit(at - l->position)));
+  V4 p = simd_mul(l->to_map, with(at, 1));
+  if (p.w <= 0) return 0;
+  p /= p.w;
+  if (fabsf(p.x) > 1 || fabsf(p.y) > 1 || p.z > 1) return 0;
+  float x = (p.x * 0.5f + 0.5f) * l->map_width - 0.5f, y = (0.5f - p.y * 0.5f) * l->map_height - 0.5f, z = p.z - l->bias * (1 + 4 * slope), dark = 0;
+  int n_samples = l->samples < 1 ? 1 : l->samples > 32 ? 32 : l->samples;
+  for (int i = 0; i < n_samples; i++) {  // places on a spiral around it, each between its four neighbors
+    float r = n_samples > 1 ? l->spread * sqrtf((i + 0.5f) / n_samples) : 0, a = i * 2.39996323f, sx = x + r * cosf(a), sy = y + r * sinf(a), fx = floorf(sx), fy = floorf(sy);
+    int ix = (int)fx, iy = (int)fy;
+    float part = 0;
+    for (int k = 0; k < 4; k++) {
+      int px = ix + (k & 1), py = iy + (k >> 1);
+      if (px < 0 || py < 0 || px >= l->map_width || py >= l->map_height) continue;
+      if (z > l->map[(size_t)py * l->map_width + px]) part += (k & 1 ? sx - fx : 1 - sx + fx) * (k >> 1 ? sy - fy : 1 - sy + fy);
+    }
+    dark += part;
+  }
+  return dark / n_samples;
+}
+static float reach(const ApxLight *l, float distance) {  // UNDOCUMENTED: how it falls from the start to the end
+  if (l->end <= 0 || l->end <= l->start) return 1;
+  float t = clampf(1 - (distance - l->start) / (l->end - l->start), 0, 1);
+  return l->falloff == 1 ? t : l->falloff <= 0 ? t > 0 : powf(t, l->falloff);
+}
+// The light that comes to a place from a direction; `to` is set to where it comes from. What a shadow puts in its place is added to `added`.
+static V3 arriving(const ApxLight *l, V3 at, V3 n, int part, V3 *to, float *shadow) {
+  V3 color = l->color;
+  *shadow = 0;
+  if (l->type == APX_DIRECTIONAL) *to = -l->direction;
+  else {
+    V3 from = l->position;
+    if (l->type == APX_AREA && part) from += l->right * (l->width * (part & 1 ? 0.35f : -0.35f)) + l->up * (l->height * (part & 2 ? 0.35f : -0.35f));
+    V3 d = from - at;
+    float distance = simd_length(d);
+    *to = distance > 1e-6f ? d / distance : n;
+    color *= reach(l, distance);
+    if (l->type == APX_SPOT) {
+      float c = -simd_dot(*to, l->direction);
+      if (c <= l->outer) return (V3){0, 0, 0};
+      if (c < l->inner) {
+        float t = (c - l->outer) / (l->inner - l->outer);
+        color *= t * t * (3 - 2 * t);
+      }
+    } else if (l->type == APX_AREA) color *= clampf(-simd_dot(*to, l->direction), 0, 1);
+    if (l->gobo && l->type == APX_SPOT) {
+      V4 p = simd_mul(l->to_map, with(at, 1));
+      Coordinates c = {.at = {{p.x / p.w * 0.5f + 0.5f, p.y / p.w * 0.5f + 0.5f}, {0, 0}}};
+      if (p.w > 0) color *= sample(l->gobo, &c).xyz;
+    }
+  }
+  if (l->casts) {
+    *shadow = in_shadow(l, at, n);
+    float s = *shadow * l->shadow.w;
+    color = color * (1 - s) + l->shadow.xyz * s;
+  }
+  return color;
+}
+
+static inline float physical_spread(float nh, float a2) {
+  float d = nh * nh * (a2 - 1) + 1;
+  return a2 / ((float)M_PI * d * d);
+}
+static V4 shade(const Work *w, const Face *f, double x, double y) {  // linear, multiplied by its alpha
+  const ApxFrame *frame = w->frame;
+  const ApxItem *it = f->item;
+  const ApxMaterial *m = it->material;
+  float k[3], kx[3], ky[3];
+  weights(f, x, y, k), weights(f, x + frame->samples_x, y, kx), weights(f, x, y + frame->samples_y, ky);
+#define ACROSS(what) (f->v[0]->what * k[0] + f->v[1]->what * k[1] + f->v[2]->what * k[2])
+  V3 at = ACROSS(at), to_eye = frame->perspective ? frame->eye - at : (V3){frame->view.columns[0].z, frame->view.columns[1].z, frame->view.columns[2].z};
+  float far_away = simd_length(to_eye);
+  V3 E = unit(to_eye);
+  Coordinates c;
+  for (int i = 0; i < 2; i++) {
+    const V2 a = f->v[0]->uv[i], b = f->v[1]->uv[i], d = f->v[2]->uv[i];
+    c.at[i] = a * k[0] + b * k[1] + d * k[2];
+    c.dx[i] = a * kx[0] + b * kx[1] + d * kx[2] - c.at[i], c.dy[i] = a * ky[0] + b * ky[1] + d * ky[2] - c.at[i];
+  }
+  V4 tint = it->color ? ACROSS(color) : (V4){1, 1, 1, 1};
+  V4 base = sample(&m->diffuse, &c) * tint;
+  if (it->color && tint.w < 1) base.xyz *= tint.w;
+  V4 let = sample(&m->transparent, &c);
+  float alpha = (m->rgb_zero ? 1 - luminance(let.xyz) * m->transparency : let.w * m->transparency) * it->opacity * base.w;
+  alpha = clampf(alpha, 0, 1);
+  if (alpha <= 0 && m->model != APX_SHADOW_ONLY) return (V4){0, 0, 0, 0};
+  V3 diffuse = opaque_color(base), N = it->normal ? unit(ACROSS(normal)) : f->flat;
+  // the side that is seen: normals of a face seen from behind point away
+  if (it->kind == APX_TRIANGLES) {
+    V3 facing = simd_dot(f->flat, E) < 0 ? -f->flat : f->flat;
+    if (!it->normal) N = facing;
+    else if (it->faces != 1 && simd_dot(N, facing) < 0) N = -N;
+  } else if (!it->normal) N = E;
+#undef ACROSS
+  if (f->bent) {
+    V4 bump = sample(&(ApxMap){.image = m->normal.image, .color = m->normal.color, .border = m->normal.border, .intensity = 1, .u = {m->normal.u[0], m->normal.u[1], m->normal.u[2]},
+      .v = {m->normal.v[0], m->normal.v[1], m->normal.v[2]}, .wrap_s = m->normal.wrap_s, .wrap_t = m->normal.wrap_t, .magnify = m->normal.magnify, .minify = m->normal.minify,
+      .mip = m->normal.mip, .channel = m->normal.channel, .raw = 1}, &c);
+    V3 b = opaque_color(bump) * 2 - 1;
+    N = unit(f->tangent * (b.x * m->normal.intensity) + f->bitangent * (b.y * m->normal.intensity) + N * (b.z > 0.01f ? b.z : 0.01f));
+  }
+  float occlusion = number(&m->occlusion, &c);
+  V3 color = {0, 0, 0}, shine = {0, 0, 0};
+  if (m->model == APX_SHADOW_ONLY) {
+    float dark = 0;
+    for (uint32_t i = 0; i < frame->light_count; i++) {
+      const ApxLight *l = frame->lights + i;
+      if (!(it->lights >> i & 1) || !l->map) continue;
+      float s = in_shadow(l, at, N) * l->shadow.w;
+      dark = 1 - (1 - dark) * (1 - s), color = l->shadow.xyz;
+    }
+    alpha *= dark;
+  } else if (m->model == APX_CONSTANT) color = diffuse;
+  else if (m->model == APX_PHYSICAL) {
+    float metal = clampf(number(&m->metalness, &c), 0, 1), rough = clampf(number(&m->roughness, &c), 0.045f, 1), a = rough * rough, a2 = a * a;
+    V3 F0 = mix3((V3){0.04f, 0.04f, 0.04f}, diffuse, metal), matte = diffuse * (1 - metal);
+    float nv = clampf(simd_dot(N, E), 1e-4f, 1), coat = m->has_coat ? clampf(number(&m->coat, &c), 0, 1) : 0;
+    float coat_rough = m->has_coat ? clampf(number(&m->coat_roughness, &c), 0.045f, 1) : 1, coat2 = coat_rough * coat_rough * coat_rough * coat_rough;
+    for (uint32_t i = 0; i < frame->light_count; i++) {
+      const ApxLight *l = frame->lights + i;
+      if (!(it->lights >> i & 1)) continue;
+      int parts = l->type == APX_AREA ? 4 : 1;
+      for (int p = 0; p < parts; p++) {
+        V3 L;
+        float shadow;
+        V3 come = arriving(l, at, N, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
+        float nl = simd_dot(N, L);
+        if (nl <= 0) continue;
+        V3 H = unit(L + E);
+        float nh = clampf(simd_dot(N, H), 0, 1), vh = clampf(simd_dot(E, H), 0, 1), g = 0.5f / (nl * sqrtf(nv * nv * (1 - a2) + a2) + nv * sqrtf(nl * nl * (1 - a2) + a2));
+        float grazing = 1 - vh, g5 = grazing * grazing * grazing * grazing * grazing;
+        V3 F = F0 + (1 - F0) * g5;
+        // a light of full strength on a white surface that faces it gives white, as with the other models: the factor pi is left out of both parts
+        V3 one = matte * (1 - F) + F * (physical_spread(nh, a2) * g * (float)M_PI);
+        if (coat > 0) one = one * (1 - coat * (0.04f + 0.96f * g5)) + coat * (0.04f + 0.96f * g5) * physical_spread(nh, coat2) * 0.25f * (float)M_PI;
+        color += one * come * nl;
+      }
+    }
+    V3 around = frame->ambient, mirrored = frame->ambient;
+    if (frame->surroundings) {
+      around += surrounding_light(frame->surroundings, N);
+      mirrored += looking(frame->surroundings, simd_reflect(-E, N), rough * 0.9f);
+    }
+    if (m->has_self) around = sample(&m->self, &c).xyz;
+    // an approximation of how much of the surroundings is mirrored, from the angle and the roughness
+    float r0 = 1 - rough, r1 = 0.0425f - 0.0275f * rough, a004 = fminf(r0 * r0, exp2f(-9.28f * nv)) * r0 + r1;
+    V3 mirror = F0 * (-1.04f * a004 + 1.04f - 0.572f * rough) + (1.04f * a004 - 0.04f + 0.022f * rough);
+    color += (around * matte + mirrored * max0(mirror)) * occlusion;
+  } else {
+    V3 gloss = m->model == APX_LAMBERT ? (V3){0, 0, 0} : sample(&m->specular, &c).xyz;
+    int glossy = gloss.x + gloss.y + gloss.z > 0;
+    V3 ambient = m->ambient_is_diffuse ? diffuse : opaque_color(sample(&m->ambient, &c));
+    V3 light = {0, 0, 0};
+    for (uint32_t i = 0; i < frame->light_count; i++) {
+      const ApxLight *l = frame->lights + i;
+      if (!(it->lights >> i & 1)) continue;
+      int parts = l->type == APX_AREA ? 4 : 1;
+      for (int p = 0; p < parts; p++) {
+        V3 L;
+        float shadow;
+        V3 come = arriving(l, at, N, parts > 1 ? p + 4 : 0, &L, &shadow) / parts;
+        float nl = simd_dot(N, L);
+        if (nl <= 0) continue;
+        light += come * nl;
+        if (glossy) {
+          float s = m->model == APX_BLINN ? simd_dot(N, unit(L + E)) : simd_dot(simd_reflect(-L, N), E);
+          if (s > 0) shine += gloss * come * powf(s, m->model == APX_BLINN ? 4 * m->shininess : m->shininess) * (1 - shadow * l->shadow.w);
+        }
+      }
+    }
+    color = ambient * frame->ambient * occlusion + diffuse * light;
+    if (m->has_self) color += diffuse * sample(&m->self, &c).xyz;
+    color += shine;
+  }
+  if (m->model == APX_CONSTANT && !m->ambient_is_diffuse) color += opaque_color(sample(&m->ambient, &c)) * frame->ambient * occlusion;
+  if (m->model != APX_SHADOW_ONLY) {
+    if (m->has_reflective && m->model != APX_PHYSICAL) {
+      V3 seen, R = simd_reflect(-E, N);
+      if (m->reflected) seen = looking(m->reflected, R, 0) * m->reflective.intensity;
+      else {
+        Coordinates round_it = {.at = {{0, 0}, {0, 0}}};
+        V3 r = simd_mul(frame->view, with(R, 0)).xyz;
+        float s = 2 * sqrtf(r.x * r.x + r.y * r.y + (r.z + 1) * (r.z + 1));
+        if (s > 1e-6f) round_it.at[0] = round_it.at[1] = (V2){r.x / s + 0.5f, r.y / s + 0.5f};
+        seen = sample(&m->reflective, &round_it).xyz;
+      }
+      if (m->fresnel > 0) seen *= powf(clampf(1 - simd_dot(N, E), 0, 1), m->fresnel);
+      color += seen;
+    }
+    if (it->mirror && frame->reflection) {  // the picture of the other side, as deep as the floor lets see
+      float u = clampf((float)x / w->width * frame->reflection_width - 0.5f, 0, frame->reflection_width - 1.001f);
+      float v = clampf((float)y / w->height * frame->reflection_height - 0.5f, 0, frame->reflection_height - 1.001f);
+      int ix = (int)u, iy = (int)v, right = ix + 1 < frame->reflection_width, down = iy + 1 < frame->reflection_height;
+      const V4 *p = (const V4 *)frame->reflection + (size_t)iy * frame->reflection_width + ix;
+      V4 top = p[0] + (p[right] - p[0]) * (u - ix), low = down ? p[frame->reflection_width] + (p[frame->reflection_width + right] - p[frame->reflection_width]) * (u - ix) : top;
+      top += (low - top) * (v - iy);
+      color = color * (1 - top.w * it->reflectivity) + top.xyz * it->reflectivity;
+    }
+    color += sample(&m->emission, &c).xyz;
+    V4 times = sample(&(ApxMap){.color = {1, 1, 1, 1}, .intensity = 1}, &c);
+    if (m->multiply.image || m->multiply.color.x != 1 || m->multiply.color.y != 1 || m->multiply.color.z != 1)
+      times = 1 - (1 - sample(&(ApxMap){.image = m->multiply.image, .color = m->multiply.color, .border = m->multiply.border, .intensity = 1, .u = {m->multiply.u[0], m->multiply.u[1], m->multiply.u[2]},
+        .v = {m->multiply.v[0], m->multiply.v[1], m->multiply.v[2]}, .wrap_s = m->multiply.wrap_s, .wrap_t = m->multiply.wrap_t, .magnify = m->multiply.magnify, .minify = m->multiply.minify,
+        .mip = m->multiply.mip, .channel = m->multiply.channel}, &c)) * m->multiply.intensity;
+    color *= times.xyz;
+  }
+  if (frame->fog_end > 0 && frame->fog_end > frame->fog_start) {
+    float t = clampf((far_away - frame->fog_start) / (frame->fog_end - frame->fog_start), 0, 1);
+    color = mix3(color, frame->fog, t <= 0 ? 0 : frame->fog_exponent == 1 ? t : powf(t, frame->fog_exponent));
+  }
+  return with(color * alpha, alpha);
+}
+static inline V4 blended(V4 d, V4 s, const ApxMaterial *m) {
+  V4 r;
+  switch (m->blend) {
+    case APX_ADD: r = with(d.xyz + s.xyz, d.w); break;
+    case APX_SUBTRACT: r = with(max0(d.xyz - s.xyz), d.w); break;
+    case APX_MULTIPLY: r = with(d.xyz * (s.xyz + 1 - s.w), d.w); break;
+    case APX_SCREEN: r = with(d.xyz + s.xyz - d.xyz * s.xyz, d.w); break;
+    case APX_REPLACE: r = s; break;
+    case APX_MAX: r = (V4){fmaxf(d.x, s.x), fmaxf(d.y, s.y), fmaxf(d.z, s.z), fmaxf(d.w, s.w)}; break;
+    default: r = s + d * (1 - s.w);
+  }
+  if (m->mask == 15) return r;
+  return (V4){m->mask & 8 ? r.x : d.x, m->mask & 4 ? r.y : d.y, m->mask & 2 ? r.z : d.z, m->mask & 1 ? r.w : d.w};
+}
+
+// Bands
+
+typedef struct { Work *work; uint32_t **list; uint32_t *count; uint8_t *bgra; size_t row; float *linear, *depth; } Job;
+typedef struct { float dx, dy; double c; float edge; } Side;  // dx * x + dy * y + c is 0 on it and positive inside
+
+static inline V4 developed(const ApxFrame *f, V4 c, float x, float y) {
+  if (f->exposure != 1) c.xyz *= f->exposure;
+  if (f->white > 1) {
+    float l = luminance(c.xyz);
+    c.xyz *= (1 + l / (f->white * f->white)) / (1 + l);
+  }
+  if (f->saturation != 1) {
+    float l = luminance(c.xyz);
+    c.xyz = max0(l + (c.xyz - l) * f->saturation);
+  }
+  if (f->contrast != 0) c.xyz = max0((c.xyz - 0.18f) * (1 + f->contrast) + 0.18f);
+  if (f->vignette > 0) {
+    float dx = 2 * x / f->width - 1, dy = 2 * y / f->height - 1;
+    c.xyz *= clampf(1 - f->vignette * powf(clampf((dx * dx + dy * dy) / 2, 0, 1), f->vignette_power), 0, 1);
+  }
+  return c;
+}
+static inline uint8_t level(float v) { return to_srgb[(int)(clampf(v, 0, 1) * 4096 + 0.5f)]; }
+static inline void write_pixel(uint8_t *p, V4 c) {
+  float a = clampf(c.w, 0, 1);
+  if (a >= 0.9999f) p[0] = level(c.z), p[1] = level(c.y), p[2] = level(c.x), p[3] = 255;
+  else if (a <= 0 && c.x + c.y + c.z <= 0) memset(p, 0, 4);
+  else {  // the color is multiplied by the alpha after it is encoded
+    float over = a > 0 ? 1 / a : 0;
+    for (int i = 0; i < 3; i++) p[i] = (uint8_t)(level(c[2 - i] * over) * a + 0.5f);
+    p[3] = (uint8_t)(a * 255 + 0.5f);
+  }
+}
+static V4 behind(const ApxFrame *f, M4 back, float x, float y) {  // the background at a pixel
+  if (f->background_sphere) {
+    float nx = 2 * x / f->width - 1, ny = 1 - 2 * y / f->height;
+    V4 far_point = simd_mul(back, (V4){nx, ny, 1, 1}), near_point = simd_mul(back, (V4){nx, ny, -1, 1});
+    return with(looking(f->background_sphere, unit(far_point.xyz / far_point.w - near_point.xyz / near_point.w), 0), 1);
+  }
+  if (f->background_map) {
+    float u = x / f->width, v = 1 - y / f->height;
+    Coordinates c = {.at = {{u, v}, {u, v}}, .dx = {{1.f / f->width, 0}, {1.f / f->width, 0}}, .dy = {{0, 1.f / f->height}, {0, 1.f / f->height}}};
+    V4 s = sample(f->background_map, &c);
+    return s + f->background * (1 - s.w);
+  }
+  return f->background;
+}
+static void draw_band(void *context, size_t band) {
+  Job *job = context;
+  Work *w = job->work;
+  const ApxFrame *f = w->frame;
+  int sx = f->samples_x, sy = f->samples_y, width = w->width, top = (int)band * BAND * sy, rows = w->height - top < BAND * sy ? w->height - top : BAND * sy, n = sx * sy;
+  size_t samples = (size_t)width * rows;
+  float *depth = malloc(samples * sizeof *depth);
+  uint32_t *id = job->depth ? NULL : calloc(samples, sizeof *id);  // 1 + the triangle that waits to be shaded
+  V4 *color = job->depth ? NULL : aligned_alloc(16, samples * sizeof *color);
+  if (!depth || (!job->depth && (!id || !color))) {
+    __atomic_store_n(&w->failed, 1, __ATOMIC_RELAXED);
+    free(depth), free(id), free(color);
+    return;
+  }
+  for (size_t i = 0; i < samples; i++) depth[i] = -FLT_MAX;
+  if (color) {
+    int plain = !f->background_map && !f->background_sphere;
+    M4 view = f->view, back;
+    if (!plain) {
+      view.columns[3] = (V4){0, 0, 0, 1}, back = simd_inverse(simd_mul(f->projection, view));
+      for (int y = 0; y < rows; y += sy)
+        for (int x = 0; x < width; x += sx) {
+          V4 c = behind(f, back, x / sx + 0.5f, (top + y) / sy + 0.5f);
+          for (int j = 0; j < sy; j++)
+            for (int i = 0; i < sx; i++) color[(size_t)(y + j) * width + x + i] = c;
+        }
+    } else
+      for (size_t i = 0; i < samples; i++) color[i] = f->background;
+  }
+  int waiting = 0;
+  uint32_t last = UINT32_MAX, count = job->count[band];
+  Face face = {.id = UINT32_MAX};
+  for (uint32_t k = 0; k <= count; k++) {
+    const Triangle *t = k < count ? w->triangle + job->list[band][k] : NULL;
+    const ApxItem *it = t ? f->items + t->item : NULL;
+    int solid = it && !it->transparent;
+    if (waiting && (!it || (t->item != last && !solid))) {  // shade what is in front so far
+      for (int y = 0; y < rows; y += sy)
+        for (int x = 0; x < width; x += sx) {
+          uint32_t *ids = id + (size_t)y * width + x;
+          for (int s = 0; s < n; s++) {
+            uint32_t one = ids[(size_t)(s / sx) * width + s % sx];
+            if (!one) continue;
+            float mx = 0, my = 0;
+            int covered = 0;
+            for (int q = s; q < n; q++)
+              if (ids[(size_t)(q / sx) * width + q % sx] == one) mx += q % sx, my += q / sx, covered++;
+            if (face.id != one - 1) take_face(w, one - 1, &face);
+            V4 c = shade(w, &face, x + mx / covered + 0.5, top + y + my / covered + 0.5);
+            c.w = 1;
+            for (int q = s; q < n; q++) {
+              size_t o = (size_t)(q / sx) * width + q % sx;
+              if (ids[o] == one) color[(size_t)y * width + x + o] = c, ids[o] = 0;
+            }
+          }
+        }
+      waiting = 0;
+    }
+    if (!t) break;
+    last = t->item;
+    const Vertex *v[3] = {w->vertex + t->v[0], w->vertex + t->v[1], w->vertex + t->v[2]};
+    double area = ((double)v[1]->x - v[0]->x) * ((double)v[2]->y - v[0]->y) - ((double)v[1]->y - v[0]->y) * ((double)v[2]->x - v[0]->x);
+    if (area == 0) continue;
+    Side side[3];
+    for (int i = 0; i < 3; i++) {  // computed from the same end for both triangles of an edge, so that they never overlap and leave no gap
+      const Vertex *a = v[(i + 1) % 3], *b = v[(i + 2) % 3];
+      int turned = a->y > b->y || (a->y == b->y && a->x > b->x);
+      if (turned) { const Vertex *swap = a; a = b, b = swap; }
+      double dx = (double)a->y - b->y, dy = (double)b->x - a->x, c = -(dx * a->x + dy * a->y);
+      int sign = turned == (area > 0) ? -1 : 1;
+      side[i] = (Side){(float)(sign * dx), (float)(sign * dy), sign * c, 0};
+      side[i].edge = side[i].dx > 0 || (side[i].dx == 0 && side[i].dy > 0) ? 0 : FLT_MIN;  // a sample exactly on an edge belongs to one side
+    }
+    double ia[3], ib[3], ic[3], za = 0, zb = 0, zc = 0;
+    for (int i = 0; i < 3; i++) {
+      const Vertex *p = v[(i + 1) % 3], *q = v[(i + 2) % 3];
+      ia[i] = ((double)p->y - q->y) / area, ib[i] = ((double)q->x - p->x) / area, ic[i] = ((double)p->x * q->y - (double)q->x * p->y) / area;
+      za += ia[i] * v[i]->z, zb += ib[i] * v[i]->z, zc += ic[i] * v[i]->z;
+    }
+    int y0 = t->y0 - top, y1 = t->y1 - top;
+    if (y0 < 0) y0 = 0;
+    if (y1 >= rows) y1 = rows - 1;
+    const ApxMaterial *m = it->material;
+    if (solid || job->depth) {
+      uint32_t mine = job->list[band][k] + 1;
+      for (int y = y0; y <= y1; y++) {
+        float *z = depth + (size_t)y * width;
+        double cy = top + y + 0.5;
+        float at[3], zr = (float)(za * 0.5 + zb * cy + zc), zx = (float)za;
+        int x0 = t->x0, x1 = t->x1, empty = 0;
+        for (int i = 0; i < 3; i++) {
+          double r = side[i].dy * cy + side[i].c;
+          at[i] = (float)(r + side[i].dx * 0.5);
+          // the part of the row that can be inside this side
+          if (side[i].dx > 0) { double from = -r / side[i].dx - 1.5; if (from > x0) x0 = from > width ? width : (int)from; }
+          else if (side[i].dx < 0) { double to = -r / side[i].dx + 0.5; if (to < x1) x1 = to < 0 ? -1 : (int)to; }
+          else if (r < 0) empty = 1;
+        }
+        if (empty) continue;
+        for (int x = x0; x <= x1; x++) {
+          float d = zr + zx * x;
+          if (at[0] + side[0].dx * x < side[0].edge || at[1] + side[1].dx * x < side[1].edge || at[2] + side[2].dx * x < side[2].edge || d <= z[x]) continue;
+          z[x] = d;
+          if (id) id[(size_t)y * width + x] = mine;
+        }
+      }
+      waiting = id != NULL;
+      continue;
+    }
+    int first = 1;
+    for (int y = y0 / sy * sy; y <= y1; y += sy)
+      for (int x = t->x0 / sx * sx; x <= t->x1; x += sx) {
+        unsigned hit = 0;
+        float mx = 0, my = 0, d[16];
+        int covered = 0;
+        for (int s = 0; s < n; s++) {
+          int px = x + s % sx, py = y + s / sx;
+          double cx = px + 0.5, cy = top + py + 0.5;
+          if (px >= width || py >= rows) continue;
+          int in = 1;
+          for (int i = 0; i < 3 && in; i++) in = (float)(side[i].dy * cy + side[i].c + side[i].dx * 0.5) + side[i].dx * px >= side[i].edge;
+          if (!in) continue;
+          d[s] = (float)(za * cx + zb * cy + zc);
+          float z = depth[(size_t)py * width + px];
+          if (m->reads_depth && d[s] < z - fabsf(z) * 1e-6f) continue;
+          hit |= 1u << s, covered++, mx += s % sx, my += s / sx;
+        }
+        if (!hit) continue;
+        if (first) take_face(w, job->list[band][k], &face), first = 0;
+        V4 c = shade(w, &face, x + mx / covered + 0.5, top + y + my / covered + 0.5);
+        if (c.w <= 0 && c.x + c.y + c.z <= 0 && m->blend != APX_REPLACE) continue;
+        for (int s = 0; s < n; s++) {
+          if (!(hit >> s & 1)) continue;
+          size_t o = (size_t)(y + s / sx) * width + x + s % sx;
+          color[o] = blended(color[o], c, m);
+          if (m->writes_depth && c.w > 0) depth[o] = d[s];
+        }
+      }
+  }
+  if (job->depth) memcpy(job->depth + (size_t)top * width, depth, samples * sizeof *depth);
+  else
+    for (int y = 0; y < rows; y += sy) {
+      int py = (top + y) / sy;
+      for (int x = 0; x < width; x += sx) {
+        int px = x / sx;
+        V4 c = {0, 0, 0, 0};
+        if (n == 1) c = color[(size_t)y * width + x];
+        else {
+          for (int s = 0; s < n; s++) {  // what is brighter than white must not outweigh the other samples of its pixel
+            V4 one = color[(size_t)(y + s / sx) * width + x + s % sx];
+            c += f->develops || job->linear ? one : (V4){fminf(one.x, 1), fminf(one.y, 1), fminf(one.z, 1), one.w};
+          }
+          c /= n;
+        }
+        if (job->linear) ((V4 *)job->linear)[(size_t)py * f->width + px] = c;
+        else write_pixel(job->bgra + py * job->row + 4 * (size_t)px, f->develops ? developed(f, c, px + 0.5f, py + 0.5f) : c);
+      }
+    }
+  free(depth), free(id), free(color);
+}
+
+static void glow(const ApxFrame *f, V4 *picture) {  // adds the brightest places, blurred, at a quarter of the size
+  int w = (f->width + 3) / 4, h = (f->height + 3) / 4, r = (int)clampf(f->bloom_radius / 4, 1, 32);
+  V4 *a = aligned_alloc(16, (size_t)w * h * sizeof *a), *b = aligned_alloc(16, (size_t)w * h * sizeof *b);
+  if (a && b) {
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        V4 sum = {0, 0, 0, 0};
+        int n = 0;
+        for (int j = 4 * y; j < 4 * y + 4 && j < f->height; j++)
+          for (int i = 4 * x; i < 4 * x + 4 && i < f->width; i++) {
+            V3 c = picture[(size_t)j * f->width + i].xyz;
+            float l = luminance(c);
+            if (l > f->bloom_threshold) sum.xyz += c * ((l - f->bloom_threshold) / l);
+            n++;
+          }
+        a[(size_t)y * w + x] = sum / n;
+      }
+    for (int pass = 0; pass < 4; pass++) {  // twice in each direction is close to a round blur
+      int across = !(pass & 1), length = across ? w : h, lines = across ? h : w;
+      size_t step = across ? 1 : w, line = across ? w : 1;
+      for (int l = 0; l < lines; l++) {
+        const V4 *from = a + l * line;
+        V4 sum = {0, 0, 0, 0};
+        for (int i = -r; i <= r; i++) sum += i < 0 || i >= length ? (V4){0, 0, 0, 0} : from[i * step];
+        for (int i = 0; i < length; i++) {
+          b[l * line + i * step] = sum / (2 * r + 1);
+          if (i + r + 1 < length) sum += from[(i + r + 1) * step];
+          if (i - r >= 0) sum -= from[(i - r) * step];
+        }
+      }
+      V4 *swap = a;
+      a = b, b = swap;
+    }
+    for (int y = 0; y < f->height; y++)
+      for (int x = 0; x < f->width; x++) {
+        float u = clampf((x + 0.5f) / 4 - 0.5f, 0, w - 1), v = clampf((y + 0.5f) / 4 - 0.5f, 0, h - 1);
+        int ix = (int)u, iy = (int)v, nx = ix + 1 < w ? ix + 1 : ix, ny = iy + 1 < h ? iy + 1 : iy;
+        V4 p = a[(size_t)iy * w + ix], q = a[(size_t)ny * w + ix];
+        p += (a[(size_t)iy * w + nx] - p) * (u - ix), q += (a[(size_t)ny * w + nx] - q) * (u - ix);
+        picture[(size_t)y * f->width + x].xyz += max0((p + (q - p) * (v - iy)).xyz) * f->bloom;
+      }
+  }
+  free(a), free(b);
+}
+
+int apx_raster(const ApxFrame *f, uint8_t *bgra, size_t row, float *linear, float *depth) {
+  prepare();
+  if (f->width < 1 || f->height < 1 || f->width > 16384 || f->height > 16384 || f->samples_x * f->samples_y > 16) return 0;
+  if (!linear && !depth && f->bloom > 0) {
+    V4 *picture = aligned_alloc(16, (size_t)f->width * f->height * sizeof *picture);
+    int done = picture && apx_raster(f, NULL, 0, (float *)picture, NULL);
+    if (done) {
+      glow(f, picture);
+      for (int y = 0; y < f->height; y++)
+        for (int x = 0; x < f->width; x++) write_pixel(bgra + y * row + 4 * (size_t)x, developed(f, picture[(size_t)y * f->width + x], x + 0.5f, y + 0.5f));
+    }
+    free(picture);
+    return done;
+  }
+  Work w = {.frame = f, .width = f->width * f->samples_x, .height = f->height * f->samples_y};
+  for (uint32_t i = 0; i < f->item_count && !w.failed; i++) collect(&w, i);
+  int bands = (f->height + BAND - 1) / BAND, high = BAND * f->samples_y;
+  uint32_t *count = calloc(bands, sizeof *count), **list = calloc(bands, sizeof *list), *all = NULL;
+  if (!w.failed && count && list) {
+    size_t total = 0;
+    for (size_t i = 0; i < w.triangles; i++)
+      for (int b = w.triangle[i].y0 / high; b <= w.triangle[i].y1 / high; b++) count[b]++, total++;
+    all = malloc((total + 1) * sizeof *all);
+    if (all) {
+      size_t at = 0;
+      for (int b = 0; b < bands; b++) list[b] = all + at, at += count[b], count[b] = 0;
+      for (uint32_t i = 0; i < w.triangles; i++)
+        for (int b = w.triangle[i].y0 / high; b <= w.triangle[i].y1 / high; b++) list[b][count[b]++] = i;
+      Job job = {&w, list, count, bgra, row, linear, depth};
+      dispatch_apply_f(bands, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), &job, draw_band);
+    }
+  }
+  int done = all && !w.failed;
+  free(all), free(count), free(list), free(w.vertex), free(w.triangle);
+  return done;
+}

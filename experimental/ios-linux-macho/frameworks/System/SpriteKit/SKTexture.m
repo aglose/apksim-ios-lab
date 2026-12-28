@@ -8,6 +8,8 @@
   CGRect _rect;
   CGImageRef _tinted;  // the last one, and with what
   uint32_t _tint;
+  ApxSKPixels *_pixels4;  // of the image
+  CGImageRef _of;  // not retained: which image that was
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)_apxInit:(CGImageRef)image size:(CGSize)size __attribute__((objc_method_family(init))) {
@@ -187,6 +189,12 @@ static SKTexture *noise(Class class, double smoothness, CGSize size, BOOL gray, 
 - (CGSize)size { return _size; }
 - (CGRect)textureRect { return _rect; }
 - (CGImageRef)CGImage { return _image; }
+- (ApxSKPixels *)_apxTexels {
+  CGImageRef image = self.CGImage;
+  if (!image) return nil;
+  if (_of != image || !_pixels4) _pixels4 = [ApxSKPixels of:image], _of = image;
+  return _pixels4;
+}
 // Each channel times the colour's, as far as the factor says.
 - (CGImageRef)_apxTinted:(UIColor *)color by:(CGFloat)factor {
   CGImageRef image = self.CGImage;
@@ -232,7 +240,7 @@ static SKTexture *noise(Class class, double smoothness, CGSize size, BOOL gray, 
     if (block) block(self->_pixels.mutableBytes, self->_pixels.length);
     CGImageRelease(self->_image);
     CGImageRelease(self->_tinted);
-    self->_image = self->_tinted = NULL;
+    self->_image = self->_tinted = NULL, self->_pixels4 = nil;
     CHANGED();
   };
   if (NSThread.isMainThread) change();
