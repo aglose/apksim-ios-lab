@@ -21,6 +21,8 @@ extern double ApxSKAlpha;  // of the node that is being drawn; the context has i
 void ApxSKBlend(CGContextRef c, SKBlendMode mode);
 CGFloat ApxSKScale(CGContextRef c);  // pixels per unit
 int ApxSKDrawScene(SKScene *scene, CGContextRef c, CGSize size, BOOL clear);  // y goes down in c
+// What a view or a renderer shows over its scene for those who write it: outlines of bodies, fields, and a line of numbers.
+void ApxSKDrawOver(SKScene *scene, CGContextRef c, CGSize size, BOOL physics, BOOL fields, NSArray<NSString *> *says);
 // The pixels of a picture: four bytes, premultiplied, the highest row first.
 @interface ApxSKPixels : NSObject {
  @public
@@ -159,6 +161,9 @@ typedef struct {
 - (NSArray<SKPhysicsBody *> *)_apxTouching:(SKPhysicsBody *)body;
 - (ApxRow *)_apxRoom:(int)rows;
 - (void)_apxOutline:(CGContextRef)c;
+- (void)_apxGather;
+- (vector_float3)_apxForceAt:(CGPoint)p speed:(CGVector)speed mass:(double)mass charge:(double)charge mask:(uint32_t)mask dt:(double)dt;  // of the fields that were gathered
+- (void)_apxShowFields:(CGContextRef)c in:(CGRect)seen;
 @end
 @interface SKFieldNode ()
 - (vector_float3)_apxForceAt:(CGPoint)p speed:(CGVector)v mass:(float)mass charge:(float)charge dt:(double)dt space:(CGT)toScene;

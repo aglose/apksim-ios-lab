@@ -73,8 +73,8 @@ static void shaders(void) {
   CHECK(late.uniformType == SKUniformTypeFloatMatrix3 && late.matrixFloat3x3Value.columns[1].y == 1);
   // What the language has: macros, loops, arrays, matrices, whole numbers, discard
   s.shader = [SKShader shaderWithSource:@"#ifdef GL_ES\nprecision mediump float;\n#endif\n#define STEPS 4\n#define HALF(x) ((x) * 0.5)\nconst vec3 weight = vec3(0.25, 0.5, 0.25);\n"
-      "float sum(in float a[1]);\nvoid main() { gl_FragColor = vec4(1.0); }"];
-  CHECK(alike(dot(shot(root, "refused"), 30, 30), UIColor.redColor));  // a parameter that is an array is none: drawn as if there were no shader
+      "uniform sampler2D all[2];\nvoid main() { gl_FragColor = vec4(1.0); }"];
+  CHECK(alike(dot(shot(root, "refused"), 30, 30), UIColor.redColor));  // there are no arrays of pictures: drawn as if there were no shader
   s.shader = [SKShader shaderWithSource:@"#ifdef GL_ES\nprecision mediump float;\n#endif\n#define STEPS 4\n#define HALF(x) ((x) * 0.5)\nconst vec3 weight = vec3(0.25, 0.5, 0.25);\n"
       "void grow(inout float x) { x += 0.25; }\nvoid main() {\n  float a[STEPS], s = 0.0;\n  for (int i = 0; i < STEPS; i++) a[i] = float(i);\n  for (int i = 0; i < STEPS; i++) { if (i % 2 == 0) continue; s += a[i]; }\n"
       "  mat3 m = mat3(2.0);\n  m[1] = vec3(0.0, 1.0, 0.0);\n  vec3 c = m * weight;\n  float g = 0.0;\n  grow(g);\n  if (distance(v_tex_coord, vec2(0.5)) > 0.25) discard;\n  gl_FragColor = vec4(HALF(c.x), c.y * s / 4.0, g, 1.0);\n}"];
@@ -332,6 +332,28 @@ static void metal(void) {
     int row = turn ? 48 : 16;  // it moved down
     CHECK(p[row][16][2] > 250 && p[row][16][0] < 5 && p[64 - row][16][0] > 250 && p[row][48][0] > 250 && p[row][48][2] < 5);
   }
+  // what it shows for those who write an app
+  int (^red)(void) = ^int {
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = target, pass.colorAttachments[0].loadAction = MTLLoadActionClear, pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLCommandBuffer> buffer = [queue commandBuffer];
+    [renderer renderWithViewport:CGRectMake(0, 0, 64, 64) commandBuffer:buffer renderPassDescriptor:pass];
+    [buffer commit], [buffer waitUntilCompleted];
+    [target getBytes:p bytesPerRow:256 fromRegion:MTLRegionMake2D(0, 0, 64, 64) mipmapLevel:0];
+    int n = 0;
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) n += p[y][x][2] > 60;
+    return n;
+  };
+  [scene removeAllChildren];
+  CHECK(!red());
+  renderer.showsNodeCount = YES;
+  CHECK(red() > 10);
+  for (int y = 0; y < 40; y++) for (int x = 0; x < 64; x++) if (p[y][x][2] > 60) { CHECK(!"the numbers are below"); y = 40, x = 64; }
+  renderer.showsNodeCount = NO;
+  [scene addChild:[SKFieldNode linearGravityFieldWithVector:(vector_float3){9, 0, 0}]];
+  CHECK(!red());
+  renderer.showsFields = YES;
+  CHECK(red() > 10);
   free(p);
 }
 

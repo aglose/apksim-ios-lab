@@ -64,10 +64,7 @@ SHOWS(showsNodeCount, setShowsNodeCount)
 SHOWS(showsDrawCount, setShowsDrawCount)
 SHOWS(showsQuadCount, setShowsQuadCount)
 SHOWS(showsPhysics, setShowsPhysics)
-- (void)setShowsFields:(BOOL)on {
-  _showsFields = on;
-  if (on) apx_gap("SpriteKit: a view does not show the fields of its scene");
-}
+SHOWS(showsFields, setShowsFields)
 
 // ---- Scenes ----
 - (void)_apxTake:(SKScene *)scene {
@@ -170,6 +167,23 @@ int ApxSKDrawScene(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {
   CGContextRestoreGState(c);
   return count;
 }
+void ApxSKDrawOver(SKScene *scene, CGContextRef c, CGSize size, BOOL physics, BOOL fields, NSArray<NSString *> *says) {
+  if (physics || fields) {
+    CGT to = [scene _apxToView:size];
+    CGContextSaveGState(c);
+    CGContextConcatCTM(c, to);
+    if (fields && to.a * to.d - to.b * to.c) [scene.physicsWorld _apxShowFields:c in:CGRectApplyAffineTransform((CGRect){CGPointZero, size}, CGAffineTransformInvert(to))];
+    if (physics) [scene.physicsWorld _apxOutline:c];
+    CGContextRestoreGState(c);
+  }
+  if (!says.count) return;
+  NSAttributedString *line = [[NSAttributedString alloc] initWithString:[says componentsJoinedByString:@"  "]
+                                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12], NSForegroundColorAttributeName: UIColor.whiteColor}];
+  CGSize s = line.size;
+  UIGraphicsPushContext(c);
+  [line drawAtPoint:CGPointMake(size.width - s.width - 4, size.height - s.height - 4)];
+  UIGraphicsPopContext();
+}
 // For SceneKit: a scene as a material's picture, at its own size.
 - (SKTexture *)_apxPictureOfScene:(SKScene *)scene {
   CGFloat scale = 1;
@@ -215,22 +229,12 @@ int ApxSKDrawScene(SKScene *scene, CGContextRef c, CGSize size, BOOL clear) {
   }
   if (!_scene) return;
   _nodes = ApxSKDrawScene(_scene, c, size, _allowsTransparency);
-  if (_showsPhysics) {
-    CGContextSaveGState(c);
-    CGContextConcatCTM(c, [_scene _apxToView:size]);
-    [_scene.physicsWorld _apxOutline:c];
-    CGContextRestoreGState(c);
-  }
   NSMutableArray *says = [NSMutableArray new];
   if (_showsNodeCount) [says addObject:[NSString stringWithFormat:@"nodes:%d", _nodes]];
   if (_showsDrawCount) [says addObject:[NSString stringWithFormat:@"draws:%d", _nodes]];
   if (_showsQuadCount) [says addObject:[NSString stringWithFormat:@"quads:%d", _nodes]];
   if (_showsFPS) [says addObject:[NSString stringWithFormat:@"%d.0 fps", _fps]];
-  if (!says.count) return;
-  NSAttributedString *line = [[NSAttributedString alloc] initWithString:[says componentsJoinedByString:@"  "]
-                                                             attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12], NSForegroundColorAttributeName: UIColor.whiteColor}];
-  CGSize s = line.size;
-  [line drawAtPoint:CGPointMake(size.width - s.width - 4, size.height - s.height - 4)];
+  ApxSKDrawOver(_scene, c, size, _showsPhysics, _showsFields, says);
 }
 - (SKTexture *)textureFromNode:(SKNode *)node {
   CGRect r = [node isKindOfClass:SKScene.class] ? node.frame : [node calculateAccumulatedFrame];

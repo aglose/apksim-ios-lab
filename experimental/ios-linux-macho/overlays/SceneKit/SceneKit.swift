@@ -78,3 +78,50 @@ extension SCNSceneSource {
     __entry(withIdentifier: uid, with: entryClass) as? T
   }
 }
+
+// In Objective-C's collections and in `Any` that goes there, vectors and matrices are what NSValue holds.
+extension SCNVector3: _ObjectiveCBridgeable {
+  public func _bridgeToObjectiveC() -> NSValue { NSValue(scnVector3: self) }
+  public static func _forceBridgeFromObjectiveC(_ source: NSValue, result: inout SCNVector3?) {
+    precondition(_conditionallyBridgeFromObjectiveC(source, result: &result), "NSValue does not contain a SCNVector3")
+  }
+  public static func _conditionallyBridgeFromObjectiveC(_ source: NSValue, result: inout SCNVector3?) -> Bool {
+    result = strcmp(source.objCType, NSValue(scnVector3: SCNVector3()).objCType) == 0 ? source.scnVector3Value : nil
+    return result != nil
+  }
+  public static func _unconditionallyBridgeFromObjectiveC(_ source: NSValue?) -> SCNVector3 {
+    var result: SCNVector3?
+    _forceBridgeFromObjectiveC(source!, result: &result)
+    return result!
+  }
+}
+extension SCNVector4: _ObjectiveCBridgeable {
+  public func _bridgeToObjectiveC() -> NSValue { NSValue(scnVector4: self) }
+  public static func _forceBridgeFromObjectiveC(_ source: NSValue, result: inout SCNVector4?) {
+    precondition(_conditionallyBridgeFromObjectiveC(source, result: &result), "NSValue does not contain a SCNVector4")
+  }
+  public static func _conditionallyBridgeFromObjectiveC(_ source: NSValue, result: inout SCNVector4?) -> Bool {
+    result = strcmp(source.objCType, NSValue(scnVector4: SCNVector4()).objCType) == 0 ? source.scnVector4Value : nil
+    return result != nil
+  }
+  public static func _unconditionallyBridgeFromObjectiveC(_ source: NSValue?) -> SCNVector4 {
+    var result: SCNVector4?
+    _forceBridgeFromObjectiveC(source!, result: &result)
+    return result!
+  }
+}
+extension SCNMatrix4: _ObjectiveCBridgeable {
+  public func _bridgeToObjectiveC() -> NSValue { NSValue(scnMatrix4: self) }
+  public static func _forceBridgeFromObjectiveC(_ source: NSValue, result: inout SCNMatrix4?) {
+    precondition(_conditionallyBridgeFromObjectiveC(source, result: &result), "NSValue does not contain a SCNMatrix4")
+  }
+  public static func _conditionallyBridgeFromObjectiveC(_ source: NSValue, result: inout SCNMatrix4?) -> Bool {
+    result = strcmp(source.objCType, NSValue(scnMatrix4: SCNMatrix4()).objCType) == 0 ? source.scnMatrix4Value : nil
+    return result != nil
+  }
+  public static func _unconditionallyBridgeFromObjectiveC(_ source: NSValue?) -> SCNMatrix4 {
+    var result: SCNMatrix4?
+    _forceBridgeFromObjectiveC(source!, result: &result)
+    return result!
+  }
+}

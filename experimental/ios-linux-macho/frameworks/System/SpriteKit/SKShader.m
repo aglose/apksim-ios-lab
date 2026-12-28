@@ -171,6 +171,16 @@ MADE(vectorFloat4, vector_float4, vectorFloat4Value, SKUniformTypeFloatVector4)
 MADE(matrixFloat2x2, matrix_float2x2, matrixFloat2x2Value, SKUniformTypeFloatMatrix2)
 MADE(matrixFloat3x3, matrix_float3x3, matrixFloat3x3Value, SKUniformTypeFloatMatrix3)
 MADE(matrixFloat4x4, matrix_float4x4, matrixFloat4x4Value, SKUniformTypeFloatMatrix4)
+#define OF_GLKIT(kind, part, n, word, vector) \
+  - (GLK##kind##n)word##Value { GLK##kind##n v; for (int i = 0; i < (vector ? n : n * n); i++) v.part[i] = _v[vector ? i : i / n * 4 + i % n]; return v; } \
+  - (void)setFloat##kind##n##Value:(GLK##kind##n)v { for (int i = 0; i < (vector ? n : n * n); i++) _v[vector ? i : i / n * 4 + i % n] = v.part[i]; BECOMES(vector ? SKUniformTypeFloatVector2 + n - 2 : SKUniformTypeFloatMatrix2 + n - 2); } \
+  MADE(word, GLK##kind##n, word##Value, vector ? SKUniformTypeFloatVector2 + n - 2 : SKUniformTypeFloatMatrix2 + n - 2)
+OF_GLKIT(Vector, v, 2, floatVector2, 1)
+OF_GLKIT(Vector, v, 3, floatVector3, 1)
+OF_GLKIT(Vector, v, 4, floatVector4, 1)
+OF_GLKIT(Matrix, m, 2, floatMatrix2, 0)
+OF_GLKIT(Matrix, m, 3, floatMatrix3, 0)
+OF_GLKIT(Matrix, m, 4, floatMatrix4, 0)
 + (instancetype)uniformWithName:(NSString *)name { return [[self alloc] initWithName:name]; }
 @end
 

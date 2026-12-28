@@ -38,10 +38,6 @@ enum { kMost = 4000 };
   _particleAction = [action copy];
   if (action) apx_gap("SpriteKit: particles run no actions");
 }
-- (void)setFieldBitMask:(uint32_t)mask {
-  _fieldBitMask = mask;
-  if (mask) apx_gap("SpriteKit: fields do not move particles");
-}
 - (void)setParticleTexture:(SKTexture *)t { _particleTexture = t, _tints = nil, CHANGED(); }
 
 static double vary(double value, double range) { return range ? value + (ApxSKRandom() - 0.5) * range : value; }
@@ -68,9 +64,20 @@ static double vary(double value, double range) { return range ? value + (ApxSKRa
   Particle *p = _all.mutableBytes;
   NSUInteger n = _all.length / sizeof *p, kept = 0;
   double faster[4] = {_particleColorRedSpeed, _particleColorGreenSpeed, _particleColorBlueSpeed, _particleColorAlphaSpeed};
+  SKPhysicsWorld *world = _fieldBitMask && n ? self.scene.physicsWorld : nil;
+  CGT to = ApxSKToScene(_targetNode ?: self);
+  if (!(to.a * to.d - to.b * to.c)) world = nil;
+  [world _apxGather];
   for (NSUInteger i = 0; i < n; i++) {
     Particle q = p[i];
     if ((q.age += dt) >= q.life) continue;
+    if (world) {  // UNDOCUMENTED: a particle has a mass and a charge of 1
+      CGAffineTransform only = {to.a, to.b, to.c, to.d, 0, 0};
+      CGPoint v = CGPointApplyAffineTransform(CGPointMake(q.vx, q.vy), only);
+      vector_float3 f = [world _apxForceAt:CGPointApplyAffineTransform(CGPointMake(q.x, q.y), to) speed:CGVectorMake(v.x, v.y) mass:1 charge:1 mask:_fieldBitMask dt:dt];
+      CGPoint own = CGPointApplyAffineTransform(CGPointMake(f.x, f.y), CGAffineTransformInvert(only));
+      q.vx += own.x * dt, q.vy += own.y * dt;
+    }
     q.x += q.vx * dt + _xAcceleration * dt * dt / 2, q.y += q.vy * dt + _yAcceleration * dt * dt / 2;
     q.vx += _xAcceleration * dt, q.vy += _yAcceleration * dt;
     q.turn += _particleRotationSpeed * dt, q.scale += _particleScaleSpeed * dt, q.alpha += _particleAlphaSpeed * dt, q.blend += _particleColorBlendFactorSpeed * dt;

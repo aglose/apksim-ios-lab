@@ -8,18 +8,20 @@
 #include <string.h>
 
 // Numbers are in all four lanes, so that "vector * number" needs no case of its own. Whole numbers and truths are floats, too.
-enum { SLOTS = 128, SHARED = 256, NODES = 1 << 16, FUNCTIONS = 256, CONSTANTS = 256, DEEP = 120, CALLS = 16, STEPS = 1 << 20 };
+enum { SLOTS = 256, SHARED = 512, SHAPES = 64, PARTS = 256, SHAPED = 32, HELD = 16384, NODES = 1 << 16, FUNCTIONS = 256, CONSTANTS = 256, DEEP = 120, CALLS = 16, STEPS = 1 << 20 };
 typedef enum {
   N_CONST, N_LOCAL, N_SWIZZLE, N_INDEX, N_NEG, N_NOT, N_ADD, N_SUB, N_MUL, N_DIV, N_IDIV, N_LT, N_LE, N_GT, N_GE, N_EQ, N_NE, N_AND, N_OR, N_XOR, N_PICK,
   N_SET, N_BUILD, N_BUILTIN, N_CALL, N_INT, N_BOOL,
-  N_MOD, N_BITAND, N_BITOR, N_BITXOR, N_LEFT, N_RIGHT, N_FLIP, N_BOTH, N_ELEMENT, N_COLUMN, N_MATVEC, N_VECMAT, N_EACH, N_TURNED,  // of shaders only
-  N_BLOCK, N_IF, N_LOOP, N_RETURN, N_BREAK, N_CONTINUE, N_NOP, N_CLEAR, N_DISCARD  // statements
+  N_MOD, N_BITAND, N_BITOR, N_BITXOR, N_LEFT, N_RIGHT, N_FLIP, N_BOTH, N_ELEMENT, N_COLUMN, N_PART, N_MATVEC, N_VECMAT, N_EACH, N_TURNED,  // of shaders only
+  N_BLOCK, N_IF, N_LOOP, N_RETURN, N_BREAK, N_CONTINUE, N_NOP, N_DISCARD  // statements
 } Kind;
 typedef struct {
   uint8_t kind, type, extra, count, after;  // after: a ++ that gives the old value
   uint8_t lanes[4];
   bool shared;  // the slot is one that all functions see
-  uint16_t slot, deep;
+  bool loose;   // a part of a value that has no place
+  uint16_t slot;  // of a part: from where that begins which it is of; of an element: how many there are
+  uint16_t wide, deep;  // the slots that the value takes; how many nodes are below one another
   int a, b, c, d;  // nodes; lists go on in `next`
   int next;
   F4 value;
@@ -31,13 +33,18 @@ typedef struct {
   int body, slots, calls;
   bool kernel;
 } Function;
-typedef struct { char name[64]; uint8_t type, count; uint16_t slot; bool fixed, shared, only; F4 value; } Name;  // count: of an array; only: to be read
+typedef struct { char name[64]; uint8_t type; uint16_t slot; bool fixed, shared, only; F4 value; } Name;  // only: to be read
+// The types that a shader makes, from SHAPED on: a structure, or so many (`count`) of one type.
+typedef struct { char name[64]; uint8_t type; uint16_t slot; } Part;
+typedef struct { char name[64]; uint8_t of; uint16_t count, wide; int first, parts; } Shape;
 struct ApxKernels {
   Node *nodes;
   int n, space, functions, names;
   Function *f;
   F4 *start;  // of a shader: what its shared slots hold before main()
-  int shared, given, main;
+  int shared, given, main, shapes, parts;
+  Shape shape[SHAPES];
+  Part part[PARTS];
 };
 
 // ---- What the language has ----
@@ -64,14 +71,17 @@ static const struct { const char *name; Builtin is; char gives; const char *take
     {"refract", B_REFRACT, 'g', "gg1"}, {"texture2D", B_SAMPLE, '4', "s2"}, {"texture2D", B_SAMPLE, '4', "s21"}, {"texture", B_SAMPLE, '4', "s2"},
     {"destCoord", B_DEST, '2', ""}, {"sample", B_SAMPLE, '4', "s2"}, {"samplerCoord", B_COORD, '2', "s"}, {"samplerTransform", B_TRANSFORM, '2', "s2"},
     {"samplerExtent", B_EXTENT, '4', "s"}, {"samplerOrigin", B_ORIGIN, '2', "s"}, {"samplerSize", B_SIZE, '2', "s"}};
-static int lanes(int type) { return type >= K_VEC2 && type <= K_VEC4 ? type : 1; }
+static bool whole_type(int type) { return type == K_INT || (type >= K_IVEC2 && type <= K_IVEC4); }
+static int lanes(int type) { return type >= K_VEC2 && type <= K_VEC4 ? type : type >= K_IVEC2 && type <= K_IVEC4 ? type - K_IVEC2 + 2 : 1; }
+static int laned(bool whole, int n) { return n == 1 ? whole ? K_INT : K_FLOAT : whole ? K_IVEC2 + n - 2 : n; }  // the types of vectors are their sizes
 // A matrix takes as many slots as it has columns, one after the other.
 static int width(int type) { return type >= K_MAT2 && type <= K_MAT4 ? type - K_MAT2 + 2 : 1; }
 int apx_shader_slots(ApxKernelType type) { return width(type); }
-static F4 cut(F4 v, int type) { return lanes(type) == 1 ? v.xxxx : v; }
+static int wide(const ApxKernels *k, int type) { return type >= SHAPED ? k->shape[type - SHAPED].wide : width(type); }
+static F4 cut(F4 v, int type) { return lanes(type) == 1 && type < SHAPED ? v.xxxx : v; }
 
 // ---- Running ----
-typedef struct { const ApxKernels *k; const ApxKernelWorld *world; float x, y; int steps, spent, flow; bool gone; F4 *shared, given[4]; } Run;
+typedef struct { const ApxKernels *k; const ApxKernelWorld *world; float x, y; int steps, spent, flow, held; bool gone; F4 *shared, *given; } Run;
 enum { GO, BROKE, CONTINUED, RETURNED };
 #define EACH(f) (F4){f(a.x), f(a.y), f(a.z), f(a.w)}
 #define EACH2(f) (F4){f(a.x, b.x), f(a.y, b.y), f(a.z, b.z), f(a.w, b.w)}
@@ -161,55 +171,111 @@ static F4 builtin(Run *r, const Node *n, const F4 *v) {
   return (F4)0;
 }
 static void run(Run *r, int at, F4 *local);
+static inline float divided(float a, float b) { return b != 0 ? truncf(a / b) : 0; }
 static int whole(float v) { return v > -2147483000.f && v < 2147483000.f ? (int)v : 0; }
 static F4 eval(Run *r, int at, F4 *local);
 static void matrix(Run *r, int at, F4 *local, F4 *m);
+static bool broad(const Node *n) { return n->wide > 1 || n->type >= SHAPED; }
+// Room on the stack for so many slots; without it the shader comes to its end.
+static bool hold(Run *r, int slots) {
+  if ((r->held += slots) <= HELD) return true;
+  r->steps = STEPS + 1;
+  return false;
+}
+// Where the value of a node is; NULL for an element that is not there.
+static F4 *place(Run *r, const Node *n, F4 *local) {
+  if (n->kind == N_LOCAL) return (n->shared ? r->shared : local) + n->slot;
+  F4 *from = place(r, r->k->nodes + n->a, local);
+  if (!from || n->kind == N_PART) return from ? from + n->slot : NULL;
+  int i = whole(eval(r, n->b, local).x);
+  return i >= 0 && i < n->slot ? from + i * n->wide : NULL;
+}
 static void put(Run *r, const Node *to, const F4 *v, F4 *local) {
-  F4 *place = (to->shared ? r->shared : local) + to->slot;
-  if (to->kind == N_LOCAL) {
-    if (width(to->type) > 1) memcpy(place, v, sizeof *v * (size_t)width(to->type));
-    else *place = cut(*v, to->type);
-  } else if (to->kind == N_SWIZZLE) for (int i = 0; i < to->count; i++) (*place)[to->lanes[i]] = (*v)[i];
-  else if (to->kind == N_INDEX || to->kind == N_COLUMN || to->kind == N_ELEMENT) {
-    int i = (int)eval(r, to->b, local).x;
-    if (i < 0 || i >= to->count) return;
-    if (to->kind == N_INDEX) (*place)[i] = v->x;
-    else place[i] = cut(*v, to->type);
-  }
+  bool some = to->kind == N_SWIZZLE || to->kind == N_INDEX;
+  F4 *p = place(r, some ? r->k->nodes + to->a : to, local);
+  if (!p) return;
+  if (to->kind == N_SWIZZLE) for (int i = 0; i < to->count; i++) (*p)[to->lanes[i]] = (*v)[i];
+  else if (some) {
+    int i = whole(eval(r, to->b, local).x);
+    if (i >= 0 && i < to->count) (*p)[i] = v->x;
+  } else if (broad(to)) memmove(p, v, sizeof *v * to->wide);
+  else *p = cut(*v, to->type);
 }
 // Calls a function; `v` gets its value.
-static void call(Run *r, const Node *n, F4 *local, F4 v[4]) {
+static void call(Run *r, const Node *n, F4 *local, F4 *v) {
   const Node *all = r->k->nodes;
   const Function *f = r->k->f + n->extra;
-  F4 frame[f->slots + 1];
-  int k = 0, j = 0;
-  for (int i = n->a; i >= 0; i = all[i].next) {
-    int w = width(all[i].type);
-    if (w > 1) matrix(r, i, local, frame + k);
-    else frame[k] = eval(r, i, local);
-    k += w;
-  }
-  memset(r->given, 0, sizeof r->given);
-  run(r, f->body, frame);
-  r->flow = GO;
-  memcpy(v, r->given, sizeof r->given);
-  k = 0;
-  if (f->out)
-    for (int i = n->a; i >= 0; i = all[i].next, j++) {
-      if (f->out >> j & 1) put(r, all + i, frame + k, local);
-      k += width(all[i].type);
+  int room = f->slots + 1 + 24 * all[f->body].deep;  // also for how deep its nodes are in one another
+  if (hold(r, room)) {
+    F4 frame[f->slots + 1], *before = r->given;
+    int k = 0, j = 0;
+    for (int i = n->a; i >= 0; k += all[i].wide, i = all[i].next) {
+      if (broad(all + i)) matrix(r, i, local, frame + k);
+      else frame[k] = eval(r, i, local);
     }
+    r->given = v;
+    run(r, f->body, frame);
+    r->given = before, r->flow = GO;
+    k = 0;
+    if (f->out)
+      for (int i = n->a; i >= 0; k += all[i].wide, i = all[i].next, j++) if (f->out >> j & 1) put(r, all + i, frame + k, local);
+  }
+  r->held -= room;
 }
-static void matrix(Run *r, int at, F4 *local, F4 *m) {  // as many columns as its type has
+static __attribute__((noinline)) void part(Run *r, const Node *n, F4 *local, F4 *m) {  // of a value that has no place
+  const Node *from = r->k->nodes + n->a;
+  if (hold(r, from->wide)) {
+    F4 all[from->wide];
+    matrix(r, n->a, local, all);
+    int i = n->kind == N_PART ? 0 : whole(eval(r, n->b, local).x);
+    if (n->kind == N_PART) memcpy(m, all + n->slot, sizeof *m * n->wide);
+    else if (i >= 0 && i < n->slot) memcpy(m, all + i * n->wide, sizeof *m * n->wide);
+  }
+  r->held -= from->wide;
+}
+static bool alike(const ApxKernels *k, int type, const F4 *a, const F4 *b) {
+  if (type >= SHAPED) {
+    const Shape *s = k->shape + type - SHAPED;
+    for (int i = 0; i < s->count; i++) if (!alike(k, s->of, a + i * wide(k, s->of), b + i * wide(k, s->of))) return false;
+    for (int i = 0; i < s->parts; i++) { const Part *p = k->part + s->first + i; if (!alike(k, p->type, a + p->slot, b + p->slot)) return false; }
+    return true;
+  }
+  int w = width(type), n = w > 1 ? w : lanes(type);
+  for (int c = 0; c < w; c++) for (int i = 0; i < n; i++) if (!(a[c][i] == b[c][i])) return false;
+  return true;
+}
+static __attribute__((noinline)) bool same(Run *r, const Node *n, F4 *local) {
+  const Node *a = r->k->nodes + n->a;
+  bool is = false;
+  if (hold(r, 2 * a->wide)) {
+    F4 x[a->wide], y[a->wide];
+    matrix(r, n->a, local, x), matrix(r, n->b, local, y);
+    is = alike(r->k, a->type, x, y);
+  }
+  r->held -= 2 * a->wide;
+  return is;
+}
+static void matrix(Run *r, int at, F4 *local, F4 *m) {  // as many slots as its type has: a matrix its columns
   const Node *all = r->k->nodes, *n = all + at;
-  int w = width(n->type);
+  int w = n->wide;
   F4 a[4], b[4];
   for (int i = 0; i < w; i++) m[i] = (F4)0;
-  if (++r->steps > STEPS) return;
+  if ((r->steps += 1 + w / 8) > STEPS) return;
   switch ((Kind)n->kind) {
-    case N_LOCAL: memcpy(m, (n->shared ? r->shared : local) + n->slot, sizeof *m * (size_t)w); return;
+    case N_PART: case N_ELEMENT: case N_COLUMN:
+      if (n->loose) { part(r, n, local, m); return; }
+      __attribute__((fallthrough));  // as a variable
+    case N_LOCAL: {
+      const F4 *from = place(r, n, local);
+      if (from) memcpy(m, from, sizeof *m * (size_t)w);
+      return;
+    }
     case N_BUILD:
-      if (n->extra == 1) {  // of one number: the diagonal
+      if (n->extra == 3) {  // of all its parts
+        for (int i = n->a; i >= 0; m += all[i].wide, i = all[i].next)
+          if (broad(all + i)) matrix(r, i, local, m);
+          else *m = eval(r, i, local);
+      } else if (n->extra == 1) {  // of one number: the diagonal
         a[0] = eval(r, n->a, local);
         for (int i = 0; i < w; i++) m[i][i] = a[0].x;
       } else if (n->extra == 2) {  // of another matrix
@@ -246,8 +312,9 @@ static void matrix(Run *r, int at, F4 *local, F4 *m) {  // as many columns as it
       return;
     }
     case N_PICK: matrix(r, eval(r, n->a, local).x != 0 ? n->b : n->c, local, m); return;
-    case N_SET: matrix(r, n->b, local, a), memcpy(m, a, sizeof *m * (size_t)w), put(r, all + n->a, a, local); return;
-    case N_CALL: call(r, n, local, a), memcpy(m, a, sizeof *m * (size_t)w); return;
+    case N_SET: matrix(r, n->b, local, m), put(r, all + n->a, m, local); return;
+    case N_CALL: call(r, n, local, m); return;
+    case N_BOTH: eval(r, n->a, local), matrix(r, n->b, local, m); return;
     default: return;
   }
 }
@@ -255,7 +322,11 @@ static F4 eval(Run *r, int at, F4 *local) {
   const Node *all = r->k->nodes, *n = all + at;
   if (++r->steps > STEPS) return (F4)0;
   F4 a, b, m[4];
-  if (width(n->type) > 1) { matrix(r, at, local, m); return m[0]; }
+  if (broad(n)) {  // for what it does, not for what it is
+    if (hold(r, n->wide)) { F4 v[n->wide]; matrix(r, at, local, v), a = v[0]; } else a = (F4)0;
+    r->held -= n->wide;
+    return a;
+  }
   switch ((Kind)n->kind) {
     case N_CONST: return n->value;
     case N_LOCAL: return (n->shared ? r->shared : local)[n->slot];
@@ -273,22 +344,23 @@ static F4 eval(Run *r, int at, F4 *local) {
     case N_SUB: a = eval(r, n->a, local); return a - eval(r, n->b, local);
     case N_MUL: a = eval(r, n->a, local); return a * eval(r, n->b, local);
     case N_DIV: a = eval(r, n->a, local); return a / eval(r, n->b, local);
-    case N_IDIV: a = eval(r, n->a, local); b = eval(r, n->b, local); return (F4)(b.x != 0 ? truncf(a.x / b.x) : 0);
+    case N_IDIV: a = eval(r, n->a, local); b = eval(r, n->b, local); return (F4){divided(a.x, b.x), divided(a.y, b.y), divided(a.z, b.z), divided(a.w, b.w)};
     case N_LT: a = eval(r, n->a, local); return (F4)(float)(a.x < eval(r, n->b, local).x);
     case N_LE: a = eval(r, n->a, local); return (F4)(float)(a.x <= eval(r, n->b, local).x);
     case N_GT: a = eval(r, n->a, local); return (F4)(float)(a.x > eval(r, n->b, local).x);
     case N_GE: a = eval(r, n->a, local); return (F4)(float)(a.x >= eval(r, n->b, local).x);
     case N_EQ: case N_NE: {
+      if (broad(all + n->a)) return (F4)(float)(same(r, n, local) == (n->kind == N_EQ));
       a = eval(r, n->a, local), b = eval(r, n->b, local);
-      bool same = true;
-      for (int i = 0; i < n->count; i++) same = same && a[i] == b[i];
-      return (F4)(float)(same == (n->kind == N_EQ));
+      bool are = true;
+      for (int i = 0; i < n->count; i++) are = are && a[i] == b[i];
+      return (F4)(float)(are == (n->kind == N_EQ));
     }
     case N_AND: return (F4)(float)(eval(r, n->a, local).x != 0 && eval(r, n->b, local).x != 0);
     case N_OR: return (F4)(float)(eval(r, n->a, local).x != 0 || eval(r, n->b, local).x != 0);
     case N_XOR: a = eval(r, n->a, local); return (F4)(float)((a.x != 0) != (eval(r, n->b, local).x != 0));
     case N_PICK: return eval(r, eval(r, n->a, local).x != 0 ? n->b : n->c, local);
-    case N_INT: a = eval(r, n->a, local); return (F4)truncf(a.x);
+    case N_INT: a = eval(r, n->a, local); return EACH(truncf);
     case N_BOOL: return (F4)(float)(eval(r, n->a, local).x != 0);
     case N_SET: {
       b = eval(r, n->b, local);
@@ -311,21 +383,26 @@ static F4 eval(Run *r, int at, F4 *local) {
       for (int i = n->a; i >= 0 && k < 3; i = all[i].next) v[k++] = eval(r, i, local);
       return cut(builtin(r, n, v), n->type);
     }
-    case N_CALL: call(r, n, local, m); return m[0];
-#define WHOLE(op) a = eval(r, n->a, local), b = eval(r, n->b, local); return (F4)(float)(whole(a.x) op whole(b.x))
-    case N_MOD: a = eval(r, n->a, local), b = eval(r, n->b, local); return (F4)(whole(b.x) ? (float)((long)whole(a.x) % whole(b.x)) : 0);
-    case N_BITAND: WHOLE(&);
-    case N_BITOR: WHOLE(|);
-    case N_BITXOR: WHOLE(^);
-    case N_LEFT: a = eval(r, n->a, local), b = eval(r, n->b, local); return (F4)(float)(int)((unsigned)whole(a.x) << (whole(b.x) & 31));
-    case N_RIGHT: a = eval(r, n->a, local), b = eval(r, n->b, local); return (F4)(float)(whole(a.x) >> (whole(b.x) & 31));
-    case N_FLIP: a = eval(r, n->a, local); return (F4)(float)~whole(a.x);
+    case N_CALL: m[0] = (F4)0, call(r, n, local, m); return m[0];
+#define WHOLE(f) a = eval(r, n->a, local), b = eval(r, n->b, local); return (F4){f(whole(a.x), whole(b.x)), f(whole(a.y), whole(b.y)), f(whole(a.z), whole(b.z)), f(whole(a.w), whole(b.w))}
+#define REST(a, b) ((b) ? (float)((long)(a) % (b)) : 0)
+#define ALSO(a, b) (float)((a) & (b))
+#define ELSE(a, b) (float)((a) | (b))
+#define ONE_OF(a, b) (float)((a) ^ (b))
+#define LEFT(a, b) (float)(int)((unsigned)(a) << ((b) & 31))
+#define RIGHT(a, b) (float)((a) >> ((b) & 31))
+    case N_MOD: WHOLE(REST);
+    case N_BITAND: WHOLE(ALSO);
+    case N_BITOR: WHOLE(ELSE);
+    case N_BITXOR: WHOLE(ONE_OF);
+    case N_LEFT: WHOLE(LEFT);
+    case N_RIGHT: WHOLE(RIGHT);
+    case N_FLIP: a = eval(r, n->a, local); return (F4){~whole(a.x), ~whole(a.y), ~whole(a.z), ~whole(a.w)};
     case N_BOTH: eval(r, n->a, local); return eval(r, n->b, local);
-    case N_ELEMENT: case N_COLUMN: {
-      const F4 *from = (n->shared ? r->shared : local) + n->slot;
-      if (n->kind == N_COLUMN && n->d < 0) matrix(r, n->a, local, m), from = m;  // of what has no place
-      int i = (int)eval(r, n->b, local).x;
-      return i >= 0 && i < n->count ? cut(from[i], n->type) : (F4)0;
+    case N_PART: case N_ELEMENT: case N_COLUMN: {
+      if (n->loose) { m[0] = (F4)0, part(r, n, local, m); return cut(m[0], n->type); }
+      const F4 *from = place(r, n, local);
+      return from ? *from : (F4)0;
     }
     case N_MATVEC:
       matrix(r, n->a, local, m), b = eval(r, n->b, local), a = (F4)0;
@@ -363,17 +440,15 @@ static void run(Run *r, int at, F4 *local) {
       return;
     case N_RETURN:
       if (n->a >= 0) {
-        F4 v[4] = {0};
-        if (width(all[n->a].type) > 1) matrix(r, n->a, local, v);
-        else v[0] = eval(r, n->a, local);
-        memcpy(r->given, v, sizeof v);
+        F4 *to = r->given;
+        if (broad(all + n->a)) matrix(r, n->a, local, to);
+        else *to = eval(r, n->a, local);
       }
       r->flow = RETURNED;
       return;
     case N_BREAK: r->flow = BROKE; return;
     case N_CONTINUE: r->flow = CONTINUED; return;
     case N_NOP: return;
-    case N_CLEAR: memset(local + n->slot, 0, sizeof(F4) * n->count); return;
     case N_DISCARD: r->spent = r->gone ? r->spent : r->steps, r->gone = true, r->steps = STEPS, r->flow = RETURNED; return;  // with no steps left all comes to its end
     default: eval(r, at, local);
   }
@@ -463,7 +538,7 @@ static int node(Reader *r, Kind kind, int type, int a, int b, int c) {
     k->nodes = more;
   }
   Node *n = k->nodes + k->n;
-  *n = (Node){.kind = (uint8_t)kind, .type = (uint8_t)type, .a = a, .b = b, .c = c, .d = -1, .next = -1};
+  *n = (Node){.kind = (uint8_t)kind, .type = (uint8_t)type, .wide = (uint16_t)wide(k, type), .a = a, .b = b, .c = c, .d = -1, .next = -1};
   const int parts[] = {a, b, c};
   for (int i = 0; i < 3; i++)
     for (int p = parts[i]; p >= 0; p = (kind == N_BLOCK || kind == N_BUILD || kind == N_BUILTIN || kind == N_CALL) && !i ? k->nodes[p].next : -1)
@@ -472,17 +547,21 @@ static int node(Reader *r, Kind kind, int type, int a, int b, int c) {
   return k->n++;
 }
 #define AT(i) (r->k->nodes[i])
-static int type_of(const char *w) {
+static int type_of(const Reader *r, const char *w) {
   static const struct { const char *name; int type; } all[] = {
       {"void", K_VOID}, {"float", K_FLOAT}, {"vec2", K_VEC2}, {"vec3", K_VEC3}, {"vec4", K_VEC4}, {"int", K_INT}, {"bool", K_BOOL}, {"sampler", K_SAMPLER},
       {"__color", K_COLOR}, {"__sample", K_PIXEL}, {"float2", K_VEC2}, {"float3", K_VEC3}, {"float4", K_VEC4},
       {"bvec2", K_VEC2}, {"bvec3", K_VEC3}, {"bvec4", K_VEC4}, {"mat2", K_MAT2}, {"mat3", K_MAT3}, {"mat4", K_MAT4}, {"sampler2D", K_SAMPLER}};
   for (size_t i = 0; i < sizeof all / sizeof *all; i++)
     if (!strcmp(w, all[i].name)) return all[i].type;
+  if (!r->shader) return -1;
+  if (!strncmp(w, "ivec", 4) && w[4] >= '2' && w[4] <= '4' && !w[5]) return K_IVEC2 + w[4] - '2';
+  for (int i = r->k->shapes - 1; i >= 0; i--) if (r->k->shape[i].name[0] && !strcmp(r->k->shape[i].name, w)) return SHAPED + i;
   return -1;
 }
 static bool qualifier(Reader *r) { return take(r, "lowp") || take(r, "mediump") || take(r, "highp") || take(r, "uniform") || take(r, "varying"); }
-static bool number_type(int t) { return t >= K_FLOAT && t <= K_BOOL; }
+static bool number_type(int t) { return (t >= K_FLOAT && t <= K_BOOL) || whole_type(t); }
+static bool matrix_type(int t) { return t >= K_MAT2 && t <= K_MAT4; }
 static int as(Reader *r, int e, int type) {  // a whole number where a float is wanted, and so on
   int have = AT(e).type;
   if (r->bad || have == type) return e;
@@ -497,6 +576,73 @@ static int constant(Reader *r, F4 v, int type) {
   int e = node(r, N_CONST, type, -1, -1, -1);
   if (!r->bad) AT(e).value = v;
   return e;
+}
+// The number that an expression without variables is; its nodes begin at `from`.
+static bool known(Reader *r, int e, int from, int *number) {
+  for (int i = from; i < r->k->n && !r->bad; i++) {
+    const Node *n = r->k->nodes + i;
+    if (n->kind == N_CALL || n->kind == N_SET || n->kind == N_LOCAL || (n->kind == N_BUILTIN && n->extra >= B_DEST)) return false;
+  }
+  if (r->bad) return false;
+  F4 none[1] = {0};
+  Run now = {.k = r->k, .shared = none};
+  *number = whole(eval(&now, e, none).x);
+  return true;
+}
+static int shape(Reader *r) {  // a new type
+  ApxKernels *k = r->k;
+  if (k->shapes == SHAPES) return fail(r, "too many types");
+  k->shape[k->shapes] = (Shape){.first = k->parts};
+  return SHAPED + k->shapes++;
+}
+static int many(Reader *r, int type) {  // the type that so many of one are: "[4]"
+  ApxKernels *k = r->k;
+  if (!r->shader || !take(r, "[")) return type;
+  int from = k->n, size = as(r, expression(r), K_INT), count = 0;
+  want(r, "]");
+  if (r->bad) return type;
+  if (!known(r, size, from, &count) || count < 1 || count > SLOTS / wide(k, type) || (type >= SHAPED && k->shape[type - SHAPED].count) || type == K_VOID || type == K_SAMPLER || is(r, "[")) return fail(r, "an array cannot be so"), type;
+  for (int i = 0; i < k->shapes; i++) if (k->shape[i].count == count && k->shape[i].of == type) return SHAPED + i;
+  int t = shape(r);
+  if (!r->bad) k->shape[t - SHAPED].of = (uint8_t)type, k->shape[t - SHAPED].count = (uint16_t)count, k->shape[t - SHAPED].wide = (uint16_t)(count * wide(k, type));
+  return r->bad ? type : t;
+}
+static int structure(Reader *r) {  // after "struct"
+  ApxKernels *k = r->k;
+  char name[64] = "";
+  if (r->token == T_NAME) {
+    if (type_of(r, r->word) >= 0) return fail(r, "%s is there already", r->word);
+    memcpy(name, r->word, sizeof name), next(r);
+  }
+  want(r, "{");
+  Part part[32];
+  int count = 0, slots = 0;
+  while (!r->bad && !is(r, "}")) {
+    while (qualifier(r)) {}
+    int type = r->token == T_NAME ? type_of(r, r->word) : -1;
+    if (type < 0 || (type >= SHAPED ? 0 : !number_type(type) && !matrix_type(type))) return fail(r, "\"%s\" is not a type for a part", r->word);
+    next(r), type = many(r, type);
+    do {
+      if (count == 32) return fail(r, "too many parts");
+      if (r->token != T_NAME) return fail(r, "a name is expected");
+      Part *p = part + count++;
+      *p = (Part){.slot = (uint16_t)slots};
+      memcpy(p->name, r->word, sizeof p->name), next(r);
+      for (int i = 0; i + 1 < count; i++) if (!strcmp(part[i].name, p->name)) return fail(r, "%s is there already", p->name);
+      p->type = (uint8_t)many(r, type), slots += wide(k, p->type);
+      if (slots > SLOTS) return fail(r, "a structure that is too large");
+    } while (take(r, ","));
+    want(r, ";");
+  }
+  want(r, "}");
+  if (r->bad) return 0;
+  if (!count || k->parts + count > PARTS) return fail(r, "a structure cannot be so");
+  int t = shape(r);
+  if (r->bad) return 0;
+  Shape *s = k->shape + t - SHAPED;
+  memcpy(s->name, name, sizeof name), memcpy(k->part + k->parts, part, sizeof *part * (size_t)count);
+  s->wide = (uint16_t)slots, s->parts = count, k->parts += count;
+  return t;
 }
 static int arguments(Reader *r, int *count, int list[APX_KERNEL_ARGUMENTS]) {  // after "("
   *count = 0;
@@ -518,13 +664,21 @@ static int linked(Reader *r, int *list, int count) {
   return count ? list[0] : -1;
 }
 static int called(Reader *r, const char *name) {
-  int count, list[APX_KERNEL_ARGUMENTS], type = type_of(name);
+  int count, list[APX_KERNEL_ARGUMENTS], type = type_of(r, name);
   arguments(r, &count, list);
   if (r->bad) return 0;
-  if (type >= 0 && width(type) > 1) {
+  if (type >= SHAPED) {
+    const Shape *s = r->k->shape + type - SHAPED;
+    if (count != s->parts) return fail(r, "%s has another number of parts", name);
+    for (int i = 0; i < count; i++) list[i] = as(r, list[i], r->k->part[s->first + i].type);
+    int e = node(r, N_BUILD, type, linked(r, list, count), -1, -1);
+    if (!r->bad) AT(e).extra = 3;
+    return e;
+  }
+  if (type >= 0 && matrix_type(type)) {
     int have = 0, w = width(type), extra = 0;
     for (int i = 0; i < count; i++) {
-      if (count == 1 && width(AT(list[i]).type) > 1) extra = 2;
+      if (count == 1 && matrix_type(AT(list[i]).type)) extra = 2;
       else if (!number_type(AT(list[i]).type)) return fail(r, "%s cannot be made of these", name);
       have += lanes(AT(list[i]).type);
     }
@@ -534,7 +688,7 @@ static int called(Reader *r, const char *name) {
     if (!r->bad) AT(e).extra = (uint8_t)extra;
     return e;
   }
-  if (r->shader && ((!strcmp(name, "matrixCompMult") && count == 2) || (!strcmp(name, "transpose") && count == 1)) && width(AT(list[0]).type) > 1) {
+  if (r->shader && ((!strcmp(name, "matrixCompMult") && count == 2) || (!strcmp(name, "transpose") && count == 1)) && matrix_type(AT(list[0]).type)) {
     if (AT(list[0]).type != AT(list[count - 1]).type) return fail(r, "matrices of two sizes");
     return count == 2 ? node(r, N_EACH, AT(list[0]).type, list[0], list[1], -1) : node(r, N_TURNED, AT(list[0]).type, list[0], -1, -1);
   }
@@ -543,23 +697,22 @@ static int called(Reader *r, const char *name) {
     if (lanes(type) == 1) {
       int e = list[0];
       if (lanes(AT(e).type) > 1) {
-        e = node(r, N_SWIZZLE, K_FLOAT, e, -1, -1);
+        e = node(r, N_SWIZZLE, laned(whole_type(AT(e).type), 1), e, -1, -1);
         if (!r->bad) AT(e).count = 1;
       }
       return as(r, e, type);
     }
     int have = 0;
+    bool halves = false;
     for (int i = 0; i < count; i++) {
       if (!number_type(AT(list[i]).type)) return fail(r, "%s cannot be made of these", name);
-      have += lanes(AT(list[i]).type);
+      have += lanes(AT(list[i]).type), halves = halves || !whole_type(AT(list[i]).type);
     }
-    if (count == 1 && have == 1) {  // all alike
-      int e = node(r, N_ADD, type, list[0], constant(r, (F4)0, K_FLOAT), -1);
-      return e;
-    }
-    if (have < lanes(type)) return fail(r, "%s needs more numbers", name);
-    int first = linked(r, list, count);
-    return node(r, N_BUILD, type, first, -1, -1);
+    int e;
+    if (count == 1 && have == 1) e = node(r, N_ADD, type, list[0], constant(r, (F4)0, K_FLOAT), -1);  // all alike
+    else if (have < lanes(type)) return fail(r, "%s needs more numbers", name);
+    else e = node(r, N_BUILD, type, linked(r, list, count), -1, -1);
+    return halves && whole_type(type) ? node(r, N_INT, type, e, -1, -1) : e;
   }
   for (int i = r->k->functions - 1; i >= 0; i--) {
     Function *f = r->k->f + i;
@@ -572,8 +725,7 @@ static int called(Reader *r, const char *name) {
     if (!fits) continue;
     for (int k = 0; k < count; k++) {
       if (f->out >> k & 1) {
-        int kind = AT(list[k]).kind;
-        if ((kind != N_LOCAL && kind != N_SWIZZLE && kind != N_INDEX) || AT(list[k]).d < 0 || AT(list[k]).type != f->info.takes[k]) return fail(r, "%s gives something back, for which a variable is needed", name);
+        if (AT(list[k]).d < 0 || AT(list[k]).type != f->info.takes[k]) return fail(r, "%s gives something back, for which a variable is needed", name);
       } else list[k] = as(r, list[k], f->info.takes[k]);
     }
     if (f->calls + 1 > r->calls) r->calls = f->calls + 1;
@@ -586,8 +738,10 @@ static int called(Reader *r, const char *name) {
     if (strcmp(kBuiltins[i].name, name) || (int)strlen(kBuiltins[i].takes) != count) continue;
     if (r->shader && kBuiltins[i].is >= B_COORD && kBuiltins[i].is <= B_SIZE) continue;  // a texture of a shader has no place of its own
     int wide = 1;
+    bool halves = false;
     for (int k = 0; k < count; k++) {
       int have = AT(list[k]).type, n = lanes(have);
+      halves = halves || (n > 1 && !whole_type(have));
       char takes = kBuiltins[i].takes[k];
       if (takes == 's' ? have != K_SAMPLER : !number_type(have)) return fail(r, "%s takes something else", name);
       if (isdigit((unsigned char)takes) && n != takes - '0') return fail(r, "%s takes a vector of another size", name);
@@ -598,11 +752,17 @@ static int called(Reader *r, const char *name) {
     }
     char g = kBuiltins[i].gives;
     int gives = g == 'b' ? K_BOOL : g == 'g' ? wide : g - '0', first = linked(r, list, count);  // the vectors' types are their sizes
+    if (g == 'g' && wide > 1 && !halves && (kBuiltins[i].is < B_LESS || kBuiltins[i].is > B_NOT)) gives = laned(true, wide);  // whole numbers stay so where that has a meaning, as in abs() and min()
     int e = node(r, N_BUILTIN, gives, first, -1, -1);
     if (!r->bad) AT(e).extra = (uint8_t)kBuiltins[i].is, AT(e).count = (uint8_t)wide, AT(e).after = count == 2;
+    if (!r->bad && whole_type(gives)) e = node(r, N_INT, gives, e, -1, -1);
     return e;
   }
   return fail(r, "there is no %s with %d such arguments", name, count);
+}
+static bool placed(int kind) { return kind == N_LOCAL || kind == N_ELEMENT || kind == N_COLUMN || kind == N_PART; }
+static void inherit(Reader *r, int e, int from) {  // a part can be set if the whole can be
+  AT(e).loose = !placed(AT(from).kind) || AT(from).loose, AT(e).d = AT(e).loose ? -1 : AT(from).d;
 }
 static int primary(Reader *r) {
   if (++r->deep > DEEP) return fail(r, "nested too deep");
@@ -627,13 +787,7 @@ static int primary(Reader *r) {
       while (i >= 0 && strcmp(r->name[i].name, name)) i--;
       if (i < 0) return fail(r, "%s is not known", name);
       if (r->name[i].fixed) e = constant(r, r->name[i].value, r->name[i].type);
-      else if (r->name[i].count) {
-        want(r, "[");
-        int at = as(r, expression(r), K_INT);
-        want(r, "]");
-        e = node(r, N_ELEMENT, r->name[i].type, -1, at, -1);
-        if (!r->bad) AT(e).slot = r->name[i].slot, AT(e).count = r->name[i].count, AT(e).d = 0;
-      } else {
+      else {
         e = node(r, N_LOCAL, r->name[i].type, -1, -1, -1);
         if (!r->bad) AT(e).slot = r->name[i].slot, AT(e).shared = r->name[i].shared, AT(e).d = r->name[i].only ? -1 : 0;  // d: it can be set
       }
@@ -643,6 +797,16 @@ static int primary(Reader *r) {
     if (take(r, ".")) {
       static const char sets[] = "xyzwrgbastpq";
       int n = (int)strlen(r->word), have = lanes(AT(e).type), from = e;
+      const Shape *shape = AT(e).type >= SHAPED ? r->k->shape + AT(e).type - SHAPED : NULL;
+      if (shape) {
+        const Part *p = r->k->part + shape->first, *end = p + shape->parts;
+        while (p < end && strcmp(p->name, r->word)) p++;
+        if (r->token != T_NAME || p == end) return fail(r, "\"%s\" is not part of that", r->word);
+        e = node(r, N_PART, p->type, from, -1, -1);
+        if (r->bad) return 0;
+        AT(e).slot = p->slot, inherit(r, e, from), next(r);
+        continue;
+      }
       if (r->token != T_NAME || n > 4 || have < 2) return fail(r, "\"%s\" is not part of that", r->word);
       uint8_t which[4] = {0};
       bool twice = false;
@@ -652,21 +816,22 @@ static int primary(Reader *r) {
         which[i] = (uint8_t)((p - sets) % 4);
         for (int k = 0; k < i; k++) twice = twice || which[k] == which[i];
       }
-      e = node(r, N_SWIZZLE, n, from, -1, -1);
+      e = node(r, N_SWIZZLE, laned(whole_type(AT(from).type), n), from, -1, -1);
       if (r->bad) return 0;
       memcpy(AT(e).lanes, which, 4);
       AT(e).count = (uint8_t)n;
-      if (AT(from).kind == N_LOCAL && AT(from).d >= 0 && !twice) AT(e).slot = AT(from).slot, AT(e).shared = AT(from).shared, AT(e).d = 0;
+      if (AT(from).d >= 0 && placed(AT(from).kind) && !twice) AT(e).d = 0;
       next(r);
     } else if (take(r, "[")) {
-      int i = as(r, expression(r), K_INT), from = e, have = r->bad ? 0 : lanes(AT(e).type);
+      int i = as(r, expression(r), K_INT), from = e, type = r->bad ? 0 : AT(e).type, have = lanes(type);
       want(r, "]");
-      int columns = r->bad ? 1 : width(AT(from).type);
-      if (have < 2 && columns < 2) return fail(r, "only vectors have parts");
-      e = columns > 1 ? node(r, N_COLUMN, columns, from, i, -1) : node(r, N_INDEX, K_FLOAT, from, i, -1);
       if (r->bad) return 0;
-      AT(e).count = (uint8_t)(columns > 1 ? columns : have);
-      if (AT(from).kind == N_LOCAL && AT(from).d >= 0) AT(e).slot = AT(from).slot, AT(e).shared = AT(from).shared, AT(e).d = 0;
+      const Shape *shape = type >= SHAPED ? r->k->shape + type - SHAPED : NULL;
+      if (shape ? !shape->count : have < 2 && !matrix_type(type)) return fail(r, "only vectors, matrices and arrays have parts with numbers");
+      e = shape ? node(r, N_ELEMENT, shape->of, from, i, -1) : matrix_type(type) ? node(r, N_COLUMN, width(type), from, i, -1) : node(r, N_INDEX, laned(whole_type(type), 1), from, i, -1);
+      if (r->bad) return 0;
+      if (AT(e).kind == N_INDEX) { AT(e).count = (uint8_t)have; if (AT(from).d >= 0 && placed(AT(from).kind)) AT(e).d = 0; }
+      else AT(e).slot = shape ? shape->count : (uint16_t)width(type), inherit(r, e, from);
     } else break;
   }
   r->deep--;
@@ -685,26 +850,29 @@ static int vector(Reader *r, Kind kind, int type, int a, int b) {
 }
 static int binary(Reader *r, Kind kind, int a, int b) {
   if (r->bad) return 0;
-  int x = AT(a).type, y = AT(b).type, n = lanes(x), m = lanes(y), p = width(x), q = width(y);
+  int x = AT(a).type, y = AT(b).type, n = lanes(x), m = lanes(y), p = matrix_type(x) ? width(x) : 1, q = matrix_type(y) ? width(y) : 1;
+  if ((kind == N_EQ || kind == N_NE) && x == y && (p > 1 || x >= SHAPED)) return node(r, kind, K_BOOL, a, b, -1);
   if (p > 1 || q > 1) {
-    if (kind == N_MUL && p > 1 && m == p) return vector(r, N_MATVEC, y, a, b);
-    if (kind == N_MUL && q > 1 && n == q) return vector(r, N_VECMAT, x, a, b);
+    if (kind == N_MUL && p > 1 && y == p) return vector(r, N_MATVEC, y, a, b);
+    if (kind == N_MUL && q > 1 && x == q) return vector(r, N_VECMAT, x, a, b);
     if (kind < N_ADD || kind > N_DIV || (p > 1 && q > 1 ? p != q : !number_type(p > 1 ? y : x) || n > 1 || m > 1)) return fail(r, "that cannot be computed with a matrix");
     return node(r, kind, p > 1 ? x : y, a, b, -1);
   }
   if (!number_type(x) || !number_type(y)) return fail(r, "that cannot be computed with");
   if (kind >= N_LT && kind <= N_GE) return n > 1 || m > 1 ? fail(r, "vectors have no order") : node(r, kind, K_BOOL, a, b, -1);
-  if (kind >= N_MOD && kind <= N_RIGHT) return x != K_INT || y != K_INT ? fail(r, "whole numbers are expected") : node(r, kind, K_INT, a, b, -1);
   if (kind >= N_AND && kind <= N_XOR) return n > 1 || m > 1 ? fail(r, "a truth is expected") : node(r, kind, K_BOOL, a, b, -1);
   if (n > 1 && m > 1 && n != m) return fail(r, "vectors of two sizes");
+  bool whole = whole_type(x) && whole_type(y);
+  if (!whole && ((n > 1 && whole_type(x)) || (m > 1 && whole_type(y)))) return fail(r, "whole numbers and others in one calculation");
+  if (kind >= N_MOD && kind <= N_RIGHT) return whole ? node(r, kind, n > 1 ? x : y, a, b, -1) : fail(r, "whole numbers are expected");
   if (kind == N_EQ || kind == N_NE) {
     if (n != m) return fail(r, "vectors of two sizes");
     int e = node(r, kind, K_BOOL, a, b, -1);
     if (!r->bad) AT(e).count = (uint8_t)n;
     return e;
   }
-  int type = n > 1 ? x : m > 1 ? y : x == K_INT && y == K_INT ? K_INT : K_FLOAT;
-  return node(r, kind == N_DIV && type == K_INT ? N_IDIV : kind, type, a, b, -1);
+  int type = laned(whole, n > 1 ? n : m);
+  return node(r, kind == N_DIV && whole ? N_IDIV : kind, type, a, b, -1);
 }
 static int set(Reader *r, int to, int value) {
   if (r->bad) return 0;
@@ -719,23 +887,23 @@ static int unary(Reader *r) {
   bool up = is(r, "++");
   if (take(r, "-")) {
     int a = unary(r);
-    e = r->bad ? 0 : !number_type(AT(a).type) && width(AT(a).type) < 2 ? fail(r, "that cannot be negative") : node(r, N_NEG, AT(a).type, a, -1, -1);
+    e = r->bad ? 0 : !number_type(AT(a).type) && !matrix_type(AT(a).type) ? fail(r, "that cannot be negative") : node(r, N_NEG, AT(a).type, a, -1, -1);
   } else if (take(r, "+")) e = unary(r);
   else if (r->shader && take(r, "~")) {
     int a = unary(r);
-    e = r->bad ? 0 : AT(a).type != K_INT ? fail(r, "a whole number is expected") : node(r, N_FLIP, K_INT, a, -1, -1);
+    e = r->bad ? 0 : !whole_type(AT(a).type) ? fail(r, "a whole number is expected") : node(r, N_FLIP, AT(a).type, a, -1, -1);
   }
   else if (take(r, "!")) {
     int a = unary(r);
     e = r->bad ? 0 : node(r, N_NOT, K_BOOL, as(r, a, K_BOOL), -1, -1);
   } else if (take(r, "++") || take(r, "--")) {
     int a = unary(r);
-    e = r->bad ? 0 : set(r, a, binary(r, up ? N_ADD : N_SUB, twin(r, a), constant(r, (F4)1, AT(a).type == K_INT ? K_INT : K_FLOAT)));
+    e = r->bad ? 0 : set(r, a, binary(r, up ? N_ADD : N_SUB, twin(r, a), constant(r, (F4)1, whole_type(AT(a).type) ? K_INT : K_FLOAT)));
   } else {
     e = primary(r);
     up = is(r, "++");
     if (!r->bad && (take(r, "++") || take(r, "--"))) {
-      e = set(r, e, binary(r, up ? N_ADD : N_SUB, twin(r, e), constant(r, (F4)1, AT(e).type == K_INT ? K_INT : K_FLOAT)));
+      e = set(r, e, binary(r, up ? N_ADD : N_SUB, twin(r, e), constant(r, (F4)1, whole_type(AT(e).type) ? K_INT : K_FLOAT)));
       if (!r->bad) AT(e).after = 1;
     }
   }
@@ -790,7 +958,7 @@ static int expression(Reader *r) {
   return e;
 }
 static Name *named(Reader *r, int type) {
-  if (r->token != T_NAME || type_of(r->word) >= 0) return fail(r, "a name is expected"), NULL;
+  if (r->token != T_NAME || type_of(r, r->word) >= 0) return fail(r, "a name is expected"), NULL;
   if (r->names == CONSTANTS || r->slots == SLOTS) return fail(r, "too many names"), NULL;
   Name *n = &r->name[r->names];
   *n = (Name){.type = (uint8_t)type};
@@ -812,29 +980,18 @@ static int block(Reader *r) {  // after "{"
   r->names = names;
   return node(r, N_BLOCK, K_VOID, first, -1, -1);
 }
-static int declaration(Reader *r, int type) {  // "float a = 1.0, b;"
+static int declaration(Reader *r, int all) {  // "float a = 1.0, b;"
   int first = -1, last = -1;
-  if (!number_type(type) && !(r->shader && width(type) > 1)) return fail(r, "a variable cannot be of that type");
+  all = many(r, all);
+  if (!number_type(all) && !matrix_type(all) && all < SHAPED) return fail(r, "a variable cannot be of that type");
   do {
-    Name *n = named(r, type);
+    Name *n = named(r, all);
     if (!n) return 0;
     if (is(r, "[") && !r->shader) return fail(r, "there are no arrays");
     n->slot = (uint16_t)r->slots;
-    if (take(r, "[")) {
-      int size = as(r, expression(r), K_INT), many = !r->bad && AT(size).kind == N_CONST ? (int)AT(size).value.x : 0;
-      want(r, "]");
-      if (many < 1 || many > SLOTS - r->slots || width(type) > 1) return fail(r, "an array cannot be so");
-      n->count = (uint8_t)many, r->slots += many, r->names++;
-      int s = node(r, N_CLEAR, K_VOID, -1, -1, -1);
-      if (r->bad) return 0;
-      AT(s).slot = n->slot, AT(s).count = n->count;
-      if (first < 0) first = s;
-      else AT(last).next = s;
-      last = s;
-      continue;
-    }
-    if (r->slots + width(type) > SLOTS) return fail(r, "too many names");
-    r->slots += width(type);
+    int type = n->type = (uint8_t)many(r, all), w = wide(r->k, type);
+    if (r->bad || r->slots + w > SLOTS) return fail(r, "too many names");
+    r->slots += w;
     int value = take(r, "=") ? assignment(r) : constant(r, (F4)0, type);
     r->names++;  // not known in its own value
     int to = node(r, N_LOCAL, type, -1, -1, -1);
@@ -912,7 +1069,13 @@ static int statement(Reader *r) {
   } else {
     bool fixed = take(r, "const");
     while (qualifier(r)) fixed = true;
-    int type = r->token == T_NAME ? type_of(r->word) : -1;
+    if (r->shader && take(r, "struct")) {
+      int made = structure(r);
+      s = r->bad ? 0 : take(r, ";") ? node(r, N_NOP, K_VOID, -1, -1, -1) : declaration(r, made);
+      r->deep--;
+      return s;
+    }
+    int type = r->token == T_NAME ? type_of(r, r->word) : -1;
     const char *after = r->at;
     while (after < r->end && isspace((unsigned char)*after)) after++;
     if (type >= 0 && !(after < r->end && *after == '(')) next(r), s = declaration(r, type);
@@ -938,13 +1101,14 @@ static void function(Reader *r, int type, bool kernel, const char *name) {  // a
         else if (take(r, "out") || take(r, "inout")) out = true;
         else more = take(r, "in") || take(r, "const") || qualifier(r);
       }
-      int is_a = r->token == T_NAME ? type_of(r->word) : -1;
-      if (is_a <= K_VOID || (is_a >= K_COLOR && !kernel && !(r->shader && width(is_a) > 1)) || (out && kernel) || f.info.count == APX_KERNEL_ARGUMENTS) { fail(r, "a parameter cannot be so"); return; }
-      next(r);
+      int is_a = r->token == T_NAME ? type_of(r, r->word) : -1;
+      if (is_a <= K_VOID || (is_a >= K_COLOR && !kernel && !r->shader) || (r->shader && is_a >= K_COLOR && is_a <= K_PIXEL) || (out && kernel) || f.info.count == APX_KERNEL_ARGUMENTS) { fail(r, "a parameter cannot be so"); return; }
+      next(r), is_a = many(r, is_a);
       Name *n = named(r, is_a == K_COLOR || is_a == K_PIXEL ? K_VEC4 : is_a);
       if (!n) return;
-      if (r->slots + width(is_a) > SLOTS) { fail(r, "too many names"); return; }
-      n->slot = (uint16_t)r->slots, r->slots += width(is_a);
+      if (r->shader) n->type = (uint8_t)(is_a = many(r, is_a));
+      if (r->bad || r->slots + wide(k, is_a) > SLOTS) { fail(r, "too many names"); return; }
+      n->slot = (uint16_t)r->slots, r->slots += wide(k, is_a);
       r->names++;
       if (out) f.out |= 1u << f.info.count;
       f.info.tables[f.info.count] = table;
@@ -970,12 +1134,14 @@ static bool told(Reader *r, int type) {
   return true;
 }
 // What a shader has outside of its functions: "float a = 1.0, b;", "uniform ...". Its value is computed now.
-static void global(Reader *r, int type, Name *n, bool fixed) {
+static void global(Reader *r, int all, Name *n, bool fixed) {
   ApxKernels *k = r->k;
   for (;;) {
-    int w = width(type), from = k->n;
+    int type = many(r, all), w = wide(k, type), from = k->n;
+    if (r->bad) return;
+    n->type = (uint8_t)type;
     if (k->shared + w > SHARED) { fail(r, "too many names"); return; }
-    F4 value[4] = {0};
+    F4 *value = k->start + k->shared;  // it is not known in its own value
     bool set = take(r, "=");
     if (set) {
       int e = assignment(r);
@@ -988,19 +1154,18 @@ static void global(Reader *r, int type, Name *n, bool fixed) {
       if (r->bad) return;
       F4 none[1] = {0};
       Run now = {.k = k, .shared = k->start};
-      if (w > 1) matrix(&now, e, none, value);
+      if (broad(k->nodes + e)) matrix(&now, e, none, value);
       else value[0] = eval(&now, e, none);
     }
-    if (fixed && set && w == 1 && type != K_SAMPLER) n->value = value[0], n->fixed = true;
+    if (fixed && set && number_type(type)) n->value = value[0], value[0] = (F4)0, n->fixed = true;
     else {
-      memcpy(k->start + k->shared, value, sizeof(F4) * (size_t)w);
       n->slot = (uint16_t)k->shared, n->shared = true, n->only = fixed, k->shared += w;
     }
     r->names++;
     bool more;
-    while ((more = take(r, ",")) && told(r, type)) {}
+    while ((more = take(r, ",")) && told(r, all)) {}
     if (!more) break;
-    if (!(n = named(r, type))) return;
+    if (!(n = named(r, all))) return;
   }
   want(r, ";");
 }
@@ -1027,10 +1192,14 @@ static ApxKernels *program(const char *text, size_t length, const ApxShaderName 
     if (shader && take(r, ";")) continue;
     bool kernel = !shader && take(r, "kernel"), fixed = take(r, "const");
     while (qualifier(r)) fixed = true;
-    int type = r->token == T_NAME ? type_of(r->word) : -1;
-    if (type < 0 || (type > K_BOOL && !(shader && (type == K_SAMPLER || width(type) > 1)))) { fail(r, "\"%s\" was not expected", r->word); break; }
+    bool made = shader && take(r, "struct");
+    int type = made ? structure(r) : r->token == T_NAME ? type_of(r, r->word) : -1;
+    if (r->bad || (made && take(r, ";"))) continue;
+    if (type < 0 || (type > K_BOOL && !(shader && type != K_COLOR && type != K_PIXEL))) { fail(r, "\"%s\" was not expected", r->word); break; }
     if (kernel && type != K_VEC4 && type != K_VEC2) { fail(r, "a kernel gives vec4 or vec2"); break; }
-    next(r);
+    if (!made) next(r);
+    type = many(r, type);
+    if (r->bad) break;
     bool over = false;
     while (!over && told(r, type)) over = !take(r, ",");
     if (over) { want(r, ";"); continue; }
@@ -1110,7 +1279,8 @@ F4 apx_kernel_run(const ApxKernels *k, int i, const F4 *arguments, const ApxKern
   if (!f) return (F4)0;
   F4 frame[f->slots + 1];
   for (int a = 0; a < f->info.count; a++) frame[a] = f->info.takes[a] == K_SAMPLER ? (F4)(float)a : arguments[a];
-  Run r = {.k = k, .world = world, .x = x, .y = y};
+  F4 given = 0;
+  Run r = {.k = k, .world = world, .x = x, .y = y, .given = &given};
   run(&r, f->body, frame);
-  return r.given[0];
+  return given;
 }

@@ -2,6 +2,7 @@
 // Not here: files made by Xcode's editor (.sks: their format is not documented). Shaders are GLSL and run on the processor.
 #ifndef APX_SPRITEKIT_H
 #define APX_SPRITEKIT_H
+#import <GLKit/GLKMath.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
 #import <Metal/Metal.h>
@@ -956,6 +957,25 @@ typedef vector_float3 (^SKFieldForceEvaluator)(vector_float3 position, vector_fl
 - (instancetype)initWithName:(NSString *)name matrixFloat4x4:(matrix_float4x4)value NS_SWIFT_NAME(init(name:matrixFloat4x4:));
 + (instancetype)uniformWithName:(NSString *)name matrixFloat4x4:(matrix_float4x4)value;
 @property(nonatomic) matrix_float4x4 matrixFloat4x4Value;
+// As those above, in the types of GLKit.
+- (instancetype)initWithName:(NSString *)name floatVector2:(GLKVector2)value NS_SWIFT_NAME(init(name:floatVector2:));
++ (instancetype)uniformWithName:(NSString *)name floatVector2:(GLKVector2)value;
+@property(nonatomic) GLKVector2 floatVector2Value;
+- (instancetype)initWithName:(NSString *)name floatVector3:(GLKVector3)value NS_SWIFT_NAME(init(name:floatVector3:));
++ (instancetype)uniformWithName:(NSString *)name floatVector3:(GLKVector3)value;
+@property(nonatomic) GLKVector3 floatVector3Value;
+- (instancetype)initWithName:(NSString *)name floatVector4:(GLKVector4)value NS_SWIFT_NAME(init(name:floatVector4:));
++ (instancetype)uniformWithName:(NSString *)name floatVector4:(GLKVector4)value;
+@property(nonatomic) GLKVector4 floatVector4Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix2:(GLKMatrix2)value NS_SWIFT_NAME(init(name:floatMatrix2:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix2:(GLKMatrix2)value;
+@property(nonatomic) GLKMatrix2 floatMatrix2Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix3:(GLKMatrix3)value NS_SWIFT_NAME(init(name:floatMatrix3:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix3:(GLKMatrix3)value;
+@property(nonatomic) GLKMatrix3 floatMatrix3Value;
+- (instancetype)initWithName:(NSString *)name floatMatrix4:(GLKMatrix4)value NS_SWIFT_NAME(init(name:floatMatrix4:));
++ (instancetype)uniformWithName:(NSString *)name floatMatrix4:(GLKMatrix4)value;
+@property(nonatomic) GLKMatrix4 floatMatrix4Value;
 @end
 
 // For GameplayKit

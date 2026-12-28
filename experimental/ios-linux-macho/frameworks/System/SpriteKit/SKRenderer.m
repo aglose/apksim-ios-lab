@@ -17,11 +17,6 @@
   if ((self = [super init])) _shouldCullNonVisibleNodes = YES, _states = [NSMutableDictionary new];
   return self;
 }
-#define COUNTS(name, set) - (void)set:(BOOL)on { _##name = on; if (on) apx_gap("SpriteKit: a renderer shows no numbers and no fields"); }
-COUNTS(showsDrawCount, setShowsDrawCount)
-COUNTS(showsNodeCount, setShowsNodeCount)
-COUNTS(showsQuadCount, setShowsQuadCount)
-COUNTS(showsFields, setShowsFields)
 - (void)updateAtTime:(NSTimeInterval)time {
   double dt = _started ? MIN(0.1, MAX(0, time - _last)) : 0;  // as in a view: after a long pause nothing jumps
   _last = time, _started = YES;
@@ -63,8 +58,12 @@ COUNTS(showsFields, setShowsFields)
   CGImageRef image = !state ? NULL : ApxSKPicture((CGRect){CGPointZero, size}, &scale, ^(CGContextRef c) {
     CGContextSaveGState(c);
     CGContextTranslateCTM(c, 0, size.height), CGContextScaleCTM(c, 1, -1);
-    ApxSKDrawScene(self->_scene, c, size, CGColorGetAlpha(self->_scene.backgroundColor.CGColor) <= 0);
-    if (self->_showsPhysics) CGContextConcatCTM(c, [self->_scene _apxToView:size]), [self->_scene.physicsWorld _apxOutline:c];
+    int nodes = ApxSKDrawScene(self->_scene, c, size, CGColorGetAlpha(self->_scene.backgroundColor.CGColor) <= 0);
+    NSMutableArray *says = [NSMutableArray new];  // as a view does
+    if (self->_showsNodeCount) [says addObject:[NSString stringWithFormat:@"nodes:%d", nodes]];
+    if (self->_showsDrawCount) [says addObject:[NSString stringWithFormat:@"draws:%d", nodes]];
+    if (self->_showsQuadCount) [says addObject:[NSString stringWithFormat:@"quads:%d", nodes]];
+    ApxSKDrawOver(self->_scene, c, size, self->_showsPhysics, self->_showsFields, says);
     CGContextRestoreGState(c);
     size_t w = CGBitmapContextGetWidth(c), h = CGBitmapContextGetHeight(c);
     MTLTextureDescriptor *d = [NSClassFromString(@"MTLTextureDescriptor") texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];

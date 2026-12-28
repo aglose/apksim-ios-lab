@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 typedef float F4 __attribute__((ext_vector_type(4)));
-typedef enum { K_VOID, K_FLOAT, K_VEC2, K_VEC3, K_VEC4, K_INT, K_BOOL, K_SAMPLER, K_COLOR, K_PIXEL, K_MAT2, K_MAT3, K_MAT4 } ApxKernelType;  // PIXEL: __sample
+typedef enum { K_VOID, K_FLOAT, K_VEC2, K_VEC3, K_VEC4, K_INT, K_BOOL, K_SAMPLER, K_COLOR, K_PIXEL, K_MAT2, K_MAT3, K_MAT4, K_IVEC2, K_IVEC3, K_IVEC4 } ApxKernelType;  // PIXEL: __sample
 enum { APX_KERNEL_ARGUMENTS = 32 };
 typedef struct {
   const char *name;
@@ -27,7 +27,7 @@ const ApxKernelInfo *apx_kernels_info(const ApxKernels *k, int i);
 // One number is in all four lanes of an argument. x, y: the middle of the pixel.
 F4 apx_kernel_run(const ApxKernels *k, int i, const F4 *arguments, const ApxKernelWorld *world, float x, float y);
 
-// ---- Fragment shaders: GLSL ES 1.00 without structures. The same tree, and matrices, arrays, the operators of whole numbers and names that all functions share. ----
+// ---- Fragment shaders: GLSL ES 1.00. The same tree, and matrices, structures, arrays, the operators of whole numbers and names that all functions share. ----
 typedef struct {
   const char *name;
   ApxKernelType type;

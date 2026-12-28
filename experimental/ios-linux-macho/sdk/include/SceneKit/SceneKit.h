@@ -1,11 +1,12 @@
 // 3D scenes: a tree of nodes with geometry, lights and cameras that SCNView draws. Drawn by apksim's own software renderer; the physics are its own too.
 // The values of enumerations that the documentation does not give are apksim's own, in the order of the names (UNDOCUMENTED).
-// Not here: SCNLayer and OpenGL (not iOS), Model I/O, the conversions from and to GLKit's math types (GLKit has none here).
+// Not here: SCNLayer and OpenGL (not iOS), Model I/O.
 // Accepted, but without effect: GLSL functions of SCNProgram and SCNTechnique. Scenes are read from .dae, .obj, .usd, .usda, .usdc and .usdz, and .scn files that this framework wrote; not .scn files of Xcode, nor .abc.
 #ifndef APX_SCENEKIT_H
 #define APX_SCENEKIT_H
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
+#import <GLKit/GLKMath.h>
 #import <Metal/Metal.h>
 #import <UIKit/UIKit.h>
 #import <simd/simd.h>
@@ -49,6 +50,17 @@ NS_INLINE SCNVector4 SCNVector4FromFloat4(simd_float4 v) { return (SCNVector4){v
 NS_INLINE simd_float4 SCNVector4ToFloat4(SCNVector4 v) { return simd_make_float4(v.x, v.y, v.z, v.w); }
 NS_INLINE simd_float4x4 SCNMatrix4ToMat4(SCNMatrix4 m) {
   return (simd_float4x4){{{m.m11, m.m12, m.m13, m.m14}, {m.m21, m.m22, m.m23, m.m24}, {m.m31, m.m32, m.m33, m.m34}, {m.m41, m.m42, m.m43, m.m44}}};
+}
+NS_INLINE SCNVector3 SCNVector3FromGLKVector3(GLKVector3 vector) { return (SCNVector3){vector.v[0], vector.v[1], vector.v[2]}; }
+NS_INLINE GLKVector3 SCNVector3ToGLKVector3(SCNVector3 vector) { return GLKVector3Make(vector.x, vector.y, vector.z); }
+NS_INLINE SCNVector4 SCNVector4FromGLKVector4(GLKVector4 vector) { return (SCNVector4){vector.v[0], vector.v[1], vector.v[2], vector.v[3]}; }
+NS_INLINE GLKVector4 SCNVector4ToGLKVector4(SCNVector4 vector) { return GLKVector4Make(vector.x, vector.y, vector.z, vector.w); }
+NS_INLINE GLKMatrix4 SCNMatrix4ToGLKMatrix4(SCNMatrix4 mat) {
+  return GLKMatrix4Make(mat.m11, mat.m12, mat.m13, mat.m14, mat.m21, mat.m22, mat.m23, mat.m24, mat.m31, mat.m32, mat.m33, mat.m34, mat.m41, mat.m42, mat.m43, mat.m44);
+}
+NS_INLINE SCNMatrix4 SCNMatrix4FromGLKMatrix4(GLKMatrix4 mat) {
+  const float *m = mat.m;
+  return (SCNMatrix4){m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]};
 }
 NS_INLINE SCNMatrix4 SCNMatrix4FromMat4(simd_float4x4 m) {
   return (SCNMatrix4){m.columns[0].x, m.columns[0].y, m.columns[0].z, m.columns[0].w, m.columns[1].x, m.columns[1].y, m.columns[1].z, m.columns[1].w,
