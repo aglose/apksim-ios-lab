@@ -99,7 +99,7 @@ def bluetooth(app, go, told, said):
         app.expect(app.raw("bluetooth " + wrong).startswith("error"), wrong)
     told("bluetooth rssi Thermometer -70")
     go("rssi", "rssi -70")
-    go("sound", "sounding 1")  # the radio cannot, and says so
+    go("sound", "supports 0", "sounding 1")  # the radio cannot, and says so
     told("bluetooth drop Thermometer", "disconnected CBErrorDomain 7 again=0 services=0")
     app.cmd("open check://read/2A1C")  # of the old connection: ignored
     go("connect/again", "connected to Thermometer 2", "1809 has 2A1C:12 FFE1:8")

@@ -187,7 +187,10 @@ static WKWebExtensionMatchPattern *patternOf(NSURL *url) { return url.host.lengt
   if ([originOf(url) isEqual:originOf(_baseURL)]) return WKWebExtensionContextPermissionStatusGrantedImplicitly;  // its own pages
   WKWebExtensionMatchPattern *own = patternOf(url);
   if (own && self.deniedPermissionMatchPatterns[own]) return WKWebExtensionContextPermissionStatusDeniedExplicitly;
-  if (own && self.grantedPermissionMatchPatterns[own]) return WKWebExtensionContextPermissionStatusGrantedExplicitly;
+  if (own && self.grantedPermissionMatchPatterns[own]) {
+    for (WKWebExtensionMatchPattern *p in self.deniedPermissionMatchPatterns) if ([p matchesURL:url] && ![p matchesPattern:own]) return WKWebExtensionContextPermissionStatusDeniedImplicitly;  // of a part of the host
+    return WKWebExtensionContextPermissionStatusGrantedExplicitly;
+  }
   WKWebExtensionContextPermissionStatus s = [self _apxImplied:^(WKWebExtensionMatchPattern *p) { return [p matchesURL:url]; } asked:own && [_webExtension.allRequestedMatchPatterns containsObject:own] tab:tab];
   if (given(s) || s == WKWebExtensionContextPermissionStatusDeniedImplicitly || ![self _apxActive:tab] || ![tab respondsToSelector:@selector(urlForWebExtensionContext:)]) return s;
   return own && [patternOf([tab urlForWebExtensionContext:self]) isEqual:own] ? WKWebExtensionContextPermissionStatusGrantedImplicitly : s;
@@ -237,6 +240,7 @@ static WKWebExtensionMatchPattern *patternOf(NSURL *url) { return url.host.lengt
 - (BOOL)_apxSees:(id<WKWebExtensionWindow>)w { return _hasAccessToPrivateData || ![w respondsToSelector:@selector(isPrivateForWebExtensionContext:)] || ![w isPrivateForWebExtensionContext:self]; }
 - (BOOL)_apxSeesTab:(id<WKWebExtensionTab>)t {
   id<WKWebExtensionWindow> w = [t respondsToSelector:@selector(windowForWebExtensionContext:)] ? [t windowForWebExtensionContext:self] : nil;
+  for (id<WKWebExtensionWindow> one in w ? nil : _windows) if ([[self _apxTabsOf:one] containsObject:t]) w = one;  // the tab need not know
   return !w || [self _apxSees:w];
 }
 - (NSArray *)openWindows { return [_windows filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id w, NSDictionary *b) { return [self _apxSees:w]; }]]; }

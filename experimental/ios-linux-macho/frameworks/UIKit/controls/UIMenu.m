@@ -185,5 +185,6 @@ static NSString *new_identifier(void) {
   c->_actions = [actions copy];
   return c;
 }
-- (UIMenu *)_apxMenu { return _actions ? _actions(@[]) : nil; }
+- (UIMenu *)_apxMenuWith:(NSArray<UIMenuElement *> *)suggested { return _actions ? _actions(suggested) : nil; }
+- (UIMenu *)_apxMenu { return [self _apxMenuWith:@[]]; }
 @end

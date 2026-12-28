@@ -77,7 +77,7 @@ static CBCharacteristic *find(CBPeripheral *p, NSString *uuid) {
   });
   on(@"descriptors", ^(NSString *a) { [self->_near discoverDescriptorsForCharacteristic:find(self->_near, a)]; });
   on(@"sound", ^(NSString *a) {
-    if ([CBCentralManager supportsFeatures:CBCentralManagerFeatureChannelSounding]) say(@"sounds");
+    say(@"supports %d", [CBCentralManager supportsFeatures:CBCentralManagerFeatureChannelSounding]);
     [self->_near startChannelSoundingSession:[[CBChannelSoundingSessionConfiguration alloc] initWithRole:CBChannelSoundingSessionConfigurationRoleInitiator]];
   });
   on(@"rssi", ^(NSString *a) { [self->_near readRSSI]; });

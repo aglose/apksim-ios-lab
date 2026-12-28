@@ -118,9 +118,10 @@ static WKWebExtension *manifests(void) {
 @interface Tab : NSObject <WKWebExtensionTab>
 @property (nonatomic, weak) id<WKWebExtensionWindow> window;
 @property (nonatomic) NSURL *url;
-@property (nonatomic) BOOL refuses, bypasses;
+@property (nonatomic) BOOL refuses, bypasses, silent;
 @end
 @implementation Tab
+- (BOOL)respondsToSelector:(SEL)s { return !(_silent && s == @selector(windowForWebExtensionContext:)) && [super respondsToSelector:s]; }
 - (id<WKWebExtensionWindow>)windowForWebExtensionContext:(WKWebExtensionContext *)c { return _window; }
 - (NSURL *)urlForWebExtensionContext:(WKWebExtensionContext *)c { return _url; }
 - (BOOL)shouldGrantPermissionsOnUserGestureForWebExtensionContext:(WKWebExtensionContext *)c { return !_refuses; }
@@ -143,12 +144,14 @@ static Window *windowOf(NSString *where) {
 @interface Browser : NSObject <WKWebExtensionControllerDelegate, WKUIDelegate>
 @property (nonatomic) NSArray<Window *> *windows;
 @property (nonatomic) NSMutableArray<NSString *> *said;
+@property (nonatomic) UIMenu *(^menu)(NSArray *);
 @end
 @implementation Browser
 - (NSArray<id<WKWebExtensionWindow>> *)webExtensionController:(WKWebExtensionController *)c openWindowsForExtensionContext:(WKWebExtensionContext *)x { return _windows; }
 - (void)webView:(WKWebView *)w contextMenuConfigurationForElement:(WKContextMenuElementInfo *)e completionHandler:(void (^)(UIContextMenuConfiguration *))done {
   [_said addObject:[@"asked " stringByAppendingString:e.linkURL.absoluteString]];
   done([UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^(NSArray *suggested) {
+    if (self.menu) return self.menu(suggested);
     return [UIMenu menuWithTitle:@"" children:@[ [UIAction actionWithTitle:@"Mine" image:nil identifier:nil handler:^(UIAction *a) { [self.said addObject:@"mine"]; }] ]];
   }]);
 }
@@ -193,6 +196,14 @@ static void permissions(WKWebExtension *x) {
   CHECK([c permissionStatusForURL:shop] == WKWebExtensionContextPermissionStatusGrantedImplicitly && [c permissionStatusForMatchPattern:pattern(@"https://*.example.com/*")] == WKWebExtensionContextPermissionStatusGrantedExplicitly && !c.hasAccessToAllHosts);
   [c setPermissionStatus:WKWebExtensionContextPermissionStatusDeniedExplicitly forURL:shop];
   CHECK(![c hasAccessToURL:shop] && [c hasAccessToURL:url(@"https://example.com/")] && [c.deniedPermissionMatchPatterns.allKeys isEqual:@[ pattern(@"https://shop.example.com/*") ]]);
+  // A refusal of a part of a host holds, whether the host was given by itself or with others; one of more than the host does not.
+  c.deniedPermissionMatchPatterns = @{pattern(@"https://shop.example.com/private/*"): NSDate.distantFuture};
+  CHECK([c hasAccessToURL:shop] && ![c hasAccessToURL:url(@"https://shop.example.com/private/x")]);
+  [c setPermissionStatus:WKWebExtensionContextPermissionStatusGrantedExplicitly forURL:shop];
+  CHECK([c permissionStatusForURL:shop] == WKWebExtensionContextPermissionStatusGrantedExplicitly && [c permissionStatusForURL:url(@"https://shop.example.com/private/x")] == WKWebExtensionContextPermissionStatusDeniedImplicitly);
+  c.deniedPermissionMatchPatterns = @{pattern(@"https://*.example.com/*"): NSDate.distantFuture};
+  CHECK([c hasAccessToURL:shop] && ![c hasAccessToURL:url(@"https://example.com/")]);
+  c.deniedPermissionMatchPatterns = @{pattern(@"https://shop.example.com/*"): NSDate.distantFuture};
   c.grantedPermissionMatchPatterns = @{WKWebExtensionMatchPattern.allURLsMatchPattern: NSDate.distantFuture};
   CHECK(c.hasAccessToAllHosts && c.hasAccessToAllURLs && [c hasAccessToURL:other] && ![c hasAccessToURL:shop]);
   c.grantedPermissionMatchPatterns = @{}, c.deniedPermissionMatchPatterns = @{};
@@ -234,6 +245,9 @@ static void contexts(WKWebExtension *x) {
   CHECK(raises(^{ c.uniqueIdentifier = @"two"; }));
   SAME(c.openWindows, @[ open ]);
   CHECK(c.openTabs.count == 1 && c.focusedWindow == (id)open);
+  secret.tabs[0].silent = YES;  // it does not say whose it is; its window does
+  CHECK(c.openTabs.count == 1);
+  secret.tabs[0].silent = NO;
   c.hasAccessToPrivateData = YES;
   CHECK(c.openWindows.count == 2 && c.openTabs.count == 2);
   [all didOpenWindow:later], [all didFocusWindow:later], [all didCloseWindow:open];
@@ -287,6 +301,21 @@ static void menus(void) {
   wait_for(^{ return (BOOL)(browser.said.count >= 4); });
   SAME(browser.said.firstObject, @"asked https://example.com/dir/to/there");
   SAME([NSSet setWithArray:browser.said], ([NSSet setWithObjects:@"asked https://example.com/dir/to/there", @"shows /dir/to/there", @"ends /dir/to/there", @"mine", nil]));
+  // A menu of nothing is none, and what is suggested can be one.
+  [browser.said removeAllObjects];
+  browser.menu = ^(NSArray *suggested) { return [UIMenu menuWithTitle:@"" children:@[]]; };
+  PLEASE(@"touch down %d %d", x, y);
+  wait_for(^{ return (BOOL)(browser.said.count >= 1); });
+  PLEASE(@"touch up %d %d", x, y);
+  browser.menu = ^(NSArray *suggested) { return [UIMenu menuWithTitle:@"" children:suggested]; };
+  PLEASE(@"touch down %d %d", x, y);
+  wait_for(^{ return (BOOL)(browser.said.count >= 3); });
+  PLEASE(@"touch up %d %d", x, y);
+  CHECK(!view.selectedRange.length);
+  PLEASE(@"tap-text Copy Link");
+  wait_for(^{ return (BOOL)(browser.said.count >= 4); });
+  SAME(browser.said, (@[ @"asked https://example.com/dir/to/there", @"asked https://example.com/dir/to/there", @"shows /dir/to/there", @"ends /dir/to/there" ]));
+  SAME(UIPasteboard.generalPasteboard.URL.absoluteString, @"https://example.com/dir/to/there");
   window.hidden = YES;
 }
 void check_extensions(void) {

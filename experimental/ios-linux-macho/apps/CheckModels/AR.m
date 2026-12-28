@@ -77,6 +77,8 @@ void checkAR(void) {
   CHECK([body indexForJointName:ARSkeletonJointNameLeftHand] == [body indexForJointName:@"left_hand_joint"] && [body indexForJointName:@"tail"] == NSNotFound && isnan([neutral modelTransformForJointName:@"tail"].columns[3].x));
   simd_float4 hand = [neutral modelTransformForJointName:ARSkeletonJointNameLeftHand].columns[3], shoulder = [neutral modelTransformForJointName:ARSkeletonJointNameLeftShoulder].columns[3];
   CHECK(hand.x > .6 && hand.y == shoulder.y && [neutral modelTransformForJointName:ARSkeletonJointNameRightHand].columns[3].x == -hand.x);  // a T, and its left is +x
+  double feet = [neutral modelTransformForJointName:ARSkeletonJointNameLeftFoot].columns[3].y, head = [neutral modelTransformForJointName:ARSkeletonJointNameHead].columns[3].y;
+  CHECK(feet < -.7 && feet > -1 && head > .5 && head < .8 && [neutral modelTransformForJointName:ARSkeletonJointNameRightFoot].columns[3].y == feet);
   NEAR(neutral.jointLocalTransforms[[body indexForJointName:ARSkeletonJointNameLeftHand]].columns[3].x, .25, 1e-6);
   CHECK([flatBody indexForJointName:ARSkeletonJointNameRightFoot] < flatBody.jointCount && ![neutral isJointTracked:0]);
   SAME(ARSkeletonJointNameForRecognizedPointKey(VNBodyLandmarkKeyLeftWrist), ARSkeletonJointNameLeftHand);

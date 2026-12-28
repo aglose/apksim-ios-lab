@@ -473,8 +473,12 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   _navigationBar._apxSearching = [self _apxSearching];
   return [self _apxStatusHeight] + [_navigationBar _apxRowHeight] + [_navigationBar _apxLargeTitleHeight] + [self _apxPaletteHeight];
 }
+static BOOL goes(UINavigationItem *item) {
+  UIBarMinimizationBehavior b = item.navigationBarMinimization.minimizationBehavior;
+  return b == UIBarMinimizationBehaviorOnScrollDown || b == UIBarMinimizationBehaviorOnScrollUp;
+}
 // The bar is away, and what is under it has its room.
-- (BOOL)_apxIsSmall { return _small && !_barHidden && !_move && _smallFor == _stack.lastObject.navigationItem; }
+- (BOOL)_apxIsSmall { return _small && goes(_smallFor) && !_barHidden && !_move && _smallFor == _stack.lastObject.navigationItem; }
 - (BOOL)_apxGivesRoom { return [self _apxIsSmall] && _smallFor.navigationBarMinimization.safeAreaAdjustment != UIBarMinimizationSafeAreaAdjustmentDisabled; }
 // What of the top a controller has to keep free: less when its large title is away, except of a scroll view under the bar, whose inset
 // stays as it is while it scrolls.
@@ -541,6 +545,7 @@ void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
   }
 }
 - (void)_apxLayoutContainer {
+  if (_small && !goes(_smallFor)) _small = NO;  // the app wants it to stay from now on
   [self _apxStartPending];
   _content.frame = _view.bounds;
   _edgePan.edges = apx_right_to_left(_view) ? UIRectEdgeRight : UIRectEdgeLeft;

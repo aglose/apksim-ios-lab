@@ -129,6 +129,17 @@ void bars(void) {
   }
   CHECK(!away() && s.contentOffset.y <= -full + 1);
 
+  // The app wants the bar to stay: it is there without another swipe, and does not go when it may again.
+  UP;
+  CHECK(waits(away) && waits(rests));
+  UIBarMinimization *may = [rows.navigationItem.navigationBarMinimization copy];
+  rows.navigationItem.navigationBarMinimization = [UIBarMinimization new];
+  [window() layoutIfNeeded];
+  CHECK(!away() && bar.userInteractionEnabled && !bar.accessibilityElementsHidden);
+  rows.navigationItem.navigationBarMinimization = may;
+  [window() layoutIfNeeded];
+  CHECK(!away());
+
   // Another page has its bar.
   UP;
   CHECK(waits(away) && waits(rests));

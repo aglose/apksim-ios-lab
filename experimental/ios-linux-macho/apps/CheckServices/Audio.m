@@ -130,6 +130,18 @@ static void checkRoutes(AVAudioSession *s) {
   SAME(route(s.currentRoute), @"BluetoothHFP>BluetoothHFP");
   PLEASE(@"audio disconnect bluetooth");
   CHECK(waits(^BOOL { return [route(s.currentRoute) isEqual:@"MicrophoneBuiltIn>Receiver"]; }));
+  // An override goes with the route that it was for: not when something comes that it would not use, and with headphones.
+  CHECK([s setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault options:0 error:NULL] && [s overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:NULL]);
+  PLEASE(@"audio connect bluetooth"), PLEASE(@"audio disconnect bluetooth"), PLEASE(@"audio volume 0.4");
+  CHECK(waits(^BOOL { return fabsf(s.outputVolume - .4f) < .01f; }));
+  SAME(route(s.currentRoute), @"MicrophoneBuiltIn>Speaker");
+  @synchronized(gTold) { [gTold removeAllObjects]; }
+  PLEASE(@"audio connect headphones");
+  n = told(changed);
+  CHECK([n.userInfo[reason] intValue] == AVAudioSessionRouteChangeReasonNewDeviceAvailable && [route(n.userInfo[before]) isEqual:@"MicrophoneBuiltIn>Speaker"]);
+  SAME(route(s.currentRoute), @"MicrophoneBuiltIn>Headphones");
+  PLEASE(@"audio disconnect headphones"), PLEASE(@"audio volume 0.5");
+  CHECK(waits(^BOOL { return [route(s.currentRoute) isEqual:@"MicrophoneBuiltIn>Receiver"] && s.outputVolume == .5f; }));
   PLEASE(@"audio microphone off");
   CHECK(waits(^BOOL { return !s.inputAvailable; }));
   CHECK(![s setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault routeSharingPolicy:AVAudioSessionRouteSharingPolicyLongFormAudio options:0 error:NULL]);
@@ -160,6 +172,16 @@ static void checkStops(AVAudioSession *s, AudioWatcher *w) {
   info = told(AVAudioSessionInterruptionNotification).userInfo;
   SAME(info[AVAudioSessionInterruptionTypeKey], @(AVAudioSessionInterruptionTypeEnded));
   SAME(info[AVAudioSessionInterruptionOptionKey], @(AVAudioSessionInterruptionOptionShouldResume));
+
+  // A session that shares goes on by itself, and can be interrupted again.
+  CHECK([s setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:NULL] && [s setActive:YES error:NULL]);
+  for (int i = 0; i < 2; i++) {
+    PLEASE(@"audio interrupt");
+    NEED((info = told(AVAudioSessionInterruptionNotification).userInfo) != nil);
+    SAME(info[AVAudioSessionInterruptionTypeKey], @(AVAudioSessionInterruptionTypeBegan));
+    CHECK([s setActive:YES error:&error] && !error);
+  }
+  CHECK([s setCategory:AVAudioSessionCategoryPlayback error:NULL]);
 
   // Headphones are pulled out while music plays: it stops, unless the app does not want that.
   __block BOOL answered = NO;

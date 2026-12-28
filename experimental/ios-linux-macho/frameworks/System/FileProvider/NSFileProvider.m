@@ -356,7 +356,9 @@ static NSData *anchor(ApxFPEngine *e) { return [[NSString stringWithFormat:@"apx
     [all removeAllObjects];
     return any;
   });
-  dispatch_group_notify(all, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ completion(nil); });  // the folders are gone, so the same domain may come again
+  dispatch_group_notify(all, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+    if (completion) completion(nil);
+  });  // the folders are gone, so the same domain may come again
 }
 + (void)getDomainsWithCompletionHandler:(void (^)(NSArray<NSFileProviderDomain *> *, NSError *))completion {
   NSArray *found = ApxFPDomains();

@@ -6,10 +6,12 @@ typedef NSArray *(^Step)(NSArray *in, NSUInteger outs, NSString **why);  // what
 // What a layer of a network that learns has beside its step. `back`: from how the loss grows with the output, how it grows with each input; a layer that learns
 // adds to the slopes of its weights as it goes.
 typedef NSArray *(^Back)(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why);
+typedef NSArray *(^BackOfAll)(NSArray *in, NSArray *slopes, NSString **why);  // for a layer with several outputs: NSNull where the loss does not grow with one
 @interface ApxTaught : NSObject {
 @public
   BOOL learns;
   Back back;
+  BackOfAll backOfAll;
   NSMutableData *w, *b, *gw, *gb, *held[4];  // the weights and the bias that the step reads, their slopes, and what the optimizer keeps
 }
 @end
@@ -471,16 +473,20 @@ static NSArray *run(ApxTensor *x, NSArray *states, NSUInteger from, Recurrent r,
 }
 // One step back: y and cell are what the step began with; dy and dcell are of what it made, and then of what it began with; dx is added to. `room`: 8 rows.
 typedef void (^Undo)(const float *x, const float *y, const float *cell, float *dy, float *dcell, float *dx, float *room);
-// The way back through all steps of one direction. The slope of its outputs begins at `at` in each row of `slope`; `flip`: the rows are in the order of the
+// The way back through all steps of one direction. The slope of its outputs begins at `at` in each row of `slope`, those of its last state and cells are
+// `last` and `cells`; each may be missing. `flip`: the rows are in the order of the
 // words, though it went through them from the end.
-static BOOL unrun(NSArray *in, NSUInteger from, Recurrent r, BOOL back, Advance advance, Undo undo, ApxTensor *slope, NSInteger at, BOOL flip, NSArray<ApxTensor *> *to, NSString **why) {
+static BOOL unrun(NSArray *in, NSUInteger from, Recurrent r, BOOL back, Advance advance, Undo undo, ApxTensor *slope, ApxTensor *last, ApxTensor *cells, NSInteger at, BOOL flip, NSArray<ApxTensor *> *to, NSString **why) {
   ApxTensor *x = in[0];
-  NSInteger n = x->dims[0], batch = x->dims[1], row = slope->count / (batch * (r.sequence ? n : 1)), out = r.out;
+  NSInteger n = x->dims[0], batch = x->dims[1], row = slope ? slope->count / (batch * (r.sequence ? n : 1)) : 0, out = r.out;
+  if ((last && last->count != batch * out) || (cells && cells->count != batch * out)) return refuse(why, @"The state of a recurrent layer has another size") != nil;
   ApxTensor *states = tensor(3, (NSInteger[]){n + 1, 2, out}, why), *d = tensor(2, (NSInteger[]){10, out}, why);
   if (!states || !d) return NO;
   for (NSInteger b = 0; b < batch; b++) {
     float *dy = d->v, *dcell = d->v + out, *room = d->v + 2 * out;
     memset(states->v, 0, (size_t)(2 * out) * sizeof(float)), memset(d->v, 0, (size_t)(2 * out) * sizeof(float));
+    if (last) memcpy(dy, last->v + b * out, (size_t)out * sizeof(float));
+    if (cells && r.cells) memcpy(dcell, cells->v + b * out, (size_t)out * sizeof(float));
     for (NSUInteger i = 0; i < 2; i++)
       if (from + i < in.count && (i == 0 || r.cells) && in[from + i] != NSNull.null) memcpy(states->v + (NSInteger)i * out, ((ApxTensor *)in[from + i])->v + b * out, (size_t)out * sizeof(float));
     for (NSInteger t = 0; t < n; t++) {
@@ -491,7 +497,7 @@ static BOOL unrun(NSArray *in, NSUInteger from, Recurrent r, BOOL back, Advance 
     for (NSInteger t = n - 1; t >= 0; t--) {
       const float *now = states->v + t * 2 * out;
       NSInteger word = back ? n - 1 - t : t, line = (r.sequence ? (flip ? n - 1 - t : t) : 0) * batch + b;
-      if (r.sequence || t == n - 1) for (NSInteger k = 0; k < out; k++) dy[k] += slope->v[line * row + at + k];
+      if (slope && (r.sequence || t == n - 1)) for (NSInteger k = 0; k < out; k++) dy[k] += slope->v[line * row + at + k];
       undo(x->v + (word * batch + b) * r.in, now, now + out, dy, dcell, to[0]->v + (word * batch + b) * r.in, room);
     }
     for (NSUInteger i = 0; i < 2; i++) if (from + i < in.count && (i == 0 || r.cells) && in[from + i] != NSNull.null) memcpy(to[from + i]->v + b * out, d->v + (NSInteger)i * out, (size_t)out * sizeof(float));
@@ -619,14 +625,15 @@ static Step recurrent(uint32_t kind, ApxPB p, ApxTaught *t, NSString **wrong) {
   }
   if (!one) return nil;
   // Its own weights stay as they are; what lies before it learns through it.
-  if (t && !t->learns && undo && (!other || second)) t->back = ^NSArray *(NSArray *in, ApxTensor *out, ApxTensor *slope, NSString **why) {
+  if (t && !t->learns && undo && (!other || second)) t->backOfAll = ^NSArray *(NSArray *in, NSArray *slopes, NSString **why) {
+    ApxTensor *(^of)(NSUInteger) = ^ApxTensor *(NSUInteger i) { return i < slopes.count && slopes[i] != NSNull.null ? slopes[i] : nil; };
     NSMutableArray<ApxTensor *> *to = [NSMutableArray array];
     for (id one in in) {
       ApxTensor *d = one == NSNull.null ? tensor(1, (NSInteger[]){1}, why) : like(one, why);
       if (!d) return nil;
       [to addObject:d];
     }
-    if (!unrun(in, 1, r, back, one, undo, slope, 0, NO, to, why) || (other && !unrun(in, 3, r, YES, other, second, slope, r.out, YES, to, why))) return nil;
+    if (!unrun(in, 1, r, back, one, undo, of(0), of(1), of(2), 0, NO, to, why) || (other && !unrun(in, 3, r, YES, other, second, of(0), of(3), of(4), r.out, YES, to, why))) return nil;
     return to;
   };
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
@@ -1743,7 +1750,7 @@ static BOOL learning(ApxPB m, NSArray<ApxLayer *> *layers, MLModelDescription *d
     if (!needed) [active removeIndex:i];
     if (!needed || ![active containsIndex:i]) return;
     [wanted addObjectsFromArray:l->ins];
-    if (!l->taught->back || (l->taught->learns && !l->taught->w)) {
+    if (!(l->taught->back || l->taught->backOfAll) || (l->taught->learns && !l->taught->w)) {
       apx_gap([NSString stringWithFormat:@"CoreML: a network does not learn through layers of kind %u", l->kind].UTF8String);
       problem = [NSString stringWithFormat:@"This Core ML does not teach layers of the kind %u, or what lies before them", l->kind];
     } else if (l->taught->learns) [learnt addObject:l];
@@ -1779,10 +1786,10 @@ static BOOL learning(ApxPB m, NSArray<ApxLayer *> *layers, MLModelDescription *d
         if (trouble) break;
         [active enumerateIndexesWithOptions:NSEnumerationReverse usingBlock:^(NSUInteger i, BOOL *stop) {
           ApxLayer *l = layers[i];
-          ApxTensor *slope = slopes[l->outs[0]];
-          if (!slope) return;
-          [slopes removeObjectForKey:l->outs[0]];
-          NSArray *back = l->taught->back(given[i], all[i][0], slope, &trouble);
+          NSMutableArray *grown = [NSMutableArray array];
+          for (NSString *n in l->outs) [grown addObject:slopes[n] ?: (id)NSNull.null], [slopes removeObjectForKey:n];
+          if ([grown indexOfObjectPassingTest:^BOOL(id s, NSUInteger k, BOOL *stop) { return s != NSNull.null; }] == NSNotFound) return;
+          NSArray *back = l->taught->backOfAll ? l->taught->backOfAll(given[i], grown, &trouble) : l->taught->back(given[i], all[i][0], grown[0], &trouble);
           for (NSUInteger k = 0; k < MIN(back.count, l->ins.count); k++) {
             NSString *n = l->ins[k];
             ApxTensor *more = slopes[n] ? combined(slopes[n], back[k], plus, &trouble) : back[k];

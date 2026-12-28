@@ -379,7 +379,9 @@ static dispatch_queue_t routeQueue(void) {  // routes are told of on a thread th
   ApxSound *old = self._apxSound, *new = [old copy];
   change(new);
   AVAudioSessionRouteDescription *before = old.route, *after = new.route;
-  if (![before _apxSame:after] && old->speaker && new->speaker && old->attached != new->attached) {
+  ApxSound *was = [old copy], *is = [new copy];
+  was->speaker = is->speaker = NO;  // while it is overridden the route itself does not show what the accessory changes
+  if (old->speaker && new->speaker && old->attached != new->attached && ![was.route _apxSame:is.route]) {
     void (^first)(ApxSound *) = change;  // an override lasts until the route changes
     change = ^(ApxSound *s) { first(s); s->speaker = NO; };
     new = [old copy];
@@ -510,6 +512,7 @@ static dispatch_queue_t routeQueue(void) {  // routes are told of on a thread th
     ApxSound *sound = self._apxSound;
     @synchronized(self) {
       if (_interrupted && !sound.mixes) return done(NO, AVAudioSessionErrorCodeInsufficientPriority, error);
+      _interrupted = NO;  // one that shares goes on beside what interrupted it
     }
     [self _apxActive:YES context:nil system:NO];
     if (sound->other && !sound.mixes)  // the other app is the one that is interrupted now

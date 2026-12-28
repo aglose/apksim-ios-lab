@@ -461,6 +461,8 @@ static void checkOdd(void) {
   SAME([NSString stringWithContentsOfURL:again encoding:NSUTF8StringEncoding error:NULL], @"second");
   SAME(textOf(@"again.txt"), @"second");
   byName = NO, stubborn = nil;
+  [NSFileProviderManager removeAllDomainsWithCompletionHandler:nil];  // nobody has to wait for it
+  SAME(DONE([NSFileProviderManager removeAllDomainsWithCompletionHandler:done]), nil);
   // When all domains are gone the same one can come at once, and stays.
   start();
   __block BOOL added = NO;

@@ -282,6 +282,13 @@ static void learning(void) {
   for (int k = 0; k < 3; k++) [gates addObject:W(60 + k, @[ @.5, @-.4 ])];
   NSArray *lstm = @[ V(1, 2), V(2, 2), sigmoid, tanh1, tanh1, M(15, @[ V(10, 1), V(20, 1), V(30, 1), V(40, 1) ]), M(20, gates) ];
   NSArray *tested = @[ @[ @400, simple, @6 ], @[ @410, gru, @2 ], @[ @420, lstm, @6 ], @[ @430, [lstm arrayByAddingObjectsFromArray:@[ half, ends, ends, M(20, gates) ]], @12 ] ];
+  // And through what a loss asks of their last states: of h alone, of the cells alone, of all outputs together, of both directions.
+  NSData *(^behind)(NSArray *) = ^(NSArray *names) { return fields(@"all", names, @[ @"y" ], 320, @[ V(100, 1) ], NO); };
+  NSArray *twice = tested[3][1];
+  tested = [tested arrayByAddingObjectsFromArray:@[
+    @[ @400, simple, @2, @[ @"o", @"y" ] ], @[ @410, gru, @4, @[ @"o", @"s" ], behind(@[ @"o", @"s" ]) ], @[ @420, lstm, @2, @[ @"o", @"y" ] ], @[ @420, lstm, @2, @[ @"o", @"s", @"y" ] ],
+    @[ @420, lstm, @10, @[ @"o", @"s", @"k" ], behind(@[ @"o", @"s", @"k" ]) ], @[ @430, twice, @8, @[ @"o", @"s", @"k", @"t", @"l" ], behind(@[ @"s", @"k", @"t", @"l" ]) ], @[ @430, twice, @2, @[ @"o", @"s", @"k", @"t", @"y" ] ]
+  ]];
   for (NSArray *kind in tested) {
     NSMutableArray *aim = [NSMutableArray array];
     for (int k = 0; k < [kind[2] intValue]; k++) [aim addObject:@(.1 * k - .3)];
@@ -289,7 +296,8 @@ static void learning(void) {
     MLUpdateContext *(^with)(int, double) = ^MLUpdateContext *(int moved, double by) {
       double w[6] = {.4, -.3, .2, .6, .1, -.1};
       if (moved >= 0) w[moved] += by;
-      NSArray *body = @[ fields(@"in", @[ @"x" ], @[ @"h" ], 140, @[ V(1, 2), V(2, 2), V(10, 1), M(20, @[ Fs(1, @[ @(w[0]), @(w[1]), @(w[2]), @(w[3]) ]), V(50, 1) ]), M(21, @[ Fs(1, @[ @(w[4]), @(w[5]) ]), V(50, 1) ]) ], YES), fields(@"re", @[ @"h" ], @[ @"y" ], [kind[0] intValue], kind[1], NO), V(5, 1) ];
+      NSArray *body = @[ fields(@"in", @[ @"x" ], @[ @"h" ], 140, @[ V(1, 2), V(2, 2), V(10, 1), M(20, @[ Fs(1, @[ @(w[0]), @(w[1]), @(w[2]), @(w[3]) ]), V(50, 1) ]), M(21, @[ Fs(1, @[ @(w[4]), @(w[5]) ]), V(50, 1) ]) ], YES), fields(@"re", @[ @"h" ], kind.count > 3 ? kind[3] : @[ @"y" ], [kind[0] intValue], kind[1], NO), V(5, 1) ];
+      if (kind.count > 4) body = [body arrayByAddingObject:kind[4]];
       NSData *x = array(@"x", steps);
       NSURL *u = compiled(updatable(500, @[ B(1, x), B(10, array(@"y", @[])), B(10, array(@"h", steps)), B(50, x), B(50, array(@"y_true", @[ kind[2] ])) ], [body arrayByAddingObjectsFromArray:how(1, @[ parameter(1, R(1, 1)), steady(2, 1), parameter(3, R(1, 0)) ], 10, square)]), NULL);
       return u ? learn(u, @[ given ], nil, nil, NULL) : nil;
