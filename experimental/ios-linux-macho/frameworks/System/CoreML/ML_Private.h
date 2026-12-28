@@ -88,6 +88,10 @@ Class ApxMLOwnClass(ApxPB m, Protocol *p, ApxMLAbout *about, MLModelError code, 
 ApxMLFeatures *ApxMLClassified(MLModelDescription *d, NSArray *labels, const double *p);
 MLFeatureValue *ApxMLOut(MLFeatureDescription *f, const double *v, NSInteger n);  // as the description wants it
 
+// UNDOCUMENTED: after how many rounds of all its loops together a prediction is taken to have no end. A million; tests set fewer in
+// APKSIM_COREML_ROUNDS, as emulation takes minutes for that many.
+int ApxMLMostRounds(void);
+
 // ---- States of programs ----
 extern NSString *const kApxMLStates;  // among the features: an ApxMLStates
 @class ApxMLHeld;

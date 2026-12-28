@@ -5,7 +5,16 @@
 static NSString *const kChances = @" chances";  // among the values: what `classify` was given
 static NSString *const kRounds = @"@rounds";  // of all loops of one prediction: one in another would multiply them
 NSString *const kApxMLStates = @" states";
-enum { kMostBlocks = 16, kMostRounds = 1 << 20 };
+enum { kMostBlocks = 16 };
+int ApxMLMostRounds(void) {
+  static int most;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    const char *set = getenv("APKSIM_COREML_ROUNDS");
+    most = set && atoi(set) > 0 ? atoi(set) : 1 << 20;
+  });
+  return most;
+}
 enum { kBool = 1, kString = 2, kFloat16 = 10, kFloat32, kFloat64, kBFloat16, kInt8 = 21, kInt16, kInt32, kInt64, kInt4, kUInt8 = 31, kUInt16, kUInt32, kUInt64, kUInt4, kUInt2, kUInt1, kUInt6, kUInt3 };  // DataType
 static int bitsOf(int64_t type) {
   switch (type) {
@@ -364,7 +373,7 @@ static NSArray *step(ApxDone *o, NSDictionary *in, NSMutableDictionary *now, NSS
     while (vars) {
       @autoreleasepool {
         NSString *problem;
-        NSArray *more = roundOf(now) <= kMostRounds ? through(o->inner[0], vars, now, &problem) : refuse(&problem, @"A loop of the program does not end"), *next = nil;
+        NSArray *more = roundOf(now) <= ApxMLMostRounds() ? through(o->inner[0], vars, now, &problem) : refuse(&problem, @"A loop of the program does not end"), *next = nil;
         ApxTensor *go = more.firstObject;
         if (more && ![go isKindOfClass:ApxTensor.class]) problem = @"A loop of the program has no condition or no body", more = nil;
         if (more && go->v[0] == 0) return vars;

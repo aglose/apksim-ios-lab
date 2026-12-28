@@ -1,4 +1,5 @@
 """The app checks itself: Core ML with models that it writes, compiles, runs and teaches, and ARKit on a device without support."""
+ENV = {"APKSIM_COREML_ROUNDS": "20000"}  # loops without an end are stopped after so many rounds, not after a million
 GAPS = {
     "CoreML: a model that Xcode compiled is of a layout that is not public: only one that the app compiles itself (compileModelAtURL:) loads",
     "CoreML: weights of fewer than 8 bits are read with the lowest bits first, as those of programs are: for networks it is not documented",

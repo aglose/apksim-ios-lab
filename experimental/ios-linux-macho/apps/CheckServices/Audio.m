@@ -77,8 +77,9 @@ static void checkRoutes(AVAudioSession *s) {
   CHECK([told(changed).userInfo[reason] intValue] == AVAudioSessionRouteChangeReasonCategoryChange);
   SAME(route(s.currentRoute), @"MicrophoneWired>Headphones");
   PLEASE(@"audio microphone on");
-  NEED(told(AVAudioSessionAvailableInputsChangeNotification) != nil);
-  NEED(s.availableInputs.count == 2);
+  // the category gave the inputs too, and what tells of that can come only now
+  NEED(waits(^BOOL { return s.availableInputs.count == 2 && last(AVAudioSessionAvailableInputsChangeNotification) != nil; }));
+  @synchronized(gTold) { [gTold removeAllObjects]; }
   AVAudioSessionPortDescription *phone = nil;
   for (AVAudioSessionPortDescription *p in s.availableInputs) if ([p.portType isEqual:AVAudioSessionPortBuiltInMic]) phone = p;
   NEED(phone != nil);

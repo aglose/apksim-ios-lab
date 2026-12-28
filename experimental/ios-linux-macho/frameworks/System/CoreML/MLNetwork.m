@@ -1566,7 +1566,7 @@ MLFeatureValue *leaving(MLFeatureDescription *f, ApxTensor *t, BOOL exact, NSStr
 @implementation ApxLayer
 @end
 typedef enum { kFailed, kOn, kBreak, kContinue } Flow;
-enum { kMostNested = 8, kMostTurns = 1 << 20 };
+enum { kMostNested = 8 };
 
 static NSArray<ApxLayer *> *layersOf(ApxPB m, int depth, BOOL looped, ApxMLAbout *about, NSString **wrong) {
   NSMutableArray<ApxLayer *> *layers = [NSMutableArray array];
@@ -1629,7 +1629,7 @@ static Flow turning(ApxLayer *l, NSMutableDictionary<NSString *, ApxTensor *> *b
   if (l->kind == 605) return flowing(fabsf(given->v[0]) > 1e-6f ? l->first : l->second, blobs, turns, why);
   double most = given ? given->v[0] : l->verdict.length && !l->most ? INFINITY : (double)l->most;
   for (double i = 0; i < most; i++) {
-    if (++*turns > kMostTurns) return refuse(why, @"A loop of the network does not end"), kFailed;
+    if (++*turns > ApxMLMostRounds()) return refuse(why, @"A loop of the network does not end"), kFailed;
     if (l->verdict.length) {
       if (flowing(l->first, blobs, turns, why) == kFailed) return kFailed;
       if (!blobs[l->verdict]) return refuse(why, [NSString stringWithFormat:@"No layer makes %@", l->verdict]), kFailed;

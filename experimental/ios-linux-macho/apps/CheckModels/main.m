@@ -23,6 +23,9 @@ void checkLayers(void);
 void checkAR(void);
 void checkARViews(UIView *in);
 
+// Runs a part and says how long it took: under emulation the parts that count take long.
+#define PART(run) ({ NSDate *from = [NSDate date]; run; NSLog(@"%s: %.1f s", #run, -from.timeIntervalSinceNow); })
+
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property(strong, nonatomic) UIWindow *window;
 @end
@@ -32,13 +35,8 @@ void checkARViews(UIView *in);
   self.window.rootViewController = [UIViewController new];
   [self.window makeKeyAndVisible];
   [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer *t) {  // no block of the main queue: checks run the loop
-    checkValues();
-    checkModels();
-    checkNetworks();
-    checkPrograms();
-    checkLayers();
-    checkAR();
-    checkARViews(self.window.rootViewController.view);
+    PART(checkValues()), PART(checkModels()), PART(checkNetworks()), PART(checkPrograms()), PART(checkLayers()), PART(checkAR());
+    PART(checkARViews(self.window.rootViewController.view));
     NSLog(@"CheckModels: %d passed, %d failed", passed, failed);
   }];
   return YES;
