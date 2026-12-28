@@ -39,6 +39,14 @@ static id<MTLTexture> texture(MTLPixelFormat f, NSUInteger w, NSUInteger h, MTLT
 }
 static void finish(id<MTLCommandBuffer> b) { [b commit]; [b waitUntilCompleted]; CHECK(b.status == MTLCommandBufferStatusCompleted && !b.error); }
 
+typedef struct { float x, y; uint8_t c[4]; } Corner;
+static MTLVertexDescriptor *corners(MTLVertexDescriptor *v) {
+  v.attributes[0].format = MTLVertexFormatFloat2;
+  v.attributes[1].format = MTLVertexFormatUChar4Normalized;
+  v.attributes[1].offset = 8;
+  v.layouts[0].stride = sizeof(Corner);
+  return v;
+}
 static void descriptors(void) {
   MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:300 height:20 mipmapped:YES];
   CHECK(t.mipmapLevelCount == 9 && t.usage == MTLTextureUsageShaderRead && t.textureType == MTLTextureType2D);
@@ -47,6 +55,15 @@ static void descriptors(void) {
   t.width = 5;
   CHECK(copy.width == 300 && copy.resourceOptions == MTLResourceStorageModePrivate);
   MTLRenderPipelineDescriptor *p = [MTLRenderPipelineDescriptor new];
+  // A client can configure the layout directly without first assigning a descriptor.
+  MTLVertexDescriptor *layout = corners(p.vertexDescriptor);
+  CHECK(layout && p.vertexDescriptor == layout && p.vertexDescriptor.layouts[0].stride == sizeof(Corner));
+  p.vertexFunction = [library newFunctionWithName:@"corner"];
+  p.fragmentFunction = [library newFunctionWithName:@"paint"];
+  p.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+  CHECK([device newRenderPipelineStateWithDescriptor:p error:NULL]);
+  [p reset];
+  CHECK(p.vertexDescriptor && !p.vertexDescriptor.attributes[0].format && !p.vertexDescriptor.layouts[0].stride);
   p.colorAttachments[2].blendingEnabled = YES;
   p.label = @"one";
   MTLVertexDescriptor *v = [MTLVertexDescriptor vertexDescriptor];
@@ -180,15 +197,6 @@ static id<MTLRenderPipelineState> pipeline(NSString *v, NSString *f, MTLVertexDe
   CHECK(p);
   return p;
 }
-typedef struct { float x, y; uint8_t c[4]; } Corner;
-static MTLVertexDescriptor *corners(void) {
-  MTLVertexDescriptor *v = [MTLVertexDescriptor vertexDescriptor];
-  v.attributes[0].format = MTLVertexFormatFloat2;
-  v.attributes[1].format = MTLVertexFormatUChar4Normalized;
-  v.attributes[1].offset = 8;
-  v.layouts[0].stride = sizeof(Corner);
-  return v;
-}
 static const Corner red[3] = {{-1, -1, {255, 0, 0, 255}}, {0, 1, {255, 0, 0, 255}}, {1, -1, {255, 0, 0, 255}}};
 static const float one[2] = {1, 1};
 static MTLRenderPassDescriptor *pass(id<MTLTexture> t, MTLLoadAction load, MTLClearColor c) {
@@ -207,7 +215,7 @@ static void drawing(void) {
   id<MTLCommandBuffer> c = [queue commandBuffer];
   id<MTLRenderCommandEncoder> e = [c renderCommandEncoderWithDescriptor:d];
   missing(e, @protocol(MTLRenderCommandEncoder));
-  [e setRenderPipelineState:pipeline(@"corner", @"paint", corners(), 1, NO)];
+  [e setRenderPipelineState:pipeline(@"corner", @"paint", corners([MTLVertexDescriptor vertexDescriptor]), 1, NO)];
   [e setVertexBytes:red length:sizeof red atIndex:0];
   [e setVertexBytes:one length:8 atIndex:1];
   [e setVisibilityResultMode:MTLVisibilityResultModeCounting offset:8];
@@ -651,7 +659,7 @@ static void repaired(void) { waiting(); foreign(); outliving(); neighbours(); ov
   _state = label(90, @"");
   _drawing = [Drawing new];
   _drawing->label = label(120, @"Frames 0");
-  _drawing->state = pipeline(@"corner", @"paint", corners(), 1, NO);
+  _drawing->state = pipeline(@"corner", @"paint", corners([MTLVertexDescriptor vertexDescriptor]), 1, NO);
   _view = [[MTKView alloc] initWithFrame:CGRectZero device:device];
   _view.clearColor = MTLClearColorMake(0, 0, 1, 1);
   _view.delegate = _drawing;

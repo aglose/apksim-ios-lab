@@ -51,7 +51,8 @@ private func looksLike(_ a: _ApxFill, _ b: _ApxFill, _ t: UITraitCollection) -> 
   case (.blended(let p, let x), .blended(let q, let y)): return p == q && looksLike(x, y, t)
   case (.shadowed(let p, let x), .shadowed(let q, let y)): return p.radius == q.radius && p.x == q.x && p.y == q.y && p.isInner == q.isInner && looksLike(p.color, q.color, t) && looksLike(x, y, t)
   case (.material(let p), .material(let q)): return p == q
-  case (.image(let p), .image(let q)): return p.image === q.image && p.part == q.part && p.scale == q.scale
+  case (.image(let p), .image(let q)): return p.image === q.image && p.part == q.part && p.scale == q.scale && p.origin == q.origin
+  case (.anchored(let p, let x), .anchored(let q, let y)): return p == q && looksLike(x, y, t)
   case (.other(let p), .other(let q)): return p === q
   default: if a.solid != nil && b.solid != nil { return a.uiColor.resolvedColor(with: t) == b.uiColor.resolvedColor(with: t) }; return false
   }

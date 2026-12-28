@@ -173,7 +173,7 @@ def proxy():
         for page, socket_, told in (('https://chat.test/', 'wss://chat.test/socket?access_token=SECRET', 'https://chat.test/socket'), ('http://chat.test/', 'ws://me:SECRET@chat.test:81/plain?t=SECRET', 'ws://chat.test:81/plain')):
             v.load(page); v.run(f"new WebSocket('{socket_}'); 1"); same(e.expect('GAP')[0], 'WebSocket: ' + told)
         for address in (f'http://127.0.0.1:{port}/', f'http://localhost:{port}/x', f'https://names.test:{port}/'):
-            e.requests.clear(); e.send('LOAD', 'GET', address, [], b'', view=v.id); e.expect('LOAD_STATE', lambda m: m[0] == C['LOAD_FINISHED'])
+            e.requests.clear(); e.send('LOAD', 'GET', address, [], b'', 0, view=v.id); e.expect('LOAD_STATE', lambda m: m[0] == C['LOAD_FINISHED'])
             same([m[2] for m in e.requests], [], address)
         if e.ready[2] & C['SANDBOX_NETWORK']: return          # nobody else gets there
         code = "import socket, sys; s = socket.create_connection(('127.0.0.1', int(sys.argv[1]))); s.sendall(b'GET http://inside.test/ HTTP/1.1\\r\\nHost: inside.test\\r\\n\\r\\n'); s.settimeout(1); print(s.recv(12))"
@@ -380,6 +380,18 @@ def requests():
         same(v.run('[document.title, location.href, origin, document.querySelector("p").textContent]'), ['Mine', 'https://base.test/a/b.html', 'https://base.test', 'ü'])
         e.expect  # the picture of that page is asked for relative to the base
         same(any(m[2] == 'https://base.test/a/pic.png' for m in e.requests), True)
+        # what does not fit a message: contents in pieces, a body that stays with the runner (307 keeps it, 302 drops it), a body of the page's
+        e.send('PIECE', b'<title>Long</title><!--' + b'-' * (8 << 20), view=v.id); e.send('PIECE', b'+' * (10 << 20), view=v.id)
+        e.send('LOAD_DATA', '--><p>ü'.encode(), 'text/html', 'utf-8', 'https://base.test/', view=v.id); v.finished()
+        same(v.run('[document.title, document.querySelector("p").textContent, document.childNodes.length + document.head.childNodes.length > 0]'), ['Long', 'ü', True])
+        for address, kept in (('https://site.test/echo', [7]), ('app://localhost/echo', [7]), ('http://site.test/from307', [7, 7]), ('http://site.test/from302', [7, 0])):
+            e.requests.clear(); v.load(address, 'POST', [], b'', kept=7); same([m[6] for m in e.requests], kept, address)
+        lots = 'const b = new Uint8Array(20 << 20); b[0] = 1; b[b.length - 1] = 2; return fetch("/first", {method: "POST", body: b}).then(r => r.status)'
+        for address in ('https://site.test/', 'app://localhost/'):
+            v.load(address); same(v.run(lots, args={}), 404)
+            b = e.requests[-1][4]; same([len(b), b[0], b[-1], sum(b)], [20 << 20, 1, 2, 3], address)
+        same(v.run(lots.replace('20 <<', '49 <<').replace('r.status)', 'r.status, x => x.name)'), args={}), 'TypeError')
+        same('48 MB' in e.expect('GAP')[0], True)
         for scheme in ('http://missing.test/', 'https://missing.test/', 'app://missing/'):
             n = len(e.requests)
             v.load(scheme, done=False)
@@ -608,7 +620,7 @@ def folders():
             for folder, want in ((f'{d}/in', [1, 0, 0]), (d, [1, 1, 1]), (f'{d}/in/page.html', [0, 0, 0]), (f'{d}/i', None)):
                 v = e.open()
                 e.send('READS', folder, view=v.id)
-                e.send('LOAD', 'GET', f'file://{d}/in/page.html', [], b'', view=v.id)
+                e.send('LOAD', 'GET', f'file://{d}/in/page.html', [], b'', 0, view=v.id)
                 e.expect('LOAD_STATE', lambda m: m.view == v.id and m[0] == C['LOAD_FINISHED'])
                 if want is None: same(v.run('document.title'), '', 'a page outside its folder'); continue
                 v.until('window.L !== undefined'); same(v.run('[A, B, L]'), want, folder)

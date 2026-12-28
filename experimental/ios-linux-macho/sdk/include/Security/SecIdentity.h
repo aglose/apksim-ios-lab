@@ -1,12 +1,15 @@
 #ifndef APX_SECIDENTITY_H
 #define APX_SECIDENTITY_H
-// Client certificates and shared web credentials: declared, and answered with an error and a gap.
+// A certificate with its private key, and files that hold such. Shared web credentials are answered with an error and a gap.
 #include <Security/SecBase.h>
 CF_ASSUME_NONNULL_BEGIN
 CF_IMPLICIT_BRIDGING_ENABLED
 CF_EXTERN_C_BEGIN
 extern const CFStringRef kSecImportExportPassphrase, kSecImportItemLabel, kSecImportItemKeyID, kSecImportItemTrust, kSecImportItemCertChain, kSecImportItemIdentity,
     kSecSharedPassword;
+extern const CFStringRef kSecImportToMemoryOnly;
+CFTypeID SecIdentityGetTypeID(void);
+SecIdentityRef _Nullable SecIdentityCreate(CFAllocatorRef _Nullable allocator, SecCertificateRef certificate, SecKeyRef privateKey);
 OSStatus SecPKCS12Import(CFDataRef pkcs12_data, CFDictionaryRef options, CFArrayRef _Nullable *_Nonnull CF_RETURNS_RETAINED items);
 OSStatus SecIdentityCopyCertificate(SecIdentityRef identityRef, SecCertificateRef _Nullable *_Nonnull CF_RETURNS_RETAINED certificateRef);
 OSStatus SecIdentityCopyPrivateKey(SecIdentityRef identityRef, SecKeyRef _Nullable *_Nonnull CF_RETURNS_RETAINED privateKeyRef);

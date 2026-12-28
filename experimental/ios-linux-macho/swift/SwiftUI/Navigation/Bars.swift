@@ -9,8 +9,8 @@ extension View {
   nonisolated public func navigationTitle(_ title: Text) -> some View { _apxLook { $0.title = title } }
   nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { navigationTitle(Text(titleKey)) }
   @_disfavoredOverload nonisolated public func navigationTitle<S: StringProtocol>(_ title: S) -> some View { navigationTitle(Text(title)) }
-  /// UNDOCUMENTED here: the menu under the title in which the user can write another one is missing.
-  nonisolated public func navigationTitle(_ title: Binding<String>) -> some View { _apxGapped("navigationTitle with a binding, whose title the user cannot edit").navigationTitle(Text(title.wrappedValue)) }
+  /// Rename in the menu under the title makes a field of it, whose text the binding follows.
+  nonisolated public func navigationTitle(_ title: Binding<String>) -> some View { _apxLook { $0.title = Text(verbatim: title.wrappedValue); $0.named = title } }
   nonisolated public func navigationBarTitle(_ title: Text) -> some View { navigationTitle(title) }
   nonisolated public func navigationBarTitle(_ titleKey: LocalizedStringKey) -> some View { navigationTitle(Text(titleKey)) }
   @_disfavoredOverload nonisolated public func navigationBarTitle<S: StringProtocol>(_ title: S) -> some View { navigationTitle(Text(title)) }
@@ -36,10 +36,11 @@ extension View {
   nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { _apxLook { for b in _apxBars(bars) { $0.schemes[b] = colorScheme } } }
   nonisolated public func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View {
     _apxLook {
-      if defaultItemKind?._apx.name == "title" { $0.hidesTitle = true } else if let defaultItemKind { _apxGap("toolbar(removing: .\(defaultItemKind._apx.name))") }
+      if defaultItemKind?._apx.name == "title" { $0.hidesTitle = true } else if defaultItemKind?._apx.name == "sidebarToggle" { $0.hidesSidebarToggle = true }
+      else if let defaultItemKind { _apxGap("toolbar(removing: .\(defaultItemKind._apx.name))") }
     }
   }
-  nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { _apxGapped(["automatic", "navigationStack"].contains(role._apx.name) ? nil : "toolbarRole(.\(role._apx.name))") }
+  nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { _apxLook { $0.role = role._apx.name } }
 
   /// Says what is not there and goes on without it.
   nonisolated func _apxGapped(_ what: String?) -> Self { if let what { _apxGap(what) }; return self }

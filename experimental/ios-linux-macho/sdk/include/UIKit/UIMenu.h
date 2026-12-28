@@ -23,6 +23,7 @@ NS_SWIFT_UI_ACTOR
 @interface UIAction : UIMenuElement
 @property (nonatomic, copy) NSString *title;
 @property(nonatomic, copy, nullable) UIImage *image;
+@property(nonatomic, copy, nullable) UIImage *_apxSelectedImage;  // of Swift's initializer
 @property(nonatomic, copy, nullable) NSString *discoverabilityTitle;
 @property (nonatomic, readonly) UIActionIdentifier identifier;
 @property (nonatomic) UIMenuElementAttributes attributes;
@@ -41,7 +42,12 @@ typedef NS_ENUM(NSInteger, UIMenuElementSize) {
   UIMenuElementSizeSmall, UIMenuElementSizeMedium, UIMenuElementSizeLarge, UIMenuElementSizeAutomatic = -1,
 } NS_SWIFT_NAME(UIMenu.ElementSize);
 NS_SWIFT_UI_ACTOR
+@interface UIMenuDisplayPreferences : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic) NSInteger maximumNumberOfTitleLines;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UIMenu : UIMenuElement
+@property (nonatomic, copy, nullable) UIMenuDisplayPreferences *displayPreferences;
 @property (nonatomic, readonly) UIMenuIdentifier identifier;
 @property (nonatomic, readonly) UIMenuOptions options;
 @property (nonatomic) UIMenuElementSize preferredElementSize;
@@ -60,12 +66,27 @@ NS_SWIFT_UI_ACTOR
     NS_SWIFT_NAME(init(_:));
 + (instancetype)elementWithUncachedProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider NS_SWIFT_NAME(uncached(_:));
 @end
-// Context menus: configurations are kept, the long press that shows the menu is a gap.
+// UNDOCUMENTED: the numbers, which are those of the order in which the pages are listed.
+typedef NS_ENUM(NSInteger, UIContextMenuConfigurationElementOrder) {
+  UIContextMenuConfigurationElementOrderAutomatic, UIContextMenuConfigurationElementOrderPriority, UIContextMenuConfigurationElementOrderFixed,
+} NS_SWIFT_NAME(UIContextMenuConfiguration.ElementOrder);
 NS_SWIFT_UI_ACTOR
 @interface UIContextMenuConfiguration : NSObject
 @property (nonatomic, readonly) id<NSCopying> identifier;
+@property (nonatomic) UIContextMenuConfigurationElementOrder preferredMenuElementOrder;
 + (instancetype)configurationWithIdentifier:(nullable id<NSCopying>)identifier previewProvider:(UIViewController *_Nullable (^_Nullable)(void))previewProvider
                              actionProvider:(UIMenu *_Nullable (^_Nullable)(NSArray<UIMenuElement *> *suggestedActions))actionProvider NS_SWIFT_NAME(init(identifier:previewProvider:actionProvider:));
+@end
+typedef NS_ENUM(NSInteger, UIContextMenuInteractionCommitStyle) { UIContextMenuInteractionCommitStyleDismiss, UIContextMenuInteractionCommitStylePop };
+NS_SWIFT_UI_ACTOR
+@protocol UIContextMenuInteractionAnimating <NSObject>
+@property (nonatomic, readonly, nullable) UIViewController *previewViewController;
+- (void)addAnimations:(void (^)(void))animations;
+- (void)addCompletion:(void (^)(void))completion;
+@end
+NS_SWIFT_UI_ACTOR
+@protocol UIContextMenuInteractionCommitAnimating <UIContextMenuInteractionAnimating>
+@property (nonatomic) UIContextMenuInteractionCommitStyle preferredCommitStyle;
 @end
 NS_ASSUME_NONNULL_END
 #endif

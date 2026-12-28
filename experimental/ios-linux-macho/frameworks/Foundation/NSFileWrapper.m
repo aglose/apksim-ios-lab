@@ -43,6 +43,11 @@
     _contents = [coder decodeObjectOfClass:NSData.class forKey:@"contents"];
     _destination = [coder decodeObjectOfClass:NSURL.class forKey:@"destination"];
     _children = [[coder decodeObjectOfClasses:[NSSet setWithObjects:NSDictionary.class, NSString.class, NSFileWrapper.class, nil] forKey:@"children"] mutableCopy];
+    // The archive may come from anywhere: a child is a file wrapper, and its name stays in the folder.
+    if (_children && ![_children isKindOfClass:NSDictionary.class]) return nil;
+    for (id name in _children)
+      if (![name isKindOfClass:NSString.class] || ![_children[name] isKindOfClass:NSFileWrapper.class] || ![name length] || [name isEqual:@"."] || [name isEqual:@".."] ||
+          [name containsString:@"/"]) return nil;
     _preferredFilename = [coder decodeObjectOfClass:NSString.class forKey:@"preferredFilename"];
     _filename = [coder decodeObjectOfClass:NSString.class forKey:@"filename"];
     _fileAttributes = @{NSFileType:_children ? NSFileTypeDirectory : _destination ? NSFileTypeSymbolicLink : NSFileTypeRegular};
@@ -56,6 +61,11 @@
   [coder encodeObject:_children forKey:@"children"];
   [coder encodeObject:_preferredFilename forKey:@"preferredFilename"];
   [coder encodeObject:_filename forKey:@"filename"];
+}
+// An opaque form, as documented: here a keyed archive. What another system wrote is not read.
+- (NSData *)serializedRepresentation { return [NSKeyedArchiver archivedDataWithRootObject:self requiringSecureCoding:YES error:NULL]; }
+- (instancetype)initWithSerializedRepresentation:(NSData *)data {
+  return data ? [NSKeyedUnarchiver unarchivedObjectOfClass:NSFileWrapper.class fromData:data error:NULL] : nil;
 }
 - (BOOL)isDirectory { return _children != nil; }
 - (BOOL)isRegularFile { return _contents != nil; }

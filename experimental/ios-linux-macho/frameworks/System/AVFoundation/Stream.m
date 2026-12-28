@@ -1,4 +1,7 @@
 #import "Stream.h"
+#import "SoundOutput.h"
+#import "SoundReader.h"
+#import "AudioFile_Private.h"
 #import <CommonCrypto/CommonCrypto.h>
 
 static NSError *unreadable(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
@@ -8,6 +11,8 @@ static const size_t MOST_NAMES = 512 << 20;
 static NSError *lockedError(void) { return ApxMediaError(AVErrorContentIsProtected, @"Cannot Open", @"This content is protected."); }
 
 @implementation ApxStreamSegment
+@end
+@implementation ApxRendition
 @end
 
 // ---- Variants: what the first playlist says of them ----
@@ -61,12 +66,24 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
   ApxMediaSource *_now;
   int _requests;
   int64_t _transferred;
+  ApxPlaylist *_master;  // the first playlist, when it has variants
+  NSURL *_masterURL;
+  NSArray<ApxRendition *> *_renditions;  // all of them
+  int _variant;          // of _master; -1: none so far
+  double _wishPeak;
+  CGSize _wishSize;
+  __weak ApxStream *_parent;  // of a rendition: the stream that it belongs to
+  NSLock *_opening;           // of a rendition, for the next two
+  int _opened;                // 1: fine, -1: not
+  double _renewed;
 }
+- (void)dealloc { ApxPlaylistFree(_master); }
 - (instancetype)initWithURL:(NSURL *)url source:(ApxMediaSource *(^)(NSURL *))source {
   if ((self = [super init])) {
     _url = url;
     _source = [source copy];
-    _begin = NAN;
+    _begin = _zero = NAN;
+    _variant = -1;
     _peak = _average = -1;
     _variants = @[];
   }
@@ -85,8 +102,14 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
 }
 - (int)requests:(int64_t *)bytes {
   @synchronized(self) {
+    int all = _requests;
     *bytes = _transferred;
-    return _requests;
+    for (ApxRendition *r in _renditions) {
+      int64_t more = 0;
+      all += [r->_stream requests:&more];
+      *bytes += more;
+    }
+    return all;
   }
 }
 - (void)cancel {
@@ -96,6 +119,7 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
     s = _now;
   }
   [s cancel];
+  for (ApxRendition *r in _renditions) [r->_stream cancel];
 }
 - (BOOL)ended {
   @synchronized(self) {
@@ -168,7 +192,6 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
 
 // Takes over a playlist of segments. Those that are known already keep their places in the film.
 - (NSError *)take:(const ApxPlaylist *)p base:(NSURL *)base {
-  if (p->variables) apx_gap("AVFoundation: variables in a playlist (EXT-X-DEFINE; what they stand for is not put in)");
   if (!p->segmentCount) return unreadable();
   size_t room = MOST_NAMES;
   NSArray *places = urlsOf(p->segmentCount, base, &room, ^(int i) { return p->segments[i].place.uri; });
@@ -176,8 +199,11 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   NSArray *keys = urlsOf(p->keyCount, base, &room, ^(int i) { return p->keys[i].uri; });
   if (!places || !maps || !keys) return unreadable();
   NSMutableArray<ApxStreamSegment *> *all = [NSMutableArray array];
+  ApxStream *parent = _parent;
+  double end = parent.until;  // before the lock: this one is asked for its numbers under the parent's
   @synchronized(self) {
     double start = 0;
+    if (parent && !_segments && !p->ended) start = MAX(0, end - p->seconds);  // what still grows is taken to end together with the film
     ApxStreamSegment *old = _segments.firstObject, *last = _segments.lastObject;
     int64_t first = p->segments[0].number, end = p->segments[p->segmentCount - 1].number;
     BOOL same = old && first <= last->_number && end >= old->_number;  // there are segments in both
@@ -255,9 +281,16 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   [s close];
   return all;
 }
+- (ApxPlaylist *)parse:(NSData *)text from:(NSURL *)url {  // NULL: it is none
+  ApxStream *parent = _parent;
+  const ApxPlaylist *names = _master ?: parent ? parent->_master : NULL;
+  ApxPlaylist *p = NULL;
+  ApxPlaylistReadWith(text.bytes, text.length, names ? names->names : NULL, names ? names->nameCount : 0, url.query.UTF8String, &p);
+  return p;
+}
 - (NSError *)takeText:(NSData *)text base:(NSURL *)base {
-  ApxPlaylist *p;
-  if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
+  ApxPlaylist *p = [self parse:text from:base];
+  if (!p) return unreadable();
   NSError *wrong = p->master ? unreadable() : [self take:p base:base];
   if (!wrong) _begin = p->begin;
   ApxPlaylistFree(p);
@@ -281,41 +314,158 @@ static BOOL plays(const ApxVariant *v) {
   }
   return !seen || fine;
 }
-- (NSError *)open:(NSData *)text {
-  if ((int64_t)text.length > ApxStreamMostText) return unreadable();
-  ApxPlaylist *p;
-  if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
-  if (!p->master) {
-    ApxPlaylistFree(p);
-    return [self takeText:text base:_url];
+// In which order variants are tried. The first one is what a phone begins with, as Apple's rules for authors say; the next one is for when that cannot
+// be read. Limits are the app's: when the first one is beyond them it is the best within, and when none is, the smallest. Those that say themselves
+// that their pictures are of a kind which is not played here come last.
+- (NSArray<NSNumber *> *)order {
+  double peak;
+  CGSize size;
+  @synchronized(self) {
+    peak = _wishPeak;
+    size = _wishSize;
   }
-  if (p->renditions) apx_gap("AVFoundation: other sounds and texts of a stream (EXT-X-MEDIA; there is nothing to choose from)");
-  NSError *wrong = nil;
-  NSMutableArray *variants = [NSMutableArray array];
-  for (int i = 0; i < p->variantCount; i++) [variants addObject:variantOf(p->variants + i)];
-  _variants = variants;
-  // The first one is what a phone begins with, as Apple's rules for authors say. The next one is for when that cannot be read, and those that say
-  // themselves that their pictures are of a kind which is not played here come last.
-  NSURL *main = _url;
-  for (int n = 0; n < p->variantCount * 2; n++) {
-    int i = n % p->variantCount;
-    if (plays(p->variants + i) != (n < p->variantCount)) continue;
-    NSURL *url = urlOf(p->variants[i].uri, main);
-    NSError *its = url ? nil : unreadable();
-    NSData *own = url ? [self read:&url error:&its] : nil;
-    if (own) its = [self takeText:own base:url];
-    if (!its) {
+  const ApxPlaylist *p = _master;
+  BOOL (^fits)(int) = ^BOOL(int i) {
+    const ApxVariant *v = p->variants + i;
+    return (peak <= 0 || v->peak <= peak) && (size.width <= 0 || v->width <= size.width) && (size.height <= 0 || v->height <= size.height);
+  };
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [all addObject:@(i)];
+  int (^class)(int) = ^int(int i) { return !plays(p->variants + i) ? 3 : !fits(i) ? 2 : i && !fits(0) ? 1 : 0; };
+  NSMutableArray *classes = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [classes addObject:@(class(i))];
+  [all sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+    int x = a.intValue, y = b.intValue, first = [classes[(NSUInteger)x] intValue], second = [classes[(NSUInteger)y] intValue];
+    if (first != second) return first < second ? NSOrderedAscending : NSOrderedDescending;
+    double one = p->variants[x].peak, other = p->variants[y].peak;
+    if (first == 1) return one > other ? NSOrderedAscending : one < other ? NSOrderedDescending : NSOrderedSame;
+    if (first == 2) return one < other ? NSOrderedAscending : one > other ? NSOrderedDescending : NSOrderedSame;
+    return NSOrderedSame;
+  }];
+  return all;
+}
+- (NSError *)takeVariant:(int)i afresh:(BOOL)afresh {
+  const ApxVariant *v = _master->variants + i;
+  NSURL *url = urlOf(v->uri, _masterURL);
+  NSError *wrong = url ? nil : unreadable();
+  NSData *own = url ? [self read:&url error:&wrong] : nil;
+  if (!own) return wrong ?: unreadable();
+  ApxPlaylist *p = [self parse:own from:url];
+  wrong = !p || p->master || !p->segmentCount ? unreadable() : nil;
+  if (!wrong) {
+    // A film that is whole has its beginning in each variant. What still grows keeps the places of the segments that both have.
+    if (afresh && p->ended) @synchronized(self) { _segments = nil; }
+    wrong = [self take:p base:url];
+  }
+  if (!wrong) {
+    _begin = p->begin;
+    @synchronized(self) {
       _url = url;
-      _peak = p->variants[i].peak;
-      _average = p->variants[i].average;
-      wrong = nil;
-      break;
+      _peak = v->peak;
+      _average = v->average;
+      _size = CGSizeMake(v->width, v->height);
+      _variant = i;
     }
-    if (!wrong) wrong = its;
-    if (_cancelled) break;
   }
   ApxPlaylistFree(p);
   return wrong;
+}
+static NSString *stringOf(const char *s) { return s ? @(s) : nil; }
+- (void)readRenditions {
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < _master->choiceCount && i < 1000; i++) {
+    const ApxMediaChoice *c = _master->choices + i;
+    if (!c->kind || !c->group) continue;
+    ApxRendition *r = [ApxRendition new];
+    r->_kind = c->kind;
+    r->_group = stringOf(c->group);
+    r->_name = stringOf(c->name);
+    r->_language = stringOf(c->language);
+    r->_characteristics = [stringOf(c->characteristics) componentsSeparatedByString:@","] ?: @[];
+    r->_preferred = c->preferred;
+    r->_automatic = c->automatic || c->preferred;
+    r->_forced = c->forced;
+    NSURL *url = c->uri ? urlOf(c->uri, _masterURL) : nil;
+    if (url) {
+      r->_stream = [[ApxStream alloc] initWithURL:url source:_source];
+      r->_stream->_parent = self;
+      r->_stream->_opening = [NSLock new];
+    } else if (c->uri) {
+      continue;
+    }
+    [all addObject:r];
+  }
+  @synchronized(self) {
+    _renditions = all;
+  }
+}
+- (NSArray<ApxRendition *> *)renditionsOf:(uint32_t)kind {
+  NSMutableArray *all = [NSMutableArray array];
+  @synchronized(self) {
+    if (_variant < 0) return all;
+    const ApxVariant *v = _master->variants + _variant;
+    const char *group = kind == 'soun' ? v->audio : kind == 'sbtl' ? v->subtitles : v->captions;
+    for (ApxRendition *r in _renditions) if (group && r->_kind == kind && [r->_group isEqual:@(group)]) [all addObject:r];
+  }
+  return all;
+}
+- (NSError *)open:(NSData *)text {
+  if ((int64_t)text.length > ApxStreamMostText) return unreadable();
+  ApxPlaylist *p = [self parse:text from:_url];
+  if (!p) return unreadable();
+  if (!p->master || _parent) {
+    ApxPlaylistFree(p);
+    return [self takeText:text base:_url];
+  }
+  _master = p;
+  _masterURL = _url;
+  [self readRenditions];
+  NSMutableArray *variants = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [variants addObject:variantOf(p->variants + i)];
+  _variants = variants;
+  NSError *wrong = nil;
+  for (NSNumber *i in self.order) {
+    NSError *its = [self takeVariant:i.intValue afresh:NO];
+    if (!its) return nil;
+    if (!wrong) wrong = its;
+    if (_cancelled) break;
+  }
+  return wrong;
+}
+- (BOOL)within:(double)peak size:(CGSize)size {
+  BOOL open, same;
+  @synchronized(self) {
+    same = _wishPeak == peak && CGSizeEqualToSize(_wishSize, size);
+    _wishPeak = peak;
+    _wishSize = size;
+    open = _variant >= 0;
+  }
+  if (!open || same) return NO;
+  int wanted = self.order.firstObject.intValue;
+  return wanted != _variant && ![self takeVariant:wanted afresh:YES];
+}
+- (BOOL)ready {
+  [_opening lock];
+  if (!_opened) {
+    NSError *wrong = nil;
+    NSURL *url = _url;
+    NSData *text = [self read:&url error:&wrong];
+    _url = url;
+    if (text) wrong = [self open:text];
+    _opened = wrong || !text ? -1 : 1;
+    _renewed = apx_now();
+    if (_opened < 0) apx_log("a sound or a text of a stream cannot be read");
+  }
+  BOOL fine = _opened > 0;
+  [_opening unlock];
+  return fine;
+}
+- (void)renew {
+  [_opening lock];
+  BOOL due = _opened > 0 && !self.ended && apx_now() - _renewed > MAX(0.5, _target);
+  if (due) _renewed = apx_now();
+  [_opening unlock];
+  if (due) [self refresh];
 }
 - (BOOL)refresh {
   if (self.ended) return YES;
@@ -323,8 +473,8 @@ static BOOL plays(const ApxVariant *v) {
   @try {
     NSURL *url = _url;
     NSData *text = [self read:&url error:&error];
-    ApxPlaylist *p;
-    if (!text || ApxPlaylistRead(text.bytes, text.length, &p)) return NO;
+    ApxPlaylist *p = text ? [self parse:text from:url] : NULL;
+    if (!p) return NO;
     if (!p->master) [self take:p base:url];
     ApxPlaylistFree(p);
     return YES;
@@ -344,7 +494,18 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
   return (int64_t)n;
 }
 @implementation ApxStreamPart
-- (void)dealloc { free(_units); }
+- (instancetype)init {
+  if ((self = [super init])) _soundFirst = NAN;
+  return self;
+}
+- (void)dealloc {
+  free(_units);
+  ApxMediaSamplesClose(_sound);
+}
+// The frames of a sound that has no container around them: AAC with ADTS headers, or MP3.
+- (void)gather:(NSData *)bytes track:(AVAssetTrack *)track {
+  if (ApxAudioSamples(bytes, &_sound)) _soundBytes = bytes, _soundTrack = track;
+}
 // How long each picture is to be seen: until the next one.
 - (void)measure {
   uint32_t *order = malloc(MAX(1, _count) * sizeof *order);
@@ -378,6 +539,9 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     AVAssetTrack *track = [[AVAssetTrack alloc] _initApxWithAsset:asset track:&one scale:90000];
     [tracks addObject:track];
     if (i == t->picture) _picture = track;
+    if (i != t->sound || !t->heardSize) continue;
+    [self gather:[NSData dataWithBytes:t->heard length:t->heardSize] track:track];
+    if (s->first >= 0) _soundFirst = s->first / 90000.0;
   }
   _tracks = tracks;
   _startCodes = YES;
@@ -421,6 +585,25 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     }
   }
   ApxMediaSamplesClose(s);
+  for (int i = 0; i < m->count; i++) {
+    if (m->tracks[i].kind != 'soun' || !m->tracks[i].timescale) continue;
+    ApxSamples *heard = NULL;
+    if (!ApxMediaSamples(readData, (__bridge void *)data, (int64_t)data.length, m, i, &heard) && heard->count) {
+      uint32_t n = 0;  // without what a segment that was cut off does not have
+      for (uint32_t k = 0; k < heard->count; k++) {
+        const ApxSample *one = heard->sample + k;
+        if (one->at >= 0 && (uint64_t)one->at <= data.length && one->size <= data.length - (uint64_t)one->at) heard->sample[n++] = *one;
+      }
+      heard->count = n;
+      if (n) {
+        _sound = heard, _soundBytes = data, _soundTrack = tracks[i];
+        _soundFirst = ApxSampleShown(heard->sample) / (double)m->tracks[i].timescale;
+        heard = NULL;
+      }
+    }
+    ApxMediaSamplesClose(heard);
+    break;
+  }
   ApxMediaClose(m);
   return wrong && wrong != ApxMediaEmpty ? unreadable() : nil;
 }
@@ -433,7 +616,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     NSMutableData *all = map ? [map mutableCopy] : [NSMutableData data];
     [all appendData:data];
     wrong = [self readFragments:all asset:asset];
-  } else {  // a sound without a container (RFC 8216, 3.4), with ID3 tags before it. Only that it is there matters: nobody hears it
+  } else {  // a sound without a container (RFC 8216, 3.4), with ID3 tags before it
     BOOL aac = data.length >= 2 && p[0] == 0xff && (p[1] & 0xf6) == 0xf0, mp3 = data.length >= 2 && p[0] == 0xff && (p[1] & 0xe0) == 0xe0;
     if (data.length >= 10 && !memcmp(p, "ID3", 3)) {
       size_t at = 10 + ((size_t)(p[6] & 127) << 21 | (size_t)(p[7] & 127) << 14 | (size_t)(p[8] & 127) << 7 | (size_t)(p[9] & 127));
@@ -444,6 +627,7 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     ApxMediaTrack one = {.id = 1, .kind = 'soun', .codec = aac ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100,
                          .channels = 2, .seconds = _segment->_seconds};
     _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:asset track:&one scale:44100] ];
+    [self gather:data track:_tracks[0]];
   }
   if (!wrong) [self measure];
   return wrong;
@@ -596,10 +780,13 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   open.length = n;
   return open;
 }
+- (NSData *)raw:(ApxStreamSegment *)s error:(NSError **)error {
+  return [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
+}
 - (ApxStreamPart *)load:(ApxStreamSegment *)s error:(NSError **)error {
   NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:MOST_MAP error:error] : nil;
   if (s->_map && !(map = [self open:map with:s->_mapKey iv:s->_mapIV error:error])) return nil;
-  NSData *bytes = [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
+  NSData *bytes = [self raw:s error:error];
   if (!bytes) return nil;
   ApxStreamPart *part = [ApxStreamPart new];
   part->_segment = s;
@@ -636,6 +823,167 @@ static void loadParts(void *context) {
     [l->_change broadcast];
     [l->_change unlock];
   }
+}
+@end
+
+// ---- Sound ----
+static const double SOUND_HOLE = 10;  // seconds: more silence than that is not put in
+@implementation ApxStreamSound {
+  ApxStream *_stream;
+  ApxStreamLoader *_loader;
+  ApxSoundMix *_mix;
+  ApxStreamSegment *_segment;  // whose sound is decoded
+  ApxStreamPart *_part;
+  uint32_t _next;              // of _part's packets
+  const ApxMediaDecoder *_table;
+  ApxDecoder *_decoder;
+  uint32_t _codec;             // that the decoder was made for, as the next ones
+  NSData *_config;
+  int _rate, _channels;
+  double _cursor;              // where in the film the next decoded frame lies; NAN: nothing was decoded
+  double _fed, _until;         // up to where the mix has sound
+  int64_t _turn;
+  BOOL _ended, _failed;
+  _Atomic int _cancelled;
+}
+- (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset from:(double)from until:(double)until speed:(double)speed {
+  if ((self = [super init])) {
+    _stream = stream;
+    _loader = [[ApxStreamLoader alloc] initWithStream:stream asset:asset];
+    _mix = [[ApxSoundMix alloc] initWithSpeed:speed];
+    _fed = from;
+    _until = until;
+    _cursor = NAN;
+  }
+  return self;
+}
+- (void)dealloc {
+  [_loader cancel];
+  if (_decoder) _table->close(_decoder);
+}
+- (void)cancel {
+  _cancelled = 1;
+  [_loader cancel];
+}
+- (void)put:(const float *)from frames:(int64_t)n channels:(int)channels rate:(double)rate {
+  if (n <= 0 || [_mix put:from frames:n channels:channels rate:rate]) return;
+  _failed = _ended = YES;
+}
+- (void)take:(const ApxSound *)s {  // one that the decoder gave
+  if (_ended || s->rate <= 0 || s->channels <= 0 || s->frames <= 0) return;
+  double rate = s->rate, begins = _cursor, ends = begins + s->frames / rate;
+  _cursor = ends;
+  if (ends <= _fed + 1e-9) return;  // before where the sound is wanted from
+  int64_t skip = begins < _fed ? llround((_fed - begins) * rate) : 0;
+  if (begins > _fed + 0.0005) {
+    if (begins - _fed > SOUND_HOLE) _fed = begins - SOUND_HOLE;
+    int64_t quiet = llround((MIN(begins, _until) - _fed) * rate);
+    for (int64_t left = quiet; left > 0 && !_ended; left -= 1 << 14) [self put:NULL frames:MIN(left, 1 << 14) channels:s->channels rate:rate];
+    _fed += MAX(0, quiet) / rate;
+  }
+  int64_t n = s->frames - skip;
+  if (isfinite(_until)) n = MIN(n, llround((_until - _fed) * rate));
+  if (n > 0) {
+    [self put:s->samples + skip * s->channels frames:n channels:s->channels rate:rate];
+    _fed += n / rate;
+  }
+  if (_fed >= _until - 1 / rate) [self end];
+}
+- (void)end {
+  _ended = YES;
+  [_mix end];
+}
+- (void)drain {
+  ApxSound s;
+  while (_decoder && !_ended && !_cancelled && _table->sound(_decoder, &s)) [self take:&s];
+}
+- (void)finish {  // the last frames are still in the decoder
+  if (_decoder && !_failed) {
+    _table->send(_decoder, NULL, 0, 0, 0);
+    [self drain];
+  }
+  [self end];
+}
+- (void)decoderFor:(ApxStreamPart *)p turn:(BOOL)turned {
+  const ApxMediaTrack *t = p->_soundTrack._apxMedia;
+  uint32_t codec = ApxDecoderCodec(t);
+  NSData *atom = p->_soundTrack._apxConfig;
+  int rate = (int)MIN(t->rate, 1e6), channels = t->channels;
+  if (_decoder && !turned && codec == _codec && rate == _rate && channels == _channels && (atom == _config || [atom isEqual:_config])) return;
+  if (_decoder) _table->close(_decoder);
+  _decoder = NULL;
+  _codec = codec, _config = atom, _rate = rate, _channels = channels;
+  if (!ApxSoundCanDecode(t) || !(_table = apx_media_decoder())) return;  // the gap is told
+  ApxDecoderSetup s = {.codec = codec, .rate = rate, .channels = channels};
+  if (codec == 'mp4a' && atom) s.config = ApxMediaDecoderConfig(atom.bytes, atom.length, &s.configSize);
+  _decoder = _table->can(codec) ? _table->open(&s) : NULL;
+}
+- (void)advance {  // to the next segment with sound
+  ApxStreamSegment *s = _segment ? [_stream behind:_segment->_number] : [_stream segmentAt:_fed];
+  if (!_segment && s && s->_missing) s = [_stream behind:s->_number];
+  if (!s) {
+    if (_stream.ended) [self finish];
+    else [NSThread sleepForTimeInterval:0.05], [_stream renew];  // the next segment of what still grows is late
+    return;
+  }
+  if (s->_start >= _until) {
+    [self finish];
+    return;
+  }
+  NSError *error = nil;
+  ApxStreamPart *part = [_loader part:s error:&error];
+  if (!part) {
+    if (!_cancelled) {
+      apx_gap("AVPlayer: the sound of a segment of a stream cannot be read");
+      [self finish];
+    }
+    return;
+  }
+  BOOL turned = _segment && s->_turn != _turn;
+  _segment = s;
+  _turn = s->_turn;
+  _part = nil;
+  if (!part->_sound) {
+    if (!part->_soundTrack) [self finish];
+    return;
+  }
+  [self decoderFor:part turn:turned];
+  if (!_decoder) {
+    if (!apx_media_decoder()) apx_gap("AVPlayer: compressed stream sound needs the plugin \"video\" (PLUGINS.md)");
+    [self finish];
+    return;
+  }
+  [_loader ahead:[_stream behind:s->_number]];
+  _part = part;
+  _next = 0;
+  // Where it lies: its first packet as far from the segment's start as from its first picture. A sound that goes on is not moved for the
+  // rounded lengths of a playlist.
+  double lead = 0;
+  if (!isnan(part->_soundFirst) && part->_count) {
+    lead = part->_soundFirst - part->_first;
+    if (part->_wraps) lead -= part->_wraps * round(lead / part->_wraps);
+    lead = MAX(-1, MIN(1, lead));
+  }
+  if (isnan(_cursor) || turned || fabs(s->_start + lead - _cursor) > 0.1) _cursor = s->_start + lead;
+}
+- (void)more {
+  if (!_part || _next >= _part->_sound->count) {
+    [self advance];
+    return;
+  }
+  const ApxSample *one = _part->_sound->sample + _next++;
+  if (one->size) _table->send(_decoder, (const uint8_t *)_part->_soundBytes.bytes + one->at, one->size, _next, 0);  // a damaged one is left out
+  [self drain];
+}
+- (UInt32)give:(int16_t *)out most:(UInt32)most failed:(BOOL *)failed {
+  UInt32 n = 0;
+  while (n < most && !_cancelled) @autoreleasepool {
+    n += [_mix give:out + 2 * n most:most - n];
+    if (n == most || _ended) break;
+    [self more];
+  }
+  *failed = _failed;
+  return n;
 }
 @end
 
@@ -869,7 +1217,6 @@ enum { SENT = 64 };                       // more than a decoder keeps back
       }
       NSError *wrong = s ? nil : ApxMediaError(AVErrorUnknown, @"Cannot Open", @"The stream has no more segments so far.");
       ApxStreamPart *part = s ? [_loader part:s error:&wrong] : nil;
-      if (!s) apx_gap("AVFoundation: a stream whose next segment is late (its time goes on, and no stall is told)");
       if (!part) {
         if (best) _last = best, _lastShown = bestShown, _lastEnd = bestEnd;
         return [self failed:wrong best:best at:seconds];

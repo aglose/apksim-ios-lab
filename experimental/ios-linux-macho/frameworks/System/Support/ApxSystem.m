@@ -61,25 +61,41 @@ id ApxStoreRead(NSString *name) {
                                                          error:NULL]
            : nil;
 }
-void ApxStoreWrite(NSString *name, id plist) {
+BOOL ApxStoreWrite(NSString *name, id plist) {
   NSString *path = storePath(name);
   NSFileManager *files = [NSFileManager defaultManager];
   if (!plist) {
     [files removeItemAtPath:path error:NULL];
-    return;
+    return YES;
   }
   [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil
                             error:NULL];
   NSError *error;
   NSData *d = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0
                                                           error:&error];
-  if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
-    apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
+  if (d && [d writeToFile:path options:NSDataWritingAtomic error:&error]) return YES;
+  apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
+  return NO;
 }
-static struct { os_unfair_lock *lock; void (*load)(void); } gKept[8];
+BOOL ApxNumber(NSString *word, double *to) {
+  const char *s = word.UTF8String;
+  char *end;
+  if (!s || !*s || s[strspn(s, "0123456789+-.eE")]) return NO;  // no spaces, "inf" or "0x"
+  *to = strtod(s, &end);
+  return !*end && isfinite(*to);
+}
+BOOL ApxInteger(NSString *word, long low, long high, long *to) {
+  const char *s = word.UTF8String;
+  char *end;
+  if (!s || !*s || s[strspn(s, "0123456789+-")]) return NO;
+  errno = 0;
+  *to = strtol(s, &end, 10);
+  return !*end && !errno && *to >= low && *to <= high;
+}
+static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
 static int gKeptCount;
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {
-  assert(gKeptCount < 8);
+  assert(gKeptCount < 16);
   gKept[gKeptCount].lock = lock;
   gKept[gKeptCount++].load = load;
 }
@@ -102,7 +118,7 @@ static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gAnswers;  // service, or "*" for all, to answer
 static NSArray *kServices(void) {
   return @[ @"location", @"camera", @"microphone", @"notifications", @"photos", @"contacts", @"calendar", @"reminders",
-            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home" ];
+            @"tracking", @"motion", @"speech", @"local-network", @"photos-add", @"calendar-add", @"health", @"home", @"bluetooth" ];
 }
 static void save(void) {
   NSMutableDictionary *kept = [gAnswers mutableCopy];
@@ -256,8 +272,8 @@ void ApxSystemAlert(NSString *title, NSString *message, NSArray<NSString *> *but
 @implementation ApxPressTarget
 - (void)run { _press(); }
 @end
-void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content, NSString *text,
-                    void (^press)(void)) {
+UINavigationItem *ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIView *content,
+                                 NSString *text, void (^press)(void)) {
   UIView *v = vc.view;
   v.backgroundColor = UIColor.systemBackgroundColor;
   ApxPressTarget *target = [ApxPressTarget new];
@@ -287,6 +303,7 @@ void ApxPlaceholder(UIViewController *vc, NSString *title, NSString *button, UIV
   [bar.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor].active = YES;
   [body.topAnchor constraintEqualToAnchor:bar.bottomAnchor].active = YES;
   [body.bottomAnchor constraintEqualToAnchor:v.bottomAnchor].active = YES;
+  return item;
 }
 void ApxDismiss(UIViewController *vc) {
   if (vc.presentingViewController) [vc.presentingViewController dismissViewControllerAnimated:YES completion:nil];

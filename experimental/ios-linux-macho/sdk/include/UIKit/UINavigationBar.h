@@ -3,7 +3,8 @@
 #import <UIKit/UIBarAppearance.h>
 #import <UIKit/UIView.h>
 NS_ASSUME_NONNULL_BEGIN
-@class UINavigationItem, UINavigationBar, UISearchController;
+@class UINavigationItem, UINavigationBar, UISearchController, UIDocumentProperties, UIDeferredMenuElement, UIMenu, UIMenuElement;
+@protocol UIPopoverPresentationControllerSourceItem;
 NS_SWIFT_UI_ACTOR
 @protocol UINavigationBarDelegate <UIBarPositioningDelegate>
 @optional
@@ -50,11 +51,39 @@ typedef NS_ENUM(NSInteger, UINavigationItemBackButtonDisplayMode) {
   UINavigationItemBackButtonDisplayModeDefault, UINavigationItemBackButtonDisplayModeGeneric,
   UINavigationItemBackButtonDisplayModeMinimal,
 } NS_SWIFT_NAME(UINavigationItem.BackButtonDisplayMode);
+typedef NS_ENUM(NSInteger, UINavigationItemStyle) {
+  UINavigationItemStyleNavigator, UINavigationItemStyleBrowser, UINavigationItemStyleEditor,
+} NS_SWIFT_NAME(UINavigationItem.ItemStyle);
+typedef NS_ENUM(NSInteger, UINavigationItemTitleAlignment) {
+  UINavigationItemTitleAlignmentAutomatic, UINavigationItemTitleAlignmentCenter, UINavigationItemTitleAlignmentLeading,
+} NS_SWIFT_NAME(UINavigationItem.TitleAlignment);
+@interface UITraitCollection (UINavigationTitleAlignment)
+@property (nonatomic, readonly) UINavigationItemTitleAlignment navigationTitleAlignment;
+@end
+// Swift has a protocol of its own for it, with ranges of strings, in the overlay.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(__UINavigationItemRenameDelegate)
+@protocol UINavigationItemRenameDelegate <NSObject>
+- (void)navigationItem:(UINavigationItem *)navigationItem didEndRenamingWithTitle:(NSString *)title;
+@optional
+- (BOOL)navigationItemShouldBeginRenaming:(UINavigationItem *)navigationItem;
+- (NSString *)navigationItem:(UINavigationItem *)navigationItem willBeginRenamingWithSuggestedTitle:(NSString *)title
+               selectedRange:(inout NSRange *)selectedRange;
+- (BOOL)navigationItem:(UINavigationItem *)navigationItem shouldEndRenamingWithTitle:(NSString *)title;
+@end
 NS_SWIFT_UI_ACTOR
 @interface UINavigationItem : NSObject <NSCoding>
 - (instancetype)initWithTitle:(NSString *)title;
 @property(nonatomic, copy, nullable) NSString *title;
 @property(nonatomic, strong, nullable) UIView *titleView;
+// iOS 26. Swift has AttributedString for the attributed ones, in the overlay.
+@property(nonatomic, copy, nullable) NSString *subtitle;
+@property(nonatomic, copy, nullable) NSString *largeTitle;
+@property(nonatomic, copy, nullable) NSString *largeSubtitle;
+@property(nonatomic, copy, nullable) NSAttributedString *attributedTitle NS_REFINED_FOR_SWIFT;
+@property(nonatomic, copy, nullable) NSAttributedString *attributedSubtitle NS_REFINED_FOR_SWIFT;
+@property(nonatomic, copy, nullable) NSAttributedString *largeAttributedSubtitle NS_REFINED_FOR_SWIFT;
+@property(nonatomic, strong, nullable) UIView *subtitleView;
+@property(nonatomic, strong, nullable) UIView *largeSubtitleView;
 @property(nonatomic, copy, nullable) NSString *prompt;
 @property(nonatomic, strong, nullable) UIBarButtonItem *backBarButtonItem;
 @property(nonatomic, copy, nullable) NSString *backButtonTitle;
@@ -71,6 +100,18 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, strong, nullable) UIBarButtonItem *rightBarButtonItem;
 - (void)setLeftBarButtonItem:(nullable UIBarButtonItem *)item animated:(BOOL)animated;
 - (void)setRightBarButtonItem:(nullable UIBarButtonItem *)item animated:(BOOL)animated;
+@property (nonatomic) UINavigationItemStyle style;
+@property (nonatomic) UINavigationItemTitleAlignment titleAlignment;
+@property (nonatomic, copy, nullable) UIMenu *_Nullable (^titleMenuProvider)(NSArray<UIMenuElement *> *suggestedActions);
+@property (nonatomic, strong, nullable) UIDocumentProperties *documentProperties;
+@property (nonatomic, weak, nullable) id<UINavigationItemRenameDelegate> renameDelegate NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy) NSArray<UIBarButtonItemGroup *> *leadingItemGroups;
+@property (nonatomic, copy) NSArray<UIBarButtonItemGroup *> *centerItemGroups;
+@property (nonatomic, copy) NSArray<UIBarButtonItemGroup *> *trailingItemGroups;
+@property (nonatomic, strong, nullable) UIBarButtonItemGroup *pinnedTrailingGroup;
+@property (nonatomic, copy, nullable) NSString *customizationIdentifier;
+@property (nonatomic, strong, nullable) UIDeferredMenuElement *additionalOverflowItems;
+@property (nonatomic, strong, readonly, nullable) id<UIPopoverPresentationControllerSourceItem> overflowPresentationSource;
 @property (nonatomic) UINavigationItemLargeTitleDisplayMode largeTitleDisplayMode;
 @property(nonatomic, strong, nullable) UISearchController *searchController;
 @property (nonatomic) BOOL hidesSearchBarWhenScrolling;

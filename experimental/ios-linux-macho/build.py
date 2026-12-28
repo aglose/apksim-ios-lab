@@ -118,12 +118,12 @@ def build_host():
         cc = [tool("clang"), "--target=aarch64-linux-gnu", f"--sysroot={root}"]
         extra = ["-fuse-ld=lld", f"-B{root}/usr/lib/aarch64-linux-gnu"]
         inc = root / "usr" / "include"
-    base += ["-I", inc / "cairo", "-I", inc / "freetype2"]
+    base += ["-I", inc / "cairo", "-I", inc / "freetype2", *(x for d in sorted(inc.glob("openjpeg-*")) for x in ("-I", d))]
     key = stamp(list((HERE / "runtime").glob("*.h")) + list(common.glob("*.h")) + list((HERE / "webengine").glob("*.h")) + [SDK / "CryptoKit/Bridge.h"])
     objs = compile_all(srcs, OUT / "host", lambda s: [*cc, *base], key)
     exe = OUT / "apksim-ios-linux"
-    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lpng",
-                    "-lpcre2-16", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
+    rc, text = run([*cc, *extra, "-rdynamic", "-o", exe, *objs, "-lcairo", "-lharfbuzz", "-lasound", "-lfreetype", "-lcurl", "-ljpeg", "-lopenjp2", "-lpng",
+                    "-lpcre2-16", "-lssl", "-lcrypto", "-llz4", "-llzma", "-lbrotlienc", "-lbrotlidec", "-lz", "-lm", "-ldl", "-lpthread"])
     if text.strip():
         print(text, file=sys.stderr)
     if rc:
@@ -149,7 +149,7 @@ def host_symbols():
                 names.add(n)
     if twice:
         sys.exit("build.py: more than one entry in the host's tables for: " + " ".join(sorted(twice)))
-    for header in HERE / "runtime" / "apx.h", HERE / "runtime" / "websocket.h", HERE / "runtime" / "bonjour.h", SDK / "CryptoKit" / "Bridge.h":
+    for header in HERE / "runtime" / "apx.h", HERE / "runtime" / "websocket.h", HERE / "runtime" / "bonjour.h", HERE / "runtime" / "keys.h", SDK / "CryptoKit" / "Bridge.h":
         names.update("_" + n for n in re.findall(r"\b(apx_\w+)\(", header.read_text()))
     names.update(["_apx_set_forward_handler", "_apx_invoke", "_apx_class_missing"])  # sdk/include/objc/objc-internal.h
     return names
@@ -163,7 +163,7 @@ def nm(path, *flags):
 # Frameworks that few apps use, each a library of its own that is loaded with the first image linked with it (runtime/macho.c, kit_part):
 # the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
 # with one of these.
-PARTS = ["CarPlay", "HealthKit", "HomeKit", "MetricKit"]
+PARTS = ["CarPlay", "CoreBluetooth", "CoreNFC", "EventKitUI", "GameController", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "SpriteKit", "XCTest"]
 
 
 def tbd(path, framework, names):
@@ -174,7 +174,7 @@ def tbd(path, framework, names):
 
 def build_frameworks():
     srcs = sorted((HERE / "frameworks").rglob("*.m")) + sorted((HERE / "frameworks").rglob("*.c"))
-    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "runtime" / "media_decoder.h", HERE / "webengine" / "protocol.h"]])
+    key = stamp([p for p in [*SDK.rglob("*.h"), *(HERE / "frameworks").rglob("*.h"), HERE / "runtime" / "apx.h", HERE / "runtime" / "keys.h", HERE / "runtime" / "media_decoder.h", HERE / "webengine" / "protocol.h"]])
 
     # The parts' private headers, by name alone.
     private = [x for d in sorted({h.parent for h in (HERE / "frameworks").rglob("*.h")}) for x in ("-iquote", d)]
@@ -315,12 +315,13 @@ def app_info(folder):
     path, name = folder / "Info.plist", folder.name
     info = plistlib.loads(path.read_bytes()) if path.exists() else {}
     if folder.parent.name == "fixtures":
+        first = load(HERE / "swift" / "fixtures" / "build.py").APPS.get(name, 15)
         info = {"CFBundleExecutable": name, "CFBundleIdentifier": f"dev.apksim.fixtures.{name}", "CFBundleName": name, "CFBundlePackageType": "APPL",
-                "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "MinimumOSVersion": "15.0", "UILaunchScreen": {}, **info}
+                "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0", "MinimumOSVersion": f"{first:.1f}", "UILaunchScreen": {}, "UIDeviceFamily": [1, 2], **info}
     return info
 
 
-UI_READY = {"HelloUI", "CheckEffects", "CheckShaderArguments", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckMedia", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
+UI_READY = {"HelloUI", "CheckEffects", "CheckShaderArguments", "Counter", "CheckWidgets", "CheckIntents", "CheckUIBridges", "CheckReader", "CheckTabs", "CheckMedia", "CheckCharts", "Classic", "Quotes", "Layouts", "Todo", "Ledger"}  # without a macro that only Xcode has
 
 
 def fixtures(named=()):
@@ -342,7 +343,7 @@ def compile_fixture(compiler, folder, sources, made, flags):
         (copy / p.name).write_text(re.sub(r"^#Preview\b.*$", "", p.read_text(), flags=re.M))
     while True:
         try:
-            made = compiler.app(name, copy.glob("*.swift"), made, flags, f"{fixture.APPS.get(name, 15)}.0")
+            made = compiler.app(name, copy.glob("*.swift"), made, flags, f"{fixture.APPS.get(name, 15):.1f}")
         except SystemExit as e:
             more = fixture.drop(copy, str(e.code)) if name == fixture.PROBE else {}
             if not more:
@@ -384,7 +385,7 @@ def build_app(folder):
             done += (own := [p for p in swift_srcs if part in p.parents])
             names = nm(compiler.app(part.name, own, made, ["-enable-library-evolution"]), "--defined-only", "--extern-only")
             compiler.stub(part.name, names, made)
-        parts = [*sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()), folder]
+        parts = [*sorted(p for kind in ("Frameworks", "PlugIns") for p in (folder / kind).glob("*") if p.is_dir()), folder]
         for part in parts:
             own = [p for p in swift_srcs if part in p.parents and p not in done]
             done += own
@@ -400,7 +401,8 @@ def build_app(folder):
     shutil.rmtree(stage.parent.parent, ignore_errors=True)
     stage.mkdir(parents=True)
 
-    parts_have = {p: nm(p, "--defined-only", "--extern-only") for p in sorted(OUT.glob("ApksimKit-*.dylib"))}
+    parts_have = {p: nm(p, "--defined-only", "--extern-only") for p in sorted(OUT.glob("ApksimKit-*.dylib"))
+                  if not (third and "XCTest" in third.names and p.stem == "ApksimKit-XCTest")}
     def link(out, *args):
         out.parent.mkdir(parents=True, exist_ok=True)
         wanted = set().union(*(nm(a, "--undefined-only") for a in args if str(a).endswith((".o", ".a"))))
@@ -429,6 +431,13 @@ def build_app(folder):
             shutil.copytree(p, (embedded[-1].parent if framework else stage) / p.name)
     for d in sorted(p for p in (folder / "Frameworks").glob("*") if p.is_dir()):
         embed(d.name, [objs.pop(p) for p in srcs if d in p.parents] + [swift.pop(p) for p in [d] if p in swift])
+    for d in sorted(p for p in (folder / "PlugIns").glob("*") if p.is_dir()):  # app extensions, with an Info.plist each
+        appex = stage / "PlugIns" / f"{d.name}.appex"
+        own = [objs.pop(p) for p in srcs if d in p.parents] + [swift.pop(p) for p in [d] if p in swift]
+        link(appex / d.name, "-e", "_NSExtensionMain", "-rpath", "@executable_path/Frameworks", "-rpath", "@executable_path/../../Frameworks", *own, *embedded)
+        with (appex / "Info.plist").open("wb") as f:
+            plistlib.dump({"CFBundleExecutable": d.name, "CFBundleName": d.name, "CFBundlePackageType": "XPC!", "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{d.name}",
+                           **plistlib.loads((d / "Info.plist").read_bytes())}, f, fmt=plistlib.FMT_BINARY)
     link(stage / info["CFBundleExecutable"], "-e", "_main", "-rpath", "@executable_path/Frameworks", *objs.values(), *swift.values(), *static, *embedded)
     with (stage / "Info.plist").open("wb") as f:
         plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)

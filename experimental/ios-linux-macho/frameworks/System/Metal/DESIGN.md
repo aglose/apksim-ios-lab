@@ -55,9 +55,26 @@ contents, at most 60 times a second. `nextDrawable` waits one second and gives n
 arrays, pointers, references, functions, templates' uses in the library (`texture2d<float>`), function constants, argument buffers, atomics, barriers
 and threadgroup memory, and the mathematics, geometry, integer, texture and derivative functions. A global `constexpr sampler` can
 use parentheses for its settings. A struct with `__attribute__((packed))` before its name or after the closing brace has byte alignment
-and no padding between members. The member types keep their own sizes. Not: templates, classes and lambdas of the app's
-own, tessellation, mesh, tile and ray tracing, imageblocks, `long` atomics, printing. What it does not know is a compile error with its line, as
+and no padding between members. The member types keep their own sizes. A struct may request a stronger alignment with
+`alignas` up to 16 bytes. A helper function can have one type parameter, deduced from `T`, `T&` or `T*`. At each call
+the compiler matches the signature with a placeholder, then reads it and the body with the inferred type. An ordinary
+overload wins on equal conversions. Generated helpers may place `__attribute__((always_inline))` or `noinline` before
+the return type. Both are hints here because all calls expand in place. Each invocation starts with a copy of its
+buffer pointer so advancing the pointer cannot affect the next batch on that worker. The `indirectIndices` test
+dispatches nine groups to exercise reuse. Explicit template arguments, multiple type
+parameters, class and entry-point templates, lambdas, tessellation, mesh, tile and ray tracing, imageblocks,
+`long` atomics and printing are outside this subset.
+What it does not know is a compile error with its line, as
 `MTLLibraryErrorCompileFailure`, and a gap.
+
+The [MoltenVK 1.2.7 command shaders](https://github.com/KhronosGroup/MoltenVK/blob/v1.2.7/MoltenVK/MoltenVK/Commands/MVKCommandPipelineStateFactoryShaderSource.h)
+use the same helper for 16- and 32-bit indices. They also use address-qualified `auto&` and `auto*`, advance a buffer pointer
+and pass a local array to a helper taking `thread void*`. Shaders can prepare the standard Metal indirect draw, indexed
+draw, patch and dispatch records in memory. The ability to prepare a record does not imply that its command can run.
+Reference files (Apache 2.0, SHA-256, read only):
+`MVKCommandPipelineStateFactoryShaderSource.h` `00e84cdc5c6e173739c34eb281d659508fd8105edc8d1a3b503abcd972556818`,
+[`MVKDXTnCodec.def`](https://github.com/KhronosGroup/MoltenVK/blob/v1.2.7/MoltenVK/MoltenVK/Utility/MVKDXTnCodec.def)
+`f98375b2c950320719f8e9a2a9b332eae15530ba38949e12d0717d53e34fa834`.
 
 *Compiled*: a `.metallib` holds LLVM's bitcode in a container of Apple's. The bitcode is LLVM's published format, and `gpu_llvm.c` reads it, wherever
 in a file it stands: types with and without typed pointers, constants, global tables, functions, metadata, and all instructions that code for such a
@@ -84,7 +101,7 @@ Xcode 16.4 and 26.3 made for iOS 15 and 17 (`CheckEffects` by 27.2 too), which d
 
 GUESS, as no fixture has them: arrays of cubes, of 1D textures and of textures with several samples, and gradients of cubes, called in the form of the others.
 
-**Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, a second colour for blending, `[[stage_in]]` of
+**Not known**, refused by name: functions for tiles, meshes, tessellation and rays, `simd_` and `quad_` functions, `[[barycentric_coord]]`, `[[stage_in]]` of
 compute functions. What is compiled for iOS 11 and 12 (as Flutter's own shaders are) calls `sample` in an older form: without a least level, and
 the pixel comes without the flag that says whether it is in memory. `ShaderOld11` showed it, whose libraries Xcode's compiler made for iOS 11, 12, 13 and 14; the version of the language alone
 (`ShaderOld`, `ShaderOld21`) does not change the calls.
@@ -148,6 +165,10 @@ Measured and not kept: running what is the same for all pixels (loads from buffe
 
 ## Guessed (UNDOCUMENTED)
 
+- A fresh or reset render pipeline descriptor has a mutable, empty vertex descriptor. Assigning a descriptor copies it.
+  [MoltenVK 1.2.7's command factory](https://github.com/KhronosGroup/MoltenVK/blob/v1.2.7/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm)
+  configures the default descriptor in place for blits and clears (Apache 2.0, SHA-256
+  `4e3485f64b772a87df698ff4f61ee8106985a63efab8935f3aeb85e383ac2671`).
 - The texts of `MTLCommandBufferEncoderInfoErrorKey`, of the options and errors of `MTKTextureLoader`, and of the keys of `CVMetalTextureCache`.
 - The domain and the code of a pipeline's error (`AGXMetalSoftware`, 3), and what errors say: a device's come from its driver.
 - That `MTKTextureLoader` gives `rgba8Unorm`, or `rgba8Unorm_srgb` when the option for sRGB is not given.
@@ -161,7 +182,7 @@ Measured and not kept: running what is the same for all pixels (loads from buffe
 
 ## Missing, and said when an app meets it
 
-What compiled shaders lack (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
+What compiled shaders lack (above); reading compressed textures in ETC2, EAC and BC in a shader (they are stored and copied; ASTC in LDR and PVRTC are decoded to RGBA8 when they are written); files of the kind
 PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
 object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
 that does not begin at 0, textures shared with other processes, Metal 4.
@@ -172,18 +193,24 @@ that does not begin at 0, textures shared with other processes, Metal 4.
   more damaged files). `safe.c` has what files, texts and programs that are wrong must not do, `fuzz.c` changes compiled libraries and texts at random places and runs what is still
   accepted (with `SANITIZE=1`, 600 rounds; `FUZZ=1 FUZZ_SEED=n` does the round n again).
   The Linux CI job `hostile-files` runs the default suite, including a byte comparison after a shader
-  reads and writes four consecutive seven-byte packed records in device memory.
+  reads and writes four consecutive seven-byte packed records in device memory. `indirectIndices` checks two index
+  widths in one kernel, nested deductions, address-qualified references, buffer layouts and array conversion.
+  The language tests reject mismatched index types, recursion, leaked type parameters and invalid alignments.
 - With `XCODE_FIXTURES` set to a folder of packages that Xcode made, `tests/metal/run.sh` uses Python's zipfile to extract the libraries
   and fails when it finds none. It runs their compiled functions: every library of the Shader... apps, for two systems each and those of ShaderOld11 for iOS 11 to 14, against what `gpu_msl.c` makes of the same text, on the same random numbers and pictures, with several values of the function constants: results, memory, pictures,
   discarded pixels and reflection have to be the same. Effects are compared with sums in C. Then hundreds of damaged copies. It says so when there are none.
 - `swift/fixtures/CheckEffects` and `CheckShaderArguments`: each kind of effect and of argument, by the colours in the runner's picture. Packages of Xcode's in
   `build/swift-fixtures` go through the same check.
-- `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors, resources, order, events, errors,
+- `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors (including a pipeline built
+  by setting vertex attributes directly on a new descriptor and its defaults after reset), resources, order, events, errors,
   drawing, computing, textures from pictures, and the pixels of an `MTKView` and of a `CAMetalLayer` in the runner's picture.
 - `swift/fixtures/CheckShaders`: the same from Swift, with 23 shaders compared against sums in Swift. Built here it takes the shaders' text along.
 - The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the Shader... apps, by 16.4, 26.3 and 27.2.
-- Published apps, with the runner's sandbox: CasaNative and WizardChat do on their first pages what they did before, and did not ask for a shader there. Delta ends as there is no OpenGL ES, with and
-  without a device. RetroArch ends at its start with a null string, before it uses Metal.
+- Published apps, with the runner's sandbox: CasaNative and WizardChat did not ask for a shader on their first pages.
+  Delta needs the OpenGL plugin. RetroArch 1.22.2 uses Vulkan via MoltenVK 1.2.7. Its command library needs helper
+  templates, its first blit configures the default vertex descriptor, and its generated shaders use inlining hints.
+  With these changes RetroArch rendered its menu and quit with status 0. No game was tested.
+  See the published app results in `swift/SwiftUI/DESIGN.md` for end-to-end coverage.
 - `swift/fixtures/CheckFlutter`: a small Flutter app in Release, by Flutter's own tool on a Mac: buttons, a text field, a slider, a dialog, an animation, a picture's pixels, a list, a second page.
 - klit (Flutter, a published app): it starts, draws its pages by Impeller, and answers touches and typing: its tabs, its search field with the cursor and what is typed, the box of
   suggestions, icons, text and the blurred bar were seen in the runner's pictures. There is no network in the container, so it has no content. Under emulation a frame takes from half a second to two

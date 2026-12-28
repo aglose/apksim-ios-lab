@@ -73,7 +73,7 @@ layout looked at them, and counts as any other round.
   smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
   libraries of their own, `ApksimKit-HealthKit.dylib`, loaded with what is linked with them or by `dlopen`. `UIKit/resources/` reads asset catalogs
   (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
-  decoded when they are asked for; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
+  decoded when they are asked for, and TIFF and BMP files, `CoreGraphics/CGPDF*` PDF files; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
 - `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
   `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
   they are not in this repository. The runner loads the library, from beside its executable, for the first image that links
@@ -147,7 +147,8 @@ Objective-C, and the unit of the clock that timers use.
   gestures, animation, Core Data and SwiftData. The same sources compile here too, but for Notebook, whose macro only Xcode has. `apps/CheckUI*`
   check each area, and six larger apps written from the documentation (Courier, Storefront, Streaks, Parlor, Turntable, Wayfarer) are used as a person would. In the original run of twenty-eight published apps,
   unmodified, twenty-three show their interface, most on several pages, twenty-one of them in SwiftUI; the others stop earlier: `swift/SwiftUI/DESIGN.md`, section 8, has each, and section 9 what is not there by decision.
-  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot. Clip and RetroArch failed to launch.
+  An offline repeat with public downloads covered 21 of those app names. Nineteen reached a screenshot on that run.
+  Separate retests of the two that failed reached Clip's empty list and RetroArch's main menu. These were launch checks.
   Pictures are not a phone's to the pixel. Of the layout of Debug builds of Xcode 16 and later, all code in `NAME.debug.dylib`, one
   published app was tried, which runs (`swift/fixtures/README.md`).
 - **What the host does for it.** `objc.c` reads Swift's class metadata: classes that are laid out at run time, and their stubs; names that
@@ -177,6 +178,8 @@ those have the names and sizes of iOS's fonts, not their shapes. Text in a scrip
 algorithm (`frameworks/UIKit/gfx/Bidi.c`), and Arabic is joined through the characters for its joined shapes, which a font
 must have (DejaVu Sans does). HarfBuzz shapes runs of Indic scripts, Thai, Lao, Tibetan, Myanmar and Khmer in the
 selected font. The image includes 15 Noto faces for these runs. Glyphs in a cluster share a UTF-16 position and their advances add up there.
+The system font in other widths (`systemFontOfSize:weight:width:`) is Inter stretched sideways. A font takes OpenType features, by tag or by the
+type and selector they are known under, values for the axes of a variable font, and a matrix.
 
 Dates, numbers, units and lists follow CLDR 43, the generation of iOS 17, for 21 languages; others fall back to English
 with a gap. `frameworks/Foundation/format/gen/gen_locale.py` writes the tables (`LocaleData.c`) from the CLDR JSON packages,
@@ -206,7 +209,19 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
-- Still missing are `pdf(configuration:)` in the WebKit overlay, `CLLocationUpdate`, and in UIKit corner configurations.
+- **PDF files** are read and written by our own code from ISO 32000 (`frameworks/CoreGraphics/CGPDFInternal.h` lists the parts). Reading: damaged files, passwords
+  (RC4 and AES), all filters but `Crypt`, embedded and standard fonts, shadings, patterns, soft masks and blend modes. Writing: cairo draws the pages, and boxes, links,
+  destinations, the outline, metadata and passwords are added when the file is closed. Not there: annotations are not drawn, colours of CMYK and ICC
+  profiles are converted by formula. `apps/CheckPDF` has the checks, and its app draws any file: `apksim-ios-linux CheckPDF.ipa -- render FILE.pdf OUT`.
+  Tags (`CGPDFContextBeginTag`) become the structure tree of a tagged PDF, with marked content in the pages. What a transparency layer holds belongs to the element that is
+  open when the layer ends, and a page that cairo turns into a picture has no tags. "Plus darker" is drawn as colour burn, as PDF has no such mode.
+- **Pixels, archives and symbols** (`apps/CheckGraphicsMore`). `frameworks/CoreGraphics/CGPixels.m` converts the pixel formats that cairo does not have: components of 5, 6, 10, 16
+  and 32 bits, floating point and indexed colours. Such a bitmap is drawn with 8 bits a component. Views, layers, animations, view controllers and bar items can be archived
+  with `NSKeyedArchiver`: what the nib decoder has a key for has that key, the rest has one that begins with `apx.`. Targets and actions, delegates, running animations and
+  what a view changed only on its layer are not in an archive. Symbols have up to three parts for palettes and hierarchical colours; only the few symbols in `natural()`
+  (`frameworks/UIKit/gfx/UIImage.m`) have colours of their own.
+- `pdf(configuration:)` of a web view gives a page with a picture of what the view shows, so its text cannot be searched. `UICornerConfiguration` rounds what is
+  drawn and clipped; which view counts as the container of a concentric corner is UNDOCUMENTED (`frameworks/UIKit/core/UICornerConfiguration.m` says what was chosen).
 
 ## System frameworks on Linux
 
@@ -236,7 +251,7 @@ The Objective-C checks need no Swift libraries.
   to fetch change IDs by author, date or token. The history and store commit together. Query generations pin an
   in-process snapshot. CheckCoreData covers history, inferred migration, fetched properties and projections.
   CheckCoreData and CheckLedger read the saved file again in a new process. CheckLedger also writes on a private queue.
-  Constraints, validation, inheritance and transformables work. Apple's stores and custom migration are unsupported.
+  Constraints, validation, inheritance and transformables work. Migrations take mappings made in code and entity policies. Apple's stores and compiled mapping models are unsupported.
   Attribute and relationship descriptions default to optional,
   as observed in a small macOS client. Child saves and merge timing were checked on macOS only.
 - **[SwiftData](overlays/SwiftData/README.md)** accepts Xcode-generated model code and keeps its own versioned JSON
@@ -306,26 +321,64 @@ The Objective-C checks need no Swift libraries.
 - **Files.** `UIDocumentPickerViewController` shows the folder `Files` in the app's container (`--data`), which stands for
   the phone's file providers: put files there for an app to open, and find there what it exports. A copy that the app
   asks for goes to `tmp/<bundle identifier>-Inbox`. `UIDocument` and `NSFileWrapper` read and write files and packages
-  in the container; there is no iCloud. QuickLook shows pictures and text, anything else by its name with a gap.
+  in the container; there is no iCloud. QuickLook shows pictures, PDF files and text, anything else by its name with a gap.
   Bundle resource searches by extension and lists of resources return file URLs relative to the containing directory.
   A lookup by name gives an absolute URL. CheckFoundation verifies both forms and the resolved paths.
 - **Finding text** (`UIFindInteraction`, `UITextView.isFindInteractionEnabled`, SwiftUI's `findNavigator` and `FindContext`) has a panel above the
   keyboard with next and previous, options and replacing; Command-F and Command-G work as well. Other views bring a `UIFindSession` of their own.
   How the panel looks is a guess, its words are English except "Done", and Swift's own form of `UITextSearching`, with a type for documents, is
   not there. CheckText and CheckUIRest cover it.
+- **More about text.** Text fields and text views show marked text, for input methods with several steps; a search field's tokens have positions in front of its text.
+  A text view that is not editable makes links of the web addresses, e-mail addresses, phone numbers, postal addresses,
+  dates, flights and parcels that `NSDataDetector` finds (`frameworks/Foundation/net/NSDataDetector.m`: only common Western forms, and numbers that their check digit confirms; no names, money or
+  measures). Attributed strings take
+  writing directions, expansion, letterpress and ruby above, below, beside or in the line, Core Text's paragraphs hanging punctuation.
+  Columns from top to bottom stand or lie as Unicode says (`gfx/Upright.c`), without a font's own vertical forms. Words are broken
+  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF, RTFD) is read and written with PNG and JPEG pictures; tables are read with their borders and
+  colours, and text wraps in its cell (`frameworks/UIKit/gfx/RichText.m`, `ApxTextCells`); written again they are columns with tabs. A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
+  images from `data:` addresses and from files in the document's own folder, none from the network. `UIFontPickerViewController` lists the fonts there are. `apps/CheckTextMore` and `apps/CheckRestMore` cover it.
+- **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
+  (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
+  sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
+- **A calendar and TextKit 2.** `UICalendarView` with its decorations and both ways to choose days (`pickers/UICalendarView.m`; `apps/CheckCalendar`). `NSTextLayoutManager`, `NSTextContentStorage`, their fragments,
+  selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, while its caret and its selection stay
+  with TextKit 1. The markers of lists are not drawn.
+- **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour that neither blurs nor merges), the ticks and the
+  neutral value of a slider, a page control that runs by a timer, search suggestions, items of a text with their menus, the large content viewer, `UIUpdateLink`, `UIImageAsset` and `UIImageReader`, placeholders of drops,
+  `UICollectionViewTransitionLayout`, the document browser (a plain list of the app's documents), `UIDocumentViewController` and `UIManagedDocument`. In UIKit Dynamics: fields of forces, regions and item groups, which collide
+  as the convex outline of their items (`dynamics/`). Text is dragged out of a selection and dropped with a proposal, and pasted through `UITextPasteDelegate` (`drag/`); a drag that rests opens what is `springLoaded`
+  (buttons, segments, tabs, rows and items). `prefersInterfaceOrientationLocked` holds the interface when the device turns, and a scene tells its `effectiveGeometry`.
+- **What stands for a thing outside the app.** The control commands `pencil`, `band` and `hinge` (docs/internals/ios-protocol.md) are a pencil's tap and squeeze, a pointer's band, and the hinge of a device that folds. There is one window
+  scene: a request for another one gets an error, and a `UIWindowSceneActivationAction` gives its place in a menu to its alternate. There are no Writing Tools and no replies suggested by a keyboard, and nothing begins of `UIPreviewInteraction`, for no
+  finger here presses harder. `UICloudSharingController` shows that there is no iCloud and tells its delegate (a gap). Lists do not set `listEnvironment` in the traits of their cells.
+- **The tabs of an iPad (iOS 18).** `UITab`, `UITabGroup` and `UISearchTab` (`frameworks/UIKit/vc/UITab.m`, `TabObjects.inc.h`), the bar at the top, in one row with the navigation bar
+  (`TopTabs.m`), and the sidebar with sections, actions, swipes, menus, drops, a header, a footer and a bar below (`TabSidebar.m`). What the user hides, moves and pins is kept by the
+  `customizationIdentifier`. An app gets that bar with tabs, and, with plain `viewControllers`, when it is told that it runs on iOS 18 or later, which is so when it is made for no older one. How wide the sidebar is, when it lies beside or over the page by itself, and all
+  sizes are UNDOCUMENTED. `swift/fixtures/CheckTabs` covers it with UIKit and SwiftUI.
+- **Lists, movement and bars that the user arranges.** Section index titles, and two fingers that choose many rows or items (`controls/SelectMany.m`); interactive transitions that pause, start later
+  or run by an interruptible animator (which the kit starts itself); keyframes with all their curves; page curls of views, of `UIPageViewController` with one page or two, and partly over what is
+  presented (`vc/PageCurl.m`); the pages where the user arranges a tab bar and, on an iPad, the middle groups of a navigation bar ("Customize Toolbar"), kept by the item's
+  `customizationIdentifier`. A search bar's own icons, an alert's picture, `UIPopoverController`, popovers that an app draws (`popoverBackgroundViewClass`), the lines of a menu's titles, symbols that give way to others in
+  buttons and bars, `UITextInteraction` in a view of the app's own (caret, words, handles and the edit menu; no magnifier), and `UITextFormattingViewController` as one plain page, without one to
+  choose a font (a gap). How these look, and how far and fast they move, is UNDOCUMENTED. `apps/CheckControlsMore` covers them.
+- **Pasteboard notifications.** A process can listen for changes of its general pasteboard. The opt-in notification
+  carries no clipboard data. Named boards are separate and the host clipboard is never involved. A swipe down
+  or long press expands a notification banner to show its actions and, when the app bundles a matching
+  `com.apple.usernotifications.content-extension` under `PlugIns/*.appex`, loads and hosts its `UserNotificationsUI`
+  view controller inside the banner. CheckSystem covers it.
 - **Drag and drop** works within the app, by a long press, between views, and out of and into tables and collections.
   A list does not open a space while something hovers over it. There is one drag at a time, and no other app.
 - **Films' pictures** need the [plugin](PLUGINS.md) [`video`](plugins/video/README.md), FFmpeg's decoders for H.264, AAC and MP3, and for HEVC and VP9 when it is
   built with them. With it `AVPlayerLayer`, `AVPlayerViewController` and SwiftUI's `VideoPlayer` show the picture of the time that the player is at, turned, cut
   to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
   they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
-  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
+  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts in a film in fragments, or with another speed, pixel formats other
   than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
-- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track to the default ALSA device in stereo at 48 kHz.
+- **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track (file playback, HLS transport-stream/fMP4/packed audio, and `AVSampleBufferAudioRenderer`) to the default ALSA device in stereo at 48 kHz.
   Compressed audio needs `video`. The device must be visible inside the container. `--audio mute` and `--audio off` leave it closed.
-  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. HLS, sample-buffer audio and switching tracks
-  while playing are outside this path. CheckVideo records a test tone through ALSA's file output and checks the samples without a speaker.
+  A seek or pause stops the old output. Forward speeds from 1/8 to 8 change pitch as well. Switching tracks
+  while playing is outside this path. CheckVideo records test tones through ALSA's file output and checks the samples without a speaker.
 - **Without the decoders**, time passes, items get ready, end,
   loop (`AVPlayerLooper`) and follow each other (`AVQueuePlayer`), seeks and observers of time work, and an `AVPlayerLayer` is black where the film
   would be, with the line "No video decoder: H.264 1280x720" and a gap in the log that names the plugin. `MediaFile.c` reads the headers of MP4 and QuickTime files, whole or in
@@ -333,10 +386,10 @@ The Objective-C checks need no Swift libraries.
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
   of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Local films use positional reads from an open descriptor. A truncated file fails the read safely. An asset that is dropped or cancelled ends its request. A station
   that never ends counts as live. Titles, artists and covers are
-  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s. Subtitles that are chosen (text tracks, WebVTT of a stream) are drawn at the lower edge of the picture; captions inside of pictures are a gap. Access and error logs have one entry.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
-  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
-  and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
+  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; one inside of a view has a button for the whole
+  screen, where the title of the item's `externalMetadata` or the film's is shown, and tells its delegate; there is no picture in picture and nothing for the lock screen, and how they look is a guess, as is which of them a small player leaves out. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
@@ -345,42 +398,73 @@ The Objective-C checks need no Swift libraries.
   and tags, with limits for memory and time.
 - **HTTP Live Streaming** plays from playlists (RFC 8216) with segments as transport streams or fragmented MPEG-4, open or locked with AES-128, also as parts of one file, over
   discontinuities, and while they still grow; with the plugin `video` its pictures are seen. The first variant of the main playlist that can be read, and whose `CODECS` name
-  pictures that can be decoded here, is played to the end, whatever the network does and whatever bit rate or size an item prefers. Three segments are kept. When the next one is late the picture stands
-  while the time goes on (a gap: such a stall is not told). A growing stream is played from three segments before its end, also after a seek to its end, and
+  pictures that can be decoded here, and that is within `preferredPeakBitRate` and `preferredMaximumResolution`, is played, whatever the network does. Other sounds and subtitles
+  (`EXT-X-MEDIA`) are in the media selection groups and are streams beside it, and variables (`EXT-X-DEFINE`) are filled in. Three segments are kept. When the next one is late the player waits and
+  `AVPlayerItemPlaybackStalledNotification` is posted. A growing stream is played from three segments before its end, also after a seek to its end, and
   after a pause that was longer than the stream keeps its segments. A playlist from a server names no files of the device (a gap), and lengths, keys, headers and
   playlists have limits: what is beyond them fails as damaged. UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
-  becomes the film's time. Not there: other sounds and subtitles to choose from (`EXT-X-MEDIA`) and variables (`EXT-X-DEFINE`), each with a gap, keys of FairPlay and SAMPLE-AES
+  becomes the film's time. Not there: keys of FairPlay and SAMPLE-AES
   (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
 - **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
   `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
-  plugin, compressed pictures with `video`. Not there, each with a gap: the sound is not heard, though its time goes by; a time that runs backwards; the clean aperture of a
-  buffer's format; several pictures in one buffer. iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
+  plugin, compressed pictures and compressed audio with `video`, and audio plays over ALSA under `--audio on`. A time may run backwards, a buffer may have several pictures, and one is cut to the clean aperture of its
+  format. `VTDecompressionSession` gives B-frames later than their data only when it may (`kVTDecodeFrame_EnableTemporalProcessing`; without the flag it does the same, with a gap). iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
   buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
   `apps/CheckVideo` covers it.
+- **Films that an app makes.** `AVMutableComposition` puts parts of films and sounds after and beside each other, at other speeds too, and the player, `AVAssetReader` and
+  `AVAssetImageGenerator` take it as they take a file. An `AVVideoComposition` draws several tracks into one picture: transforms, opacity and crop rectangles with their ramps, a compositor of
+  the app's, a block with a `CIImage` filter, and layers with their animations; an `AVAudioMix` sets volumes and ramps. `AVAssetWriter` writes `.mp4`, `.m4v`, `.m4a`, `.mov`, `.wav`, `.aiff`, `.aifc` and `.caf` from
+  sample buffers and pixel buffers, and `AVAssetExportSession` copies a film's samples when it can and encodes them when it must. The video encoder is our own (`H264Encoder.c`: H.264 Constrained
+  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no fragments or segments for a
+  delegate, no tracks of texts, metadata or timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
+- **Beside the film.** `AVPlayerItemLegibleOutput` gives the texts as attributed strings, `AVSynchronizedLayer` keeps an item's time. Timed metadata and date ranges of streams are not read, so
+  their outputs and collectors stay silent, with a gap. The phone has no camera and no microphone: the types for formats, ports, several cameras, sound and film outputs are there,
+  no device is found, and recording raises as without a connection. There is no picture in picture. **Speech** asks for permission and has a recognizer that is not available: a task ends with an error.
+  **SoundAnalysis** has no classifier: making a request fails. Both say so in a gap.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
-  size read from H.264 parameter sets) and sample buffers work on plain memory. There is no video encoder, and a decoder only with
+  size read from H.264 parameter sets) and sample buffers work on plain memory. `VTCompressionSession` finds no encoder (`AVAssetWriter` has one), and there is a decoder only with
   the plugin `video`: VideoToolbox answers that none was found. CheckMediaBuffers covers sample buffers and PCM conversion.
 - **[HealthKit](frameworks/System/HealthKit/README.md)** has a store in the app's container, a sheet that asks for access, the queries
   with their Swift descriptors, and workouts. `--health` and the control command `health` put samples in. CheckHealth and
   CheckHealthStore cover it.
 - **[Printing, LinkPresentation, QuickLookThumbnailing, MetricKit, HomeKit, CarPlay, TipKit](frameworks/UIKit/printing/README.md)**: printing makes
   a PDF in the app's container; there are no homes, cars or metrics, as on a device without them; tips keep to their rules.
+- **Other devices** are played by control commands (docs/internals/ios-protocol.md), and until one adds something there is nothing near. **CoreBluetooth** scans, connects,
+  reads, writes and subscribes to devices described in JSON (`bluetooth add`), and `bluetooth central` is the other side of a `CBPeripheralManager`; L2CAP channels, ANCS and
+  restoring after a launch are not there. **GameController** has pads (extended, micro, Xbox, DualShock, DualSense), a keyboard, mice and the virtual controller on the screen (`gamepad`), with handlers,
+  polling, snapshots, live input, motion, light and battery; no pad has haptics. **CoreNFC** reads and writes NDEF, MiFare, ISO 7816, ISO 15693 and FeliCa tags (`nfc tag`): a tag's memory and its
+  answers are what the JSON says, and nothing is encrypted or authenticated. **WatchConnectivity** has the phone's half (`watch pair`, `install`, `reach`). `apps/CheckRadios` covers these four and the next item.
+- **MultipeerConnectivity** connects apps in several runners with the same `--state`, or sessions of one app: finding, inviting, up to 8 peers that all know each other, data, streams, resources,
+  the two views of the framework and connections that an app arranges by itself. It goes over 127.0.0.1 and is not encrypted, whatever the session asks for, and peers get no certificate.
+- **CallKit and PushKit**: calls that an app reports or starts, with a banner while one rings, groups, holding, DTMF, the audio session's activation, and the directory's extensions (`call`, `push voip`). An app that
+  gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier. `apps/CheckCalls` covers them.
+- **What this phone does not have**: ReplayKit records nothing, ExternalAccessory finds nothing, DeviceCheck, App Attest and AdServices are not supported, Social and MessageUI have no accounts, Safari has no reading list
+  and no content blockers. Each answers with its documented error, and what an app waits for ends. `SLComposeServiceViewController`, `SLRequest`, `LARight` with its store and `LADomainState` work.
+  Numbers of enumerations, texts of keys and error domains that the documentation does not give are in the order of the names or like them, in all of these.
 - **IOSurface** (`frameworks/System/IOSurface`), from Apple's public documentation: creating, planes, locking (which waits for Metal work that was committed, and refuses with
   `avoidSync`), seeds, values, use counts, looking one up by its number. Core Video's buffers have one when they are asked to, Metal's textures can lie over one, and one can be a layer's
   contents: 32BGRA is shown as it lies there, 32RGBA and 64RGBAHalf are converted, other formats are a gap. There is one process, so ports and archives are not there, and "purgeable" is only
   remembered. GUESSED: the numbers of the options and errors, the text of the keys, rows of 64 bytes, the largest sizes, that a new colour space does not change the seed. Checked by CheckSurface.
 - **Engines that draw their own screen**, as Flutter's: `CADisplayLink` on a thread's own run loop, layers that take the picture of an IOSurface, a hidden view for the text,
-  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. Gaps by name: selecting text by touch in a view of the app's own
-  (`UITextInteraction`), the spelling checker's dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
+  and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. A gap by name: the spelling checker's
+  dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
   out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
-  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)
+  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`; textures in ASTC and PVRTC are decoded (`runtime/blocks.c`). Shaders run as text (`makeLibrary(source:)`)
   and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
   there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
-- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker. A saved drawing has a form of our own.
+- **Core Image and files of pictures.** A `CIContext` renders to bitmaps, images, pixel buffers and PNG, JPEG or TIFF data in the formats with 8 and 16 bits, half and full floats and in RGB and
+  gray color spaces; filters always work on linear sRGB (another working space is a gap), and drawing needs a `CGContext`. `CGImageDestination` writes PNG, JPEG, GIF, TIFF (several pages, uncompressed)
+  and BMP; of these two only files without compression or in PackBits are read. WebP, moving ones too, is read when `libwebp.so.7` is installed, as in the image (`runtime/webp.c`). `UIImage` takes the first page of a PDF. `vImageConverter` goes between the RGB and gray spaces that Core Graphics
+  has here. CheckMediaMore covers it.
+- **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again (with passwords in any
+  letters and smaller pictures, if asked), and the view with its finger's work, finding and
+  thumbnails. The fixture CheckPDFKit covers it.
+- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker, whose state is kept by name. The lasso moves, scales, turns, copies and deletes
+  strokes, and strokes follow the ruler. A saved drawing has a form of our own.
 - **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
   image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
@@ -396,9 +480,24 @@ The Objective-C checks need no Swift libraries.
 - **[Charts](overlays/Charts/README.md)** draws all marks, axes and legends of iOS 16 to 18, with selection, scrolling and the plots of functions.
   Charts in three dimensions are missing. The fixture CheckCharts covers it.
 - **AlarmKit** has its values and a manager that declines: there is no alarm service. CheckAlarms covers it.
-- **CheckUnavailable** checks BackgroundTasks, Sign in with Apple, CoreSpotlight and OSLog. The runner cannot
-  schedule tasks, open a sign-in session, store credentials, index items or read a system log. It reports these
-  as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
+- **Stores in the app's container**: `CNContactStore`, `EKEventStore`, `PHPhotoLibrary` and `CSSearchableIndex` keep what the app saves in
+  `Library/.apksim`, and find nothing else: no accounts, no calendars or pictures of a person. Permissions are asked as before.
+  The contact picker, `PHPickerViewController`, `UIImagePickerController` and `UIImageWriteToSavedPhotosAlbum` use the same data.
+  Contacts have groups, vCards and a history of changes, events and reminders repeat by the rules of RFC 5545 (`frameworks/System/EventKit/Recurrence.m`)
+  and events have their pages (`EventKitUI`), pictures and videos are edited with
+  adjustment data, and put back, and `UIImagePickerController` lets a square be moved and scaled. Not there: the alarms of events do not ring, Live Photos (the video
+  is only kept), trimming a video in the picker, and `AssetsLibrary` is empty. Deleting pictures asks nobody.
+- **Files that must not change** (`NSFileImmutable`, `NSFileAppendOnly`) are refused by the host's `open`, `fopen`, `rename`, `unlink` and `truncate` with `EPERM`; SQLite's own
+  files and a folder's contents are not looked after. Numbers and dates are written with the digits that a locale asks for (`@numbers=roman` too).
+  The sections of Chinese names need ICU (`libicu74` or another version), which the image does not have.
+  `apps/CheckLastMore` covers these, with WebP, compressed textures, tables of rich text and groups.
+- **BGTaskScheduler** keeps requests over launches and starts none by itself: `background tasks` lists them, `background launch ID` runs one
+  and `background expire ID` ends its time. A continued processing task starts at once.
+- **Keys and streams**: `SecKey` makes, imports, stores and uses RSA and P-256 to P-521 keys with the host's libcrypto, `SecPKCS12Import` gives
+  identities, and a stream may go through a SOCKS proxy or be the server's side of TLS. A key of the Secure Enclave is an ordinary one that cannot be
+  exported. CheckDataMore covers all of these, the ciphers of CommonCrypto, Core Data's migrations and the index sections of other scripts.
+- **CheckUnavailable** checks Sign in with Apple and OSLog. The runner cannot open a sign-in session, store credentials
+  or read a system log. It reports these as unavailable. CheckSignposts exercises [signpost IDs and intervals](https://developer.apple.com/documentation/os/ossignposter)
   without a recorder. The archive format is local. The runner tracks consumed intervals without validating
   log and name pairs. It does not support metadata messages or Instruments.
   **CheckDeviceServices** covers CoreHaptics, MediaPlayer and PassKit. There is no haptic engine,
@@ -406,13 +505,44 @@ The Objective-C checks need no Swift libraries.
 - **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
   gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. Whole pages need the plugin `web`
   ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
-- **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
-  audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
-  time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
-  is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
-  processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
+- **AVFAudio** has an engine that mixes: `AVAudioEngine` pulls source, player, mixer, effect and sink nodes, in time with the ALSA device under `--audio on` (with a clock when it is closed) or by
+  hand (`enableManualRenderingMode`). Player nodes keep to start times, loops, interrupts and their completion types; volume, pan, rate, taps and nodes that go to
+  several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, `AVAudioEnvironmentNode` places mono sources around a listener (the documented distance models, equal-power panning whatever algorithm is chosen, a room), and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
+  rates and channel layouts, and `AudioFormatGetProperty` answers about formats, layouts and decoders. The numbers of its properties are UNDOCUMENTED and our own: an app
+  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, a model of the head (HRTF), MIDI. CheckAudioEngine and CheckMediaMore cover it.
+  CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
   choice. There are no system interruptions.
+- **XCTest on Linux** (`ApksimKit-XCTest.dylib` + `overlays/XCTest`): `--xctest [--only FILTER] [--skip FILTER] [--junit FILE.xml]`
+  runs Objective-C and Swift `XCTestCase` suites directly in `apksim-ios-linux`, supporting bundles without `LC_MAIN`,
+  `XCTestExpectation`/`XCTWaiter`, `XCTSkip`, `XCTestObservationCenter`, `@rpath/XCTest.framework/XCTest` normalization,
+  and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
+- **Background tasks** (`Scene.backgroundTask`): the control command `background refresh|processing|urlsession NAME [SECONDS]`
+  triggers matching SwiftUI scene background tasks (those of `BGTaskScheduler` have `background launch ID`) and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
+- **A reader's cursor** (`frameworks/UIKit/core/VoiceOver.m`): after `voiceover on`, the command `voiceover elements|next|previous|focus TEXT|focused`
+  goes through the screen, and `activate`, `action NAME`, `increment`, `decrement`, `scroll DIRECTION`, `zoom in|out`, `escape` and `magic-tap` act on
+  the element under the cursor, or else on what it is in, controllers too. Apps hear of it (`accessibilityElementDidBecomeFocused`,
+  `elementFocusedNotification`, SwiftUI's `AccessibilityFocusState`) and move it by posting `screenChanged` or `layoutChanged`; when a controller comes
+  or goes and takes the element away, it begins again. Nobody speaks. The order is the views' in the tree, a navigation bar first and the cells of a
+  list by their place, then `accessibilitySortPriority`; a phone goes by where things lie, so views that stand elsewhere than in the tree come in
+  another order here. CheckVoiceOver covers it.
+- **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
+  `CLMonitor`, circular regions and `UNLocationNotificationTrigger`; regions tell only crossings, and only while the app runs. What an app in the
+  background was not told it hears on return, or at once with a `CLBackgroundActivitySession` and the background mode. Reading updates asks
+  for permission, and so do making a `CLMonitor` and a `CLServiceSession`. A stay near one place is a visit. Not there: beacons, a compass, a geocoder, starting an app that is not running, and conditions
+  of a `CLMonitor` that outlive the app. CheckLocation, CheckReader and CheckKitsRest cover it.
+- **Sensors** (`frameworks/System/CoreMotion`): a phone has none until `--motion` or the command `motion` says what they tell: `motion on|none`,
+  `tilt ROLL PITCH YAW`, `shake X Y Z`, `steps N`, `altitude METRES`, `activity NAME`. Then `CMMotionManager`, the pedometer, the altimeter and the activity
+  manager report it. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files
+  (a signature is not checked: a gap), and the accounts of a password manager.
+- **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
+  and bodies with contacts, joints, fields and rays. Not there, each with a gap or a plain picture: shaders, lights, warps, `.sks` files, `SK3DNode`, `SKRenderer`. CheckSprites covers it.
+- **GameplayKit** (`frameworks/System/GameplayKit`) has random sources and distributions, state machines, entities, ways through grids and round obstacles, rule systems,
+  quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in two dimensions. A seed gives the same
+  numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there: `GKMeshGraph`,
+  agents in three dimensions, files of Xcode's scene editor. CheckGameplay covers it.
+- **NaturalLanguage**, `NSLinguisticTagger`, Markdown in `NSAttributedString`, `NSURLSessionStreamTask` and the small classes of Foundation, Core Data and Contacts:
+  language and words are found by script, short lists and rules, so tags are often plainer than a phone's; stems, moods and the system's word vectors are gaps. CheckFoundationRest covers them.
 
 ## Work on it
 

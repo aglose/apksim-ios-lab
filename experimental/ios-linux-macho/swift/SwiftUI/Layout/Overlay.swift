@@ -54,6 +54,11 @@ extension View {
 // MARK: Styles. Without a shape they go under the safe area where the view touches it.
 
 #if canImport(UIKit)
+/// Before a background, whose material what is on it can ask the environment for.
+private func _apxOver<S: ShapeStyle, C: View, M, V: View>(_ s: S, _ c: C, _ m: M, _ old: _ApxNode?, _ cx: _ApxContext, _ layer: @escaping (M) -> V) -> _ApxNode {
+  guard S.self == Material.self else { return _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center, layer) }
+  return _ApxLayerWrapper.make(m, behind: true, c.environment(\.backgroundMaterial, s as? Material), old, cx, .center, layer)
+}
 /// A style that fills the room. A single colour needs no shape.
 struct _ApxStyleView<S: ShapeStyle>: View {
   typealias Body = Never
@@ -86,7 +91,7 @@ extension View {
   @usableFromInline var ignoresSafeAreaEdges: Edge.Set
   @inlinable init(style: Style, ignoresSafeAreaEdges: Edge.Set) { self.style = style; self.ignoresSafeAreaEdges = ignoresSafeAreaEdges }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .all, edges: $0.ignoresSafeAreaEdges)) }
+    _apxOver(m.style, c, m, old, cx) { _ApxStyleView(style: $0.style).modifier(_SafeAreaRegionsIgnoringLayout(regions: .all, edges: $0.ignoresSafeAreaEdges)) }
   }
 }
 @frozen public struct _OverlayStyleModifier<Style: ShapeStyle>: ViewModifier {   // LAYOUT: probed
@@ -105,7 +110,7 @@ extension View {
   public var fillStyle: FillStyle
   @inlinable public init(style: Style, shape: Bounds, fillStyle: FillStyle) { self.style = style; self.shape = shape; self.fillStyle = fillStyle }
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
-    _ApxLayerWrapper.make(m, behind: true, c, old, cx, .center) { _ShapeView(shape: $0.shape, style: $0.style, fillStyle: $0.fillStyle) }
+    _apxOver(m.style, c, m, old, cx) { _ShapeView(shape: $0.shape, style: $0.style, fillStyle: $0.fillStyle) }
   }
 }
 /// What an app has for `overlay(_:in:)` has these fields (LayoutProbe). The name is a guess, after the one for the background.

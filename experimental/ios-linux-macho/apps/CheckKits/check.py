@@ -7,9 +7,7 @@ import threading
 import time
 import zlib
 
-NO_PDF = "CGPDFDocument: PDF files are not read"  # until they are: then the plan has a thumbnail
 GAPS = {
-    NO_PDF,
     "MetricKit: nothing gathers metrics or diagnostics here, no payload will come",
     "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to",
     "QuickLookThumbnailing: a thumbnail of anything but pictures, PDF, films and text",
@@ -173,8 +171,7 @@ def check(app):
     app.wait_text("Saved 40x20")
     app.wait_text("thumbnail 160x80")
     app.wait_text("thumbnail 124x160")
-    if NO_PDF not in app.gaps():
-        app.wait_text("thumbnail 120x160")
+    app.wait_text("thumbnail 120x160")
     app.wait_text("generation failed, icon")
     app.wait_text("generation failed, nothing")
     app.shot("files")
@@ -192,4 +189,4 @@ def check(app):
     app.tap_text("Measure")
     app.wait_text("0 payloads, feed measured, none unknown")
     app.shot("around")
-    app.expect(app.gaps() | {NO_PDF} == GAPS, app.gaps() ^ GAPS)
+    app.expect(app.gaps() == GAPS, app.gaps() ^ GAPS)

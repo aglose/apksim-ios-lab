@@ -34,6 +34,7 @@ KNOWN = {".cxx_destruct", "rangeCount", "_indexOfRangeContainingIndex:", "getObj
          "_isPreferred", "activityItems", "setActivityItems:", "applicationActivities", "setApplicationActivities:",
          "allowFileAccessFromFileURLs", "setAllowFileAccessFromFileURLs:", "developerExtrasEnabled",
          "setDeveloperExtrasEnabled:", "allowUniversalAccessFromFileURLs", "setAllowUniversalAccessFromFileURLs:",
+         "_feedbackSupportLevel",
          "initWithMachServiceName:options:"}  # documented, but for macOS alone
 
 

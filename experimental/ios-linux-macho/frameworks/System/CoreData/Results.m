@@ -150,7 +150,7 @@ static NSMapTable<id, NSIndexPath *> *pathsOf(NSArray *sections) {
       else if ([changed containsObject:o]) {
         BOOL moved = ![old isEqual:new];
         [delegate controller:self didChangeObject:o atIndexPath:old
-               forChangeType:moved ? NSFetchedResultsChangeMove : NSFetchedResultsChangeUpdate newIndexPath:moved ? new : nil];
+               forChangeType:moved ? NSFetchedResultsChangeMove : NSFetchedResultsChangeUpdate newIndexPath:new];
       }
     }
   }

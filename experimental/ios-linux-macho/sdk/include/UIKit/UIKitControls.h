@@ -12,13 +12,20 @@
 #import <UIKit/UIMenu.h>
 #import <UIKit/UIInteraction.h>
 #import <UIKit/UILabel.h>
+#import <UIKit/UIImageAsset.h>
+#import <UIKit/UIImageReader.h>
 #import <UIKit/UIImageView.h>
+#import <UIKit/UIUpdateLink.h>
 #import <UIKit/UIButtonConfiguration.h>
 #import <UIKit/UIButton.h>
 #import <UIKit/UITextField.h>
 #import <UIKit/NSTextContainer.h>
 #import <UIKit/NSLayoutManager.h>
+#import <UIKit/NSTextList.h>
+#import <UIKit/NSTextLayoutManager.h>
+#import <UIKit/UITextItem.h>
 #import <UIKit/UITextView.h>
+#import <UIKit/UILargeContentViewer.h>
 #import <UIKit/UISwitch.h>
 #import <UIKit/UISlider.h>
 #import <UIKit/UIStepper.h>
@@ -28,6 +35,7 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/UICalendarView.h>
 #import <UIKit/UIColorWell.h>
 #import <UIKit/UIBarCommon.h>
 #import <UIKit/UIBarItem.h>
@@ -38,6 +46,7 @@
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UIRefreshControl.h>
 #import <UIKit/UIVisualEffectView.h>
+#import <UIKit/UIGlassEffect.h>
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UIContentConfiguration.h>
 #import <UIKit/UIContentUnavailableConfiguration.h>
@@ -55,6 +64,7 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UINavigationController.h>
 #import <UIKit/UITabBarController.h>
+#import <UIKit/UIViewControllerTransition.h>
 #import <UIKit/UIAlertController.h>
 #import <UIKit/UIAlertView.h>
 #import <UIKit/UIActionSheet.h>

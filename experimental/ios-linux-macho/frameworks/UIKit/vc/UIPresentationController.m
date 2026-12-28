@@ -7,6 +7,10 @@ UISheetPresentationControllerDetentIdentifier const UISheetPresentationControlle
 const CGFloat UISheetPresentationControllerDetentInactive = CGFLOAT_MAX;
 const CGFloat UISheetPresentationControllerAutomaticDimension = 3.40282346638528860e+38;
 
+@interface UIPopoverController (ApxGone)
+- (void)_apxGone:(UIPresentationController *)p;
+@end
+
 // Fills the window (or the context's view) above what is presented from. Touches beside the presented view are its own.
 @interface ApxPresentationView : UIView
 @property(nonatomic, weak) UIPresentationController *owner;
@@ -83,6 +87,9 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     // Nothing on iOS closes these but the app: `back` says so by doing nothing.
     return NO;
   }
+  return [self _apxDismissByHand];
+}
+- (BOOL)_apxDismissByHand {
   id<UIAdaptivePresentationControllerDelegate> d = _delegate;
   if (_presentedVC.modalInPresentation || ([d respondsToSelector:@selector(presentationControllerShouldDismiss:)] &&
                                            ![d presentationControllerShouldDismiss:self])) {
@@ -202,8 +209,21 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
   }
   return smallest ?: [UISheetPresentationControllerDetent largeDetent];
 }
+// In a window that is wide and high a sheet stands in the middle, and its detents do not count. UNDOCUMENTED: how large it is when nobody says so.
+- (BOOL)_apxIsCard {
+  UITraitCollection *t = _container.traitCollection;
+  return t.horizontalSizeClass == UIUserInterfaceSizeClassRegular && t.verticalSizeClass == UIUserInterfaceSizeClassRegular;
+}
 - (CGRect)frameOfPresentedViewInContainerView {
   CGRect b = _container.bounds;
+  if (self._apxIsCard) {
+    CGSize want = self.presentedViewController.preferredContentSize, most = CGSizeMake(b.size.width, b.size.height - 2 * [self _apxTop]);
+    if (want.width <= 0 || want.height <= 0)
+      want = self.presentedViewController.modalPresentationStyle == UIModalPresentationFormSheet ? CGSizeMake(540, 620) : CGSizeMake(704, most.height);
+    want = CGSizeMake(MIN(want.width, most.width), MIN(want.height, most.height));
+    double free = b.size.height - (self.presentedViewController.presentedViewController ? 0 : apx_keyboard_overlap(_container));
+    return CGRectMake(round((b.size.width - want.width) / 2), round(MAX([self _apxTop], (free - want.height) / 2)), want.width, want.height);
+  }
   if (b.size.width > b.size.height && !_prefersEdgeAttachedInCompactHeight)
     return b;  // full screen when height is compact
   double h = [self _apxHeightOf:[self _apxDetent]];
@@ -230,7 +250,7 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     UIView *view = self.presentedView;
     view.layer.cornerRadius =
         _preferredCornerRadius == UISheetPresentationControllerAutomaticDimension ? 10 : _preferredCornerRadius;
-    view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    view.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | (self._apxIsCard ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
     view.clipsToBounds = YES;
     [self _apxShowGrabber];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxKeyboardMoved:)
@@ -317,7 +337,16 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     if (scrolls && (!down || s.contentOffset.y > -s.adjustedContentInset.top + 0.5)) return NO;
     _scroll = s;
   }
-  return down || _detents.count > 1;
+  // A page that goes back into what it grew from does so under the finger: see ZoomTransition.m.
+  if (down && apx_vc_zooms(self.presentedViewController) && self._apxIsSmallest) return NO;
+  return down || (_detents.count > 1 && !self._apxIsCard);
+}
+- (BOOL)_apxIsSmallest {
+  if (self._apxIsCard) return YES;
+  double now = [self _apxResolve:[self _apxDetent]];
+  for (UISheetPresentationControllerDetent *d in [self _apxActive])
+    if ([self _apxResolve:d] < now) return NO;
+  return YES;
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)b {
   return [b.view isKindOfClass:[UIScrollView class]] && [b isKindOfClass:[UIPanGestureRecognizer class]];
@@ -329,7 +358,8 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
   switch (pan.state) {
     case UIGestureRecognizerStateBegan: _dragging = YES; break;
     case UIGestureRecognizerStateChanged: {
-      double y = MAX([self _apxTop], rest.origin.y + (dy < 0 && _detents.count < 2 ? 0 : dy));
+      BOOL card = self._apxIsCard;
+      double y = MAX([self _apxTop], rest.origin.y + (dy < 0 && (card || _detents.count < 2) ? 0 : dy));
       if (_presentedVC.modalInPresentation && dy > 0) y = rest.origin.y + dy / 4;
       CGRect f = rest;
       f.origin.y = y;
@@ -340,6 +370,11 @@ BOOL apx_presentation_tell_traits(UIPresentationController *shown, UITraitCollec
     case UIGestureRecognizerStateEnded: case UIGestureRecognizerStateCancelled: {
       _dragging = NO;
       double speed = [pan velocityInView:_container].y;
+      if (self._apxIsCard) {  // it has no detents. UNDOCUMENTED: a third of its height is far enough
+        if (pan.state == UIGestureRecognizerStateEnded && dy > 0 && dy + speed * 0.2 > rest.size.height / 3 && [self _apxUserDismiss]) return;
+        [UIView animateWithDuration:0.25 animations:^{ [self _apxChanged]; }];
+        break;
+      }
       double height = _container.bounds.size.height - (rest.origin.y + dy) - speed * 0.2;
       // Of detents that are as high as each other above the keyboard, the one that it had.
       UISheetPresentationControllerDetent *best = [self _apxDetent];
@@ -444,6 +479,7 @@ static void end_presentation(UIPresentationController *pc, UIViewController *vc)
   pc->_place = nil;
   pc->_placeConstraints = nil;
   pc->_container = pc->_wrapper = nil;
+  pc->_curled = nil;
   pc->_presentingVC = nil;
   BOOL own = vc.modalPresentationStyle == UIModalPresentationCustom && pc->_style == UIModalPresentationCustom;
   if (!own && vc->_presentationController == pc) vc->_presentationController = nil;
@@ -525,7 +561,10 @@ static void leave(UIPresentationController *pc, UIViewController *vc, UIView *co
   vc->_beingDismissed = NO;
   int untold = pc->_untold;
   pc->_untold = ApxNothing;
-  if (untold == ApxDismissed) [pc dismissalTransitionDidEnd:YES];
+  if (untold == ApxDismissed) {
+    [pc dismissalTransitionDidEnd:YES];
+    if ([(id)pc.delegate isKindOfClass:[UIPopoverController class]]) [(UIPopoverController *)(id)pc.delegate _apxGone:pc];
+  }
   if (untold == ApxCalledOff) [pc presentationTransitionDidEnd:NO];
   if (left()) return;
   end_presentation(pc, vc);
@@ -679,6 +718,7 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
                                              sourceController:source];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForPresentation:)])
     t.interactor = [d interactionControllerForPresentation:t.animator];
+  if (!t.animator && animated && ![pc isKindOfClass:[UIPopoverPresentationController class]]) t.animator = apx_vc_preferred_animator(vc, source ?: presenter, YES);
 
   [pc presentationTransitionWillBegin];
   if (removes) apx_vc_begin(presenter, NO, animated);
@@ -694,6 +734,12 @@ void apx_present(UIViewController *vc, UIViewController *source, BOOL animated, 
   if (!t.animator) {
     if ([vc _apxHasOwnAnimation]) {
       [vc _apxAnimateIn:t];
+    } else if (removes && vc.modalTransitionStyle == UIModalTransitionStylePartialCurl) {
+      ApxCurledPage *page = pc->_curled = [[ApxCurledPage alloc] initOf:presenter frame:container.bounds];
+      [container addSubview:page];
+      page.up = YES;
+      t.animator = page;
+      t.animations = ^{ [page curl:0.001 then:nil]; };
     } else if (vc.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
                [pc isKindOfClass:[UIPopoverPresentationController class]]) {
       t.before = ^{ view.alpha = 0; };
@@ -768,6 +814,10 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
     t.animator = [d animationControllerForDismissedController:top];
   if (t.animator && [d respondsToSelector:@selector(interactionControllerForDismissal:)])
     t.interactor = [d interactionControllerForDismissal:t.animator];
+  if (!t.animator && animated && ![top_pc isKindOfClass:[UIPopoverPresentationController class]]) {
+    t.animator = apx_vc_preferred_animator(top, presenter, NO);
+    t.interactor = apx_vc_preferred_hand(top);
+  }
 
   [top_pc dismissalTransitionWillBegin];
   if (top_pc != pc) [pc dismissalTransitionWillBegin];
@@ -783,6 +833,7 @@ void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(
   t.fromEnd = end;
   if (!t.animator) {
     if ([top _apxHasOwnAnimation]) [top _apxAnimateOut:t];
+    else if (top_pc->_curled) top_pc->_curled.up = NO, t.animator = top_pc->_curled;
     else if (top.modalTransitionStyle == UIModalTransitionStyleCrossDissolve ||
              [top_pc isKindOfClass:[UIPopoverPresentationController class]])
       t.animations = ^{ view.alpha = 0; };

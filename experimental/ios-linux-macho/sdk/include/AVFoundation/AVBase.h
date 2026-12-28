@@ -29,6 +29,32 @@ typedef NS_ENUM(NSInteger, AVError) {
   AVErrorContentIsNotAuthorized = -11835,
   AVErrorServerIncorrectlyConfigured = -11850,
   AVErrorApplicationIsNotAuthorizedToUseDevice = -11852,
+  // UNDOCUMENTED: the numbers from here on. An app compares names.
+  AVErrorCompositionTrackSegmentsNotContiguous = -11901,
+  AVErrorInvalidCompositionTrackSegmentDuration = -11902,
+  AVErrorInvalidCompositionTrackSegmentSourceStartTime = -11903,
+  AVErrorInvalidCompositionTrackSegmentSourceDuration = -11904,
+  AVErrorNoSourceTrack = -11905,
+  AVErrorInvalidSourceMedia = -11906,
+  AVErrorInvalidVideoComposition = -11907,
+  AVErrorVideoCompositorFailed = -11908,
+  AVErrorEncoderNotFound = -11909,
+  AVErrorEncoderTemporarilyUnavailable = -11910,
+  AVErrorEncodeFailed = -11911,
+  AVErrorExportFailed = -11912,
+  AVErrorFileAlreadyExists = -11913,
+  AVErrorDiskFull = -11914,
+  AVErrorInvalidOutputURLPathExtension = -11915,
+  AVErrorOperationNotSupportedForPreset = -11916,
+  AVErrorIncompatibleAsset = -11917,
+  AVErrorMaximumDurationReached = -11918,
+  AVErrorMaximumFileSizeReached = -11919,
+  AVErrorUnsupportedOutputSettings = -11920,
+  AVErrorSessionWasInterrupted = -11921,
+  AVErrorDeviceInUseByAnotherApplication = -11922,
+  AVErrorDeviceWasDisconnected = -11923,
+  AVErrorDeviceLockedForConfigurationByAnotherProcess = -11924,
+  AVErrorFailedToLoadMediaData = -11925,
 };
 typedef NSString *AVMediaType NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVMediaType const AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeText, AVMediaTypeMetadata,
@@ -51,12 +77,15 @@ typedef NSString *AVLayerVideoGravity NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVLayerVideoGravity const AVLayerVideoGravityResize, AVLayerVideoGravityResizeAspect,
     AVLayerVideoGravityResizeAspectFill;
 // The largest rectangle of that shape in the middle of the other one.
+typedef NSString *AVVideoCodecType NS_TYPED_ENUM;  // the names: AVConstants.h
 FOUNDATION_EXPORT CGRect AVMakeRectWithAspectRatioInsideRect(CGSize aspectRatio, CGRect boundingRect);
 @interface NSValue (NSValueAVFoundationExtensions)
 + (NSValue *)valueWithCMTime:(CMTime)time;
 @property (readonly) CMTime CMTimeValue;
 + (NSValue *)valueWithCMTimeRange:(CMTimeRange)timeRange;
 @property (readonly) CMTimeRange CMTimeRangeValue;
++ (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)timeMapping;
+@property (readonly) CMTimeMapping CMTimeMappingValue;
 @end
 NS_ASSUME_NONNULL_END
 #endif

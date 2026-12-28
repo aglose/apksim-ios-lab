@@ -1,5 +1,5 @@
-// What a TabView with a sidebar lets the user arrange. A phone has no sidebar: here the bar stays as the app wrote it, as documented for
-// all that is not the `sidebarAdaptable` style of an iPad.
+// What a TabView with a sidebar lets the user arrange. A phone has no sidebar: there the bar stays as the app wrote it, as documented for
+// all that is not the `sidebarAdaptable` style of an iPad (TabSidebar.swift).
 #if canImport(UIKit)
 import CoreGraphics
 import Foundation
@@ -44,10 +44,17 @@ public struct TabViewCustomization: Equatable, Codable, Sendable {
     public var tabBarVisibility: Visibility { visibility(bar) }
   }
   private var orders: [String: [String]] = [:], sidebar: [String: Bool] = [:], bar: [String: Bool] = [:]
+  /// The tabs that the user put into the bar at the top, in their order. nil: that was left as it is.
+  private(set) var barNames: [String]?
+  var barOrder: [String]? { get { barNames } set { barNames = newValue } }
+  /// Those that there were then.
+  var barSeen: [String]?
+  func isHidden(_ id: String) -> Bool? { sidebar[id].map { !$0 } }
+  mutating func stand(_ id: String, _ s: Bool) { bar[id] = s }
   public init() {}
   public mutating func resetSectionOrder() { orders = [:] }
   public mutating func resetSectionOrder(for sectionID: String) { orders[sectionID] = nil }
-  public mutating func resetVisibility() { sidebar = [:]; bar = [:] }
+  public mutating func resetVisibility() { sidebar = [:]; bar = [:]; barNames = nil; barSeen = nil }
   public subscript(sectionID id: String) -> [String]? { orders[id] }
   public subscript(sidebarVisibility id: String) -> Visibility { get { visibility(sidebar[id]) } set { sidebar[id] = isShown(newValue) } }
   public subscript(section id: String) -> SectionCustomization { get { SectionCustomization(tabOrder: orders[id]) } set { orders[id] = newValue.tabOrder } }
@@ -65,28 +72,20 @@ extension EnvironmentValues {
   private enum Searching {}
   public internal(set) var tabBarPlacement: TabBarPlacement? { get { self[_ApxKey(Placement.self, nil)] } set { self[_ApxKey(Placement.self, nil)] = newValue } }
   /// Only a sidebar shows the tabs of a section below its title.
-  public var isTabBarShowingSections: Bool { false }
+  public var isTabBarShowingSections: Bool { tabBarPlacement == .sidebar }
   var tabSearchActivation: TabSearchActivation { get { self[_ApxKey(Searching.self, .automatic)] } set { self[_ApxKey(Searching.self, .automatic)] = newValue } }
 }
 /// The environment inside a TabView, made anew only when the one around it is another.
 struct _ApxTabInside {
-  private var from: _ApxEnvironmentEntry?, made: EnvironmentValues?
+  private var from: _ApxEnvironmentEntry?, at: TabBarPlacement?, made: EnvironmentValues?
   mutating func of(_ e: EnvironmentValues, _ p: TabBarPlacement) -> EnvironmentValues {
-    if let made, from === e.head { return made }
+    if let made, from === e.head, at == p { return made }
     var i = e
-    i.tabBarPlacement = p; from = e.head; made = i; return i
+    i.tabBarPlacement = p; i.tabExtras = nil; i.tabBarMinimizing = .automatic; i.pageIndexPlate = "automatic"; from = e.head; at = p; made = i; return i
   }
 }
 
 extension View {
-  nonisolated public func tabViewCustomization(_ customization: Binding<TabViewCustomization>?) -> some View { self }
-  nonisolated public func defaultAdaptableTabBarPlacement(_ defaultPlacement: AdaptableTabBarPlacement = .automatic) -> some View { self }
-  nonisolated public func tabViewSidebarHeader<Content: View>(@ViewBuilder content: () -> Content) -> some View { self }
-  nonisolated public func tabViewSidebarFooter<Content: View>(@ViewBuilder content: () -> Content) -> some View { self }
-  nonisolated public func tabViewSidebarBottomBar<Content: View>(@ViewBuilder content: () -> Content) -> some View { self }
-  nonisolated public func contentToolbar<Content: View>(for placement: ContentToolbarPlacement, @ViewBuilder content: () -> Content) -> some View { self }
-  nonisolated public func contentToolbar<Content: ToolbarContent>(for placement: ContentToolbarPlacement, @ToolbarContentBuilder content: () -> Content) -> some View { self }
-  nonisolated public func contentToolbar<Content: CustomizableToolbarContent>(for placement: ContentToolbarPlacement, id: String, @ToolbarContentBuilder content: () -> Content) -> some View { self }
   nonisolated public func tabViewSearchActivation(_ activation: TabSearchActivation) -> some View { environment(\.tabSearchActivation, activation) }
 }
 
@@ -113,22 +112,21 @@ extension Group: TabContent where Content: TabContent {
   public static func _apxPartOfTabs(_ s: Self, _ at: [AnyHashable], _ out: inout [_ApxTabItem_], _ n: _ApxNode) { Content._apxPartOfTabs(s.content, at, &out, n) }
   nonisolated public init<V: Hashable>(@TabContentBuilder<V> content: () -> Content) where V == Content.TabValue { self.init(_apx: content()) }
 }
-extension TabSection where Header == EmptyView, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
-  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content) { self.content = content(); header = EmptyView() }
+extension TabSection where Content: TabContent, SelectionValue: Hashable {
+  nonisolated public init(@TabContentBuilder<SelectionValue> content: () -> Content) where Header == EmptyView, Footer == EmptyView { self.content = content(); header = EmptyView() }
 }
 extension TabContent {
-  /// Where the user could arrange the tabs, or a sidebar shows them.
-  nonisolated public func tabPlacement(_ placement: TabPlacement) -> some TabContent<TabValue> { self }
-  nonisolated public func customizationBehavior(_ behavior: TabCustomizationBehavior, for placements: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
-  nonisolated public func defaultVisibility(_ visibility: Visibility, for placements: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
-  nonisolated public func sectionActions<Content: View>(@ViewBuilder content: () -> Content) -> some TabContent<TabValue> { self }
-  nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some TabContent<TabValue> { self }
-  nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some TabContent<TabValue> { self }
-  public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some TabContent<TabValue> { _apxGap("TabContent.draggable"); return self }
-  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TabContent<TabValue> { _apxGap("TabContent.dropDestination"); return self }
-  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some TabContent<TabValue> { if behavior == .enabled { _apxGap("TabContent.springLoadingBehavior") }; return self }
-  nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some TabContent<TabValue> { _apxGap("TabContent.popover"); return self }
-  nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some TabContent<TabValue> { _apxGap("TabContent.popover"); return self }
+  /// What a view has as a modifier goes to one that lies over the tab's button. Of several tabs each gets its own.
+  nonisolated func _apxOnButton(_ f: @escaping (AnyView) -> AnyView) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.onButton.append(f) } }
+  public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some TabContent<TabValue> { _apxOnButton { AnyView($0.draggable(payload())) } }
+  public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TabContent<TabValue> { _apxOnButton { AnyView($0.dropDestination(for: T.self) { got, _ in action(got); return true }) } }
+  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some TabContent<TabValue> { _ApxTabChange(content: self) { $0.isSpring = behavior == .enabled } }
+  nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some TabContent<TabValue> {
+    _apxOnButton { AnyView($0.modifier(_ApxSheetModifier(.popover, isPresented.wrappedValue ? { AnyView(content()) } : nil, ended: { isPresented.wrappedValue = false }, anchor: attachmentAnchor, edge: arrowEdge))) }
+  }
+  nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some TabContent<TabValue> {
+    _apxOnButton { AnyView($0.modifier(_ApxSheetModifier(.popover, id: item.wrappedValue.map { AnyHashable($0.id) }, item.wrappedValue.map { i in { AnyView(content(i)) } }, ended: { item.wrappedValue = nil }, anchor: attachmentAnchor, edge: arrowEdge))) }
+  }
 
   nonisolated public func disabled(_ disabled: Bool) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if disabled { $0.isDisabled = true } } }
   nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some TabContent<TabValue> { _ApxTabChange(content: self) { if isEnabled { $0.names.identifier = identifier } } }

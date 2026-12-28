@@ -6,7 +6,7 @@ import UIKit
 
 public struct MeshGradient: ShapeStyle, View, Equatable, Sendable {
   public typealias Body = _ShapeView<Rectangle, MeshGradient>
-  public struct BezierPoint: Equatable, Sendable {
+  @frozen public struct BezierPoint: Equatable, Sendable {
     public var position: SIMD2<Float>, leadingControlPoint: SIMD2<Float>, topControlPoint: SIMD2<Float>, trailingControlPoint: SIMD2<Float>, bottomControlPoint: SIMD2<Float>
     public init(position: SIMD2<Float>, leadingControlPoint: SIMD2<Float>, topControlPoint: SIMD2<Float>, trailingControlPoint: SIMD2<Float>, bottomControlPoint: SIMD2<Float>) {
       self.position = position; self.leadingControlPoint = leadingControlPoint; self.topControlPoint = topControlPoint; self.trailingControlPoint = trailingControlPoint; self.bottomControlPoint = bottomControlPoint

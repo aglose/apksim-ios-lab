@@ -48,13 +48,6 @@ BOOL CAFrameRateRangeIsEqualToRange(CAFrameRateRange a, CAFrameRateRange b) {
   }
   return self;
 }
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CAAnimation initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CAAnimation encodeWithCoder:]");
-}
 - (BOOL)shouldArchiveValueForKey:(NSString *)key {
   return YES;
 }
@@ -267,6 +260,8 @@ CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, 
   c->_endProgress = _endProgress;
   c->_apxFrom = _apxFrom;
   c->_apxFlip = _apxFlip;
+  c->_apxCurl = _apxCurl;
+  c->_apxBack = _apxBack;
   return c;
 }
 @end

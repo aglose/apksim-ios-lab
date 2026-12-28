@@ -28,6 +28,9 @@ CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface);
 CGImageRef ApxCGImageCreateDecoded(cairo_surface_t *surface, CFStringRef type, bool opaque);
 // Colour as unpremultiplied sRGB. A pattern colour gives its average as an opaque grey and returns false.
 bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
+// Components of a space with their alpha behind them to unpremultiplied sRGB, and back; false: there is no way back into that space.
+void ApxColorToSRGB(CGColorSpaceRef space, const CGFloat *c, CGFloat rgba[4]);
+bool ApxColorFromSRGB(CGColorSpaceRef space, const CGFloat rgba[4], CGFloat c[5]);
 // Sets cr's source to the colour or pattern.
 void ApxCairoSetSource(cairo_t *cr, CGColorRef color);
 // Appends path to cr's current path.
@@ -48,10 +51,22 @@ double apx_glyph_advance(struct ApxFont *font, double size, int glyph);
 void apx_glyph_out(void *cr, struct ApxFont *font, double size, int glyph, double x, double baseline, int path);
 // Whether text is to be filled and stroked, by CGContextSetTextDrawingMode.
 void ApxCGContextGetTextMode(CGContextRef c, bool *fill, bool *stroke);
+// Around several runs that are one text, and with the save and restore of the state that they need: with a mode that clips, all of them
+// together are what the text leaves of the clip afterwards.
+void ApxCGContextBeginText(CGContextRef c);
+void ApxCGContextEndText(CGContextRef c);
+// A run as ApxCGContextDrawText has it, for the modes that clip; nothing happens in others.
+void ApxCGContextClipText(CGContextRef c, struct ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
+                          CGFloat baseline, CGFloat spacing);
 // Gaussian-like blur (three box passes) of an A8 surface, sigma in pixels.
 void ApxBlurA8(cairo_surface_t *surface, double sigma);
 // The same of an ARGB32 surface.
 void ApxBlurColors(cairo_surface_t *surface, double sigma);
+// Paints source, in the user space of cr, within the clip as kCGBlendModePlusDarker does, which cairo has no operator for. mask: NULL, or its alpha
+// at (x, y) in cairo's device pixels. false: what cr draws on has no pixels to read.
+bool ApxPaintDarker(cairo_t *cr, cairo_pattern_t *source, double alpha, cairo_surface_t *mask, double x, double y);
+// What a context has so far, also one that is no bitmap for an app, as that of a layer. NULL: there are no pixels.
+CGImageRef ApxCGContextCreatePicture(CGContextRef c);
 // CoreAnimation's and UIBezierPath's rounded rectangle, radii clamped to half the size.
 void ApxCairoAddRoundedRect(cairo_t *cr, CGRect rect, CGFloat radius);
 #ifdef __cplusplus

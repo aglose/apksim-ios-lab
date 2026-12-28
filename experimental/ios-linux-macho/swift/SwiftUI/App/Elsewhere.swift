@@ -20,26 +20,54 @@ extension EnvironmentValues {
   public var supportsMultipleWindows: Bool { false }
 }
 
-public struct PresentationSizingRoot { public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { CGSize(width: p.width ?? 0, height: p.height ?? 0) } }
-public struct PresentationSizingContext {}
+/// The content of a sheet, that a sizing can measure.
+public struct PresentationSizingRoot {
+  var measure: (ProposedViewSize) -> CGSize = { CGSize(width: $0.width ?? 0, height: $0.height ?? 0) }
+  public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { measure(p) }
+}
+public struct PresentationSizingContext { var last: CGSize?, room = CGSize.zero }
 public protocol PresentationSizing { func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize }
 extension PresentationSizing { public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified } }
-public struct AutomaticPresentationSizing: PresentationSizing { public init() {} }
-public struct FittedPresentationSizing: PresentationSizing { public init() {} }
-public struct FormPresentationSizing: PresentationSizing { public init() {} }
-public struct PagePresentationSizing: PresentationSizing { public init() {} }
+/// UNDOCUMENTED: how large a form and a page are, and that a sheet is a page by itself.
+public struct AutomaticPresentationSizing: PresentationSizing {
+  public init() {}
+  public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { PagePresentationSizing().proposedSize(for: root, context: context) }
+}
+public struct FittedPresentationSizing: PresentationSizing {
+  public init() {}
+  public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(root.sizeThatFits(.unspecified)) }
+}
+public struct FormPresentationSizing: PresentationSizing {
+  public init() {}
+  public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 540, height: 620) }
+}
+public struct PagePresentationSizing: PresentationSizing {
+  public init() {}
+  public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: min(704, context.room.width), height: context.room.height) }
+}
+struct _ApxFittedSizing<S: PresentationSizing>: PresentationSizing {
+  let base: S, horizontal: Bool, vertical: Bool
+  func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+    var p = base.proposedSize(for: root, context: context)
+    if horizontal { p.width = root.sizeThatFits(ProposedViewSize(width: nil, height: p.height)).width }
+    if vertical { p.height = root.sizeThatFits(ProposedViewSize(width: p.width, height: nil)).height }
+    return p
+  }
+}
+struct _ApxStickySizing<S: PresentationSizing>: PresentationSizing {
+  let base: S, horizontal: Bool, vertical: Bool
+  func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+    var p = base.proposedSize(for: root, context: context)
+    guard let last = context.last else { return p }
+    if horizontal, let w = p.width { p.width = max(w, last.width) }
+    if vertical, let h = p.height { p.height = max(h, last.height) }
+    return p
+  }
+}
 extension PresentationSizing where Self == AutomaticPresentationSizing { public static var automatic: Self { Self() } }
 extension PresentationSizing where Self == FittedPresentationSizing { public static var fitted: Self { Self() } }
 extension PresentationSizing where Self == FormPresentationSizing { public static var form: Self { Self() } }
 extension PresentationSizing where Self == PagePresentationSizing { public static var page: Self { Self() } }
-extension View {
-  /// Documented as of effect where a sheet does not fill the width, so not on a phone.
-  nonisolated public func presentationSizing<S: PresentationSizing>(_ sizing: S) -> some View { modifier(_ApxSizing()) }
-}
-private struct _ApxSizing: ViewModifier {
-  @Environment(\.horizontalSizeClass) private var width
-  func body(content: Content) -> some View { if width == .regular { let _ = _apxGap("View.presentationSizing"); content } else { content } }
-}
 
 public struct DialogSeverity: Equatable, Sendable {
   let n: Int
@@ -48,8 +76,9 @@ public struct DialogSeverity: Equatable, Sendable {
 extension View {
   /// Documented for the icon of a dialog on a Mac. A phone's has none.
   nonisolated public func dialogSeverity(_ severity: DialogSeverity) -> some View { self }
-  nonisolated public func typesettingLanguage(_ language: TypesettingLanguage, isEnabled: Bool = true) -> some View { _apxGap("View.typesettingLanguage"); return self }
-  nonisolated public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View { _apxGap("View.typesettingLanguage"); return self }
+  /// Lines as high as the letters of the language need, also where none of them is in the text.
+  nonisolated public func typesettingLanguage(_ language: TypesettingLanguage, isEnabled: Bool = true) -> some View { transformEnvironment(\.typesettingLanguage) { if isEnabled { $0 = language.language } } }
+  nonisolated public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View { typesettingLanguage(.explicit(language), isEnabled: isEnabled) }
 }
 public struct TypesettingLanguage: Equatable, Sendable {
   let language: Locale.Language?
@@ -99,9 +128,4 @@ extension View {
   nonisolated public func previewDevice(_ value: PreviewDevice?) -> some View { self }
   nonisolated public func previewInterfaceOrientation(_ value: InterfaceOrientation) -> some View { self }
 }
-
-/// Menus of a Mac or a keyboard: accepted, never shown, as CommandMenu.
-public struct SidebarCommands: Commands { public typealias Body = Never; public init() { _apxGap("SidebarCommands") } }
-public struct ToolbarCommands: Commands { public typealias Body = Never; public init() { _apxGap("ToolbarCommands") } }
-public struct TextEditingCommands: Commands { public typealias Body = Never; public init() { _apxGap("TextEditingCommands") } }
 #endif

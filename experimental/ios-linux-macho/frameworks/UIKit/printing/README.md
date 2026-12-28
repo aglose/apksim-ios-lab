@@ -25,7 +25,7 @@ there already); the log says `printed "JOB" (N pages) to PATH`, and the run has 
 - Not there: `LinkMetadata` of iOS 26.4.
 
 ## QuickLookThumbnailing (`frameworks/System/QuickLookThumbnailing`)
-Thumbnails of pictures, films and text, in the size and scale asked for, and of PDF files once `CGPDFDocument` reads them (a gap today).
+Thumbnails of pictures, films, text and PDF files, in the size and scale asked for.
 Other files get an icon of ours with their extension, or `generationFailed` when only a thumbnail was asked for. Apps' own thumbnail
 extensions are not started (gap).
 
@@ -59,7 +59,7 @@ thumbnails and asks the home, car and metrics; `apps/CheckTips` goes through rul
 these builds: Axolotl printed a note, Mizu asked for Health access and was connected, ScriptWidget, HomeRoll, Hackers and CasaNative show
 their first screens with no gap in these frameworks. In a Hackers run there was no network, so no link was fetched by it.
 
-HealthKit, HomeKit, CarPlay and MetricKit are libraries of their own (`PARTS` in build.py): an app that uses none of them does not pay for their
+HealthKit, HomeKit, CarPlay and MetricKit are among the libraries of their own (`PARTS` in build.py): an app that uses none of them does not pay for their
 class tables and constants, which are written to when a library is loaded. CheckPrinting's own memory at its first frame, eight runs each in
 turns: 30.4 MB with all in the kit, 29.7 MB so, and no difference in the time to it (0.42 s). LinkPresentation (the share sheet draws its cards) and
 printing stay in the kit, 29 kB of such data; so do older frameworks, of which Core Data (57 kB) and AVFoundation (51 kB) have the most.

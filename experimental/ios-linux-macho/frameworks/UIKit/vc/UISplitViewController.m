@@ -191,6 +191,9 @@ enum {
   }
   [_moved removeAllObjects];
 }
+static UITraitCollection *environment(UISplitViewControllerLayoutEnvironment e) {
+  return [UITraitCollection traitCollectionWithTraits:^(id<UIMutableTraits> t) { t.splitViewControllerLayoutEnvironment = e; }];
+}
 - (void)_apxCollapse {
   BOOL was = _expanded;
   _stale = _expanded = NO;
@@ -203,7 +206,7 @@ enum {
   if (was)
     for (int c = PRIMARY; c <= SECONDARY; c++) {
       UIViewController *vc = [self _apxShownAt:c];
-      [self setOverrideTraitCollection:nil forChildViewController:vc];
+      [self _apxSetOwnTraits:nil forChild:vc];
       vc.viewIfLoaded.layer.shadowOpacity = 0;
       [self _apxLeave:vc];
     }
@@ -220,6 +223,7 @@ enum {
     _main = main;
     if (main) {
       [self addChildViewController:main];
+      [self _apxSetOwnTraits:environment(UISplitViewControllerLayoutEnvironmentCollapsed) forChild:main];
       apx_vc_show(main, self, _view, _view.bounds);
       main.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
       [main didMoveToParentViewController:self];
@@ -266,8 +270,8 @@ enum {
   if (main && main != [self _apxShownAt:PRIMARY] && main != [self _apxShownAt:MIDDLE] &&
       main != [self _apxShownAt:SECONDARY])
     [self _apxLeave:main];
-  UITraitCollection *narrow =
-      [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
+  UITraitCollection *wide = environment(UISplitViewControllerLayoutEnvironmentExpanded), *narrow =
+      [wide traitCollectionByModifyingTraits:^(id<UIMutableTraits> t) { t.horizontalSizeClass = UIUserInterfaceSizeClassCompact; }];
   for (int c = PRIMARY; c <= SECONDARY; c++) {
     UIViewController *vc = [self _apxShownAt:c];
     if (!vc) continue;
@@ -280,7 +284,7 @@ enum {
       [self addChildViewController:vc];
       [vc didMoveToParentViewController:self];
     }
-    if (c != SECONDARY) [self setOverrideTraitCollection:narrow forChildViewController:vc];
+    [self _apxSetOwnTraits:c == SECONDARY ? wide : narrow forChild:vc];
     vc.view.autoresizingMask = UIViewAutoresizingNone;
   }
   _modeItem.hidden = NO;

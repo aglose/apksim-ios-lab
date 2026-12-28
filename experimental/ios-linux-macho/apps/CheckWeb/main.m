@@ -240,6 +240,44 @@ static void check_site(void) {
   CHECK([seen[@"cookie"] containsString:@"app=mine"] && [seen[@"cookie"] containsString:@"two=2"] && ![seen[@"cookie"] containsString:@"one="]);
   CHECK([seen[@"agent"] hasPrefix:@"Mozilla/5.0 (iPhone;"] && [seen[@"agent"] hasSuffix:@" Check/1"]);
   CHECK([seen[@"language"] hasPrefix:@"en"]);
+  // A body from a stream
+  r = [NSMutableURLRequest requestWithURL:at(@"HTTP", @"/seen")];
+  r.HTTPMethod = @"POST";
+  r.HTTPBodyStream = [NSInputStream inputStreamWithData:[[@"" stringByPaddingToLength:200000 withString:@"stream" startingAtIndex:0] dataUsingEncoding:NSUTF8StringEncoding]];
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK([w waitFor:@"finish"]);
+  SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @200000);
+  // One that never ends is stopped, and the next load is heard of as ever.
+  CFReadStreamRef from = NULL;
+  CFWriteStreamRef into = NULL;
+  CFStreamCreateBoundPair(NULL, &from, &into, 4096);
+  NSOutputStream *feed = CFBridgingRelease(into);
+  [feed open];
+  r.HTTPBodyStream = CFBridgingRelease(from);
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK(w.view.loading);
+  [w.view stopLoading];
+  CHECK(!w.view.loading);
+  [w load:at(@"HTTP", @"/other")];
+  SAME(w.order, @"action start response commit finish title other");
+  [feed close];
+  // What is longer than one message to the engine
+  NSString *much = [@"" stringByPaddingToLength:20 << 20 withString:@"much" startingAtIndex:0];
+  r = [NSMutableURLRequest requestWithURL:at(@"HTTP", @"/seen")];
+  r.HTTPMethod = @"POST";
+  r.HTTPBodyStream = [NSInputStream inputStreamWithData:[much dataUsingEncoding:NSUTF8StringEncoding]];
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK([w waitFor:@"finish"]);
+  SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @(20 << 20));
+  for (int i = 0; i < 3; i++)  // and what the page itself sends, more than once
+    SAME([w call:@"return JSON.parse(new DOMParser().parseFromString(await (await fetch('/seen', {method: 'POST', body: 'm'.repeat(20 << 20)})).text(), 'text/html').querySelector('pre').textContent).body.length" with:@{}], @(20 << 20));
+  [w html:[NSString stringWithFormat:@"<title>long</title><p id=a>%@</p><p id=b>end</p>", much]];
+  SAME([w run:@"[document.title, a.textContent.length, b.textContent].join()"], @"long,20971520,end");
+  [w html:@"<title>short</title>"];
+  CHECK([w waitFor:@"title short"]);  // the engine may tell it after the end of the load
   // The app's own cookies are others
   CHECK([NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:at(@"HTTP", @"/")].count == 0);
   // Errors of the server are pages; large answers come whole; a login
@@ -512,6 +550,25 @@ static void check_rest(void) {
   CGContextRef g = CGBitmapContextCreate(p, 2, 2, 8, 8, CGColorSpaceCreateDeviceRGB(), kCGImageAlphaPremultipliedLast);
   CGContextDrawImage(g, CGRectMake(0, 0, 2, 2), image.CGImage);
   CHECK(p[0] > 180 && p[1] < 30 && p[4] < 30 && p[5] > 140 && p[13] > 140);  // red, and green beside and below
+  WKPDFConfiguration *pdf = [WKPDFConfiguration new];
+  CHECK(CGRectIsNull(pdf.rect) && !pdf.allowTransparentBackground);
+  pdf.rect = s.rect;
+  __block NSData *document = nil;
+  done = NO;
+  [w.view createPDFWithConfiguration:pdf completionHandler:^(NSData *d, NSError *e) { document = d; done = YES; }];
+  CHECK(until_true(^{ return done; }, 30) && document.length > 100 && !memcmp(document.bytes, "%PDF", 4));
+  NSString *file = [[NSString alloc] initWithData:document encoding:NSISOLatin1StringEncoding];
+  CHECK([file componentsSeparatedByString:@"/Type /Page\n"].count + [file componentsSeparatedByString:@"/Type /Page "].count == 3);  // one page
+  CHECK([file rangeOfString:@"/MediaBox *\\[ *0 0 100 100 *\\]" options:NSRegularExpressionSearch].length > 0);
+  // And on it the same as in the picture: red, with green beside and below
+  CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)document);
+  CGPDFDocumentRef made = CGPDFDocumentCreateWithProvider(from);
+  CGDataProviderRelease(from);
+  memset(p, 0, sizeof p);
+  CGContextScaleCTM(g, 2 / 100.0, 2 / 100.0);
+  CGContextDrawPDFPage(g, CGPDFDocumentGetPage(made, 1));
+  CGPDFDocumentRelease(made);
+  CHECK(p[0] > 180 && p[1] < 30 && p[4] < 30 && p[5] > 140 && p[13] > 140);
   __block NSString *found = @"";
   [w.view loadHTMLString:@"<p>Needle in the hay" baseURL:nil];
   [w.told removeAllObjects];

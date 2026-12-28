@@ -52,13 +52,7 @@ static BOOL knowsSound(UInt32 format) {
   }
 }
 
-@implementation AVAssetTrack {
-  ApxMediaTrack _t;  // without the pointers in it
-  NSString *_tag;
-  NSData *_config;
-  CMTime _length;
-  NSArray *_formats;
-}
+@implementation AVAssetTrack
 - (instancetype)_initApxWithAsset:(AVAsset *)asset track:(const ApxMediaTrack *)t scale:(int32_t)scale {
   if ((self = [super init])) {
     _asset = asset;
@@ -74,6 +68,7 @@ static BOOL knowsSound(UInt32 format) {
 }
 - (NSArray *)metadata { return @[]; }  // of single tracks nothing is read
 - (NSArray *)commonMetadata { return @[]; }
+- (AVAsset *)_apxHome { return self.asset ?: _url ? [AVURLAsset URLAssetWithURL:_url options:nil] : nil; }
 - (int)_apxGroup { return (int)_t.group; }
 - (const ApxMediaTrack *)_apxMedia { return &_t; }
 - (NSData *)_apxConfig { return _config; }
@@ -156,6 +151,39 @@ static BOOL knowsSound(UInt32 format) {
   return [NSString stringWithFormat:@"<%@: %p, trackID = %d, mediaType = %@>", self.class, self, self.trackID, self.mediaType];
 }
 @end
+@implementation AVAssetTrack (AVAssetTrackSegments)
+- (NSArray<AVAssetTrackSegment *> *)segments {  // UNDOCUMENTED: that an edit list of several parts is told as one, as it is played
+  CMTime from = _t.timescale ? CMTimeMake(_t.from, self.naturalTimeScale) : kCMTimeZero, first = CMTimeMakeWithSeconds(_t.start, _length.timescale ?: 600);
+  NSMutableArray *all = [NSMutableArray array];
+  if (_t.start > 0) [all addObject:[[AVAssetTrackSegment alloc] _initApxWithMapping:CMTimeMappingMakeEmpty(CMTimeRangeMake(kCMTimeZero, first))]];
+  CMTime rest = CMTimeSubtract(_length, first);
+  [all addObject:[[AVAssetTrackSegment alloc] _initApxWithMapping:CMTimeMappingMake(CMTimeRangeMake(from, rest), CMTimeRangeMake(first, rest))]];
+  return all;
+}
+- (AVAssetTrackSegment *)segmentForTrackTime:(CMTime)time {
+  AVAssetTrackSegment *last = nil;
+  for (AVAssetTrackSegment *s in self.segments) {
+    if (last && CMTimeCompare(time, s.timeMapping.target.start) < 0) break;
+    last = s;
+  }
+  return last;
+}
+- (CMTime)samplePresentationTimeForTrackTime:(CMTime)time {
+  AVAssetTrackSegment *s = CMTIME_IS_NUMERIC(time) ? [self segmentForTrackTime:time] : nil;
+  if (!s || s.empty || !CMTimeRangeContainsTime(s.timeMapping.target, time)) return kCMTimeInvalid;
+  return CMTimeMapTimeFromRangeToRange(time, s.timeMapping.target, s.timeMapping.source);
+}
+- (void)loadSegmentForTrackTime:(CMTime)time completionHandler:(void (^)(AVAssetTrackSegment *, NSError *))handler {
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler([self segmentForTrackTime:time], nil); });
+}
+- (void)loadSamplePresentationTimeForTrackTime:(CMTime)time completionHandler:(void (^)(CMTime, NSError *))handler {
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ handler([self samplePresentationTimeForTrackTime:time], nil); });
+}
+- (NSArray *)availableMetadataFormats { return @[]; }
+- (NSArray *)metadataForFormat:(AVMetadataFormat)format { return @[]; }
+- (NSArray *)availableTrackAssociationTypes { return @[]; }  // 'tref' boxes are not read
+- (NSArray *)associatedTracksOfType:(AVTrackAssociationType)type { return @[]; }
+@end
 
 // ---- AVAsset ----
 @implementation AVAsset
@@ -174,6 +202,7 @@ static BOOL knowsSound(UInt32 format) {
   for (dispatch_block_t block in _waiting) block();
 }
 - (void)_apxBegin { [self _apxEnd:AVKeyValueStatusLoaded error:nil]; }
+- (void)_apxWithin:(double)peak size:(CGSize)size {}
 - (void)_apxLoad:(dispatch_block_t)done {
   [_change lock];
   BOOL over = _state > AVKeyValueStatusLoading, begin = _state == AVKeyValueStatusUnknown;
@@ -286,8 +315,8 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
 }
 - (BOOL)isPlayable { return [self _apxWait] && !_problem && _tracks.count; }
 - (BOOL)isReadable { return self.isPlayable && self._apxSource; }
-- (BOOL)isExportable { return NO; }
-- (BOOL)isComposable { return NO; }
+- (BOOL)isExportable { return self.isReadable; }  // UNDOCUMENTED: what cannot be. Here what is protected or a stream
+- (BOOL)isComposable { return self.isReadable; }
 - (BOOL)hasProtectedContent {
   for (AVAssetTrack *t in self.tracks) if (t._apxEncrypted) return YES;
   return NO;
@@ -306,6 +335,21 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
   [self _apxLoad:^{
     if (handler) dispatch_async(dispatch_get_global_queue(0, 0), handler);
   }];
+}
+- (CMPersistentTrackID)unusedTrackID {
+  CMPersistentTrackID most = 0;
+  for (AVAssetTrack *t in self.tracks) most = MAX(most, t.trackID);
+  if (most < INT32_MAX) return most + 1;
+  for (most = 1; [self trackWithTrackID:most];) most++;
+  return most;
+}
+- (AVAssetTrack *)compatibleTrackForCompositionTrack:(AVCompositionTrack *)track {
+  AVAssetTrack *same = nil;
+  for (AVAssetTrack *t in [self tracksWithMediaType:track.mediaType]) {
+    if ([track _apxTakes:t]) return t;
+    if (!same) same = t;
+  }
+  return track.segments.count ? nil : same;
 }
 - (ApxMediaSource *)_apxSource { return nil; }
 - (ApxStream *)_apxStream { return nil; }
@@ -418,7 +462,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   // What is in it is known only from a segment.
   ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:_stream asset:_asset];
   ApxStreamSegment *first = [_stream segmentAt:_stream.begin];
-  if (first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
+  if (first && first->_missing) first = [_stream behind:first->_number] ?: [_stream before:first->_number];
   @synchronized(self) {
     _loader = loader;
     if (_cancelled) [loader cancel];
@@ -427,7 +471,32 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   [loader cancel];
   if (!part) return wrong ?: cannotOpen(YES);
   _tracks = part->_tracks;
+  if (part->_count || !isnan(part->_soundFirst)) _stream->_zero = (part->_count ? part->_first : part->_soundFirst) - first->_start;
+  [self readSounds];
   return nil;
+}
+// The sound of a stream may lie beside its pictures: then the variant's own segments have none, and the track is that of the rendition which is played
+// when nobody chooses. One that cannot be read is left out, and the film plays without it.
+- (void)readSounds {
+  for (AVAssetTrack *t in _tracks) if ([t.mediaType isEqual:AVMediaTypeAudio]) return;
+  NSArray<ApxRendition *> *all = [_stream renditionsOf:'soun'];
+  ApxRendition *one = all.firstObject;
+  for (ApxRendition *r in all) if (r->_preferred) { one = r; break; }
+  if (!one || !one->_stream.ready || one->_stream->_locked) return;
+  ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:one->_stream asset:_asset];
+  @synchronized(self) {
+    _loader = loader;
+    if (_cancelled) [loader cancel];
+  }
+  NSError *wrong;
+  ApxStreamSegment *first = [one->_stream segmentAt:_stream.begin];
+  if (first && first->_missing) first = [one->_stream behind:first->_number];
+  ApxStreamPart *part = first ? [loader part:first error:&wrong] : nil;
+  [loader cancel];
+  if (!part) return;
+  NSMutableArray *tracks = [_tracks mutableCopy];
+  for (AVAssetTrack *t in part->_tracks) if ([t.mediaType isEqual:AVMediaTypeAudio]) [tracks addObject:t];
+  _tracks = tracks;
 }
 - (void)cancel {
   ApxStreamLoader *loader;
@@ -449,6 +518,8 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   ApxMediaSource *_source;
   ApxStream *_stream;
   __weak ApxReading *_reading;
+  double _wishPeak;
+  CGSize _wishSize;
   AVAssetResourceLoader *_loader;
 }
 - (AVAssetResourceLoader *)resourceLoader {
@@ -463,11 +534,18 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     return _stream;
   }
 }
+- (void)_apxWithin:(double)peak size:(CGSize)size {
+  @synchronized(self) {
+    _wishPeak = peak;
+    _wishSize = size;
+  }
+}
 - (ApxStream *)_apxStreamAt:(NSURL *)url {
   NSDictionary *options = _options;
   AVAssetResourceLoader *loader = self.resourceLoader;
   ApxStream *s = [[ApxStream alloc] initWithURL:url source:^(NSURL *place) { return ApxMediaSourceOf(place, options, loader); }];
   @synchronized(self) {
+    [s within:_wishPeak size:_wishSize];  // which only keeps them, as nothing was read so far
     _stream = s;
   }
   [_change lock];
@@ -594,6 +672,7 @@ static void readAsset(void *context) {
   else if (!m) [tracks addObject:[[AVAssetTrack alloc] _initApxWithAsset:self track:&r->_only scale:(int32_t)r->_only.timescale]];
   _duration = r->_length;
   _metadata = r->_metadata;
+  for (AVAssetTrack *t in tracks) t->_url = _URL;
   _tracks = tracks;
   if (!r->_source->_live) [self _apxJudge];
 }

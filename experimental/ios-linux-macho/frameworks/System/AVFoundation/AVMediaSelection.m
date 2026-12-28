@@ -1,24 +1,37 @@
-// Tracks that are alternatives to each other. What is chosen is remembered; nothing is heard, and subtitles are not drawn.
-#import "AVPlayer_Private.h"
+// Tracks of a file, or renditions of a stream, that are alternatives to each other. The item plays what is chosen: AVPlayerItem.m, Subtitles.m.
+#import "Stream.h"
 
 @implementation AVMediaSelectionOption {
  @package
-  AVAssetTrack *_track;
+  AVAssetTrack *_track;  // or
+  ApxRendition *_rendition;
+}
+- (AVAssetTrack *)_apxTrack { return _track; }
+- (ApxRendition *)_apxRendition { return _rendition; }
+- (instancetype)_initApxWithRendition:(ApxRendition *)r {
+  if ((self = [super init])) _rendition = r;
+  return self;
 }
 - (instancetype)_initApxWithTrack:(AVAssetTrack *)track {
   if ((self = [super init])) _track = track;
   return self;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (BOOL)isEqual:(id)other { return [other isKindOfClass:AVMediaSelectionOption.class] && ((AVMediaSelectionOption *)other)->_track == _track; }
-- (NSUInteger)hash { return _track.hash; }
-- (AVMediaType)mediaType { return _track.mediaType; }
+- (BOOL)isEqual:(id)other { return [other isKindOfClass:AVMediaSelectionOption.class] && ((AVMediaSelectionOption *)other)->_track == _track && ((AVMediaSelectionOption *)other)->_rendition == _rendition; }
+- (NSUInteger)hash { return _track.hash ^ _rendition.hash; }
+- (AVMediaType)mediaType { return _rendition ? ApxMediaCode(_rendition->_kind) : _track.mediaType; }
 - (NSArray *)mediaSubTypes {
   CMFormatDescriptionRef d = (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject;
   return d ? @[ @(CMFormatDescriptionGetMediaSubType(d)) ] : @[];
 }
-- (BOOL)hasMediaCharacteristic:(AVMediaCharacteristic)c { return [_track hasMediaCharacteristic:c]; }
-- (BOOL)isPlayable { return _track.isPlayable; }
+- (BOOL)hasMediaCharacteristic:(AVMediaCharacteristic)c {
+  if (!_rendition) return [_track hasMediaCharacteristic:c];
+  if ([c isEqual:AVMediaCharacteristicAudible]) return _rendition->_kind == 'soun';
+  if ([c isEqual:AVMediaCharacteristicLegible] || [c isEqual:AVMediaCharacteristicVisual]) return _rendition->_kind != 'soun';
+  if ([c isEqual:AVMediaCharacteristicContainsOnlyForcedSubtitles] && _rendition->_forced) return YES;
+  return [_rendition->_characteristics containsObject:c];
+}
+- (BOOL)isPlayable { return _rendition || _track.isPlayable; }
 // Files name languages by the three letters of ISO 639-2, locales by two. The others keep their three.
 static NSString *shorter(NSString *code) {
   static const char pairs[][6] = {
@@ -29,11 +42,15 @@ static NSString *shorter(NSString *code) {
   for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) if (!strncmp(pairs[i], code.UTF8String ?: "", 3)) return @(pairs[i] + 3);
   return code;
 }
-- (NSString *)extendedLanguageTag { return _track.extendedLanguageTag ?: shorter(_track.languageCode); }
+- (NSString *)extendedLanguageTag {
+  if (_rendition) return _rendition->_language;
+  return _track.extendedLanguageTag ?: shorter(_track.languageCode);
+}
 - (NSLocale *)locale { return self.extendedLanguageTag ? [NSLocale localeWithLocaleIdentifier:self.extendedLanguageTag] : nil; }
 - (NSArray *)commonMetadata { return _track.commonMetadata; }
 - (NSString *)displayName { return [self displayNameWithLocale:NSLocale.currentLocale]; }
 - (NSString *)displayNameWithLocale:(NSLocale *)locale {  // UNDOCUMENTED: what one without a language is called
+  if (_rendition && _rendition->_name) return _rendition->_name;  // as the author has called it
   NSString *tag = self.extendedLanguageTag;
   return (tag ? [locale localizedStringForLocaleIdentifier:tag] : nil) ?: @"Unknown language";
 }
@@ -41,6 +58,20 @@ static NSString *shorter(NSString *code) {
 @end
 
 @implementation AVMediaSelectionGroup
+- (instancetype)_initApxWithRenditions:(NSArray<ApxRendition *> *)all empty:(BOOL)empty {
+  if ((self = [super init])) {
+    NSMutableArray *options = [NSMutableArray array];
+    for (ApxRendition *r in all) {
+      AVMediaSelectionOption *o = [[AVMediaSelectionOption alloc] _initApxWithRendition:r];
+      [options addObject:o];
+      if (!_defaultOption && r->_preferred) _defaultOption = o;
+    }
+    _options = options;
+    _allowsEmptySelection = empty;
+    if (!empty && !_defaultOption) _defaultOption = options.firstObject;
+  }
+  return self;
+}
 - (instancetype)_initApxWithTracks:(NSArray<AVAssetTrack *> *)tracks empty:(BOOL)empty {
   if ((self = [super init])) {
     NSMutableArray *all = [NSMutableArray array];
@@ -122,7 +153,9 @@ static BOOL hasOne(AVMediaSelectionOption *o, NSArray *characteristics) {
 }
 - (id)copyWithZone:(NSZone *)zone { return [self _apxCopyAs:AVMediaSelection.class]; }
 - (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxCopyAs:AVMutableMediaSelection.class]; }
-static NSNumber *nameOf(AVMediaSelectionGroup *group) { return @(group.options.firstObject.hash); }
+static NSNumber *nameOf(AVMediaSelectionGroup *group) {  // an asset has one of each sort
+  return @([group.options.firstObject hasMediaCharacteristic:AVMediaCharacteristicAudible]);
+}
 - (AVMediaSelectionOption *)selectedMediaOptionInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   id chosen = _chosen[nameOf(group)];
   return chosen ? (chosen == NSNull.null ? nil : chosen) : group.defaultOption;
@@ -141,6 +174,12 @@ static NSNumber *nameOf(AVMediaSelectionGroup *group) { return @(group.options.f
 // UNDOCUMENTED: which tracks make a group. Here: sounds that the file calls alternatives, when there are several, and all subtitles.
 - (AVMediaSelectionGroup *)mediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)c {
   BOOL audible = [c isEqual:AVMediaCharacteristicAudible], legible = [c isEqual:AVMediaCharacteristicLegible];
+  ApxStream *stream = (audible || legible) && [self _apxWait] ? self._apxStream : nil;
+  if (stream) {
+    NSMutableArray *renditions = [[stream renditionsOf:audible ? 'soun' : 'sbtl'] mutableCopy];
+    if (legible) [renditions addObjectsFromArray:[stream renditionsOf:'clcp']];
+    return renditions.count ? [[AVMediaSelectionGroup alloc] _initApxWithRenditions:renditions empty:legible] : nil;
+  }
   NSMutableArray *all = [NSMutableArray array];
   int number = 0;
   for (AVAssetTrack *t in audible || legible ? self.tracks : @[]) {
@@ -150,7 +189,6 @@ static NSNumber *nameOf(AVMediaSelectionGroup *group) { return @(group.options.f
     [all addObject:t];
   }
   if (all.count < (audible ? 2 : 1)) return nil;
-  if (legible) apx_gap("AVFoundation: subtitles (they can be chosen, but are not drawn)");
   return [[AVMediaSelectionGroup alloc] _initApxWithTracks:all empty:legible];
 }
 - (void)loadMediaSelectionGroupForMediaCharacteristic:(AVMediaCharacteristic)c completionHandler:(void (^)(AVMediaSelectionGroup *, NSError *))handler {

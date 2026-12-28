@@ -136,9 +136,9 @@ public struct MaterialActiveAppearance: Equatable, Sendable {
 }
 public struct SelectionShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { e.tintStyle.box.fill(e, level) } }
 public struct SeparatorShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.separator).at(level: level) } }
-public struct PlaceholderTextShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.placeholderText).at(level: level) } }
-public struct LinkShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.link).at(level: level) } }
-public struct FillShapeStyle: ShapeStyle, Sendable {
+@frozen public struct PlaceholderTextShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.placeholderText).at(level: level) } }
+@frozen public struct LinkShapeStyle: ShapeStyle, Sendable { public init() {}; public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _ApxFill.native(UIColor.link).at(level: level) } }
+@frozen public struct FillShapeStyle: ShapeStyle, Sendable {
   public init() {}
   public static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { .native([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(level, 3)]) }
 }
@@ -204,10 +204,10 @@ extension ShapeStyle {
   public var quinary: some ShapeStyle { HierarchicalShapeStyleModifier(self, 4) }
   public func `in`(_ rect: CGRect) -> some ShapeStyle { _ApxAnchoredStyle(style: self, rect: rect) }
 }
-/// UNDOCUMENTED in detail: a style that is spread over another rectangle than that of the shape.
+/// A style that is spread over another rectangle than that of the shape, in the coordinates of that.
 struct _ApxAnchoredStyle<Style: ShapeStyle>: ShapeStyle {
   var style: Style, rect: CGRect
-  static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { _apxGap("ShapeStyle.in(_:): the style is spread over the shape"); return Style._apxFill(s.style, e, level: level) }
+  static func _apxFill(_ s: Self, _ e: EnvironmentValues, level: Int) -> _ApxFill { .anchored(s.rect, Style._apxFill(s.style, e, level: level)) }
 }
 
 extension ShapeStyle where Self == Material {

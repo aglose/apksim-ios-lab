@@ -91,8 +91,112 @@ UIWindow *ApxMainWindow(void);
 }
 @end
 
-// The picture or the text in a file, for QuickLook as well.
+// ---- The pages of a PDF below one another ----
+// Only the pages on the screen have a view, as a file may have thousands.
+static CGSize page_size(CGPDFPageRef page) {
+  CGSize s = CGPDFPageGetBoxRect(page, kCGPDFCropBox).size;
+  return CGPDFPageGetRotationAngle(page) % 180 ? CGSizeMake(s.height, s.width) : s;
+}
+@interface ApxPDFSheet : UIView {
+ @public
+  CGPDFPageRef page;  // the document's
+}
+@end
+@implementation ApxPDFSheet
+- (void)drawRect:(CGRect)dirty {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGSize s = page_size(page);
+  CGContextTranslateCTM(c, 0, self.bounds.size.height);
+  CGContextScaleCTM(c, self.bounds.size.width / s.width, -self.bounds.size.height / s.height);
+  CGContextConcatCTM(c, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, (CGRect){CGPointZero, s}, 0, true));
+  CGContextDrawPDFPage(c, page);
+}
+@end
+
+@interface ApxPDFSheets : UIScrollView <UIScrollViewDelegate>
+@end
+@implementation ApxPDFSheets {
+  CGPDFDocumentRef _document;
+  UIView *_all;
+  NSMutableArray<NSValue *> *_frames;
+  NSMutableDictionary<NSNumber *, ApxPDFSheet *> *_shown;
+  CGFloat _width;  // the pages are laid out for
+}
+- (instancetype)initWithDocument:(CGPDFDocumentRef)document {
+  self = [super initWithFrame:CGRectZero];
+  _document = CGPDFDocumentRetain(document);
+  _all = [UIView new];
+  _frames = [NSMutableArray array];
+  _shown = [NSMutableDictionary dictionary];
+  [self addSubview:_all];
+  self.backgroundColor = UIColor.secondarySystemBackgroundColor;
+  self.alwaysBounceVertical = YES;
+  self.maximumZoomScale = 4;
+  self.delegate = self;
+  return self;
+}
+- (void)dealloc { CGPDFDocumentRelease(_document); }
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGFloat width = self.bounds.size.width;
+  if (width != _width && width > 0) {
+    _width = width;
+    self.zoomScale = 1;
+    [_shown.allValues makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    [_shown removeAllObjects];
+    [_frames removeAllObjects];
+    CGFloat y = 0;
+    for (size_t n = 1; n <= CGPDFDocumentGetNumberOfPages(_document); n++) {
+      CGPDFPageRef page = CGPDFDocumentGetPage(_document, n);
+      CGSize s = page ? page_size(page) : CGSizeZero;
+      CGFloat height = s.width > 0 && s.height > 0 ? round(width * s.height / s.width) : 0;
+      [_frames addObject:[NSValue valueWithCGRect:CGRectMake(0, y, width, height)]];
+      if (height > 0) y += height + 8;
+    }
+    _all.frame = CGRectMake(0, 0, width, MAX(y - 8, 0));
+    self.contentSize = _all.frame.size;
+  }
+  CGRect seen = [self convertRect:self.bounds toView:_all];
+  for (NSUInteger i = 0; i < _frames.count; i++) {
+    CGRect frame = _frames[i].CGRectValue;
+    ApxPDFSheet *sheet = _shown[@(i)];
+    if (frame.size.height > 0 && CGRectIntersectsRect(seen, frame)) {
+      if (sheet) continue;
+      sheet = [[ApxPDFSheet alloc] initWithFrame:frame];
+      sheet->page = CGPDFDocumentGetPage(_document, i + 1);
+      sheet.backgroundColor = UIColor.whiteColor;
+      sheet.isAccessibilityElement = YES;
+      sheet.accessibilityLabel = [NSString stringWithFormat:@"Page %zu of %zu", (size_t)i + 1, (size_t)_frames.count];
+      [self _apxSharpen:sheet];
+      [_all addSubview:sheet];
+      _shown[@(i)] = sheet;
+    } else if (sheet) {
+      [sheet removeFromSuperview];
+      [_shown removeObjectForKey:@(i)];
+    }
+  }
+}
+- (void)_apxSharpen:(ApxPDFSheet *)sheet {
+  CGFloat scale = UIScreen.mainScreen.scale * MAX(1, MIN(self.zoomScale, 3));
+  if (sheet.contentScaleFactor == scale) return;
+  sheet.contentScaleFactor = scale;
+  [sheet setNeedsDisplay];
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView { return _all; }
+- (void)scrollViewDidEndZooming:(UIScrollView *)scrollView withView:(UIView *)view atScale:(CGFloat)scale {
+  for (ApxPDFSheet *sheet in _shown.allValues) [self _apxSharpen:sheet];
+}
+@end
+
+// The picture, the pages or the text in a file, for QuickLook as well.
 UIView *ApxFilePreviewView(NSURL *url, NSString *name) {
+  NSData *head = url ? [[NSFileHandle fileHandleForReadingFromURL:url error:NULL] readDataOfLength:5] : nil;
+  if (head.length == 5 && !memcmp(head.bytes, "%PDF-", 5)) {
+    CGPDFDocumentRef document = CGPDFDocumentCreateWithURL((__bridge CFURLRef)url);
+    UIView *shown = document && CGPDFDocumentIsUnlocked(document) ? [[ApxPDFSheets alloc] initWithDocument:document] : nil;
+    CGPDFDocumentRelease(document);
+    if (shown) return shown;
+  }
   UIImage *image = [UIImage imageWithContentsOfFile:url.path];
   if (image) {
     UIImageView *shown = [[UIImageView alloc] initWithImage:image];
@@ -100,7 +204,7 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name) {
     return shown;
   }
   NSString *text = url ? [NSString stringWithContentsOfFile:url.path usedEncoding:NULL error:NULL] : nil;
-  if (!text) apx_gap("a preview of anything but pictures and text");
+  if (!text) apx_gap("a preview of anything but pictures, PDF and text, and of a PDF with a password");
   UITextView *shown = [[UITextView alloc] initWithFrame:CGRectZero];
   shown.editable = NO;
   shown.font = [UIFont systemFontOfSize:14];

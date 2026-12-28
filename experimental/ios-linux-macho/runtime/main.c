@@ -923,12 +923,14 @@ static const char usage[] =
     "  --data-slots NAME              app data of its own: the first free DIR/cache/data/BUNDLE-ID/NAME-0, NAME-1, ...\n"
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
+    "  --motion COMMAND[;COMMAND...]  what the sensors tell, as the control command `motion` takes it (without: there are none)\n"
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
     "  --audio on|mute|off            AVPlayer to the default ALSA output (default off)\n"
     "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
     "  --plugin ID|DIR                add what the runner lacks: trusted local code (repeatable, PLUGINS.md)\n"
     "  --timeout SEC                  end with status 124 after that long\n"
+    "  --xctest [--only F] [--skip F] [--junit FILE.xml]  run XCTest cases in the loaded bundle\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
 static void die(const char *fmt, ...) {
@@ -989,7 +991,7 @@ int main(int argc, char **argv) {
   first_environ = memcpy(calloc(nenv + 1, sizeof *environ), environ, nenv * sizeof *environ);
   const char *state = getenv("APKSIM_STATE"), *data = NULL, *slots = NULL, *control = NULL, *target = NULL, *device = NULL;
   static double timeout;
-  bool fresh = false;
+  bool fresh = false, xctest = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
   char **own = NULL;  // what follows --, for the app: as in `-AppleLanguages '(fr)'` of a scheme in Xcode
   for (int i = 1; i < argc; i++) {
@@ -998,6 +1000,7 @@ int main(int argc, char **argv) {
     if (a[0] != '-') { if (target) die("more than one app given: %s and %s", target, a); target = a; continue; }
     if (!strcmp(a, "-h") || !strcmp(a, "--help")) { fputs(usage, stdout); return 0; }
     if (!strcmp(a, "--fresh")) { fresh = true; continue; }
+    if (!strcmp(a, "--xctest")) { xctest = true; continue; }
     if (!strcmp(a, "--headless")) continue;
     if (!strcmp(a, "--no-network")) { apx_set_param("noNetwork", "1"); continue; }
     if (!strcmp(a, "--exit-after-first-frame")) { exit_after_first = true; continue; }
@@ -1005,10 +1008,11 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof name, "%.*s", eq ? (int)(eq - a) : (int)strlen(a), a);
     static const struct { const char *opt, *param; } options[] = {
         {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
-        {"--timezone", "timezone"}, {"--location", "location"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
+        {"--timezone", "timezone"}, {"--location", "location"}, {"--motion", "motion"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
-        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL}};
+        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
+        {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"}};
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
     if (k == count) die("unknown option %s (see --help)", a);
@@ -1172,10 +1176,17 @@ int main(int argc, char **argv) {
   apx_libc_init();
   apx_image_run_initializers(frameworks);
   ApxImage *app = apx_image_load(apx_argv[0], true);
-  if (!app->entryoff) die("%s has no entry point (LC_MAIN)", exec);
+  if (!xctest && !app->entryoff) die("%s has no entry point (LC_MAIN)", exec);
   apx_image_run_initializers(app);
   start_ticking(NULL);
   if (shot_path || exit_after_first) pthread_create(&t, NULL, first_frame_thread, NULL);
+  if (xctest) {
+    int (*run)(const char *, const char *, const char *) = apx_kit_part_symbol("XCTest", "_ApxRunXCTests", 1);
+    if (!run) die("XCTest is unavailable");
+    int result = run(apx_param("xctOnly"), apx_param("xctSkip"), apx_param("xctJUnit"));
+    apx_exit_handlers();
+    finish(result, "XCTest finished");
+  }
   int code = ((int (*)(int, char **, char **, char **))(app->text + app->entryoff))(apx_argc, apx_argv, environ, (char *[]){NULL});
   apx_exit_handlers();
   finish(code, "the app's main returned");

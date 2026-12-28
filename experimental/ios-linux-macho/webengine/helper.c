@@ -40,6 +40,7 @@ struct View {
     char *main_load;                    // what the runner let into the main frame last
     char **handlers;                    // name, world, "reply" or "" of each
     char *reads;                        // READS
+    GByteArray *pieces;                 // PIECE, until LOAD_DATA
     struct { gint64 when; guint64 frame; gboolean is_main; char *address, *origin; } asks;     // who said last that it opens a dialog
     GPtrArray *scripts;                 // WebKitUserScript, without our own
     uint64_t filter_gen;
@@ -759,6 +760,7 @@ static void free_view(gpointer p)
     opened(0, v->id, 0);
     g_free(v->reads); g_free(v->asks.address); g_free(v->asks.origin);
     g_ptr_array_unref(v->scripts);
+    g_clear_pointer(&v->pieces, g_byte_array_unref);
     g_free(v->own_load); g_free(v->main_load);
     g_free(v);
 }
@@ -986,14 +988,15 @@ static void load(View *v, ApxWebMessage *m)
     g_autofree char *method = text_of(&m->in), *address = text_of(&m->in);
     g_auto(GStrv) headers = list_of(&m->in);
     ApxWebText body = apxweb_text(&m->in);
+    uint64_t kept = apxweb_u64(&m->in);
     g_autoptr(WebKitURIRequest) r = webkit_uri_request_new(address);
     if (!webkit_uri_request_get_uri(r) || !*webkit_uri_request_get_uri(r)) { refuse(m->op, v->id, m->id, "not an address"); return; }
     SoupMessageHeaders *h = webkit_uri_request_get_http_headers(r);
     for (char **p = headers; h && *p; p += 2) if (**p && !strpbrk(p[0], "\r\n: ") && !strpbrk(p[1], "\r\n")) soup_message_headers_replace(h, p[0], p[1]);
     g_free(v->own_load);
     v->own_load = g_strdup(webkit_uri_request_get_uri(r));
-    if (!h) requests_replace_next(v->web, v->own_load, method, headers, body);      // WPE has headers only for http
-    else if (strcmp(method, "GET") || body.n) { g_autofree char *token = request_replace(method, body); soup_message_headers_replace(h, LOAD_HEADER, token); }
+    if (!h) requests_replace_next(v->web, v->own_load, method, headers, body, kept);        // WPE has headers only for http
+    else if (strcmp(method, "GET") || body.n || kept) { g_autofree char *token = request_replace(method, body, kept); soup_message_headers_replace(h, LOAD_HEADER, token); }
     webkit_web_view_load_request(v->web, r);
 }
 static void history(View *v, uint64_t id)
@@ -1051,10 +1054,18 @@ static void for_view(View *v, ApxWebMessage *m)
     case APXWEB_SIZE: size_view(v, m); break;
     case APXWEB_CLOSE: g_hash_table_remove(views, GUINT_TO_POINTER(v->id)); break;
     case APXWEB_LOAD: load(v, m); break;
+    case APXWEB_PIECE: {
+        ApxWebText b = apxweb_text(in);
+        if ((v->pieces ? v->pieces->len : 0) + (size_t)b.n > APXWEB_WHOLE) broken("PIECE: more than %u MB", APXWEB_WHOLE >> 20);
+        if (!v->pieces) v->pieces = g_byte_array_new();
+        g_byte_array_append(v->pieces, (const guint8 *)b.p, (guint)b.n);
+        break;
+    }
     case APXWEB_LOAD_DATA: {
         ApxWebText b = apxweb_text(in);
         g_autofree char *mime = text_of(in), *encoding = text_of(in), *base = text_of(in);
-        g_autoptr(GBytes) bytes = b.n ? g_bytes_new(b.p, b.n) : g_bytes_new_static("\n", 1);        // WPE leaves out what is empty
+        if (v->pieces) g_byte_array_append(v->pieces, (const guint8 *)b.p, (guint)b.n);
+        g_autoptr(GBytes) bytes = v->pieces ? g_byte_array_free_to_bytes(g_steal_pointer(&v->pieces)) : b.n ? g_bytes_new(b.p, b.n) : g_bytes_new_static("\n", 1);        // WPE leaves out what is empty
         g_free(v->own_load);
         v->own_load = g_strdup("");
         webkit_web_view_load_bytes(v->web, bytes, *mime ? mime : NULL, *encoding ? encoding : NULL, *base ? base : NULL);

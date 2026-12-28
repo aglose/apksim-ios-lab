@@ -1,4 +1,5 @@
-// MPEG transport streams, after ISO/IEC 13818-1 (ITU-T H.222.0): the pictures of the first program, and what kinds of streams there are.
+// MPEG transport streams, after ISO/IEC 13818-1 (ITU-T H.222.0): the pictures and the first sound of the first program, and what kinds of
+// streams there are.
 #include "Playlist.h"
 
 #include <stdlib.h>
@@ -157,6 +158,7 @@ typedef struct {
   ApxTransport *t;
   uint32_t room;
   int open;  // the last unit goes on
+  int hears;  // the sound's packet began as it should
 } Reader;
 static void finish(Reader *r) {
   ApxTransport *t = r->t;
@@ -173,8 +175,10 @@ static int elementary(Reader *r, int which, const uint8_t *p, size_t n, int begi
   if (begins) {
     if (n < 9 || p[0] || p[1] || p[2] != 1) {
       if (which == t->picture) finish(r);
+      if (which == t->sound) r->hears = 0;
       return 1;
     }
+    if (which == t->sound) r->hears = 1;
     size_t head = 9 + (size_t)p[8];
     int64_t shown = -1, decoded = -1;
     if (p[7] & 0x80 && p[8] >= 5 && n >= 14) shown = decoded = timeAt(p + 9);
@@ -191,8 +195,7 @@ static int elementary(Reader *r, int which, const uint8_t *p, size_t n, int begi
         s->channels = (p[2] & 1) << 2 | p[3] >> 6;
       }
     }
-    if (which != t->picture) return 1;
-    if (shown >= 0) {  // without a time it belongs to the one before
+    if (which == t->picture && shown >= 0) {  // without a time it belongs to the one before
       finish(r);
       if (t->unitCount == r->room) {
         uint32_t room = r->room ? r->room * 2 : 256;
@@ -205,6 +208,10 @@ static int elementary(Reader *r, int which, const uint8_t *p, size_t n, int begi
       r->open = 1;
     }
   }
+  if (which == t->sound && r->hears) {
+    memcpy(t->heard + t->heardSize, p, n);  // as below
+    t->heardSize += n;
+  }
   if (which != t->picture || !r->open) return 1;
   memcpy(t->bytes + t->size, p, n);  // it is never more than there was to read
   t->size += n;
@@ -216,6 +223,7 @@ void ApxTransportFree(ApxTransport *t) {
   if (!t) return;
   free(t->units);
   free(t->bytes);
+  free(t->heard);
   free(t);
 }
 int ApxTransportRead(const uint8_t *p, size_t n, ApxTransport **out) {
@@ -224,12 +232,12 @@ int ApxTransportRead(const uint8_t *p, size_t n, ApxTransport **out) {
   Section *tables = calloc(2, sizeof *tables);
   int8_t *streams = malloc(8192);   // the number of a PID's stream; -1: none
   int8_t *counters = malloc(8192);  // of its last packet; -1: none so far
-  Reader r = {t, 0, 0};
+  Reader r = {t, 0, 0, 0};
   int mapPID = -1, fine = t && tables && streams && counters && (t->bytes = malloc(n ? n : 1));
   if (fine) {
     memset(streams, -1, 8192);
     memset(counters, -1, 8192);
-    t->picture = -1;
+    t->picture = t->sound = -1;
   }
   for (size_t at = 0; fine && at + PACKET <= n;) {
     const uint8_t *q = p + at;
@@ -263,6 +271,7 @@ int ApxTransportRead(const uint8_t *p, size_t n, ApxTransport **out) {
         if (streams[one.pid] >= 0) continue;
         streams[one.pid] = (int8_t)t->count;
         if (t->picture < 0 && (one.codec == 'avc1' || one.codec == 'hvc1')) t->picture = t->count;
+        if (t->sound < 0 && !one.encrypted && (one.codec == 'mp4a' || one.codec == '.mp3') && (t->heard = malloc(n))) t->sound = t->count;
         t->stream[t->count++] = one;
       }
     } else if (streams[pid] >= 0) {

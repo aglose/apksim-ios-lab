@@ -7,6 +7,34 @@
 #import <UIKit/UITouch.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NSString *UIContentSizeCategory NS_TYPED_ENUM;
+// UNDOCUMENTED: the numbers of these.
+typedef NS_ENUM(NSInteger, UIListEnvironment) {
+  UIListEnvironmentUnspecified, UIListEnvironmentNone, UIListEnvironmentPlain, UIListEnvironmentGrouped,
+  UIListEnvironmentInsetGrouped, UIListEnvironmentSidebar, UIListEnvironmentSidebarPlain
+};
+typedef NS_ENUM(NSInteger, UIImageDynamicRange) {
+  UIImageDynamicRangeUnspecified = -1, UIImageDynamicRangeStandard, UIImageDynamicRangeConstrainedHigh, UIImageDynamicRangeHigh
+} NS_SWIFT_NAME(UIImage.DynamicRange);
+typedef NS_ENUM(NSInteger, UISceneCaptureState) {
+  UISceneCaptureStateUnspecified = -1, UISceneCaptureStateInactive, UISceneCaptureStateActive
+};
+typedef NS_ENUM(NSInteger, UIHDRHeadroomUsageLimit) {
+  UIHDRHeadroomUsageLimitUnspecified = -1, UIHDRHeadroomUsageLimitActive, UIHDRHeadroomUsageLimitInactive
+};
+typedef NS_ENUM(NSInteger, UINSToolbarItemPresentationSize) {
+  UINSToolbarItemPresentationSizeUnspecified = -1, UINSToolbarItemPresentationSizeRegular, UINSToolbarItemPresentationSizeSmall,
+  UINSToolbarItemPresentationSizeLarge
+};
+typedef NS_ENUM(NSInteger, UISplitViewControllerLayoutEnvironment) {
+  UISplitViewControllerLayoutEnvironmentNone, UISplitViewControllerLayoutEnvironmentExpanded,
+  UISplitViewControllerLayoutEnvironmentCollapsed
+} NS_SWIFT_NAME(UISplitViewController.LayoutEnvironment);
+typedef NS_ENUM(NSInteger, UITabAccessoryEnvironment) {
+  UITabAccessoryEnvironmentUnspecified, UITabAccessoryEnvironmentNone, UITabAccessoryEnvironmentRegular, UITabAccessoryEnvironmentInline
+} NS_SWIFT_NAME(UITabAccessory.Environment);
+typedef NS_ENUM(NSInteger, UIVerticalBarEdge) {
+  UIVerticalBarEdgeUnspecified, UIVerticalBarEdgeLeading, UIVerticalBarEdgeTrailing
+};
 // Swift has traits of its own for these, in the overlay (overlays/UIKit/Traits.swift).
 NS_REFINED_FOR_SWIFT
 @protocol UITraitDefinition <NSObject>
@@ -56,6 +84,15 @@ NS_REFINED_FOR_SWIFT
 @property(nonatomic) UILegibilityWeight legibilityWeight;
 @property(nonatomic) UIUserInterfaceActiveAppearance activeAppearance;
 @property(nonatomic, copy, nullable) NSString *typesettingLanguage;
+@property(nonatomic) UIListEnvironment listEnvironment;
+@property(nonatomic) UIImageDynamicRange imageDynamicRange;
+@property(nonatomic) UISceneCaptureState sceneCaptureState;
+@property(nonatomic) UIHDRHeadroomUsageLimit hdrHeadroomUsageLimit;
+@property(nonatomic) UINSToolbarItemPresentationSize toolbarItemPresentationSize;
+@property(nonatomic) UISplitViewControllerLayoutEnvironment splitViewControllerLayoutEnvironment;
+@property(nonatomic) UITabAccessoryEnvironment tabAccessoryEnvironment;
+@property(nonatomic) BOOL resolvesNaturalAlignmentWithBaseWritingDirection;
+@property(nonatomic) BOOL systemPrefersReducedResourceUsage;
 @end
 @interface UITraitCollection : NSObject <NSCopying, NSSecureCoding>
 - (BOOL)containsTraitsInCollection:(nullable UITraitCollection *)trait;
@@ -104,6 +141,25 @@ NS_REFINED_FOR_SWIFT
 @property(nonatomic, readonly) UILegibilityWeight legibilityWeight;
 + (UITraitCollection *)traitCollectionWithActiveAppearance:(UIUserInterfaceActiveAppearance)appearance;
 @property(nonatomic, readonly) UIUserInterfaceActiveAppearance activeAppearance;
++ (UITraitCollection *)traitCollectionWithListEnvironment:(UIListEnvironment)value;
+@property(nonatomic, readonly) UIListEnvironment listEnvironment;
++ (UITraitCollection *)traitCollectionWithImageDynamicRange:(UIImageDynamicRange)value;
+@property(nonatomic, readonly) UIImageDynamicRange imageDynamicRange;
++ (UITraitCollection *)traitCollectionWithSceneCaptureState:(UISceneCaptureState)value;
+@property(nonatomic, readonly) UISceneCaptureState sceneCaptureState;
++ (UITraitCollection *)traitCollectionWithHDRHeadroomUsageLimit:(UIHDRHeadroomUsageLimit)value;
+@property(nonatomic, readonly) UIHDRHeadroomUsageLimit hdrHeadroomUsageLimit;
++ (UITraitCollection *)traitCollectionWithToolbarItemPresentationSize:(UINSToolbarItemPresentationSize)value;
+@property(nonatomic, readonly) UINSToolbarItemPresentationSize toolbarItemPresentationSize;
+@property(nonatomic, readonly) UISplitViewControllerLayoutEnvironment splitViewControllerLayoutEnvironment;
++ (UITraitCollection *)traitCollectionWithTabAccessoryEnvironment:(UITabAccessoryEnvironment)value;
+@property(nonatomic, readonly) UITabAccessoryEnvironment tabAccessoryEnvironment;
++ (UITraitCollection *)traitCollectionWithResolvesNaturalAlignmentWithBaseWritingDirection:(BOOL)value NS_REFINED_FOR_SWIFT;
+@property(nonatomic, readonly) BOOL resolvesNaturalAlignmentWithBaseWritingDirection NS_REFINED_FOR_SWIFT;
++ (UITraitCollection *)traitCollectionWithSystemPrefersReducedResourceUsage:(BOOL)value NS_REFINED_FOR_SWIFT;
+@property(nonatomic, readonly) BOOL systemPrefersReducedResourceUsage NS_REFINED_FOR_SWIFT;
+@property(nonatomic, readonly) UIVerticalBarEdge verticalBarEdge;  // there is no such bar here
+@property(class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingVerticalBarEdge NS_REFINED_FOR_SWIFT;
 @property(class, nonatomic, strong) UITraitCollection *currentTraitCollection;
 - (void)performAsCurrentTraitCollection:(NS_NOESCAPE void (^)(void))actions NS_SWIFT_NAME(performAsCurrent(_:));
 - (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(nullable UITraitCollection *)traitCollection
@@ -168,6 +224,36 @@ NS_REFINED_FOR_SWIFT
 @end
 NS_REFINED_FOR_SWIFT
 @interface UITraitActiveAppearance : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitListEnvironment : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitImageDynamicRange : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitSceneCaptureState : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitHDRHeadroomUsageLimit : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitToolbarItemPresentationSize : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitSplitViewControllerLayoutEnvironment : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitTabAccessoryEnvironment : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitNavigationTitleAlignment : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitResolvesNaturalAlignmentWithBaseWritingDirection : NSObject <UINSIntegerTraitDefinition>
+@end
+NS_REFINED_FOR_SWIFT
+@interface UITraitSystemPrefersReducedResourceUsage : NSObject <UINSIntegerTraitDefinition>
 @end
 NS_REFINED_FOR_SWIFT
 @interface UITraitDisplayScale : NSObject <UICGFloatTraitDefinition>

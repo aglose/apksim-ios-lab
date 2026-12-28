@@ -1,5 +1,6 @@
 #import "Managed_Private.h"
 #import "Net_Private.h" // __APXArchiverUID
+#include <CommonCrypto/CommonDigest.h>
 
 @interface NSPropertyDescription ()
 @property (readwrite, weak) NSEntityDescription *entity;
@@ -33,14 +34,75 @@
     case NSBinaryDataAttributeType: return @"NSData";
     case NSUUIDAttributeType: return @"NSUUID";
     case NSURIAttributeType: return @"NSURL";
+    case NSCompositeAttributeType: return @"NSDictionary";
     default: return nil;
   }
+}
+@end
+@implementation NSCompositeAttributeDescription
+- (instancetype)init {
+  if ((self = [super init])) {
+    self.attributeType = NSCompositeAttributeType;
+    _elements = @[];
+  }
+  return self;
 }
 @end
 @implementation NSRelationshipDescription
 - (BOOL)isToMany { return _maxCount != 1; }
 @end
 
+// UNDOCUMENTED: a fingerprint of the runner's stored columns, independent of
+// declaration order. Like the snapshots, these hashes are local to this format.
+static NSData *versionHash(NSString *name, NSDictionary *columns) {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:@[name ?: @"", columns] options:NSJSONWritingSortedKeys error:NULL];
+  unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(data.bytes, (CC_LONG)data.length, bytes);
+  return [NSData dataWithBytes:bytes length:sizeof bytes];
+}
+NSDictionary *ApxVersionHashes(NSDictionary *schema) {
+  NSMutableDictionary *hashes = [NSMutableDictionary dictionary];
+  for (NSString *name in schema) hashes[name] = versionHash(name, schema[name]);
+  return [hashes copy];
+}
+
+@interface NSFetchIndexDescription ()
+@property (nonatomic, readwrite, weak) NSEntityDescription *entity;
+@end
+@interface NSFetchIndexElementDescription ()
+@property (nonatomic, readwrite, weak) NSFetchIndexDescription *indexDescription;
+@end
+@implementation NSFetchIndexElementDescription
+- (instancetype)initWithProperty:(NSPropertyDescription *)property collationType:(NSFetchIndexElementType)type {
+  if ((self = [super init])) _property = property, _collationType = type, _ascending = YES;
+  return self;
+}
+- (NSString *)propertyName { return _property.name; }
+- (id)copyWithZone:(NSZone *)zone {
+  NSFetchIndexElementDescription *e = [[NSFetchIndexElementDescription alloc] initWithProperty:_property collationType:_collationType];
+  e.ascending = _ascending;
+  return e;
+}
+@end
+@implementation NSFetchIndexDescription
+@synthesize elements = _elements;
+- (instancetype)initWithName:(NSString *)name elements:(NSArray *)elements {
+  if ((self = [super init])) _name = [name copy], self.elements = elements;
+  return self;
+}
+- (NSArray *)elements { return _elements; }
+- (void)setElements:(NSArray *)elements {
+  _elements = [elements copy] ?: @[];
+  for (NSFetchIndexElementDescription *e in _elements) e.indexDescription = self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  NSFetchIndexDescription *i = [[NSFetchIndexDescription alloc] initWithName:_name elements:[[NSArray alloc] initWithArray:_elements copyItems:YES]];
+  i.partialIndexPredicate = _partialIndexPredicate;
+  return i;
+}
+@end
+@implementation NSDerivedAttributeDescription
+@end
 @interface NSEntityDescription ()
 @property (readwrite, weak) NSEntityDescription *superentity;
 @end
@@ -52,11 +114,17 @@
     _managedObjectClassName = @"NSManagedObject";
     _subentities = @[];
     _uniquenessConstraints = @[];
+    _indexes = @[];
     self.properties = @[];
   }
   return self;
 }
 @synthesize properties = _properties;
+- (void)setIndexes:(NSArray<NSFetchIndexDescription *> *)indexes {
+  _indexes = [indexes copy] ?: @[];
+  for (NSFetchIndexDescription *i in _indexes) i.entity = self;
+}
+- (NSData *)versionHash { return versionHash(self.name, ApxEntitySchema(self)); }
 - (void)setSubentities:(NSArray *)subentities {
   _subentities = [subentities copy];
   for (NSEntityDescription *e in _subentities) e.superentity = self;
@@ -132,7 +200,7 @@
                               inManagedObjectContext:(NSManagedObjectContext *)context {
   NSEntityDescription *entity = [self entityForName:name inManagedObjectContext:context];
   if (!entity) [NSException raise:NSInvalidArgumentException format:@"No entity named '%@' in this model.", name];
-  return [[entity._apxClass alloc] initWithEntity:entity insertIntoManagedObjectContext:context];
+  return [[context._apxPlain ? NSManagedObject.class : entity._apxClass alloc] initWithEntity:entity insertIntoManagedObjectContext:context];
 }
 @end
 
@@ -303,15 +371,27 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
   return entities.count ? entities.allValues : nil;
 }
 
-@interface NSManagedObjectModel (ApxCompatible)
-- (NSDictionary *)_apxSchema:(NSString *)configuration;
-@end
 @implementation NSManagedObjectModel {
   NSMutableDictionary<NSString *, NSArray *> *_byConfiguration;
   NSMutableDictionary<NSString *, NSFetchRequest *> *_templates;
+  NSString *_checksum;  // as Xcode wrote it down, nil: a model of code
 }
+- (NSString *)versionChecksum {
+  if (_checksum) return _checksum;
+  NSMutableData *all = [NSMutableData data];
+  NSDictionary<NSString *, NSData *> *hashes = self.entityVersionHashesByName;
+  for (NSString *name in [hashes.allKeys sortedArrayUsingSelector:@selector(compare:)]) [all appendData:hashes[name]];
+  unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(all.bytes, (CC_LONG)all.length, bytes);
+  return [[NSData dataWithBytes:bytes length:16] base64EncodedStringWithOptions:0];
+}
+- (NSDictionary *)entityVersionHashesByName { return ApxVersionHashes([self _apxSchema:nil]); }
 - (BOOL)isConfiguration:(NSString *)configuration compatibleWithStoreMetadata:(NSDictionary *)metadata {
-  return [[self _apxSchema:configuration] isEqual:metadata[@"apxSchema"]];
+  if (configuration && ![self entitiesForConfiguration:configuration]) return NO;
+  NSDictionary *schema = [self _apxSchema:configuration];
+  if (metadata[NSStoreModelVersionHashesKey])
+    return [ApxVersionHashes(schema) isEqual:metadata[NSStoreModelVersionHashesKey]];
+  return [schema isEqual:metadata[@"apxSchema"]];
 }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -348,7 +428,11 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
   if (copy.predicate) copy.predicate = [copy.predicate predicateWithSubstitutionVariables:variables];
   return copy;
 }
-- (id)copyWithZone:(NSZone *)zone { return [NSManagedObjectModel modelByMergingModels:@[self]]; }
+- (id)copyWithZone:(NSZone *)zone {
+  NSManagedObjectModel *copy = [NSManagedObjectModel modelByMergingModels:@[self]];
+  copy->_checksum = _checksum;
+  return copy;
+}
 @synthesize entities = _entities;
 - (void)setEntities:(NSArray *)entities {
   _entities = [entities copy];
@@ -358,6 +442,21 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
     ApxRegisterEntity(e);
   }
   _entitiesByName = [byName copy];
+}
+// Every version in the bundles, one after the other: that which made a store.
++ (NSManagedObjectModel *)mergedModelFromBundles:(NSArray *)bundles forStoreMetadata:(NSDictionary *)metadata {
+  for (NSBundle *bundle in bundles ?: @[NSBundle.mainBundle]) {
+    NSMutableArray<NSURL *> *files = [NSMutableArray arrayWithArray:[bundle URLsForResourcesWithExtension:@"mom" subdirectory:nil] ?: @[]];
+    for (NSURL *folder in [bundle URLsForResourcesWithExtension:@"momd" subdirectory:nil])
+      for (NSString *file in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:NULL])
+        if ([file.pathExtension isEqual:@"mom"]) [files addObject:[folder URLByAppendingPathComponent:file]];
+    for (NSURL *url in files) {
+      NSManagedObjectModel *m = [[self alloc] initWithContentsOfURL:url];
+      if ([m isConfiguration:nil compatibleWithStoreMetadata:metadata]) return m;
+    }
+  }
+  NSManagedObjectModel *all = [self mergedModelFromBundles:bundles];
+  return [all isConfiguration:nil compatibleWithStoreMetadata:metadata] ? all : nil;
 }
 + (NSManagedObjectModel *)mergedModelFromBundles:(NSArray *)bundles {
   NSMutableArray *models = [NSMutableArray array];
@@ -390,6 +489,7 @@ static NSArray *readModel(NSData *data, NSDictionary **named) {
     NSArray *entities = data ? readModel(data, &named) : nil;
     if (entities) {
       self.entities = entities;
+      _checksum = ApxModelChecksum(url);
       [_byConfiguration addEntriesFromDictionary:named];
       return self;
     }

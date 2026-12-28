@@ -91,6 +91,8 @@ void apx_ui_register(const ApxUI *ui);
 // ---- Text (runtime/gfx.c): FreeType shapes and metrics, drawn into a cairo context ----
 typedef struct ApxFont ApxFont;  // immortal, cached by its key
 // weight 100..900 (400 regular, 700 bold). family NULL = the system font (Inter), "monospace" = the mono system font.
+// After a newline the family may go on with "stretch=0.84 vary=wght=350,opsz=20 feature=zero=1 feature=ss01=1": a width, a variable font's axes (fonts
+// of files only) and OpenType features.
 ApxFont *apx_font(const char *family, int weight, int italic);
 // out: ascent, descent (positive), leading, capHeight, xHeight, for the size in points.
 void apx_font_metrics(ApxFont *font, double size, double out[5]);
@@ -104,8 +106,22 @@ void apx_text_draw(void *cr, ApxFont *font, double size, const uint16_t *text, s
 // ---- Images (runtime/gfx.c) ----
 // PNG/JPEG bytes to a new cairo ARGB32 image surface, or NULL.
 void *apx_image_decode(const uint8_t *bytes, size_t len);
-// The same for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
+uint8_t *apx_jpeg_numbers(const uint8_t *bytes, size_t len, size_t most, int size[2], int *each);
+// The same of JPEG 2000 (jp2.c). `each`: how many are wanted for a pixel, 0 when that is not known; then how many there are. `indexes`: they
+// are places in a table that the caller has, so the file's own is not used. `bits`: those that count in each number, 8 or fewer. `alpha`: one for each pixel, 0 to 255, or NULL; both are
+// for the caller to free.
+uint8_t *apx_jp2_numbers(const uint8_t *bytes, size_t len, size_t most, int indexes, int size[2], int *each, int *bits, uint8_t **alpha);
+// Textures (blocks.c) as rows of RGBA8, `stride` bytes apart. ASTC: blocks of bw x bh, `row` bytes from one row of them to the next. 1: some are of the HDR kind,
+// and have the colour of an error.
+int apx_astc_decode(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, int srgb, uint8_t *rgba, size_t stride);
+// PVRTC with four bits for a pixel, or two; of a format without alpha it is opaque, whatever its words say. The size of its data, 0 when a side is no power of two.
+size_t apx_pvrtc_size(int width, int height, int two);
+void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, int opaque, uint8_t *rgba, size_t stride);
+// The same as apx_image_decode for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
 int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h);
+int apx_chinese_compare(const uint16_t *a, int an, const uint16_t *b, int bn);  // by pinyin: -1, 0, 1, or 2 without ICU
+// A WebP picture (webp.c), its bare chunks, into width x height straight BGRA; 0 = it is broken or of another size.
+int apx_webp_read(const uint8_t *bytes, size_t len, int width, int height, uint8_t *bgra);
 // Malloc'd PNG/JPEG bytes of a cairo ARGB32 surface; *len set. quality 1..100.
 uint8_t *apx_image_encode_png(void *surface, size_t *len);
 uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len);
@@ -121,6 +137,13 @@ void apx_sound_close(void *pcm, int finished);
 double apx_render_patience(void);
 
 // ---- HTTP(S) (runtime/net.c, libcurl) ----
+// Certificates (DER, one after the other, the own one first) and the private key of that one (DER). count 0: nobody.
+typedef struct {
+  const uint8_t *certificates, *key;
+  const size_t *lengths;
+  int count;
+  size_t key_len;
+} ApxIdentity;
 typedef struct {
   const char *method, *url;
   const char *const *headers;  // "Name: value", NULL-terminated
@@ -152,6 +175,9 @@ typedef struct {
   // certificate first. The rest is a claim: apx_trust_check finds the path. After an answer other than 0 the connection
   // is not used again.
   int (*trust)(void *ctx, const char *const *pem, int count);
+  // The server asks who this is, after `trust` was asked about it: `names` are the authorities (DER) that it takes certificates of. Fills *own, whose
+  // memory has to stay until the request has ended, or leaves it to go on without. An answer other than 0 ends the connection.
+  int (*identity)(void *ctx, const uint8_t *const *names, const size_t *lengths, int count, ApxIdentity *own);
   int unverified;   // 1: the certificate is not checked: trust, which must be there, is all that keeps a connection out
   // The response's header lines, "\n"-separated, the status line first.
   int (*response)(void *ctx, int status, const char *headers);
@@ -167,6 +193,8 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *stream, vola
 // chain is called with what the server sent. NULL on a failure: *error is the NSURLError code. send and recv: bytes, 0 at the end, -1 not now, -2 lost.
 typedef struct ApxTls ApxTls;
 ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error);
+ApxTls *apx_tls_open_as(const ApxIdentity *own, int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error);
+ApxTls *apx_tls_accept(const ApxIdentity *own, int fd, int timeout_ms);  // the server's side; NULL: no such identity, or no handshake
 long apx_tls_send(ApxTls *tls, const void *bytes, size_t n);
 long apx_tls_recv(ApxTls *tls, void *bytes, size_t n);
 void apx_tls_close(ApxTls *tls);

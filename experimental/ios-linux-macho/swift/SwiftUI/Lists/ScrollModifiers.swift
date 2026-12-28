@@ -105,10 +105,32 @@ extension View {
   nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?, for role: ScrollAnchorRole) -> some View {
     transformEnvironment(\.scrollAnchors) { switch role.kind { case .initialOffset: $0.start = anchor; case .sizeChanges: $0.growth = anchor; case .alignment: $0.small = anchor } }
   }
-  /// The blur of what goes under a bar is the bar's own here, which always is as it is.
-  public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View { _apxGap("View.scrollEdgeEffectStyle"); return self }
-  public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View { _apxGap("View.scrollEdgeEffectHidden"); return self }
+  /// What a bar looks like that the content goes under: UIKit's bars ask the scroll view.
+  nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
+    transformEnvironment(\.scrollEdges) { for e in Edge.allCases where edges.contains(Edge.Set(e)) { $0[e, default: _ApxScrollEdge()].style = style } }
+  }
+  nonisolated public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View {
+    transformEnvironment(\.scrollEdges) { for e in Edge.allCases where edges.contains(Edge.Set(e)) { $0[e, default: _ApxScrollEdge()].isHidden = hidden } }
+  }
 }
+
+struct _ApxScrollEdge: Equatable { var style: ScrollEdgeEffectStyle?, isHidden = false }
+extension EnvironmentValues {
+  private enum Edges {}
+  var scrollEdges: [Edge: _ApxScrollEdge] { get { self[_ApxKey(Edges.self, [:])] } set { self[_ApxKey(Edges.self, [:])] = newValue } }
+}
+#if canImport(UIKit)
+extension UIScrollView {
+  func apply(edges: [Edge: _ApxScrollEdge], _ d: LayoutDirection) {
+    let rtl = d == .rightToLeft
+    for (e, to) in [(Edge.top, topEdgeEffect), (.bottom, bottomEdgeEffect), (.leading, rtl ? rightEdgeEffect : leftEdgeEffect), (.trailing, rtl ? leftEdgeEffect : rightEdgeEffect)] {
+      let s = edges[e] ?? _ApxScrollEdge()
+      to.isHidden = s.isHidden
+      to.style = switch s.style?.kind { case .hard?: .hard; case .soft?: .soft; default: .automatic }
+    }
+  }
+}
+#endif
 
 // MARK: Told of the scroll view
 

@@ -55,7 +55,7 @@ extension View {
   nonisolated public func symbolEffectsRemoved(_ isEnabled: Bool = true) -> some View { transformEnvironment(\.symbolEffects) { if isEnabled { $0 = [] } } }
 }
 
-/// What the effects around a symbol do to its image. UNDOCUMENTED, and as it looks on a phone: how far and how fast; all layers move as one.
+/// What the effects around a symbol do to its image. UNDOCUMENTED, and as it looks on a phone: how far and how fast (UIView._apxPlay in UIKit's overlay).
 struct _ApxSymbolMotion {
   private var seen: [ObjectIdentifier: _ApxSymbolEffect] = [:]
   private(set) var larger: CGFloat = 1
@@ -77,11 +77,11 @@ struct _ApxSymbolMotion {
         default: break
         }
       }
-      if e.turns > (old?.turns ?? e.turns) { play(c, e.options, on: ui, key, isEndless: false) }
-      else if e.isActive && old?.isActive != true { play(c, e.options, on: ui, key, isEndless: true) }
-      else if !e.isActive && old?.isActive == true { ui.layer.removeAnimation(forKey: key) }
+      if e.turns > (old?.turns ?? e.turns) { ui._apxPlay(c, e.options, key, isEndless: false) }
+      else if e.isActive && old?.isActive != true { ui._apxPlay(c, e.options, key, isEndless: true) }
+      else if !e.isActive && old?.isActive == true { ui._apxStop(key) }
     }
-    if was.values.contains(where: { seen[$0.id] == nil && $0.isActive }) { for k in ui.layer.animationKeys() ?? [] where k.hasPrefix("symbolEffect") { ui.layer.removeAnimation(forKey: k) } }
+    if was.values.contains(where: { seen[$0.id] == nil && $0.isActive }) { ui._apxStop("symbolEffect") }
     if isGone != wasGone { ui.layer.opacity = isGone ? 0 : 1; if !was.isEmpty { fade(ui, from: isGone ? 1 : 0) } }
     larger = scale
     return scale != before
@@ -90,34 +90,6 @@ struct _ApxSymbolMotion {
     let a = CABasicAnimation(keyPath: "opacity")
     a.fromValue = from; a.toValue = 1 - from; a.duration = 0.3
     ui.layer.add(a, forKey: "symbolEffectFade")
-  }
-  private func play(_ c: SymbolEffectConfiguration, _ o: SymbolEffectOptions, on ui: UIView, _ key: String, isEndless: Bool) {
-    let d = c._apxDetails
-    func has(_ s: String) -> Bool { d.contains(s) }
-    var path = "transform.scale", values: [Double] = [], time = 0.6
-    switch c._apxName {
-    case "bounce": values = has("down") ? [1, 0.8, 1.05, 1] : [1, 1.2, 0.95, 1]
-    case "pulse": path = "opacity"; values = [1, 0.35, 1]; time = 1.2
-    case "breathe": values = [1, 1.12, 1]; time = 2
-    case "rotate": path = "transform.rotation.z"; values = [0, has("counterClockwise") ? -2 * .pi : 2 * .pi]; time = 1.5
-    case "wiggle":
-      if has("up") || has("down") { path = "transform.translation.y"; values = has("up") ? [0, -3, 2, -1, 0] : [0, 3, -2, 1, 0] }
-      else if has("left") || has("right") || has("forward") || has("backward") { path = "transform.translation.x"; values = has("left") || has("backward") ? [0, -3, 2, -1, 0] : [0, 3, -2, 1, 0] }
-      else { path = "transform.rotation.z"; values = has("counterClockwise") ? [0, -0.2, 0.15, -0.08, 0] : [0, 0.2, -0.15, 0.08, 0] }
-    case "variableColor": path = "opacity"; values = [1, 0.5, 1]; time = 1.2; _apxGap("symbolEffect(.variableColor): the layers of the symbol are dimmed together")
-    default: _apxGap("symbolEffect(.\(c._apxName)): the symbol stands still"); return
-    }
-    let a = CAKeyframeAnimation(keyPath: path)
-    a.values = values; a.duration = time / max(0.01, o._apxSpeed)
-    let r = o._apxRepeat
-    a.repeatCount = r.forEver ?? isEndless ? .infinity : Float(max(1, r.count ?? 1))
-    if r.delay > 0 && a.repeatCount != 1 {
-      // The pause is a part of what repeats.
-      let g = CAAnimationGroup()
-      g.animations = [a]; g.duration = a.duration + r.delay; g.repeatCount = a.repeatCount; a.repeatCount = 1
-      ui.layer.add(g, forKey: key); return
-    }
-    ui.layer.add(a, forKey: key)
   }
 }
 #endif

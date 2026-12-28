@@ -19,10 +19,7 @@ GAPS = {
     "AVFoundation: protected media (no FairPlay and no other keys)",
     "AVFoundation: a sound without an end (a radio station: its time passes, nothing is loaded)",
     "AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it",
-    "AVPlayerItem: externalMetadata (the player's controls show no titles)",
     "AVPlayerViewController: picture in picture",
-    "AVPlayerViewController: full screen for a player inside another view",
-    "AVPlayerViewController: its delegate (it is told nothing)",
     "AVPlayerViewController: pixelBufferAttributes (they change nothing)",
 }
 asked = []

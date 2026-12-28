@@ -20,10 +20,3 @@ extension ReservedRegion.Kind {
     public static var division: ReservedRegion.Kind { ReservedRegion.Kind(_apx: _ApxToken("division")) }
     public static var occlusion: ReservedRegion.Kind { ReservedRegion.Kind(_apx: _ApxToken("occlusion")) }
 }
-extension ArrangementView {
-    public init(@ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) { self.primary = primary(); self.secondary = secondary() }
-}
-extension View {
-    public func arrangementViewStyle<T>(_ value: T) -> some View where T: ArrangementViewStyle { _apxGap("View.arrangementViewStyle"); return self }
-    public func splitArrangementFixedLayoutSize(horizontal: Bool = true, vertical: Bool = true) -> some View { _apxGap("View.splitArrangementFixedLayoutSize"); return self }
-}

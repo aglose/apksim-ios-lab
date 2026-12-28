@@ -73,6 +73,9 @@ void apx_configure(UIView<UIContentView> *view, id<UIContentConfiguration> confi
 void apx_send_value_changed(UIControl *control);
 // The menu of a button or bar item, as a popup over the window (MenuPopup.m).
 void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (^chosen)(UIAction *action));
+// Next to a part of the view. The block is told as it comes (YES) and as it goes, with who runs what is animated along.
+void apx_show_menu_beside(UIMenu *menu, UIView *source, CGRect rect, void (^shown)(BOOL shows, id<UIContextMenuInteractionAnimating> animator));
 @interface UIView (ApxMenu)
 - (CGRect)_apxMenuPlace:(CGPoint)p;  // what the menu of a long press at p stands next to
 @end

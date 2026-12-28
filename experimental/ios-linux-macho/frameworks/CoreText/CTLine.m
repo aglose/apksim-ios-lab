@@ -66,13 +66,13 @@ static ApxCTFrame *fr(CTFrameRef f) { return (__bridge ApxCTFrame *)f; }
 
 // Core Text draws with y up: the layout's y goes the other way, from the point given.
 static void draw(CGContextRef c, ApxTextLayout *layout, NSRange range, CGPoint topLeft) {
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, topLeft.x, topLeft.y);
   CGContextScaleCTM(c, 1, -1);
   UIGraphicsPushContext(c);
   [layout drawRange:range atPoint:CGPointZero color:nil];
   UIGraphicsPopContext();
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 
 // ---- Lines ----
@@ -209,8 +209,28 @@ double CTLineGetTrailingWhitespaceWidth(CTLineRef ref) {
 }
 CGRect CTLineGetBoundsWithOptions(CTLineRef l, CTLineBoundsOptions options) {
   CGFloat a = 0, d = 0, g = 0, w = CTLineGetTypographicBounds(l, &a, &d, &g);
+  if (!l) return CGRectZero;
+  // Optical bounds "override glyph path bounds". Where a font has none (its table is not read) they are those of its letters' places.
+  if (options & kCTLineBoundsUseGlyphPathBounds && !(options & kCTLineBoundsUseOpticalBounds)) {
+    CGRect ink = CTLineGetImageBounds(l, NULL);
+    return CGRectIsNull(ink) ? CGRectZero : ink;
+  }
   if (options & kCTLineBoundsExcludeTypographicLeading) g = 0;
-  return CGRectMake(0, -d, w, a + d + g);
+  if (options & kCTLineBoundsExcludeTypographicShifts) {  // as if all of it stood on the baseline
+    CGFloat up = 0, down = 0;
+    for (id r in (__bridge NSArray *)CTLineGetGlyphRuns(l)) {
+      CGFloat ra = 0, rd = 0;
+      CTRunGetTypographicBounds((__bridge CTRunRef)r, CFRangeMake(0, 0), &ra, &rd, NULL);
+      up = fmax(up, ra), down = fmax(down, rd);
+    }
+    if (up > 0) a = fmin(a, up), d = fmin(d, down);
+  }
+  CGFloat before = 0;
+  if (options & kCTLineBoundsUseHangingPunctuation) before = ln(l)->line.hangsBefore, w -= before + ln(l)->line.hangsAfter;
+  CGRect all = CGRectMake(before, -d, w, a + d + g);
+  // "Avoid clipping that the typographic bounds may cause". UNDOCUMENTED: how much; ours is what the letters of this line need.
+  CGRect ink = options & kCTLineBoundsIncludeLanguageExtents ? CTLineGetImageBounds(l, NULL) : CGRectNull;
+  return CGRectIsNull(ink) ? all : CGRectUnion(all, ink);
 }
 // The glyphs of characters of a run, in their order. What shows as one emoji is one glyph, at the first of its units,
 // and 0 for the rest of them, also when `range` has only some of its units.
@@ -308,11 +328,11 @@ void CTLineDraw(CTLineRef ref, CGContextRef c) {
   ApxCTLine *l = ln(ref);
   CGPoint p = CGContextGetTextPosition(c);
   CGAffineTransform m = CGContextGetTextMatrix(c);
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, p.x, p.y);
   CGContextConcatCTM(c, CGAffineTransformMake(m.a, m.b, m.c, m.d, 0, 0));
   draw(c, l->layout, l->line.range, CGPointMake(-left_of(l), l->line.baseline));
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
   CGContextSetTextPosition(c, p.x + CTLineGetTypographicBounds(ref, NULL, NULL, NULL), p.y);
 }
 
@@ -429,11 +449,11 @@ void CTRunDraw(CTRunRef ref, CGContextRef c, CFRange range) {
   ApxCTLine *l = rn(ref)->line;
   CGPoint p = CGContextGetTextPosition(c);
   CGAffineTransform m = CGContextGetTextMatrix(c);
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, p.x, p.y);
   CGContextConcatCTM(c, CGAffineTransformMake(m.a, m.b, m.c, m.d, 0, 0));
   draw(c, l->layout, part(ref, range), CGPointMake(-left_of(l), l->line.baseline));
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 CGAffineTransform CTRunGetTextMatrix(CTRunRef r) { return CGAffineTransformIdentity; }
 CGRect CTRunGetImageBounds(CTRunRef r, CGContextRef c, CFRange range) {
@@ -460,10 +480,11 @@ static NSRange clamp(NSAttributedString *text, CFRange r) {  // length 0 means t
   NSUInteger length = r.length <= 0 || (NSUInteger)r.length > n - from ? n - from : r.length;
   return NSMakeRange(from, length);
 }
-static ApxTextLayout *lay_out(ApxCTText *t, NSRange range, CGSize size) {
+static ApxTextLayout *lay_out(ApxCTText *t, NSRange range, CGSize size, BOOL columns) {
   ApxTextLayout *l = [[ApxTextLayout alloc] initWithAttributedString:[t->text attributedSubstringFromRange:range]
                                                                 size:size];
   l.limitsToHeight = YES;
+  l.columns = columns;
   l.plainLinks = YES;
   l.paragraphLineBreakModes = YES;  // a paragraph that truncates is one line
   return l;
@@ -485,7 +506,7 @@ CGSize CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterRef f, CFRange 
   ApxCTText *t = (__bridge ApxCTText *)f;
   NSRange r = clamp(t->text, range);
   if (!r.length) return CGSizeZero;
-  ApxTextLayout *l = lay_out(t, r, limits);
+  ApxTextLayout *l = lay_out(t, r, limits, vertical);
   if (fit) *fit = CFRangeMake(r.location, NSMaxRange(l.lines.lastObject.range));
   CGSize s = l.usedSize;
   return vertical ? CGSizeMake(ceil(s.height), s.width) : CGSizeMake(s.width, ceil(s.height));
@@ -503,7 +524,7 @@ CTFrameRef CTFramesetterCreateFrame(CTFramesetterRef ref, CFRange range, CGPathR
   NSRange r = clamp(t->text, range);
   f->vertical = is_vertical(attributes);
   f->attributes = how;
-  f->layout = lay_out(t, r, f->vertical ? CGSizeMake(box.size.height, box.size.width) : box.size);
+  f->layout = lay_out(t, r, f->vertical ? CGSizeMake(box.size.height, box.size.width) : box.size, f->vertical);
   if (!rect || margin > 0) {
     // From the path's coordinates to the layout's: y goes down, and a page of columns is turned to the left.
     CGAffineTransform map = f->vertical ? CGAffineTransformMake(0, -1, -1, 0, CGRectGetMaxY(box), CGRectGetMaxX(box))
@@ -564,12 +585,11 @@ void CTFrameDraw(CTFrameRef f, CGContextRef c) {
     draw(c, fr(f)->layout, NSMakeRange(0, fr(f)->length), CGPointMake(CGRectGetMinX(box), CGRectGetMaxY(box)));
     return;
   }
-  apx_gap("CTFrameDraw: every letter of a column lies on its side");
-  CGContextSaveGState(c);
+  ApxCGContextBeginText(c);
   CGContextTranslateCTM(c, CGRectGetMaxX(box), CGRectGetMaxY(box));
   CGContextRotateCTM(c, -M_PI_2);
   draw(c, fr(f)->layout, NSMakeRange(0, fr(f)->length), CGPointZero);
-  CGContextRestoreGState(c);
+  ApxCGContextEndText(c);
 }
 
 // ---- Typesetters ----

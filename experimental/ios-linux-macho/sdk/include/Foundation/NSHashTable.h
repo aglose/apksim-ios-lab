@@ -11,6 +11,8 @@ typedef NSUInteger NSHashTableOptions;
 @interface NSHashTable<ObjectType> : NSObject <NSCopying, NSFastEnumeration>
 - (instancetype)initWithOptions:(NSPointerFunctionsOptions)options
                        capacity:(NSUInteger)initialCapacity NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithPointerFunctions:(NSPointerFunctions *)functions capacity:(NSUInteger)initialCapacity NS_DESIGNATED_INITIALIZER;
+@property(readonly, copy) NSPointerFunctions *pointerFunctions;
 + (NSHashTable<ObjectType> *)hashTableWithOptions:(NSPointerFunctionsOptions)options;
 + (NSHashTable<ObjectType> *)weakObjectsHashTable;
 @property(readonly) NSUInteger count;

@@ -31,7 +31,7 @@ private struct _ApxFilesModifier: ViewModifier {
       guard isAlive, isAsked else { return }
       _ApxPresenter.present(from: self) { [weak self] c in
         guard let self, let m = self.now, self.isAsked else { return }
-        do { let p = try m.make(); p.delegate = self.answer; self.picker = p; c.present(p, animated: true) } catch { self.ended { m.done(.failure(error)) } }
+        do { let p = try m.make(); if let d = self.context.environment.fileDialogDirectory { p.directoryURL = d }; p.delegate = self.answer; self.picker = p; c.present(p, animated: true) } catch { self.ended { m.done(.failure(error)) } }
       }
     }
     private func ended(_ f: () -> Void) { picker = nil; isAsked = false; f(); now?.isPresented.wrappedValue = false; _apxOnMain { _ApxPresenter.next() } }
@@ -83,7 +83,9 @@ private func _apxWritten<D: FileDocument>(_ all: [D], _ t: UTType?, _ name: Stri
 private func _apxOne(_ f: @escaping (Result<URL, any Error>) -> Void) -> (Result<[URL], any Error>) -> Void {
   { r in switch r { case .success(let u): if let u = u.first { f(.success(u)) }; case .failure(let e): f(.failure(e)) } }
 }
+extension EnvironmentValues { private enum Directory_ {}; var fileDialogDirectory: URL? { get { self[_ApxKey(Directory_.self, nil)] } set { self[_ApxKey(Directory_.self, nil)] = newValue } } }
 extension View {
+  nonisolated public func fileDialogDefaultDirectory(_ defaultDirectory: URL?) -> some View { environment(\.fileDialogDirectory, defaultDirectory) }
   nonisolated private func _apxOpens(_ p: Binding<Bool>, _ t: [UTType], _ many: Bool, _ done: @escaping (Result<[URL], any Error>) -> Void, _ cancelled: (() -> Void)? = nil) -> some View {
     modifier(_ApxFilesModifier(isPresented: p, make: { let c = UIDocumentPickerViewController(forOpeningContentTypes: t); c.allowsMultipleSelection = many; return c }, done: done, cancelled: cancelled))
   }
@@ -109,19 +111,6 @@ extension View {
 }
 /// Documented: without a file nothing is shown.
 private func _apxHaving(_ p: Binding<Bool>, _ has: Bool) -> Binding<Bool> { has ? p : Binding(get: { false }, set: { p.wrappedValue = $0 }) }
-
-// MARK: Transitions between pages
-
-public protocol NavigationTransition {}
-public struct AutomaticNavigationTransition: NavigationTransition { public init() {} }
-public struct ZoomNavigationTransition: NavigationTransition { let id: AnyHashable, namespace: Namespace.ID }
-extension NavigationTransition where Self == AutomaticNavigationTransition { @inlinable public static var automatic: AutomaticNavigationTransition { AutomaticNavigationTransition() } }
-extension NavigationTransition where Self == ZoomNavigationTransition { public static func zoom<T: Hashable>(sourceID: T, in namespace: Namespace.ID) -> ZoomNavigationTransition { ZoomNavigationTransition(id: sourceID, namespace: namespace) } }
-extension View {
-  nonisolated public func navigationTransition<T: NavigationTransition>(_ style: T) -> some View { _apxGapped(style is AutomaticNavigationTransition ? nil : "navigationTransition(.zoom): the page comes in as others do") }
-  /// Only the zoom of `navigationTransition` looks at it.
-  nonisolated public func matchedTransitionSource<T: Hashable>(id: T, in namespace: Namespace.ID) -> some View { self }
-}
 
 // MARK: Behind the page, and around it
 

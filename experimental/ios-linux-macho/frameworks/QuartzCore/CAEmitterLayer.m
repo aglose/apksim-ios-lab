@@ -1,5 +1,6 @@
 // Particles. Each one's place, size and colour follow from what it got when it was born, so the picture is right for
-// any moment it is drawn at; stepping only adds the particles born since and drops the dead ones. z is left out.
+// any moment it is drawn at; stepping only adds the particles born since and drops the dead ones. z
+// counts where depth is preserved, and for the order from back to front.
 #import "QuartzCore_Private.h"
 #include <math.h>
 #include <stdlib.h>
@@ -38,13 +39,6 @@ CAEmitterLayerRenderMode const kCAEmitterLayerUnordered = @"unordered", kCAEmitt
     CGColorSpaceRelease(space);
   }
   return self;
-}
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CAEmitterCell initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CAEmitterCell encodeWithCoder:]");
 }
 - (void)dealloc {
   CGColorRelease(_color);
@@ -95,7 +89,7 @@ static double longest(NSArray<CAEmitterCell *> *cells) {
 @interface ApxParticle : NSObject {
  @package
   CAEmitterCell *_cell;
-  double _born, _life, _x, _y, _vx, _vy, _spin, _size, _color[4];
+  double _born, _life, _x, _y, _z, _vx, _vy, _vz, _spin, _size, _color[4];
   double _stepped, *_owed;  // for the cells it emits itself: until when, and the part of the next one of each
 }
 @end
@@ -108,6 +102,10 @@ static CGPoint placeOf(ApxParticle *p, double t) {
   double s = t - p->_born;
   return CGPointMake(p->_x + s * (p->_vx + s * p->_cell.xAcceleration / 2),
                      p->_y + s * (p->_vy + s * p->_cell.yAcceleration / 2));
+}
+static double depthOf(ApxParticle *p, double t) {
+  double s = t - p->_born;
+  return p->_z + s * (p->_vz + s * p->_cell.zAcceleration / 2);
 }
 static double sizeOf(ApxParticle *p, double t) { return p->_size + p->_cell.scaleSpeed * (t - p->_born); }
 
@@ -180,8 +178,8 @@ SET(CGFloat, emitterDepth, EmitterDepth, old == value)
   return _preservesDepth;
 }
 - (void)setPreservesDepth:(BOOL)on {
-  if (on) apx_gap("-[CAEmitterLayer setPreservesDepth:]: particles have no depth");
   _preservesDepth = on;
+  ApxCASetDirty();
 }
 - (NSArray<CAEmitterCell *> *)emitterCells {
   return _emitterCells;
@@ -255,18 +253,20 @@ static double around(CAEmitterLayer *l, double mean, double range) { return mean
 
 // A place on the emitter's shape, and the direction an emission longitude of 0 has there: along x, up from a line, and
 // outwards from the edge of a circle.
-static CGPoint placeOn(CAEmitterLayer *l, CAEmitterLayer *look, double *direction) {
+static CGPoint placeOn(CAEmitterLayer *l, CAEmitterLayer *look, double *direction, double *z) {
   CGPoint c = look->_emitterPosition;
   CGSize s = look->_emitterSize;
   NSString *shape = look->_emitterShape, *mode = look->_emitterMode;
   BOOL edge = [mode isEqualToString:kCAEmitterLayerOutline] || [mode isEqualToString:kCAEmitterLayerPoints];
   *direction = 0;
+  *z = look->_emitterZPosition;
   if ([shape isEqualToString:kCAEmitterLayerLine]) {
     *direction = -M_PI / 2;
     return CGPointMake(c.x + s.width * (chance(l) - 0.5), c.y);
   }
   if ([shape isEqualToString:kCAEmitterLayerRectangle] || [shape isEqualToString:kCAEmitterLayerCuboid]) {
     double u = chance(l) - 0.5, v = chance(l) - 0.5;
+    if ([shape isEqualToString:kCAEmitterLayerCuboid]) *z += look->_emitterDepth * (chance(l) - 0.5);
     if ([mode isEqualToString:kCAEmitterLayerPoints]) {
       u = u < 0 ? -0.5 : 0.5, v = v < 0 ? -0.5 : 0.5;
     } else if (edge) {
@@ -278,12 +278,17 @@ static CGPoint placeOn(CAEmitterLayer *l, CAEmitterLayer *look, double *directio
   }
   if ([shape isEqualToString:kCAEmitterLayerCircle] || [shape isEqualToString:kCAEmitterLayerSphere]) {
     double angle = 2 * M_PI * chance(l), r = s.width * (edge ? 1 : sqrt(chance(l)));
+    if ([shape isEqualToString:kCAEmitterLayerSphere]) {
+      double up = 2 * chance(l) - 1;
+      if (edge) *z += r * up, r *= sqrt(1 - up * up);
+      else *z += up * sqrt(fmax(0, s.width * s.width - r * r));
+    }
     *direction = angle;
     return CGPointMake(c.x + r * cos(angle), c.y + r * sin(angle));
   }
   return c;
 }
-static void give(CAEmitterLayer *l, CAEmitterLayer *look, CAEmitterCell *cell, double at, CGPoint p, double direction) {
+static void give(CAEmitterLayer *l, CAEmitterLayer *look, CAEmitterCell *cell, double at, CGPoint p, double z, double direction) {
   if (l->_particles.count >= MOST) return;
   double life = around(l, cell.lifetime, cell.lifetimeRange) * look->_lifetime;
   if (!(life > 0)) return;
@@ -291,9 +296,11 @@ static void give(CAEmitterLayer *l, CAEmitterLayer *look, CAEmitterCell *cell, d
   n->_cell = cell;
   n->_born = n->_stepped = at;
   n->_life = life;
-  n->_x = p.x, n->_y = p.y;
+  n->_x = p.x, n->_y = p.y, n->_z = z;
   double angle = around(l, direction + cell.emissionLongitude, cell.emissionRange / 2);
-  double speed = around(l, cell.velocity, cell.velocityRange) * look->_velocity * cos(cell.emissionLatitude);
+  double speed = around(l, cell.velocity, cell.velocityRange) * look->_velocity;
+  n->_vz = speed * sin(cell.emissionLatitude);
+  speed *= cos(cell.emissionLatitude);
   n->_vx = speed * cos(angle), n->_vy = speed * sin(angle);
   n->_spin = around(l, cell.spin, cell.spinRange) * look->_spin;
   n->_size = around(l, cell.scale, cell.scaleRange) * look->_scale;
@@ -338,9 +345,9 @@ static void births(CAEmitterCell *cell, double *owed, double from, double to, do
   for (NSUInteger i = 0; i < cells.count; i++) {
     CAEmitterCell *c = cells[i];
     births(c, &_owed[i], from, t, 0, c.birthRate * look->_birthRate, ^(double at) {
-      double direction;
-      CGPoint p = placeOn(self, look, &direction);
-      give(self, look, c, at, p, direction);
+      double direction, z;
+      CGPoint p = placeOn(self, look, &direction, &z);
+      give(self, look, c, at, p, z, direction);
     });
     _emits |= c.enabled && c.birthRate * look->_birthRate > 0 && look->_lifetime > 0 &&
               !(c.duration > 0 && t >= c.beginTime + c.duration);
@@ -354,7 +361,7 @@ static void births(CAEmitterCell *cell, double *owed, double from, double to, do
     NSArray<CAEmitterCell *> *own = p->_cell.emitterCells;
     for (NSUInteger j = 0; j < own.count; j++) {
       births(own[j], &p->_owed[j], p->_stepped, until, p->_born, own[j].birthRate * look->_birthRate,
-             ^(double at) { give(self, look, own[j], at, placeOf(p, at), 0); });
+             ^(double at) { give(self, look, own[j], at, placeOf(p, at), depthOf(p, at), 0); });
     }
     p->_stepped = fmax(p->_stepped, until);
   }
@@ -365,6 +372,23 @@ static void births(CAEmitterCell *cell, double *owed, double from, double to, do
 }
 
 // ---- Drawing ----
+// Depth: a layer is drawn flat, and that picture goes where the layer's matrix M puts its plane. So a particle in front of the plane is
+// drawn where the line from the eye through it meets the plane. In homogeneous coordinates, without the z that comes out, a point
+// is x r1 + y r2 + z r3 + r4 of M's rows; r3 as a sum of the other three says what z adds to x, y and w in the plane.
+static CATransform3D depthInPlane(CAEmitterLayer *l) {
+  CATransform3D k = CATransform3DIdentity;
+  if (!l->_preservesDepth) return k;
+  CATransform3D m = ApxLayerDeepToParent(l), flat = m;
+  flat.m13 = flat.m23 = flat.m43 = flat.m31 = flat.m32 = flat.m34 = 0;
+  flat.m33 = 1;
+  double det = m.m11 * (m.m22 * m.m44 - m.m24 * m.m42) - m.m12 * (m.m21 * m.m44 - m.m24 * m.m41) + m.m14 * (m.m21 * m.m42 - m.m22 * m.m41);
+  if (fabs(det) < 1e-9) return k;  // seen from its edge: nothing is drawn
+  CATransform3D n = CATransform3DInvert(flat);
+  k.m31 = m.m31 * n.m11 + m.m32 * n.m21 + m.m34 * n.m41;
+  k.m32 = m.m31 * n.m12 + m.m32 * n.m22 + m.m34 * n.m42;
+  k.m34 = m.m31 * n.m14 + m.m32 * n.m24 + m.m34 * n.m44;
+  return k;
+}
 - (BOOL)_apxHasOwnContent {
   return _emitterCells.count > 0;
 }
@@ -373,12 +397,16 @@ static void births(CAEmitterCell *cell, double *owed, double from, double to, do
   [model _apxStep];
   double t = ApxLayerTime(model, apx_now());
   CGRect all = self.bounds;
+  CATransform3D deep = depthInPlane(self);
   for (ApxParticle *p in model->_particles) {
     CGImageRef image = (__bridge CGImageRef)p->_cell.contents;
     if (!image) continue;
     CGPoint c = placeOf(p, t);
     double k = fabs(sizeOf(p, t)) / (p->_cell.contentsScale ?: 1);
-    double r = k * hypot(CGImageGetWidth(image), CGImageGetHeight(image)) / 2;
+    double r = k * hypot(CGImageGetWidth(image), CGImageGetHeight(image)) / 2, z = depthOf(p, t), w = 1 + z * deep.m34;
+    if (w < 1e-3) continue;  // behind the eye
+    c = CGPointMake((c.x + z * deep.m31) / w, (c.y + z * deep.m32) / w);
+    r /= w;
     all = CGRectUnion(all, CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r));
   }
   return all;
@@ -426,6 +454,13 @@ static cairo_surface_t *pictureOf(CAEmitterCell *cell) {
     cairo_surface_t *picture = NULL;
     BOOL turned = [_renderMode isEqualToString:kCAEmitterLayerOldestLast];
     id order = turned ? (id)particles.reverseObjectEnumerator : particles;
+    if ([_renderMode isEqualToString:kCAEmitterLayerBackToFront]) {
+      order = [particles sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(ApxParticle *a, ApxParticle *b) {
+        double y = depthOf(a, t), z = depthOf(b, t);
+        return y < z ? NSOrderedAscending : y > z ? NSOrderedDescending : NSOrderedSame;
+      }];
+    }
+    CATransform3D deep = depthInPlane(self);
     for (ApxParticle *p in order) {
       CAEmitterCell *cell = p->_cell;
       double s = t - p->_born, k = sizeOf(p, t) / (cell.contentsScale ?: 1);
@@ -445,8 +480,13 @@ static cairo_surface_t *pictureOf(CAEmitterCell *cell) {
                                                      -cairo_image_surface_get_height(picture) / 2.0, 0);
       m = CATransform3DConcat(m, CATransform3DMakeScale(k, k, 1));
       m = CATransform3DConcat(m, CATransform3DMakeRotation(p->_spin * s, 0, 0, 1));
-      m = CATransform3DConcat(m, CATransform3DMakeTranslation(at.x, at.y, 0));
-      ApxCAPaintThrough(picture, all, CATransform3DConcat(m, toDevice), color, add);
+      double z = depthOf(p, t);
+      if (1 + z * deep.m34 < 1e-3) continue;  // behind the eye
+      m = CATransform3DConcat(m, CATransform3DMakeTranslation(at.x, at.y, z));
+      m = CATransform3DConcat(CATransform3DConcat(m, deep), toDevice);
+      m.m13 = m.m23 = m.m43 = m.m31 = m.m32 = m.m34 = 0;
+      m.m33 = 1;
+      ApxCAPaintThrough(picture, all, m, color, add);
     }
     if (picture) cairo_surface_destroy(picture);
     if (add) cairo_set_operator(cr, CAIRO_OPERATOR_ADD);

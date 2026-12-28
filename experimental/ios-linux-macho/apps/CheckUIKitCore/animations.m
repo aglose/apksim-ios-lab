@@ -110,6 +110,21 @@ static void blocks(void) {
   [goes removeFromSuperview];
   spinUntil(^{ return (BOOL)(ended != 0); });
   CHECK(ended == 1 && !whole && !goes.layer.animationKeys.count, "completion without the view", "%d %d", ended, whole);
+
+  // To nowhere and back: a rectangle inset by more than its size is CGRectNull, whose origin is infinite.
+  UIView *null = box();
+  CGRect frame = null.frame;
+  spin(0.03);
+  freeze();
+  [UIView animateWithDuration:0.4 animations:^{ null.frame = CGRectInset(CGRectMake(0, 0, 8, 8), 5, 5); }];
+  at(0.2);
+  CHECK(isinf(shownX(null)), "on the way to nowhere", "%g", shownX(null));
+  [UIView animateWithDuration:0.4 animations:^{ null.frame = frame; }];
+  at(0.2);
+  NEAR(shownX(null), CGRectGetMidX(frame), 0.01, "on the way back from nowhere");
+  thaw();
+  NEAR(shownX(null), CGRectGetMidX(frame), 0.01, "back from nowhere");
+  [null removeFromSuperview];
 }
 
 static void springs(void) {

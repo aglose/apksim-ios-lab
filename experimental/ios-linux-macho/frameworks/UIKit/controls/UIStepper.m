@@ -121,6 +121,12 @@
   self.value = v;
   return YES;
 }
+- (void)accessibilityIncrement {
+  if (self.enabled && [self _apxChange:1]) apx_send_value_changed(self);
+}
+- (void)accessibilityDecrement {
+  if (self.enabled && [self _apxChange:-1]) apx_send_value_changed(self);
+}
 - (int)_apxHalfAt:(CGPoint)p {
   if (!CGRectContainsPoint(CGRectInset(self.bounds, -20, -20), p)) return 0;
   return (p.x >= self.bounds.size.width / 2) != apx_right_to_left(self) ? 1 : -1;

@@ -14,9 +14,23 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
 @implementation NSURLCredential {
   NSString *_user, *_password;
   NSURLCredentialPersistence _persistence;
-  id _trust;
+  id _trust, _identity;
+  NSArray *_certificates;
 }
 + (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithIdentity:(SecIdentityRef)identity certificates:(NSArray *)certificates persistence:(NSURLCredentialPersistence)p {
+  if ((self = [super init])) {
+    _identity = (__bridge id)identity;
+    _certificates = [certificates copy];
+    _persistence = p;
+  }
+  return self;
+}
++ (NSURLCredential *)credentialWithIdentity:(SecIdentityRef)identity certificates:(NSArray *)certificates persistence:(NSURLCredentialPersistence)p {
+  return [[self alloc] initWithIdentity:identity certificates:certificates persistence:p];
+}
+- (SecIdentityRef)identity { return (__bridge SecIdentityRef)_identity; }
+- (NSArray *)certificates { return _certificates ?: @[]; }
 - (instancetype)initWithUser:(NSString *)user password:(NSString *)password persistence:(NSURLCredentialPersistence)p {
   if ((self = [super init])) {
     _user = [user copy];
@@ -43,10 +57,10 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   if (![o isKindOfClass:[NSURLCredential class]]) return NO;
   NSURLCredential *c = o;
   return (_user == c->_user || [_user isEqual:c->_user]) && (_password == c->_password || [_password isEqual:c->_password]) &&
-         _persistence == c->_persistence && _trust == c->_trust;
+         _persistence == c->_persistence && _trust == c->_trust && (_identity == c->_identity || [_identity isEqual:c->_identity]);
 }
 - (NSUInteger)hash { return _user.hash; }
-- (NSString *)description { return [NSString stringWithFormat:@"<NSURLCredential: %p>: %@", self, _user ?: @"(server trust)"]; }
+- (NSString *)description { return [NSString stringWithFormat:@"<NSURLCredential: %p>: %@", self, _user ?: _identity ? @"(identity)" : @"(server trust)"]; }
 - (void)encodeWithCoder:(NSCoder *)c {
   [c encodeObject:_user forKey:@"user"];
   [c encodeObject:_password forKey:@"password"];
@@ -62,6 +76,7 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   NSString *_host, *_protocol, *_realm, *_method;
   NSInteger _port;
   id _trust;
+  NSArray *_names;
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (instancetype)initWithHost:(NSString *)host port:(NSInteger)port protocol:(NSString *)protocol realm:(NSString *)realm
@@ -80,13 +95,18 @@ NSString *const NSURLProtectionSpaceHTTP = @"http", *const NSURLProtectionSpaceH
   if (self) _trust = CFBridgingRelease(APXTrustCreate(certificates, host, verified));
   return self;
 }
+- (instancetype)_initApxWithNames:(NSArray<NSData *> *)names host:(NSString *)host port:(NSInteger)port {
+  self = [self initWithHost:host port:port protocol:@"https" realm:nil authenticationMethod:NSURLAuthenticationMethodClientCertificate];
+  if (self) _names = [names copy];
+  return self;
+}
 - (NSString *)host { return _host; }
 - (NSInteger)port { return _port; }
 - (NSString *)protocol { return _protocol; }
 - (NSString *)realm { return _realm; }
 - (NSString *)authenticationMethod { return _method; }
 - (SecTrustRef)serverTrust { return (__bridge SecTrustRef)_trust; }
-- (NSArray *)distinguishedNames { return nil; }
+- (NSArray *)distinguishedNames { return _names; }
 - (BOOL)receivesCredentialSecurely { return [_protocol isEqualToString:@"https"] || [_method isEqualToString:NSURLAuthenticationMethodHTTPDigest]; }
 - (BOOL)isProxy { return NO; }
 - (NSString *)proxyType { return nil; }

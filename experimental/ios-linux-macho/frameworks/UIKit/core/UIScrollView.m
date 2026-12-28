@@ -102,6 +102,58 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
   return a->target + d;
 }
 
+@interface UIScrollEdgeEffect () {
+ @public
+  __weak UIScrollView *_of;
+}
+@end
+@implementation UIScrollEdgeEffectStyle {
+  NSString *_name;
+}
+static UIScrollEdgeEffectStyle *edge_style(NSString *name) {
+  UIScrollEdgeEffectStyle *s = [UIScrollEdgeEffectStyle alloc];
+  s->_name = name;
+  return s;
+}
+#define STYLE(name)                                       \
+  +(UIScrollEdgeEffectStyle *)name {                      \
+    static UIScrollEdgeEffectStyle *it;                   \
+    static dispatch_once_t once;                          \
+    dispatch_once(&once, ^{ it = edge_style(@#name); });  \
+    return it;                                            \
+  }
+STYLE(automaticStyle)
+STYLE(softStyle)
+STYLE(hardStyle)
+- (NSString *)description { return [NSString stringWithFormat:@"<%@: %@>", [self class], _name]; }
+@end
+// The bars look at it when they are laid out: UINavigationController, UITabBarController.
+@implementation UIScrollEdgeEffect
+static UIScrollEdgeEffect *edge_effect(UIScrollEdgeEffect *__strong *slot, UIScrollView *of) {
+  if (!*slot) {
+    UIScrollEdgeEffect *e = *slot = [UIScrollEdgeEffect alloc];
+    e->_style = UIScrollEdgeEffectStyle.automaticStyle;
+    e->_of = of;
+  }
+  return *slot;
+}
+- (void)_apxChanged {
+  [NSNotificationCenter.defaultCenter postNotificationName:@"ApxEdgeEffectChanged" object:self];  // for UIScrollEdgeElementContainerInteraction
+  for (UIView *v = _of.superview; v; v = v.superview)
+    if (v._apxViewController) [v setNeedsLayout];
+}
+- (void)setHidden:(BOOL)hidden {
+  if (hidden == _hidden) return;
+  _hidden = hidden;
+  [self _apxChanged];
+}
+- (void)setStyle:(UIScrollEdgeEffectStyle *)style {
+  if (style == _style) return;
+  _style = style ?: UIScrollEdgeEffectStyle.automaticStyle;
+  [self _apxChanged];
+}
+@end
+
 @implementation UIScrollView {
   CGSize _contentSize;
   UIEdgeInsets _inset, _adjusted, _verticalBar, _horizontalBar;
@@ -128,6 +180,11 @@ static double axisAt(Axis *a, double t, double spring, BOOL *done, double *speed
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
+@synthesize topEdgeEffect = _topEdge, leftEdgeEffect = _leftEdge, bottomEdgeEffect = _bottomEdge, rightEdgeEffect = _rightEdge;
+- (UIScrollEdgeEffect *)topEdgeEffect { return edge_effect(&_topEdge, self); }
+- (UIScrollEdgeEffect *)leftEdgeEffect { return edge_effect(&_leftEdge, self); }
+- (UIScrollEdgeEffect *)bottomEdgeEffect { return edge_effect(&_bottomEdge, self); }
+- (UIScrollEdgeEffect *)rightEdgeEffect { return edge_effect(&_rightEdge, self); }
 - (void)_apxStart {
   [super _apxStart];
   _bounces = 1;

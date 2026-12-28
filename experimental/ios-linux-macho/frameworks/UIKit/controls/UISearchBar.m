@@ -5,14 +5,24 @@
 // iOS's names for the parts, which are two levels down: apps go through them to change or remove one.
 @interface UISearchBarTextField : UISearchTextField {
  @package
-  UIOffset _iconOffset, _textOffset;
+  UIOffset _iconOffsets[UISearchBarIconResultsList + 1], _textOffset;
+  UISearchBarIcon _rightIcon;  // the bookmark, or what opens the list of results
+  __weak UIView *_ownRight;    // the view of it; the app may have put another in its place
 }
 @end
 @implementation UISearchBarTextField
 // The text follows the glass: apps move the glass to have both in the middle.
 - (CGRect)leftViewRectForBounds:(CGRect)bounds {
-  return CGRectOffset([super leftViewRectForBounds:bounds], _iconOffset.horizontal, _iconOffset.vertical);
+  return [self _apxMoved:[super leftViewRectForBounds:bounds] icon:UISearchBarIconSearch];
 }
+- (CGRect)clearButtonRectForBounds:(CGRect)bounds {
+  return [self _apxMoved:[super clearButtonRectForBounds:bounds] icon:UISearchBarIconClear];
+}
+- (CGRect)rightViewRectForBounds:(CGRect)bounds {
+  CGRect r = [super rightViewRectForBounds:bounds];
+  return _ownRight && self.rightView == _ownRight ? [self _apxMoved:r icon:_rightIcon] : r;
+}
+- (CGRect)_apxMoved:(CGRect)r icon:(UISearchBarIcon)icon { return CGRectOffset(r, _iconOffsets[icon].horizontal, _iconOffsets[icon].vertical); }
 - (CGRect)textRectForBounds:(CGRect)bounds { return [self _apxMoved:[super textRectForBounds:bounds]]; }
 - (CGRect)editingRectForBounds:(CGRect)bounds { return [self _apxMoved:[super editingRectForBounds:bounds]]; }
 - (CGRect)_apxMoved:(CGRect)r {
@@ -39,7 +49,11 @@
 @end
 @interface UISearchBar () <UITextFieldDelegate>
 @end
+@interface UITextField (ApxClear)
+- (UIButton *)_clearButton;
+@end
 @implementation UISearchBar {
+  NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, UIImage *> *> *_icons;  // the app's, by icon and state
   UISearchTextField *_searchField;
   UIButton *_cancelButton, *_bookmark;
   UISegmentedControl *_scopes;
@@ -174,6 +188,14 @@ static void check_key(NSString *key) {
   [_bookmark setImage:[UIImage systemImageNamed:_showsBookmarkButton ? @"book" : @"chevron.down"]
                           ?: apx_glyph(ApxGlyphChevronDown, 15)
              forState:UIControlStateNormal];
+  UISearchBarIcon icon = _showsBookmarkButton ? UISearchBarIconBookmark : UISearchBarIconResultsList;
+  [_icons[@(icon)] enumerateKeysAndObjectsUsingBlock:^(NSNumber *state, UIImage *image, BOOL *stop) {
+    // The app's picture keeps its colours, as the other icons do. UNDOCUMENTED.
+    BOOL plain = image.renderingMode == UIImageRenderingModeAutomatic && !image.symbolImage;
+    [self->_bookmark setImage:plain ? [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] : image forState:state.unsignedIntegerValue];
+  }];
+  ((UISearchBarTextField *)_searchField)->_rightIcon = icon;
+  ((UISearchBarTextField *)_searchField)->_ownRight = _bookmark;
   _bookmark.frame = CGRectMake(0, 0, 30, 30);
   _bookmark.accessibilityLabel = _showsBookmarkButton ? @"Bookmark" : @"Search results";
   [_bookmark addTarget:self action:@selector(_apxBookmarkTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -227,23 +249,30 @@ static void check_key(NSString *key) {
   _searchBarStyle = style;
   [self setNeedsLayout];
 }
+// UNDOCUMENTED: nil is the bar's own picture again.
 - (void)setImage:(UIImage *)image forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state {
-  if (icon == UISearchBarIconSearch) ((UIImageView *)_searchField.leftView).image = image;
-  else if (icon == UISearchBarIconBookmark || icon == UISearchBarIconResultsList)
-    [_bookmark setImage:image forState:state];
-  else apx_gap("-[UISearchBar setImage:forSearchBarIcon:state:]: the clear button's image");
-}
-- (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon {
-  if (icon != UISearchBarIconSearch) {
-    apx_gap("-[UISearchBar setPositionAdjustment:forSearchBarIcon:]: icons other than the glass");
-    return;
+  if (icon < UISearchBarIconSearch || icon > UISearchBarIconResultsList) return;
+  if (!_icons) _icons = [NSMutableDictionary dictionary];
+  if (!_icons[@(icon)]) _icons[@(icon)] = [NSMutableDictionary dictionary];
+  _icons[@(icon)][@(state)] = image;
+  if (icon == UISearchBarIconSearch) {
+    if (state == UIControlStateNormal) ((UIImageView *)_searchField.leftView).image = image ?: apx_glyph(ApxGlyphSearch, 17);
+  } else if (icon == UISearchBarIconClear) {
+    [_searchField._clearButton setImage:image ?: (state == UIControlStateNormal ? apx_glyph(ApxGlyphClear, 17) : nil) forState:state];
+  } else {
+    [self _apxRightButton];
   }
-  ((UISearchBarTextField *)_searchField)->_iconOffset = adjustment;
+}
+- (UIImage *)imageForSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state { return _icons[@(icon)][@(state)]; }
+- (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon {
+  if (icon < UISearchBarIconSearch || icon > UISearchBarIconResultsList) return;
+  ((UISearchBarTextField *)_searchField)->_iconOffsets[icon] = adjustment;
   [_searchField setNeedsLayout];
   [_searchField setNeedsDisplay];
 }
 - (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon {
-  return icon == UISearchBarIconSearch ? ((UISearchBarTextField *)_searchField)->_iconOffset : UIOffsetZero;
+  if (icon < UISearchBarIconSearch || icon > UISearchBarIconResultsList) return UIOffsetZero;
+  return ((UISearchBarTextField *)_searchField)->_iconOffsets[icon];
 }
 - (void)setSearchTextPositionAdjustment:(UIOffset)adjustment {
   ((UISearchBarTextField *)_searchField)->_textOffset = adjustment;

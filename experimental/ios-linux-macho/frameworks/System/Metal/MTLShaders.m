@@ -529,7 +529,6 @@ static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
     if (c.blendingEnabled && format && format->cls != GX_FLOAT) return refuse(error, [NSString stringWithFormat:@"The pixel format %lu cannot be blended.", c.pixelFormat]), nil;
     g->blend[k] = (GxBlend){c.blendingEnabled, (uint8_t)c.writeMask, (uint8_t)c.rgbBlendOperation, (uint8_t)c.alphaBlendOperation, (uint8_t)c.sourceRGBBlendFactor, (uint8_t)c.sourceAlphaBlendFactor,
                             (uint8_t)c.destinationRGBBlendFactor, (uint8_t)c.destinationAlphaBlendFactor};
-    if (c.blendingEnabled && MAX(MAX(c.sourceRGBBlendFactor, c.sourceAlphaBlendFactor), MAX(c.destinationRGBBlendFactor, c.destinationAlphaBlendFactor)) > MTLBlendFactorOneMinusBlendAlpha) apx_gap("Metal: blending with the second colour of a fragment");
   }
   g->alpha_to_coverage = d.alphaToCoverageEnabled, g->alpha_to_one = d.alphaToOneEnabled, g->rasterize = d.rasterizationEnabled;
   g->samples = (int)d.rasterSampleCount;

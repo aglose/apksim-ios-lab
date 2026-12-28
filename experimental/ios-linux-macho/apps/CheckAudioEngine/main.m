@@ -160,7 +160,7 @@ int main(void) {
     [player pause];
     CHECK(!player.playing);
     [engine stop];
-    CHECK(!engine.running && !rendered);
+    CHECK(!engine.running && rendered);
     [engine detachNode:player];
     CHECK(!player.engine && engine.mainMixerNode.nextAvailableInputBus == 0);
     return 0;

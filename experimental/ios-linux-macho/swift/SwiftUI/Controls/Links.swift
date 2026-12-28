@@ -59,14 +59,18 @@ struct _ApxShareButton<L: View>: View {
       var items = await load()
       if items.isEmpty { return }
       if let message { items.insert(message, at: 0) }
-      guard n.isAlive, var top = n.context.host.controller as? UIViewController else { return }
-      while let p = top.presentedViewController { top = p }
-      let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
-      if let subject { sheet.setValue(subject, forKey: "subject") }
-      sheet.completionWithItemsHandler = { _, _, _, _ in _apxOnMain { _ApxPresenter.next() } }        // an alert may have been asked for under it
-      top.present(sheet, animated: true)
+      if n.isAlive, let c = n.context.host.controller as? UIViewController { _apxShare(items, subject: subject, from: c) }
     }
   }
+}
+func _apxShare(_ items: [Any], subject: String?, from c: UIViewController) {
+  if items.isEmpty { return }
+  var top = c
+  while let p = top.presentedViewController { top = p }
+  let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+  if let subject { sheet.setValue(subject, forKey: "subject") }
+  sheet.completionWithItemsHandler = { _, _, _, _ in _apxOnMain { _ApxPresenter.next() } }        // an alert may have been asked for under it
+  top.present(sheet, animated: true)
 }
 /// Gives the content its node, for what is not in the environment.
 struct _ApxWithNode<C: View>: View {
@@ -108,6 +112,17 @@ private func loader<C: Collection>(_ c: C) -> () async -> [Any] where C.Element:
   }
 }
 
+extension View {
+  nonisolated public func navigationDocument(_ url: URL) -> some View {
+    _apxLook { $0.document = _ApxPageDocument(url: url, provider: { url.isFileURL ? NSItemProvider(contentsOf: url) ?? NSItemProvider() : _apxProvider(url) }, load: { [url] }) }
+  }
+  nonisolated public func navigationDocument<D: Transferable>(_ document: D) -> some View { _apxLook { $0.document = _ApxPageDocument(provider: { _apxProvider(document) }, load: loader(CollectionOfOne(document))) } }
+  nonisolated public func navigationDocument<D: Transferable, I1: Transferable, I2: Transferable>(_ document: D, preview: SharePreview<I1, I2>) -> some View {
+    _apxLook {
+      $0.document = _ApxPageDocument(title: preview.title, picture: { e in (preview.image as? Image)?.picture(e) ?? (preview.icon as? Image)?.picture(e) }, provider: { _apxProvider(document) }, load: loader(CollectionOfOne(document)))
+    }
+  }
+}
 extension ShareLink {
   nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) { self.init(loader(items), subject, message, label()) }
   nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, preview: SharePreview<PreviewImage, PreviewIcon>, @ViewBuilder label: () -> Label) where Data == CollectionOfOne<I> {

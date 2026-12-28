@@ -15,7 +15,7 @@
 @interface ApxFillView : UICollectionReusableView
 @end
 
-@interface UICollectionView () <UIContextMenuInteractionDelegate> {
+@interface UICollectionView () <UIContextMenuInteractionDelegate, ApxManyList> {
  @package
   UICollectionViewLayout *_layout;
   NSMutableDictionary<NSString *, id> *_makers;  // by pool: a class or a nib
@@ -38,6 +38,9 @@
   NSMutableDictionary<id, UICollectionViewLayoutAttributes *> *_before, *_arriving;  // places, by old and by new key
   unsigned _updateNumber, _applyingNumber;
   BOOL _reloadedInUpdate;
+  id _holding;  // the placeholders of drops (drag/Placeholders.m)
+  UICollectionViewTransitionLayout *_transition;  // that follows a finger
+  UICollectionViewLayoutInteractiveTransitionCompletion _transitionDone;
   // Prefetching
   NSMutableSet<NSIndexPath *> *_prefetched;
   CGPoint _prefetchedAt;
@@ -51,8 +54,12 @@
   UIPanGestureRecognizer *_swipePan;
   UICollectionViewListCell *_swiped;
   double _swipeFrom;
+  ApxManyPan *_many;
+  ApxTableIndex *_index;
+  BOOL _indexLoaded;
 }
 - (void)_apxUpdateSight;
+- (void)_apxAttach:(UICollectionViewLayout *)layout;
 - (void)_apxPut:(UICollectionReusableView *)v at:(UICollectionViewLayoutAttributes *)a;
 - (UICollectionViewLayoutAttributes *)_apxPlaceOf:(id)key;
 - (void)_apxApply:(ApxListUpdates *)u animated:(BOOL)animated reconfigure:(NSArray<NSIndexPath *> *)again
@@ -70,4 +77,5 @@
 - (void)_apxDropSelection;
 - (void)_apxMovePress:(UILongPressGestureRecognizer *)press;
 - (void)_apxCloseSwipe:(BOOL)animated;
+- (void)_apxLayoutIndex;
 @end

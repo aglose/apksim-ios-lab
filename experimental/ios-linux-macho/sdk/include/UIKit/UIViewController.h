@@ -9,7 +9,7 @@
 NS_ASSUME_NONNULL_BEGIN
 @class UINavigationItem, UIBarButtonItem, UITabBarItem, UISearchController, UISearchDisplayController, UIStoryboard, UIStoryboardSegue, UINavigationController,
     UITabBarController, UISplitViewController, UIPresentationController, UIPopoverPresentationController,
-    UISheetPresentationController, UIScrollView;
+    UISheetPresentationController, UIScrollView, NSExtensionContext;
 @protocol UIViewControllerTransitionCoordinator, UIViewControllerTransitioningDelegate;
 typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
   UIModalTransitionStyleCoverVertical = 0, UIModalTransitionStyleFlipHorizontal, UIModalTransitionStyleCrossDissolve,
@@ -99,6 +99,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) UIUserInterfaceStyle overrideUserInterfaceStyle;
 @property (nonatomic, readonly) UIUserInterfaceStyle preferredUserInterfaceStyle;
 @property (nonatomic, readonly) UITraitCollection *traitCollection;
+@property (nullable, nonatomic, readonly, strong) NSExtensionContext *extensionContext;  // its own, or a parent's
 @end
 @interface UIViewController (UITraitChangeObservable) <UITraitChangeObservable>
 @property(nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
@@ -107,6 +108,10 @@ NS_SWIFT_UI_ACTOR
 @interface UIViewController (UIViewControllerRotation)
 + (void)attemptRotationToDeviceOrientation;
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations;
+// While the controller that decides about the orientation wants it, the interface stays as it is when the device turns.
+@property (nonatomic, readonly) BOOL prefersInterfaceOrientationLocked;
+@property (nullable, nonatomic, readonly) UIViewController *childViewControllerForInterfaceOrientationLock NS_SWIFT_NAME(childForInterfaceOrientationLock);
+- (void)setNeedsUpdateOfPrefersInterfaceOrientationLocked;
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation;
 @property (nonatomic, readonly) BOOL shouldAutorotate;
 @property (nonatomic, readonly) UIInterfaceOrientationMask supportedInterfaceOrientations;
@@ -148,6 +153,9 @@ UIKIT_EXTERN NSExceptionName const UIViewControllerHierarchyInconsistencyExcepti
 - (void)setNeedsUpdateOfHomeIndicatorAutoHidden;
 @property (nonatomic, readonly) UIRectEdge preferredScreenEdgesDeferringSystemGestures;
 - (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures;
+@property (nonatomic, readonly) BOOL prefersPointerLocked;
+@property (nonatomic, readonly, nullable) UIViewController *childViewControllerForPointerLock;
+- (void)setNeedsUpdateOfPrefersPointerLocked;
 @end
 @interface UIViewController (UIContainerViewControllerCallbacks)
 @property (nonatomic, readonly) BOOL shouldAutomaticallyForwardAppearanceMethods;

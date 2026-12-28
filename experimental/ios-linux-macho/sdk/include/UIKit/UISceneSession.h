@@ -24,7 +24,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, nullable) NSDictionary<NSString *, id> *userInfo;
 @end
 NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIScene.ActivationRequestOptions)
-@interface UISceneActivationRequestOptions : NSObject
+@interface UISceneActivationRequestOptions : NSObject <NSCopying>
 @property(nonatomic, strong, nullable) UIScene *requestingScene;
 @end
 NS_ASSUME_NONNULL_END

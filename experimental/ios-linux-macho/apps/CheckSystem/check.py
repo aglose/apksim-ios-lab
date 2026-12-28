@@ -7,11 +7,8 @@ GAPS = {
     "AVCaptureSession (this phone has no camera)",
     "Core Data (stores do not load, fetches and saves fail)",
     "StoreKit: payments (they fail)",
-    "PHPickerViewController (its library is empty: Cancel is all there is)",
-    "CNContactPickerViewController (its address book is empty: Cancel is all there is)",
     'web pages (the plugin "web" is not there: PLUGINS.md)',
     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)",
-    "UNLocationNotificationTrigger: notifications when a region is entered or left (never fire)",
     "constant AVCaptureDeviceTypeOfTomorrow",  # Constants.m: what the loader makes of a name that nothing defines
     "constant CNLabelOfTomorrow",
     "constant UTTypeOfTomorrow",
@@ -91,6 +88,16 @@ def notifications(app):
     app.tap_text("Send")
     app.wait_text(re.compile("^REPLY value on my way"))
 
+    # Swiping down expands the banner without choosing its default action.
+    app.tap_text("Soon")
+    title = app.wait_text("Meeting")
+    app.settle()
+    x, y = title.rect[0] + 20, title.rect[1] + 10
+    app.cmd(f"swipe {x} {y} {x} {y + 360} 180")
+    app.wait_text("Snooze")
+    app.tap_text("Snooze")
+    app.wait_text(re.compile("^SNOOZE value"))
+
     app.tap_text("Drop")
     title = app.wait_text("Meeting")
     app.settle()
@@ -98,6 +105,95 @@ def notifications(app):
     app.settle()
     app.tap_text("Reply")
     app.wait_text("keyboard gone")
+
+
+def expanded(app, button):
+    """A banner of that button's category, with the view of its extension."""
+    app.tap_text(button)
+    title = app.wait_text(f"{button} news")
+    app.settle()
+    app.cmd(f"tap {title.rect[0] + 20} {title.rect[1] + 10} 800")
+    app.settle()
+    return app.wait_text(f"{button} news 1")  # the extension's label
+
+
+def extensions(app):
+    """Notification content extensions: Resources/PlugIns and CardController in Notifications.m."""
+    # All options. The extension answers for its actions, and changes them.
+    at = len(app.log)
+    expanded(app, "Card")
+    app.wait_text("Card title")
+    app.no_text("It is time")
+    app.shot("3-extension")
+    order(app, at, "card: Card news 1", "card: appears")
+    before = app.wait_text("Stay").rect
+    app.tap_text("Bigger")
+    app.wait_text("bigger")
+    app.expect(app.wait_text("Stay").rect[1] > before[1], "the actions did not make room for a higher view")
+    app.tap_text("Play")
+    app.tap_text("Pause")
+    app.wait_text("Play")
+    order(app, at, "card: plays", "card: pauses")
+    app.tap_text("Stay")
+    app.wait_text("Later")
+    app.no_text("Shut")
+    app.expect(not any(s.startswith("did receive") for s in app.log[at:]), "the app heard of what stays in the extension")
+    app.expect("card: disappears" not in app.log[at:], "the view was taken out for a change of the banner")
+    app.tap_text("Again")
+    app.wait_text("More news 2")  # the same controller got it, and the actions of the category are back
+    app.wait_text("Shut")
+    app.expect("card: disappears" not in app.log[at:], "a second notification did not go to the controller that was there")
+    app.tap_text("Stay")
+    bg = len(app.log)
+    app.cmd("home")
+    app.wait_for("app resigns", lambda: "app resigns" in app.log[bg:], 5)
+    app.tap_text("Later")
+    app.wait_text(re.compile("^LATER value"))
+    order(app, bg, "app resigns", "card: LATER", "app enters", "did receive LATER", "card: disappears")
+    app.expect(app.log[at:].count("did receive LATER") == 1, "the second answer counted as well")
+
+    # Closed by the extension's answer: nothing for the app.
+    at = len(app.log)
+    expanded(app, "Card")
+    app.tap_text("Shut")
+    app.no_text("Card title")
+    order(app, at, "card: CLOSE", "card: disappears")
+    app.expect(not any(s.startswith("did receive") for s in app.log[at:]), "the app heard of an action that was not forwarded")
+
+    # Text, once to the extension alone and once to both.
+    expanded(app, "Card")
+    app.tap_text("Answer")
+    app.type("more")
+    app.tap_text("Send")
+    app.wait_text("ANSWER more")
+    app.tap_text("Answer")
+    app.type("enough")
+    app.tap_text("Send")
+    app.wait_text(re.compile("^ANSWER value enough"))
+
+    # What it asks of its context.
+    expanded(app, "Card")
+    app.tap_text("Open")
+    app.wait_text(re.compile("^default value"))
+    app.no_text("Card title")
+    at = len(app.log)
+    expanded(app, "Card")
+    app.tap_text("Play")
+    app.tap_text("Leave")
+    app.no_text("Card title")
+    order(app, at, "card: plays", "card: pauses", "card: disappears")
+
+    # No options: the usual text is there too, actions go to the app, and a touch on the view is one on the notification.
+    at = len(app.log)
+    label = expanded(app, "Plain")
+    app.wait_text("It is time")
+    app.wait_text("System")
+    app.shot("3-extension-plain")
+    app.tap_text("Pass")
+    app.wait_text(re.compile("^PASS value"))
+    label = expanded(app, "Plain")
+    app.tap(label.rect[0] + 20, label.rect[1] + 20)
+    app.wait_text(re.compile("^default value"))
 
 
 def another_launch(app):
@@ -321,6 +417,7 @@ def check(app):
     libraries(app)
     pages(app)
     notifications(app)
+    extensions(app)
     another_launch(app)
     atlas(app)
     failed(app)

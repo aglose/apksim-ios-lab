@@ -18,6 +18,10 @@ typedef enum {
   BOOL italic, system;
   ApxFontDesign design;
   double ascent, descent, leading, capHeight, xHeight;  // per point of size, descent positive
+  // What an app asked for beyond the face, see faceWithWidth:.
+  double width;  // as UIFontWidth
+  NSArray *settings;
+  NSDictionary<NSNumber *, NSNumber *> *axes;
 }
 @property(nonatomic, readonly) NSString *postScriptName, *familyName, *styleName;
 + (ApxFontFace *)systemFaceWithWeight:(int)weight italic:(BOOL)italic design:(ApxFontDesign)design;
@@ -25,6 +29,9 @@ typedef enum {
 + (ApxFontFace *)faceNamed:(NSString *)name;
 // The nearest face of a family (or of the same system design).
 - (ApxFontFace *)faceWithWeight:(int)weight italic:(BOOL)italic;
+// This face of another width (of the system font only), with OpenType features ("zero=1 ss01=1"), which the settings are kept for, and with other
+// values of a variable font's axes, by their tags.
+- (ApxFontFace *)faceWithWidth:(double)width settings:(NSArray *)settings features:(NSString *)features axes:(NSDictionary<NSNumber *, NSNumber *> *)axes;
 + (ApxFontFace *)faceInFamily:(NSString *)family weight:(int)weight italic:(BOOL)italic;
 + (NSArray<NSString *> *)familyNames;
 + (NSArray<NSString *> *)namesInFamily:(NSString *)family;

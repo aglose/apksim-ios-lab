@@ -6,6 +6,7 @@
 #import "CoreGraphics/CGPrivate.h"
 #import "ImageIO/ImageIO_Private.h"
 #import "Resources_Private.h"
+#import <UIKit/UIImageAsset.h>
 #include "apx.h"
 #include <math.h>
 #include <objc/message.h>
@@ -14,14 +15,19 @@
   CGImageRef _cg;
   CIImage *_ci;  // then _cg is what it looks like, and not for the app
   NSString *_symbol;  // drawn again when the configuration changes
+  double _variable;   // how much of it, below 0 for all
+  NSInteger _how;
   UIImageConfiguration *_configuration;
   BOOL _hasRenderingMode, _flips;
   CGFloat _baseline;
   BOOL _hasBaseline;
   UIColor *_tint;      // from -imageWithTintColor:, for a symbol that is drawn again
+  BOOL _shared;        // _apxShared
   BOOL _modeIsColors;  // the rendering mode is there for the configuration's colour, not asked for
   id _tinted;  // CGImage in _tintedWith
   UIColor *_tintedWith;
+  UIImageAsset *_asset;  // the group it was registered in, or that of the catalog, once somebody asked
+  NSArray *_parts, *_partColors;  // CGImages from the front to the back, and their colours: NSNull has the tint's
 }
 @property(nonatomic) CGFloat scale;
 @property(nonatomic) UIImageOrientation imageOrientation;
@@ -36,7 +42,7 @@
 @interface UIImageSymbolConfiguration ()
 - (CGFloat)_apxSize;
 - (int)_apxWeight;
-- (UIColor *)_apxColor;
+- (NSArray *)_apxColorsOf:(NSString *)name;
 @end
 
 @implementation UIImage
@@ -75,7 +81,9 @@
                                              UIImageOrientationRightMirrored,
                                              UIImageOrientationLeft};
   int turn = 1;
-  CGImageRef cg = data.length ? ApxImageDecode(data, &turn) : NULL;
+  CGImageRef cg = data.length ? ApxImagePage(data, ApxScreenScale()) : NULL;
+  if (cg) scale = ApxScreenScale();  // a page has points of its own and is as sharp as the screen
+  else cg = data.length ? ApxImageDecode(data, &turn) : NULL;
   self = [self initWithCGImage:cg scale:scale orientation:turns[turn - 1]];
   CGImageRelease(cg);
   return self;
@@ -97,7 +105,7 @@ static NSString *variant(NSString *path) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     known =
-        [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", nil];
+        [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", @"tif", @"tiff", @"bmp", @"pdf", nil];
   });
   if ([known containsObject:type]) base = path.stringByDeletingPathExtension; else type = @"png";
   int own = (int)ApxScreenScale();
@@ -168,6 +176,7 @@ static UIImage *named(NSString *name, NSBundle *bundle, UITraitCollection *trait
   UIImage *image = nil;
   if (file) image = [[UIImage alloc] initWithData:[NSData dataWithContentsOfFile:file] scale:scale_in_name(file)];
   if (!image) return nil;
+  image->_shared = YES;
   @synchronized(cache) { cache[path] = image; }
   return image;
 }
@@ -186,6 +195,37 @@ static BOOL pointsAlongTheText(NSString *name) {
   return [self systemImageNamed:name withConfiguration:nil];
 }
 + (UIImage *)systemImageNamed:(NSString *)name withConfiguration:(UIImageConfiguration *)configuration {
+  return [self _apxSystemImageNamed:name variableValue:-1 how:0 withConfiguration:configuration];
+}
++ (UIImage *)systemImageNamed:(NSString *)name variableValue:(double)value withConfiguration:(UIImageConfiguration *)configuration {
+  return [self _apxSystemImageNamed:name variableValue:fmin(fmax(value, 0), 1) how:0 withConfiguration:configuration];
+}
+// The parts of a symbol in their colours, one over the other.
+static CGImageRef CF_RETURNS_RETAINED joined(NSArray *parts, NSArray *colors, UIColor *tint) {
+  size_t w = CGImageGetWidth((__bridge CGImageRef)parts[0]), h = CGImageGetHeight((__bridge CGImageRef)parts[0]);
+  CGRect all = CGRectMake(0, 0, w, h);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c[2];
+  for (int i = 0; i < 2; i++)
+    c[i] = CGBitmapContextCreate(NULL, w, h, 8, 0, space, kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(space);
+  for (NSUInteger i = parts.count; c[0] && c[1] && i-- > 0;) {
+    UIColor *color = colors[i] == (id)[NSNull null] ? tint ?: UIColor.blackColor : colors[i];
+    CGContextSetBlendMode(c[1], kCGBlendModeCopy);
+    CGContextDrawImage(c[1], all, (__bridge CGImageRef)parts[i]);
+    CGContextSetBlendMode(c[1], kCGBlendModeSourceIn);
+    CGContextSetFillColorWithColor(c[1], [color resolvedColorWithTraitCollection:UITraitCollection.currentTraitCollection].CGColor);
+    CGContextFillRect(c[1], all);
+    CGImageRef one = CGBitmapContextCreateImage(c[1]);
+    CGContextDrawImage(c[0], all, one);
+    CGImageRelease(one);
+  }
+  CGImageRef made = c[0] && c[1] ? CGBitmapContextCreateImage(c[0]) : NULL;
+  CGContextRelease(c[0]);
+  CGContextRelease(c[1]);
+  return made;
+}
++ (UIImage *)_apxSystemImageNamed:(NSString *)name variableValue:(double)value how:(NSInteger)how withConfiguration:(UIImageConfiguration *)configuration {
   if (!name.length) return nil;
   UIImageSymbolConfiguration *symbol = [configuration isKindOfClass:[UIImageSymbolConfiguration class]]
                                            ? (id)configuration
@@ -195,7 +235,7 @@ static BOOL pointsAlongTheText(NSString *name) {
   static NSCache *cache;
   static dispatch_once_t once;
   dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; });
-  NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g", name, size, weight, scale];
+  NSString *key = [NSString stringWithFormat:@"%@/%g/%d/%g/%g/%d", name, size, weight, scale, value < 0 ? -1 : round(value * 100) / 100, (int)how];
   UIImage *image = [cache objectForKey:key];
   if (!image) {
     apx_count(APX_COUNT_symbols);
@@ -215,12 +255,14 @@ static BOOL pointsAlongTheText(NSString *name) {
     CGSize box = CGSizeMake(ceil(h * aspect * scale) / scale, h);
     CGContextRef c = ApxCreateImageContext(box, NO, scale);
     if (!c) return nil;
-    ApxDrawSymbol(c, drawn, CGRectMake(0, 0, box.width, box.height), weight);
+    ApxDrawSymbolAt(c, drawn, CGRectMake(0, 0, box.width, box.height), weight, value < 0 ? -1 : round(value * 100) / 100, (int)how);
     CGImageRef cg = CGBitmapContextCreateImage(c);
     image = [[UIImage alloc] initWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
     CGImageRelease(cg);
     CGContextRelease(c);
     image->_symbol = [name copy];
+    image->_variable = value;
+    image->_how = how;
     image->_flips = pointsAlongTheText(name);
     image->_hasBaseline = YES;
     image->_baseline = h / 2 - size * 0.7046 / 2;  // capital letters beside it are centred on it
@@ -228,9 +270,28 @@ static BOOL pointsAlongTheText(NSString *name) {
   }
   UIImage *result = [image _apxTwin];
   result->_configuration = symbol;
-  UIColor *own = [symbol _apxColor];
-  if (!own) return result;
-  result = [result imageWithTintColor:own renderingMode:UIImageRenderingModeAlwaysOriginal];
+  NSArray *own = [symbol _apxColorsOf:name];
+  if (!own.count) return result;
+  if (own.count > 1) {
+    NSMutableArray *parts = [NSMutableArray array];
+    CGSize box = result.size;
+    for (int i = 0; i < (int)own.count; i++) {
+      CGContextRef c = ApxCreateImageContext(box, NO, scale);
+      if (!c) return result;
+      ApxDrawSymbolPart(c, name, CGRectMake(0, 0, box.width, box.height), weight, value < 0 ? -1 : round(value * 100) / 100, (int)how, i);
+      [parts addObject:CFBridgingRelease(CGBitmapContextCreateImage(c))];
+      CGContextRelease(c);
+    }
+    result->_parts = parts, result->_partColors = own;
+    if ([own containsObject:[NSNull null]]) return result;  // shown in the tint like others
+    CGImageRef all = joined(parts, own, nil);
+    if (all) CGImageRelease(result->_cg), result->_cg = all;
+    result->_parts = nil;
+    result->_renderingMode = UIImageRenderingModeAlwaysOriginal;
+    result->_modeIsColors = YES;
+    return result;
+  }
+  result = [result imageWithTintColor:own[0] renderingMode:UIImageRenderingModeAlwaysOriginal];
   result->_tint = nil;
   result->_modeIsColors = YES;
   return result;
@@ -285,7 +346,14 @@ static bool aside(UIImageOrientation o) {
   return [_configuration isKindOfClass:[UIImageSymbolConfiguration class]] ? (id)_configuration : nil;
 }
 - (UITraitCollection *)traitCollection { return [UITraitCollection currentTraitCollection]; }
-- (UIImageAsset *)imageAsset { return nil; }
+- (UIImageAsset *)imageAsset {
+  if (!_asset && !_ci && apx_image_has_variants(self)) _asset = [[UIImageAsset alloc] _apxInitWithCatalogImage:self];
+  return _asset;
+}
+- (UIImageAsset *)_apxAsset { return _asset; }
+- (void)_apxSetAsset:(UIImageAsset *)asset { _asset = asset; }
+- (BOOL)_apxShared { return _shared; }
+- (void)set_apxShared:(BOOL)shared { _shared = shared; }
 - (UIGraphicsImageRendererFormat *)imageRendererFormat {
   UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
   CGImageAlphaInfo a = CGImageGetAlphaInfo(_cg);
@@ -308,7 +376,10 @@ static bool aside(UIImageOrientation o) {
   UIImage *i = [[UIImage alloc] init];
   i->_cg = CGImageRetain(_cg);
   i->_ci = _ci;
+  i->_asset = _asset;
   i->_symbol = _symbol;
+  i->_variable = _variable;
+  i->_how = _how;
   i->_configuration = _configuration;
   i->_scale = _scale;
   i->_imageOrientation = _imageOrientation;
@@ -325,6 +396,8 @@ static bool aside(UIImageOrientation o) {
   i->_hasBaseline = _hasBaseline;
   i->_tint = _tint;
   i->_modeIsColors = _modeIsColors;
+  i->_parts = _parts;
+  i->_partColors = _partColors;
   return i;
 }
 - (UIImage *)resizableImageWithCapInsets:(UIEdgeInsets)insets resizingMode:(UIImageResizingMode)mode {
@@ -355,6 +428,11 @@ static bool aside(UIImageOrientation o) {
   UIImage *i = [self _apxTwin];
   i->_renderingMode = mode;
   i->_modeIsColors = NO;
+  if (mode == UIImageRenderingModeAlwaysOriginal && _parts) {  // no tint any more: what would have it is black
+    CGImageRef all = joined(_parts, _partColors, UIColor.blackColor);
+    if (all) CGImageRelease(i->_cg), i->_cg = all;
+  }
+  if (mode != UIImageRenderingModeAutomatic) i->_parts = nil;
   return i;
 }
 - (UIImage *)imageFlippedForRightToLeftLayoutDirection {
@@ -383,15 +461,15 @@ static bool aside(UIImageOrientation o) {
   i->_hasBaseline = NO;
   return i;
 }
-static BOOL colored(UIImageConfiguration *c) {
-  return [c isKindOfClass:[UIImageSymbolConfiguration class]] && [(UIImageSymbolConfiguration *)c _apxColor];
+static BOOL colored(UIImageConfiguration *c, NSString *symbol) {
+  return [c isKindOfClass:[UIImageSymbolConfiguration class]] && [(UIImageSymbolConfiguration *)c _apxColorsOf:symbol].count;
 }
 // The symbol drawn with another configuration. What this image was made with besides stays: its tint, unless a colour
 // comes with `change`, its rendering mode, how it is turned, its caps and insets.
 - (UIImage *)_apxSymbolWith:(UIImageConfiguration *)configuration for:(UIImageConfiguration *)change {
-  UIImage *i = [UIImage systemImageNamed:_symbol withConfiguration:configuration];
+  UIImage *i = [UIImage _apxSystemImageNamed:_symbol variableValue:_variable how:_how withConfiguration:configuration];
   if (!i) return nil;
-  if (_tint && !colored(change)) {
+  if (_tint && !colored(change, _symbol)) {
     i = [i imageWithTintColor:_tint renderingMode:_renderingMode];
     i->_renderingMode = _renderingMode;
   } else if (_renderingMode != UIImageRenderingModeAutomatic && !_modeIsColors) {
@@ -406,6 +484,21 @@ static BOOL colored(UIImageConfiguration *c) {
   i->_alignmentRectInsets = _alignmentRectInsets;
   if (!_hasBaseline) i->_hasBaseline = NO, i->_baseline = 0;
   return i;
+}
+// What an effect shows one after the other, in the order in which the layers light; nil when the symbol has none.
+- (NSArray<UIImage *> *)_apxFramesOfLayers:(NSInteger)how {
+  int n = _symbol ? ApxSymbolLayers(_symbol) : 0;
+  if (!n) return nil;
+  double value = _variable;
+  NSInteger was = _how;
+  NSMutableArray *all = [NSMutableArray array];
+  _how = how;
+  for (int i = 0; i <= n; i++) {
+    _variable = (double)i / n;
+    [all addObject:[self _apxSymbolWith:_configuration for:nil]];
+  }
+  _variable = value, _how = was;
+  return all;
 }
 - (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration {
   if (_symbol) return [self _apxSymbolWith:configuration for:configuration];
@@ -427,6 +520,11 @@ static BOOL colored(UIImageConfiguration *c) {
   @synchronized(self) {
     // Another thread may ask for another colour at once, so the caller gets a reference of its own.
     if (_tinted && [_tintedWith isEqual:color]) return (CGImageRef)CFAutorelease(CFBridgingRetain(_tinted));
+    if (_parts) {
+      _tinted = CFBridgingRelease(joined(_parts, _partColors, color));
+      _tintedWith = color;
+      return _tinted ? (CGImageRef)CFAutorelease(CFBridgingRetain(_tinted)) : _cg;
+    }
     size_t w = CGImageGetWidth(_cg), h = CGImageGetHeight(_cg);
     CGRect all = CGRectMake(0, 0, w, h);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -448,9 +546,13 @@ static BOOL colored(UIImageConfiguration *c) {
 - (UIImage *)imageWithTintColor:(UIColor *)color {
   return [self imageWithTintColor:color renderingMode:_renderingMode];
 }
-- (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(UIImageRenderingMode)mode {
+- (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(UIImageRenderingMode)mode { return [self _apxTinted:color parts:NO mode:mode]; }
+- (UIImage *)_apxTinted:(UIColor *)color { return [self _apxTinted:color parts:YES mode:UIImageRenderingModeAlwaysOriginal]; }
+- (UIImage *)_apxTinted:(UIColor *)color parts:(BOOL)keep mode:(UIImageRenderingMode)mode {
   UIImage *source = [self _apxTwin], *i = [self _apxTwin];
   source->_renderingMode = UIImageRenderingModeAlwaysTemplate;
+  if (!keep) source->_parts = nil;
+  i->_parts = nil;
   CGImageRef tinted = CGImageRetain([source _apxCGImageWithTint:color]);
   CGImageRelease(i->_cg);
   i->_cg = tinted;
@@ -615,15 +717,33 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image _apxDraw:
 - (NSUInteger)hash { return (NSUInteger)_cg >> 4; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (void)encodeWithCoder:(NSCoder *)coder {
-  if (_symbol) [coder encodeObject:_symbol forKey:@"UISystemSymbolName"];
+  if (_symbol) {
+    [coder encodeObject:_symbol forKey:@"UISystemSymbolName"];
+    if (self.symbolConfiguration) [coder encodeObject:self.symbolConfiguration forKey:@"UIImageSymbolConfiguration"];
+    if (_tint) [coder encodeObject:_tint forKey:@"apx.tint"];
+    [coder encodeDouble:_variable forKey:@"apx.value"];
+    if (_modeIsColors) return;  // the configuration says it
+  }
   else [coder encodeObject:UIImagePNGRepresentation([UIImage imageWithCGImage:_cg]) forKey:@"UIImageData"];
   [coder encodeDouble:_scale forKey:@"UIScale"];
   [coder encodeInteger:_imageOrientation forKey:@"UIImageOrientation"];
   [coder encodeInteger:_renderingMode forKey:@"UIRenderingMode"];
+  if (!UIEdgeInsetsEqualToEdgeInsets(_capInsets, UIEdgeInsetsZero)) {
+    [coder encodeUIEdgeInsets:_capInsets forKey:@"apx.capInsets"];
+    [coder encodeInteger:_resizingMode forKey:@"apx.resizingMode"];
+  }
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
   NSString *symbol = [coder decodeObjectOfClass:[NSString class] forKey:@"UISystemSymbolName"];
-  if (symbol) return [UIImage systemImageNamed:symbol];
+  if (symbol) {
+    double value = [coder containsValueForKey:@"apx.value"] ? [coder decodeDoubleForKey:@"apx.value"] : -1;
+    UIImage *i = [UIImage _apxSystemImageNamed:symbol variableValue:value >= 0 ? fmin(value, 1) : -1 how:0
+                             withConfiguration:[coder decodeObjectOfClass:[UIImageSymbolConfiguration class] forKey:@"UIImageSymbolConfiguration"]];
+    NSInteger mode = [coder decodeIntegerForKey:@"UIRenderingMode"];
+    UIColor *tint = [coder decodeObjectOfClass:[UIColor class] forKey:@"apx.tint"];
+    if (tint) return [i imageWithTintColor:tint renderingMode:mode];
+    return mode ? [i imageWithRenderingMode:mode] : i;
+  }
   CGImageRef cg = ApxImageDecode([coder decodeObjectOfClass:[NSData class] forKey:@"UIImageData"], NULL);
   NSInteger turn = [coder decodeIntegerForKey:@"UIImageOrientation"];
   self = [self initWithCGImage:cg
@@ -632,6 +752,10 @@ void ApxDrawImage(UIImage *image, CGRect rect, UIColor *tint) { [image _apxDraw:
   CGImageRelease(cg);
   if (!self) return nil;
   _renderingMode = [coder decodeIntegerForKey:@"UIRenderingMode"];
+  if ([coder containsValueForKey:@"apx.capInsets"]) {
+    _capInsets = [coder decodeUIEdgeInsetsForKey:@"apx.capInsets"];
+    _resizingMode = [coder decodeIntegerForKey:@"apx.resizingMode"] == UIImageResizingModeStretch ? UIImageResizingModeStretch : UIImageResizingModeTile;
+  }
   return self;
 }
 @end
@@ -656,13 +780,6 @@ NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat quality) {
   return image.CGImage ? ApxImageEncode(image.CGImage, YES, fmin(fmax(quality, 0), 1), exif[image.imageOrientation])
                        : nil;
 }
-void UIImageWriteToSavedPhotosAlbum(UIImage *image, id target, SEL selector, void *context) {
-  apx_gap("UIImageWriteToSavedPhotosAlbum: there is no photo library; reported as saved");
-  if (!target || !selector) return;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    ((void (*)(id, SEL, UIImage *, NSError *, void *))objc_msgSend)(target, selector, image, nil, context);
-  });
-}
 
 // ---- Configurations ----
 
@@ -680,6 +797,15 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
 @implementation UIImageConfiguration {
  @protected
   UITraitCollection *_traits;
+  NSLocale *_locale;
+}
+@synthesize locale = _locale;
++ (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits { return [[[self alloc] init] configurationWithTraitCollection:traits]; }
++ (instancetype)configurationWithLocale:(NSLocale *)locale { return [[[self alloc] init] configurationWithLocale:locale]; }
+- (instancetype)configurationWithLocale:(NSLocale *)locale {
+  UIImageConfiguration *c = [self _apxMutate];
+  c->_locale = locale;
+  return (id)c;
 }
 - (UITraitCollection *)traitCollection { return _traits; }
 - (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits {
@@ -691,6 +817,7 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
 - (UIImageConfiguration *)_apxMutate {
   UIImageConfiguration *c = [[[self class] alloc] init];
   c->_traits = _traits;
+  c->_locale = _locale;
   return c;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -704,7 +831,9 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
   UIImageSymbolWeight _weight;
   UIImageSymbolScale _scale;
   UIFontTextStyle _style;
-  UIColor *_color;
+  NSArray<UIColor *> *_colors;  // of a palette, or the one of a hierarchy
+  BOOL _hierarchical, _multicolor;
+  BOOL _monochrome;  // takes the colours from what it is applied to
 }
 - (UIImageConfiguration *)_apxMutate {
   UIImageSymbolConfiguration *c = (id)[super _apxMutate];
@@ -712,7 +841,10 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(UIFontWeight weight) {
   c->_weight = _weight;
   c->_scale = _scale;
   c->_style = _style;
-  c->_color = _color;
+  c->_colors = _colors;
+  c->_hierarchical = _hierarchical;
+  c->_multicolor = _multicolor;
+  c->_monochrome = _monochrome;
   return c;
 }
 static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight, UIImageSymbolScale scale,
@@ -750,20 +882,25 @@ static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight
 }
 + (instancetype)configurationWithHierarchicalColor:(UIColor *)color {
   UIImageSymbolConfiguration *c = make(0, 0, 0, nil);
-  c->_color = color;
+  if (color) c->_colors = @[ color ];
+  c->_hierarchical = YES;
   return (id)c;
 }
 + (instancetype)configurationWithPaletteColors:(NSArray<UIColor *> *)colors {
-  if (colors.count > 1) apx_gap("UIImageSymbolConfiguration: a symbol has one colour, the palette's first");
   UIImageSymbolConfiguration *c = make(0, 0, 0, nil);
-  c->_color = colors.firstObject;
+  if (colors.count) c->_colors = [colors copy];
   return (id)c;
 }
 + (instancetype)configurationPreferringMulticolor {
-  apx_gap("UIImageSymbolConfiguration: no multicolour symbols");
-  return (id)make(0, 0, 0, nil);
+  UIImageSymbolConfiguration *c = make(0, 0, 0, nil);
+  c->_multicolor = YES;
+  return (id)c;
 }
-+ (instancetype)configurationPreferringMonochrome { return (id)make(0, 0, 0, nil); }
++ (instancetype)configurationPreferringMonochrome {
+  UIImageSymbolConfiguration *c = make(0, 0, 0, nil);
+  c->_monochrome = YES;
+  return (id)c;
+}
 - (instancetype)configurationByApplyingConfiguration:(UIImageConfiguration *)other {
   if (![other isKindOfClass:[UIImageSymbolConfiguration class]]) return self;
   UIImageSymbolConfiguration *o = (id)other, *c = (id)[self _apxMutate];
@@ -771,7 +908,10 @@ static UIImageSymbolConfiguration *make(CGFloat size, UIImageSymbolWeight weight
   if (o->_style) c->_style = o->_style, c->_pointSize = 0;
   if (o->_weight) c->_weight = o->_weight;
   if (o->_scale) c->_scale = o->_scale;
-  if (o->_color) c->_color = o->_color;
+  if (o->_colors) c->_colors = o->_colors, c->_hierarchical = o->_hierarchical;
+  if (o->_multicolor) c->_multicolor = YES;  // UNDOCUMENTED: a symbol that has no colours of its own then takes the others
+  if (o->_colors || o->_multicolor) c->_monochrome = NO;
+  if (o->_monochrome) c->_monochrome = YES, c->_colors = nil, c->_multicolor = NO;
   return (id)c;
 }
 #define WITHOUT(name, change) \
@@ -792,11 +932,78 @@ WITHOUT(configurationWithoutPointSizeAndWeight, (c->_pointSize = 0, c->_weight =
 - (int)_apxWeight {
   return _weight > 0 ? (int)_weight * 100 : [_style isEqualToString:UIFontTextStyleHeadline] ? 600 : 400;
 }
-- (UIColor *)_apxColor { return _color; }
+// The colours that everybody expects, where the drawing has parts for them. UNDOCUMENTED: which symbols of Apple's have which.
+static NSArray *natural(NSString *name, int parts) {
+  static NSDictionary<NSString *, NSArray *> *whole;
+  static NSDictionary<NSString *, UIColor *> *signs;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    UIColor *red = UIColor.systemRedColor, *green = UIColor.systemGreenColor, *yellow = UIColor.systemYellowColor;
+    whole = @{
+      @"plus.circle.fill" : @[ UIColor.whiteColor, green ], @"minus.circle.fill" : @[ UIColor.whiteColor, red ],
+      @"exclamationmark.triangle.fill" : @[ yellow ], @"exclamationmark.octagon.fill" : @[ red ], @"heart.fill" : @[ red ],
+      @"sun.max.fill" : @[ yellow ], @"star.fill" : @[ yellow ], @"leaf.fill" : @[ green ], @"flame.fill" : @[ UIColor.systemOrangeColor ],
+      @"drop.fill" : @[ UIColor.systemBlueColor ]
+    };
+    signs = @{@"" : red, @".minus" : red, @".xmark" : red, @".plus" : green, @".checkmark" : green, @".exclamationmark" : yellow};
+  });
+  if (whole[name].count == (NSUInteger)parts) return whole[name];
+  NSRange badge = [name rangeOfString:@".badge" options:NSBackwardsSearch];
+  if (!badge.length || parts < 2) return nil;
+  NSString *sign = [name substringFromIndex:NSMaxRange(badge)];
+  if ([sign hasSuffix:@".fill"]) sign = [sign substringToIndex:sign.length - 5];
+  if (!signs[sign]) return nil;
+  NSMutableArray *all = [NSMutableArray arrayWithObject:signs[sign]];
+  while (all.count < (NSUInteger)parts) [all addObject:[NSNull null]];
+  return all;
+}
+// A colour for each part of the symbol from the front to the back, one for all of it, or nil.
+- (NSArray *)_apxColorsOf:(NSString *)name {
+  int parts = ApxSymbolParts(name);
+  NSArray *own = _multicolor && parts ? natural(name, parts) : nil;
+  if (own || !_colors) return own;
+  if (parts < 2 || (_colors.count < 2 && !_hierarchical)) return @[ _colors[0] ];
+  // UNDOCUMENTED: how faint the lower levels are, and that parts without a colour have the palette's last.
+  static const double faint[ApxMostParts] = {1, 0.5, 0.25};
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < parts; i++) {
+    UIColor *c = _colors[MIN((NSUInteger)i, _colors.count - 1)];
+    [all addObject:_hierarchical && i ? [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+      UIColor *now = [c resolvedColorWithTraitCollection:t];
+      return [now colorWithAlphaComponent:CGColorGetAlpha(now.CGColor) * faint[i]];
+    }] : c];
+  }
+  return all;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {  // the keys are those of nibs, those of the colours our own
+  [super encodeWithCoder:coder];
+  [coder encodeDouble:_pointSize forKey:@"UIPointSize"];
+  [coder encodeInteger:_weight forKey:@"UISymbolWeight"];
+  [coder encodeInteger:_scale forKey:@"UISymbolScale"];
+  if (_style) [coder encodeObject:_style forKey:@"UITextStyle"];
+  if (_colors) [coder encodeObject:_colors forKey:@"apx.colors"];
+  [coder encodeInteger:_hierarchical | _multicolor << 1 | _monochrome << 2 forKey:@"apx.colorMode"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if (!(self = [super initWithCoder:coder])) return nil;
+  double size = [coder decodeDoubleForKey:@"UIPointSize"];
+  _pointSize = size > 0 && size < 1e4 ? size : 0;
+  _weight = MIN(MAX([coder decodeIntegerForKey:@"UISymbolWeight"], 0), UIImageSymbolWeightBlack);
+  _scale = MIN(MAX([coder decodeIntegerForKey:@"UISymbolScale"], -1), UIImageSymbolScaleLarge);
+  _style = [[coder decodeObjectOfClass:[NSString class] forKey:@"UITextStyle"] copy];
+  NSArray *colors = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [UIColor class], nil] forKey:@"apx.colors"];
+  if ([colors isKindOfClass:[NSArray class]] && colors.count) {
+    _colors = colors;
+    for (id c in colors) if (![c isKindOfClass:[UIColor class]]) _colors = nil;
+  }
+  NSInteger mode = [coder decodeIntegerForKey:@"apx.colorMode"];
+  _hierarchical = mode & 1, _multicolor = mode >> 1 & 1, _monochrome = mode >> 2 & 1;
+  return self;
+}
 - (BOOL)isEqualToConfiguration:(UIImageSymbolConfiguration *)o {
   return [o isKindOfClass:[UIImageSymbolConfiguration class]] && o->_pointSize == _pointSize && o->_weight == _weight &&
          o->_scale == _scale && (o->_style == _style || [o->_style isEqualToString:_style]) &&
-         (o->_color == _color || [o->_color isEqual:_color]);
+         (o->_colors == _colors || [o->_colors isEqual:_colors]) && o->_hierarchical == _hierarchical && o->_multicolor == _multicolor;
 }
 - (BOOL)isEqual:(id)o { return o == self || [self isEqualToConfiguration:o]; }
 - (NSUInteger)hash { return (NSUInteger)(_pointSize * 16) ^ (NSUInteger)_weight << 8 ^ (NSUInteger)_scale << 16; }

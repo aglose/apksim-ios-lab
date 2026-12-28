@@ -22,7 +22,24 @@ typedef struct {
   __unsafe_unretained NSTextAttachment *attachment;
   CGRect box;  // of the attachment, y up from the baseline
   bool delegated;  // measured by a run delegate
+  bool apart;      // every character is drawn by itself, in the middle of its place
+  bool stands;     // and turned back, as the page is turned
+  CGAffineTransform matrix;  // of its letters, y up
+  int ruby;        // 1 + the annotation's place in _rubies, 0: none
 } Run;
+
+// Text with a ruby annotation, which may be of several runs.
+typedef struct {
+  NSUInteger start, end;
+  ApxFont *font;
+  CGFloat size, ascent, descent;
+  uint16_t *text[4];                     // over and under it, a column beside it, and in its line
+  NSUInteger length[4];
+  CGFloat width[4];
+  NSUInteger last;                       // its last character, whose place has what stands beside it too:
+  CGFloat beside;                        // so much of it
+  int alignment;
+} Ruby;
 
 typedef struct {
   NSUInteger start, end;        // with the trailing white space and newline
@@ -38,14 +55,25 @@ typedef struct {
   bool wrapped;                 // the paragraph goes on after this line
   CGFloat clip;                 // > 0: drawn only this far from the layout's left edge
   bool rtl;                     // its paragraph reads from right to left
+  int row;                      // 1 + its place in _rows, 0: it is in no table
   CGFloat dots;                 // left edge of the ellipsis, and whether it is among right-to-left text (_level only)
   bool dotsRtl;
 } Line;
 
+// A row of a table: its cells' lines follow each other, each cell's from the row's top.
+typedef struct {
+  NSUInteger start, line;  // its first character and line
+  CGFloat top, bottom, scale;
+  __unsafe_unretained ApxTextCells *cells;
+} TableRow;
+
+@implementation ApxTextCells
+@end
+
 @interface ApxTextLine ()
 @property(nonatomic) NSRange range, visibleRange;
 @property(nonatomic) CGRect rect, usedRect;
-@property(nonatomic) CGFloat baseline, ascent, descent, leading;
+@property(nonatomic) CGFloat baseline, ascent, descent, leading, hangsBefore, hangsAfter, rowTop, rowBottom;
 @property(nonatomic) BOOL truncated, rightToLeft;
 @end
 @implementation ApxTextLine
@@ -64,42 +92,25 @@ typedef struct {
 
 // ---- Characters ----
 
+FOUNDATION_EXPORT BOOL APXBreaksBetween(uint32_t earlier, uint32_t before, uint32_t after);  // CFStringTokenizer.m
+
 static bool is_space(uint16_t c) {
   return c == ' ' || c == '\t' || (c >= 0x2000 && c <= 0x200B && c != 0x2007) || c == 0x3000 || c == 0x1680;
 }
 static bool is_newline(uint16_t c) {
   return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 || c == 0x85 || c == '\f' || c == '\v';
 }
-static bool is_glue(uint16_t c) {
-  return c == 0xA0 || c == 0x202F || c == 0x2007 || c == 0x2060 || c == 0xFEFF || c == 0x200D;
-}
 static bool is_letter(uint32_t c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c < 0x2000 && c != 0xD7 && c != 0xF7);
-}
-// Scripts written without spaces, and emoji: lines break between any two of them.
-static bool is_ideographic(uint32_t c) {
-  return (c >= 0x2E80 && c <= 0x303F) || (c >= 0x3040 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
-         (c >= 0xA000 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) ||
-         (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x1F000 && c <= 0x1FAFF) ||
-         (c >= 0x20000 && c <= 0x3FFFD) || c == 0xFFFC;
 }
 static bool in(uint32_t c, const uint16_t *set) {
   for (; *set; set++)
     if (*set == c) return true;
   return false;
 }
-static bool closes(uint32_t c) {  // never first on a line
-  static const uint16_t set[] = {'!',    ',',    '.',    ':',    ';',    '?',    ')',    ']',    '}',    '%',    0x2019,
-                                 0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
-                                 0x301C, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
-                                 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FB,
-                                 0x30FC, 0x060C, 0x061B, 0x061F, 0x06D4, 0xFF01, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B,
-                                 0xFF1F, 0xFF3D, 0xFF5D, 0};
-  return in(c, set);
-}
-static bool opens(uint32_t c) {  // never last
-  static const uint16_t set[] = {'(',    '[',    '{',    0x2018, 0x201C, 0x3008, 0x300A, 0x300C,
-                                 0x300E, 0x3010, 0x3014, 0xFF08, 0xFF3B, 0xFF5B, 0};
+static bool hangs(uint32_t c) {  // "periods, commas, hyphens, dashes, quotation marks, and asterisks"
+  static const uint16_t set[] = {'.', ',', '-', '\'', '"', '*', 0x2010, 0x2011, 0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A, 0xAB, 0xBB,
+                                 0x3001, 0x3002, 0xFF0C, 0xFF0E, 0};
   return in(c, set);
 }
 
@@ -121,8 +132,12 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   NSUInteger _length;
   Run *_runs;
   int _runCount;
+  Ruby *_rubies;
+  int _rubyCount;
   Line *_lines;
   NSUInteger _lineCount, _lineRoom;
+  TableRow *_rows;
+  int _rowCount;
   NSMutableArray *_keep;
   NSArray *_public;
   CGFloat _scale, _usedWidth, _usedHeight;
@@ -139,8 +154,11 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
 }
 - (instancetype)init { return [self initWithAttributedString:nil size:CGSizeZero]; }
 - (void)free_ {
-  free(_text), free(_advance), free(_inside), free(_runs), free(_lines), free(_shaped), free(_level), free(_left);
-  _text = NULL, _advance = NULL, _inside = NULL, _runs = NULL, _lines = NULL;
+  for (int i = 0; i < _rubyCount; i++) for (int k = 0; k < 4; k++) free(_rubies[i].text[k]);
+  free(_rubies), _rubies = NULL, _rubyCount = 0;
+  free(_text), free(_advance), free(_inside), free(_runs), free(_lines), free(_rows), free(_shaped), free(_level), free(_left);
+  _text = NULL, _advance = NULL, _inside = NULL, _runs = NULL, _lines = NULL, _rows = NULL;
+  _rowCount = 0;
   _shaped = NULL, _level = NULL, _left = NULL;
   _lineCount = _lineRoom = 0;
   _keep = nil;
@@ -156,12 +174,18 @@ SETTER(CGSize, size, Size)
 SETTER(NSInteger, maximumNumberOfLines, MaximumNumberOfLines)
 SETTER(NSLineBreakMode, truncation, Truncation)
 SETTER(BOOL, limitsToHeight, LimitsToHeight)
+SETTER(BOOL, columns, Columns)
 SETTER(BOOL, paragraphLineBreakModes, ParagraphLineBreakModes)
 SETTER(CGFloat, minimumScaleFactor, MinimumScaleFactor)
 SETTER(BOOL, secure, Secure)
 SETTER(BOOL, lineAfterLastNewline, LineAfterLastNewline)
 SETTER(BOOL, plainLinks, PlainLinks)
 SETTER(UIFont *, defaultFont, DefaultFont)
+SETTER(CGFloat, hyphenationFactor, HyphenationFactor)
+- (void)setSpacing:(ApxTextSpacing)spacing {
+  _spacing = [spacing copy];
+  _done = NO;
+}
 - (void)setSpans:(ApxTextSpans)spans {
   _spans = [spans copy];
   _done = NO;
@@ -175,13 +199,18 @@ SETTER(UIFont *, defaultFont, DefaultFont)
 
 static void run_font(Run *r, UIFont *font, CGFloat scale) {
   ApxFontFace *f = font._apxFace;
+  r->matrix = font ? font._apxMatrix : CGAffineTransformIdentity;
+  r->matrix.tx *= scale, r->matrix.ty *= scale;
   r->font = f->font;
   r->size = font.pointSize * scale;
-  r->ascent = f->ascent * r->size;
-  r->descent = f->descent * r->size;
-  r->leading = f->leading * r->size;
-  r->xHeight = f->xHeight * r->size;
+  CGFloat high = r->size * fabs(r->matrix.d);
+  r->ascent = f->ascent * high;
+  r->descent = f->descent * high;
+  r->leading = f->leading * high;
+  r->xHeight = f->xHeight * high;
 }
+// How much wider than its font's letters a run's are.
+static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
 
 - (UIFont *)plainFont_ {
   static UIFont *helvetica;
@@ -206,7 +235,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (!_shaped) abort();
     apx_arabic_shapes(_text, _length, _shaped);
   }
-  int room = 0;
+  int room = 0, annotated = 0;
+  bool directed = false;
   _runCount = 0;
   for (NSUInteger i = 0; i < _length;) {
     NSRange range;
@@ -215,10 +245,17 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (end <= i) break;  // a broken NSAttributedString subclass
     if (a) [_keep addObject:a];
     NSTextAttachment *attachment = a[NSAttachmentAttributeName];
+    bool upright = !_secure && (_columns || [a[@"CTVerticalForms"] boolValue]);
     for (NSUInteger from = i, to; from < end; from = to) {  // attachments are runs of one character
       bool attached = attachment && _text[from] == NSAttachmentCharacter;
       to = from + 1;
-      while (!attached && to < end && !(attachment && _text[to] == NSAttachmentCharacter)) to++;
+      bool stands = upright && !attached && apx_upright(char_at(_text, from, _length));
+      while (!attached && to < end && !(attachment && _text[to] == NSAttachmentCharacter)) {
+        // Marks stay with the letter that they are on.
+        bool mark = (_text[to] & 0xFC00) == 0xDC00 || (_text[to] >= 0x300 && _text[to] < 0x370) || (_text[to] & 0xFFF0) == 0xFE00 || _text[to] == 0x200D || _text[to - 1] == 0x200D;
+        if (upright && !mark && apx_upright(char_at(_text, to, _length)) != stands) break;
+        to++;
+      }
       if (_runCount == room) {
         room = room ? room * 2 : 4;
         _runs = realloc(_runs, room * sizeof *_runs);
@@ -229,6 +266,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       r->start = from, r->end = to;
       r->attributes = a;
       run_font(r, a[NSFontAttributeName] ?: [self plainFont_], _scale);
+      directed |= a[NSWritingDirectionAttributeName] != nil;
+      annotated += a[@"CTRubyAnnotation"] != nil;
       r->kern = ([a[NSKernAttributeName] doubleValue] + [a[NSTrackingAttributeName] doubleValue]) * _scale;
       r->raise = [a[NSBaselineOffsetAttributeName] doubleValue] * _scale;
       if (attached) {
@@ -250,12 +289,19 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
         for (NSUInteger k = from; k < to; k++) _advance[k] = width;
         continue;
       }
-      if (a[@"CTRubyAnnotation"]) apx_gap("kCTRubyAnnotationAttributeName: the small text above is not shown");
+      double expansion = [a[NSExpansionAttributeName] doubleValue];  // the logarithm of a factor
+      if (expansion != 0) {
+        CGFloat wide = exp(fmin(fmax(expansion, -3), 3));
+        r->matrix = CGAffineTransformConcat(r->matrix, CGAffineTransformMakeScale(wide, 1));
+      }
+      CGFloat stretch = stretch_of(r->matrix);
+      r->stands = stands;
+      r->apart = stands || r->matrix.b != 0 || r->matrix.a < 0;
       apx_text_width(r->font, r->size, text + from, to - from, _advance + from);
       double bullet = 0;
       if (_secure) {
         uint16_t dot = 0x2022;
-        bullet = apx_text_width(r->font, r->size, &dot, 1, NULL);
+        bullet = apx_text_width(r->font, r->size, &dot, 1, NULL) * stretch;
       }
       for (NSUInteger k = from; k < to; k++) {
         uint16_t c = _text[k];
@@ -264,13 +310,114 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
             k > 0 &&
             (low || (_advance[k] == 0 && c >= 0x300 && c != 0x200B && !is_newline(_text[k - 1]) && !is_newline(c)));
         if (_inside[k] || is_newline(c)) _advance[k] = 0;
-        else if (c == '\t' && !_secure) _advance[k] = 0;  // known when the line is laid out
-        else _advance[k] = (_secure ? bullet : _advance[k]) + r->kern;
+        else if ((c == '\t' || c == 0xAD) && !_secure) _advance[k] = 0;  // known when the line is laid out
+        else _advance[k] = (_secure ? bullet : fmax(_advance[k] * stretch, stands ? r->size : 0)) + r->kern;
       }
     }
     i = end;
   }
-  if (mixed) [self directions_];
+  if (annotated && !_secure) [self annotate_:annotated];
+  if (mixed || (directed && !_secure)) [self directions_];
+}
+
+// Measures the annotations. Where one is wider than its text, the text's characters stand further apart.
+// UNDOCUMENTED: how much further, and Core Text also lets them hang over what stands beside them.
+- (void)annotate_:(int)most {
+  _rubies = calloc((size_t)most, sizeof *_rubies);
+  if (!_rubies) abort();
+  id<ApxTextRuby> last = nil;
+  for (int i = 0; i < _runCount; i++) {
+    Run *r = &_runs[i];
+    id<ApxTextRuby> a = r->attributes[@"CTRubyAnnotation"];
+    if (a && a == last && _rubies[_rubyCount - 1].end == r->start) {
+      _rubies[_rubyCount - 1].end = r->end;
+      r->ruby = _rubyCount;
+      continue;
+    }
+    last = nil;
+    if (![a respondsToSelector:@selector(_apxRubyText:)]) continue;
+    last = a;
+    Ruby *y = &_rubies[_rubyCount++];
+    r->ruby = _rubyCount;
+    y->start = r->start, y->end = r->end;
+    y->font = r->font;
+    CGFloat factor = a._apxRubyFactor;
+    y->size = r->size * (factor > 0 && factor <= 4 ? factor : 0.5);
+    y->ascent = r->size > 0 ? r->ascent / r->size * y->size : 0;
+    y->descent = r->size > 0 ? r->descent / r->size * y->size : 0;
+    y->alignment = a._apxRubyAlignment;
+    for (int from = 0; from < 4; from++) {
+      NSString *text = [a _apxRubyText:from];
+      int k = from == 2 && _columns ? 0 : from;  // to the right of the text is over it, on a page that lies
+      if (!text.length || y->length[k]) continue;
+      y->length[k] = text.length;
+      y->text[k] = malloc(text.length * sizeof **y->text);
+      if (!y->text[k]) abort();
+      [text getCharacters:y->text[k] range:NSMakeRange(0, text.length)];
+      if (k != 2) y->width[k] = apx_text_width(y->font, k == 3 ? r->size : y->size, y->text[k], y->length[k], NULL);
+      for (NSUInteger at = 0, n; k == 2 && at < text.length; at += n) {  // as wide as its widest letter
+        n = char_at(y->text[k], at, text.length) > 0xFFFF ? 2 : 1;
+        y->width[k] = fmax(y->width[k], apx_text_width(y->font, y->size, y->text[k] + at, n, NULL));
+      }
+    }
+  }
+  for (int i = 0; i < _runCount; i++) {
+    Run *r = &_runs[i];
+    if (!r->ruby || r->start != _rubies[r->ruby - 1].start) continue;
+    Ruby *y = &_rubies[r->ruby - 1];
+    CGFloat own = 0, wide = fmax(y->width[0], y->width[1]);
+    NSUInteger count = 0;
+    for (NSUInteger k = y->start; k < y->end; k++) own += _advance[k], count += !_inside[k] && !is_newline(_text[k]) && _text[k] != '\t';
+    if (wide > own && count) {
+      for (NSUInteger k = y->start; k < y->end; k++)
+        if (!_inside[k] && !is_newline(_text[k]) && _text[k] != '\t') _advance[k] += (wide - own) / count;
+      for (int j = i; j < _runCount && _runs[j].ruby == r->ruby; j++) _runs[j].apart = true;
+    }
+    y->last = NSNotFound;
+    for (NSUInteger k = y->start; k < y->end; k++) if (!_inside[k] && !is_newline(_text[k]) && _text[k] != '\t') y->last = k;
+    if (y->last != NSNotFound) _advance[y->last] += y->beside = y->width[2] + y->width[3];
+  }
+}
+
+// The levels of a paragraph [start, end) with NSWritingDirectionAttributeName: its embeddings and overrides are what the bidirectional algorithm's
+// control characters say, which are put into a copy of the text.
+- (int)levels_:(NSUInteger)start to:(NSUInteger)end base:(int)base {
+  static const uint16_t controls[] = {0x202A, 0x202B, 0x202D, 0x202E};  // by NSWritingDirection | NSWritingDirectionFormatType
+  enum { DEEPEST = 60, POP = 0x202C };
+  int first = [self runAt_:start], last = [self runAt_:end - 1];
+  bool any = false;
+  for (int i = first; i <= last && !any; i++) any = _runs[i].attributes[NSWritingDirectionAttributeName] != nil;
+  if (!any) return apx_bidi_levels(_text + start, end - start, base, _level + start);
+  size_t room = end - start + (size_t)(last - first + 1) * 2 * DEEPEST, n = 0;
+  uint16_t *text = malloc(room * sizeof *text);
+  uint8_t *levels = malloc(room);
+  if (!text || !levels) abort();
+  int open[DEEPEST], depth = 0;
+  for (int i = first; i <= last; i++) {
+    NSArray<NSNumber *> *want = _runs[i].attributes[NSWritingDirectionAttributeName];
+    int count = [want isKindOfClass:[NSArray class]] ? (int)MIN(want.count, (NSUInteger)DEEPEST) : 0, same = 0;
+    while (same < count && same < depth && (want[(NSUInteger)same].intValue & 3) == open[same]) same++;
+    for (; depth > same; depth--) text[n++] = POP;
+    for (; depth < count; depth++) text[n++] = controls[open[depth] = want[(NSUInteger)depth].intValue & 3];
+    NSUInteger from = MAX(_runs[i].start, start), to = MIN(_runs[i].end, end);
+    memcpy(text + n, _text + from, (to - from) * sizeof *text);
+    n += to - from;
+  }
+  int level = apx_bidi_levels(text, n, base, levels);
+  size_t at = 0;
+  depth = 0;
+  for (int i = first; i <= last; i++) {  // the same walk again, to leave them out
+    NSArray<NSNumber *> *want = _runs[i].attributes[NSWritingDirectionAttributeName];
+    int count = [want isKindOfClass:[NSArray class]] ? (int)MIN(want.count, (NSUInteger)DEEPEST) : 0, same = 0;
+    while (same < count && same < depth && (want[(NSUInteger)same].intValue & 3) == open[same]) same++;
+    at += (size_t)(depth - same) + (size_t)(count - same);
+    for (depth = same; depth < count; depth++) open[depth] = want[(NSUInteger)depth].intValue & 3;
+    NSUInteger from = MAX(_runs[i].start, start), to = MIN(_runs[i].end, end);
+    memcpy(_level + from, levels + at, to - from);
+    at += to - from;
+  }
+  free(text), free(levels);
+  return level;
 }
 
 // Finds the level of every character, paragraph by paragraph.
@@ -281,17 +428,14 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   for (NSUInteger start = 0, end; start < _length; start = end + 1) {
     for (end = start; end < _length && (!is_newline(_text[end]) || _text[end] == 0x2028);) end++;
     NSWritingDirection direction = [self styleAt_:start].baseWritingDirection;
-    bool rtl = apx_bidi_levels(_text + start, end - start, direction == NSWritingDirectionNatural ? -1 : (int)direction,
-                               _level + start);
+    int base = direction == NSWritingDirectionNatural ? -1 : (int)direction;
+    bool rtl = end > start ? [self levels_:start to:end base:base] : apx_bidi_levels(_text + start, 0, base, _level + start);
     _level[end] = rtl;
     for (NSUInteger i = start; i <= end; i++) {
       if (i > start && _inside[i]) _level[i] = _level[i - 1];
       else _level[i] |= rtl << 7;
     }
   }
-  for (int i = 0; i < _runCount; i++)
-    if (_runs[i].attributes[NSWritingDirectionAttributeName])
-      apx_gap("NSWritingDirectionAttributeName: the characters' own direction counts");
 }
 - (int)level_:(NSUInteger)i in:(Line *)l { return i >= l->visible ? l->rtl : _level[i] & 0x7F; }
 
@@ -308,17 +452,14 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
 
 - (bool)canBreakBefore_:(NSUInteger)i {
   if (_inside[i]) return false;
+  if (_rubyCount) {
+    Run *r = &_runs[[self runAt_:i]];
+    if (r->ruby && i > _rubies[r->ruby - 1].start) return false;  // the small text stands over all of it
+  }
   NSUInteger before = i - 1;
   while (before > 0 && _inside[before]) before--;
   uint32_t p = char_at(_text, before, _length), c = char_at(_text, i, _length);
-  if (c < 0x10000 && is_space(c)) return false;  // spaces hang at the end of the line
-  if (p < 0x10000 && is_space(p)) return true;
-  if (is_glue(p) || is_glue(c)) return false;
-  if (p == '-' || p == 0x2010 || p == 0x2013 || p == 0x2014) return is_letter(c) && i > 1 && !is_space(_text[i - 2]);
-  if (p == '/') return is_letter(c);
-  if (p == 0xAD) return true;
-  if (closes(c) || opens(p)) return false;
-  return is_ideographic(p) || is_ideographic(c);
+  return APXBreaksBetween(i > 1 ? _text[i - 2] : 0, p, c);
 }
 
 // The width of the tab at i, which begins at x: to the next stop, less what stands before the stop of what follows.
@@ -356,12 +497,18 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     for (int i = [self runAt_:from < _length ? from : _length - 1]; i <= last; i++) {
       Run *r = &_runs[i];
       CGFloat up = r->ascent, down = r->descent;
+      if (r->ruby) {
+        Ruby *y = &_rubies[r->ruby - 1];
+        if (y->length[0]) up += y->ascent + y->descent;
+        if (y->length[1]) down += y->ascent + y->descent;
+      }
       if (r->attachment) {
         up = fmax(up, CGRectGetMaxY(r->box));
         down = fmax(down, -r->box.origin.y);
       }
-      ascent = fmax(ascent, up + fmax(r->raise, 0));
-      descent = fmax(descent, down - fmin(r->raise, 0));
+      CGFloat raise = style._apxLineBounds & ApxLineBoundsNoShifts ? 0 : r->raise;
+      ascent = fmax(ascent, up + fmax(raise, 0));
+      descent = fmax(descent, down - fmin(raise, 0));
       leading = fmax(leading, r->leading);
     }
   }
@@ -370,6 +517,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     run_font(&r, [self plainFont_], _scale);
     ascent = r.ascent, descent = r.descent, leading = r.leading;
   }
+  if (style._apxLineBounds & ApxLineBoundsNoLeading) leading = 0;
   l->ascent = ascent;
   l->descent = descent;
   l->leading = leading;
@@ -418,6 +566,80 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   return height;
 }
 
+// The width of the hyphen that a soft one at i shows as at the end of a line.
+- (CGFloat)hyphen_:(NSUInteger)i {
+  static const uint16_t hyphen = '-';
+  Run *r = &_runs[[self runAt_:i]];
+  return apx_text_width(r->font, r->size, &hyphen, 1, NULL) * stretch_of(r->matrix);
+}
+- (CGFloat)spacing_:(ApxTextSpace)which after:(Line *)l own:(CGFloat)own {
+  if (l->end <= l->start) return own;
+  CGFloat left = _spans ? l->from : 0, right = isinf(l->to) ? l->x + l->width : l->to;
+  return _spacing(which, l->end - 1, CGRectMake(left, l->top, right - left, l->height), own);
+}
+// The table's row [start, end) from y on; next: after its newline. Its height, or -1: it has more tabs than cells.
+- (CGFloat)row_:(ApxTextCells *)cells from:(NSUInteger)start to:(NSUInteger)end next:(NSUInteger)next y:(CGFloat)y width:(CGFloat)width {
+  int tabs = 0;
+  for (NSUInteger i = start; i < end; i++) tabs += _text[i] == '\t';
+  if (tabs >= cells->count) return -1;
+  TableRow *rows = _rowCount & (_rowCount - 1) ? _rows : realloc(_rows, (size_t)MAX(2 * _rowCount, 1) * sizeof *rows);
+  if (!rows) abort();
+  _rows = rows;
+  CGFloat edge = cells->right[cells->count - 1], bottom = y, left = cells->left;
+  // UNDOCUMENTED: a table that is wider than its place is made narrower, all cells alike.
+  CGFloat scale = edge > width && width > left ? (width - left) / (edge - left) : 1;
+  NSUInteger first = _lineCount, at = start;
+  _rowCount++;
+  for (int c = 0; c <= tabs; c++) {
+    NSUInteger cellEnd = at;
+    while (cellEnd < end && _text[cellEnd] != '\t') cellEnd++;
+    NSUInteger cellNext = cellEnd < end ? cellEnd + 1 : next;
+    if (cellEnd < end) _advance[cellEnd] = 0;
+    CGFloat from = cells->left + ((c ? cells->right[c - 1] : cells->left) - cells->left) * scale + cells->gap;
+    CGFloat to = fmax(from + 1, cells->left + (cells->right[c] - cells->left) * scale - cells->gap), below = y;
+    for (bool more = true; more;) {  // paragraphs in the cell
+      NSUInteger stop = at;
+      while (stop < cellEnd && !is_newline(_text[stop])) stop++;
+      NSUInteger after = stop < cellEnd ? stop + 1 : cellNext;
+      more = stop < cellEnd;
+      NSParagraphStyle *style = [self styleAt_:at];
+      // The style's indents count from the text's edge, where the table's left one is in them for who lays it out with tabs.
+      CGFloat table = fmax(0, cells->left), own = fmax(0, style.headIndent - table), ownFirst = fmax(0, style.firstLineHeadIndent - table);
+      below += style.paragraphSpacingBefore;
+      NSUInteger begins = at;
+      do {
+        CGFloat x = 0, indent = at == begins ? ownFirst : own, room = fmax(1, to + fmin(style.tailIndent, 0) - from - indent);
+        NSUInteger i = at, breakAt = at, cut = stop;
+        for (; i < stop; i++) {
+          if (_text[i] == 0xAD) _advance[i] = 0;
+          if (i > at && [self canBreakBefore_:i] && (_text[i - 1] != 0xAD || x + [self hyphen_:i - 1] <= room + SLOP)) breakAt = i;
+          x += _advance[i];
+          if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
+          cut = breakAt > at ? breakAt : i;
+          while (cut > at && _inside[cut]) cut--;
+          if (cut == at) for (cut = at + 1; cut < stop && _inside[cut];) cut++;
+          if (_text[cut - 1] == 0xAD) _advance[cut - 1] = [self hyphen_:cut - 1];
+          break;
+        }
+        Line *l = [self newLine_];
+        CGFloat drop = [self heighten_:l from:at to:cut < stop ? cut : after style:style];
+        l->start = at, l->end = cut < stop ? cut : after, l->wrapped = cut < stop;
+        l->top = below, l->baseline = below + drop;
+        l->x = from + indent, l->from = from, l->to = to;
+        l->rtl = _level && at < _length ? _level[at] >> 7 : style.baseWritingDirection == NSWritingDirectionRightToLeft;
+        l->row = _rowCount;
+        [self finish_:l room:room style:style paragraphEnd:stop];
+        below += l->height + (cut < stop || more ? style.lineSpacing : 0);
+        at = cut;
+      } while (at < stop);
+      below += style.paragraphSpacing;
+      at = after;
+    }
+    bottom = fmax(bottom, below);
+  }
+  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, scale, cells};
+  return bottom - y;
+}
 - (void)layoutAtScale_:(CGFloat)scale {
   apx_count(APX_COUNT_texts);
   _scale = scale;
@@ -430,6 +652,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   bool full = false;
   _usedWidth = 0;
   Row row = {0};
+  NSUInteger refused = 0;  // the end of a table's row that is laid out as other text is
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
     NSUInteger end = start;
@@ -438,14 +661,33 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (end + 1 < _length && _text[end] == '\r' && _text[end + 1] == '\n') next = end + 2;
     bool sameParagraph = end < _length && _text[end] == 0x2028;
     NSParagraphStyle *style = [self styleAt_:start];
-    if (style.hyphenationFactor > 0 || style.usesDefaultHyphenation)
-      apx_gap("NSParagraphStyle.hyphenationFactor: words are not hyphenated");
+    ApxTextCells *cells = start >= _length || start < refused || _spans || _secure || max != NSUIntegerMax ? nil : style._apxCells;
+    if (cells) {
+      NSUInteger rowEnd = start;
+      while (rowEnd < _length && (!is_newline(_text[rowEnd]) || _text[rowEnd] == 0x2028)) rowEnd++;
+      NSUInteger after = rowEnd < _length ? rowEnd + 1 : rowEnd, lines = _lineCount;
+      CGFloat height = [self row_:cells from:start to:rowEnd next:after y:y width:width];
+      if (height >= 0) {
+        if (lines && y + height > bottom) {  // all of it goes on with the next page
+          _lineCount = lines, _rowCount--;
+          break;
+        }
+        y += height;
+        if (after <= start || (after >= _length && after == rowEnd)) break;
+        start = after;
+        continue;
+      }
+      refused = rowEnd;
+    }
+    CGFloat hyphenated = style.hyphenationFactor > 0 ? style.hyphenationFactor : style.usesDefaultHyphenation ? 1 : _hyphenationFactor;
     bool rtlStyle = style.baseWritingDirection == NSWritingDirectionRightToLeft;
     if (rtlStyle && !_level && _length && !_secure) [self directions_];
     bool rtl = _level && start < _length ? _level[start] >> 7 : rtlStyle;
     bool oneLine = _paragraphLineBreakModes && style.lineBreakMode >= NSLineBreakByClipping;
+    bool hanging = style._apxLineBounds & ApxLineBoundsHang && !rtl && !_secure;
     bool byCharacter = style.lineBreakMode == NSLineBreakByCharWrapping || _truncation == NSLineBreakByCharWrapping;
-    if (start > 0) y += style.paragraphSpacingBefore;
+    if (start > 0 && !_spacing) y += style.paragraphSpacingBefore;
+    else if (start > 0) y += _spacing(ApxTextSpaceBeforeParagraph, start, CGRectMake(0, y, isinf(width) ? 0 : width, 0), style.paragraphSpacingBefore);
     NSUInteger at = start;
     do {
       CGFloat from = 0, to = width;
@@ -469,9 +711,12 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       bool overflow = false;
       for (; i < end; i++) {
         if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:left + x to:end style:style];
-        if (i > at && [self canBreakBefore_:i]) breakAt = i, lastX = x;
+        if (_text[i] == 0xAD && !_secure) _advance[i] = 0;
+        // After a soft hyphen only if there is room for the hyphen that then shows.
+        if (i > at && [self canBreakBefore_:i] && (_text[i - 1] != 0xAD || x + [self hyphen_:i - 1] <= room + SLOP)) breakAt = i, lastX = x;
         x += _advance[i];
         if (x <= room + SLOP || is_space(_text[i]) || _inside[i]) continue;
+        if (hanging && x - _advance[i] <= room + SLOP && hangs(_text[i])) continue;  // over the edge; not another one after it
         overflow = true;
         if (oneLine) {  // the rest matters for a cut at the head or in the middle, and its tabs do not
           i = end;
@@ -487,6 +732,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
             for (stop = at + 1; stop < end && _inside[stop];) stop++;
         } else {
           stop = breakAt;
+          if (_text[stop - 1] == 0xAD && !_secure) _advance[stop - 1] = [self hyphen_:stop - 1];
         }
         break;
       }
@@ -522,6 +768,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       bool rowDone = !_spans || ++row.next == row.count || !l->wrapped;
       if (!_spans) y += l->height;
       [self finish_:l room:room style:style paragraphEnd:end];
+      if (l->wrapped && l->width < room * fmin(hyphenated, 1) && is_letter(_text[stop]) && _text[stop - 1] != 0xAD)
+        apx_gap("hyphenationFactor: words are broken at soft hyphens (U+00AD) only, there is no dictionary for other places");
       bool more = l->wrapped || (next < _length || (_lineAfterLastNewline && next > end));
       if (oneLine && overflow) {
         [self cut_:l room:room style:style mode:style.lineBreakMode paragraphEnd:end force:NO];
@@ -529,10 +777,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
       if (more && _lineCount >= max) full = true;
       at = stop;
       if (_spans && rowDone) y += [self closeRow_:&row];
-      if (rowDone && (stop < end || more)) y += style.lineSpacing;
+      if (rowDone && (stop < end || more)) y += _spacing ? [self spacing_:ApxTextSpaceLine after:l own:style.lineSpacing] : style.lineSpacing;
     } while (at < end && !full);
     if (next <= start || (next >= _length && next == end)) break;
-    if (!sameParagraph) y += style.paragraphSpacing;
+    if (!sameParagraph) y += _spacing && _lineCount ? [self spacing_:ApxTextSpaceAfterParagraph after:&_lines[_lineCount - 1] own:style.paragraphSpacing] : style.paragraphSpacing;
     start = next;
   }
 
@@ -554,7 +802,8 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     }
   }
   for (NSUInteger i = 0; i < _lineCount; i++) _usedWidth = fmax(_usedWidth, _lines[i].x + _lines[i].full);
-  _usedHeight = last->top + last->height;
+  for (int i = 0; i < _rowCount; i++) _usedWidth = fmax(_usedWidth, fmin(_rows[i].cells->right[_rows[i].cells->count - 1], width));
+  _usedHeight = last->row ? _rows[last->row - 1].bottom : last->top + last->height;
   // Alignment is relative to the widest line when the width has no limit.
   for (NSUInteger i = 0; i < _lineCount; i++) {
     [self align_:&_lines[i] width:width];
@@ -592,6 +841,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   CGFloat whole = 0;
   for (NSUInteger i = l->start; i < end; i++) {
     if (_text[i] == '\t' && !_secure) _advance[i] = [self tab_:i from:l->x + whole to:end style:style];
+    if (_text[i] == 0xAD && !_secure) _advance[i] = 0;  // the line may have been broken here before it was cut
     whole += _advance[i];
   }
   _cut = YES;
@@ -606,7 +856,7 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   }
   int runIndex = _runCount ? [self runAt_:l->start] : 0;
   if (!_runCount) return;
-  CGFloat ellipsis = apx_text_width(_runs[runIndex].font, _runs[runIndex].size, &dots, 1, NULL);
+  CGFloat ellipsis = apx_text_width(_runs[runIndex].font, _runs[runIndex].size, &dots, 1, NULL) * stretch_of(_runs[runIndex].matrix);
   if (whole + (force ? ellipsis : 0) <= room + SLOP) {
     l->cutStart = l->cutEnd = end;
     if (force) {  // later paragraphs were left out: "First…"
@@ -645,11 +895,18 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
   l->width = l->full = head + ellipsis + tail;
 }
 
+- (CGFloat)hangBefore_:(Line *)l { return l->visible > l->start && hangs(_text[l->start]) ? _advance[l->start] : 0; }
+- (CGFloat)hangAfter_:(Line *)l {
+  if (l->visible < l->start + 2) return 0;
+  uint16_t last = _text[l->visible - 1];
+  return hangs(last) || (last == 0xAD && _advance[l->visible - 1] > 0) ? _advance[l->visible - 1] : 0;
+}
 - (void)align_:(Line *)l width:(CGFloat)width {
   NSParagraphStyle *style = [self styleAt_:l->start];
   NSTextAlignment how = style.alignment;
   if (how == NSTextAlignmentNatural || (how == NSTextAlignmentJustified && !l->wrapped))
     how = l->rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
+  if (l->row) width = l->to;
   CGFloat total = isinf(width) ? _usedWidth : l->to;
   CGFloat right =
       style.tailIndent > 0 ? fmin(l->from + style.tailIndent, total) : total + (isinf(width) ? 0 : style.tailIndent);
@@ -660,7 +917,10 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     if (l->clip > 0) l->clip = right;
     if (l->width > right - l->x) l->x = right - l->width;  // what does not fit is over the left edge
   }
-  CGFloat spare = fmax(right - l->x - l->width, 0);
+  CGFloat before = 0, after = 0;
+  if (style._apxLineBounds & ApxLineBoundsHang && !l->rtl && l->ellipsis <= 0 && l->clip <= 0) before = [self hangBefore_:l], after = [self hangAfter_:l];
+  CGFloat spare = fmax(right - l->x - (l->width - before - after), 0);
+  l->x -= before;
   if (how == NSTextAlignmentCenter) l->x += spare / 2;
   if (how == NSTextAlignmentRight) l->x += spare;
   if (how == NSTextAlignmentJustified && spare > 0) {
@@ -789,12 +1049,15 @@ static void run_font(Run *r, UIFont *font, CGFloat scale) {
     else if (dots && l->cutStart == l->start) from = l->cutEnd;
     line.visibleRange = NSMakeRange(from, to - from);
     line.rect =
-        _spans ? CGRectMake(l->from, l->top, l->to - l->from, l->height) : CGRectMake(0, l->top, width, l->height);
+        _spans || l->row ? CGRectMake(l->from, l->top, l->to - l->from, l->height) : CGRectMake(0, l->top, width, l->height);
     line.usedRect = CGRectMake(l->x, l->top, l->width, l->height);
+    line.rowTop = l->row ? _rows[l->row - 1].top : l->top;
+    line.rowBottom = l->row ? _rows[l->row - 1].bottom : l->top + l->height;
     line.baseline = l->baseline;
     line.ascent = l->ascent;
     line.descent = l->descent;
     line.leading = l->leading;
+    if (!l->rtl && !dots) line.hangsBefore = [self hangBefore_:l], line.hangsAfter = [self hangAfter_:l];
     line.truncated = dots;
     line.rightToLeft = l->rtl;
     [all addObject:line];
@@ -889,25 +1152,37 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     ApxCGContextGetTextMode(c, &fills, &strokes);
     if (strokes) CGContextSetStrokeColorWithColor(c, color);
   }
-  UIFont *given = a[NSFontAttributeName];
-  CGFloat slant = [a[NSObliquenessAttributeName] doubleValue] + (given ? given._apxMatrix.c : 0);
-  if ([a[NSExpansionAttributeName] doubleValue] != 0) apx_gap("NSExpansionAttributeName: text keeps its width");
-  if ([a[NSTextEffectAttributeName] isKindOfClass:[NSString class]])
-    apx_gap("NSTextEffectAttributeName: no letterpress");
+  // UNDOCUMENTED: how letterpress looks. The letters are pressed into the paper: light falls on their lower edges.
+  if ([a[NSTextEffectAttributeName] isEqual:NSTextEffectLetterpressStyle] && !override && !shadow)
+    CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [UIColor colorWithWhite:1 alpha:0.6].CGColor);
+  CGAffineTransform letters = r->matrix;
+  letters = CGAffineTransformConcat(letters, CGAffineTransformMake(1, 0, [a[NSObliquenessAttributeName] doubleValue], 1, 0, 0));
+  bool shaped = !CGAffineTransformIsIdentity(letters);
+  if (shaped && fabs(letters.a * letters.d - letters.b * letters.c) < 1e-6) fills = strokes = false;  // flat: nothing to see
+  CGFloat stretch = stretch_of(r->matrix), kern = stretch > 0 ? r->kern / stretch : 0;
   CGFloat x1 = x;
-  static const uint16_t dot = 0x2022, ellipsis = 0x2026;
+  static const uint16_t dot = 0x2022, ellipsis = 0x2026, hyphen = '-';
+  // The part of the place of the character i that its annotation has.
+  CGFloat (^beside)(NSUInteger, NSUInteger) = ^CGFloat(NSUInteger i, NSUInteger j) {
+    Ruby *y = r->ruby ? &self->_rubies[r->ruby - 1] : NULL;
+    return y && y->last >= i && y->last < j ? y->beside : 0;
+  };
 #define PUT(text, n, at) \
   do { \
-    if (fills) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, false); \
-    if (strokes) ApxCGContextDrawText(c, r->font, r->size, text, n, at, y, r->kern, true); \
+    CGFloat px = at, py = y; \
+    if (shaped) { \
+      CGContextSaveGState(c); \
+      CGContextConcatCTM(c, CGAffineTransformMake(letters.a, -letters.b, -letters.c, letters.d, px + letters.tx, py - letters.ty)); \
+      px = py = 0; \
+    } \
+    if (fills) ApxCGContextDrawText(c, r->font, r->size, text, n, px, py, kern, false); \
+    if (strokes) ApxCGContextDrawText(c, r->font, r->size, text, n, px, py, kern, true); \
+    ApxCGContextClipText(c, r->font, r->size, text, n, px, py, kern); \
+    if (shaped) CGContextRestoreGState(c); \
   } while (0)
-  if (slant != 0) {
-    CGContextSaveGState(c);
-    CGContextConcatCTM(c, CGAffineTransformMake(1, 0, -slant, 1, slant * y, 0));
-  }
   if (dots) {
     PUT(&ellipsis, 1, x);
-    x1 += apx_text_width(r->font, r->size, &ellipsis, 1, NULL);
+    x1 += apx_text_width(r->font, r->size, &ellipsis, 1, NULL) * stretch;
   } else if (_secure) {
     for (NSUInteger i = from; i < to; i++) {
       if (_inside[i]) continue;
@@ -917,6 +1192,35 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
   } else if (r->delegated) {  // each in its own place, and what stands for a picture in none
     for (NSUInteger i = from; i < to; x1 += _advance[i++])
       if (_text[i] != NSAttachmentCharacter) PUT((_shaped ?: _text) + i, 1, x1);
+  } else if (r->apart) {
+    const uint16_t *text = _shaped ?: _text;
+    if (rtl) x1 += width;
+    for (NSUInteger i = from, j; i < to; i = j) {
+      CGFloat w = _advance[i];
+      for (j = i + 1; j < to && _inside[j];) j++;
+      if (rtl) x1 -= w;
+      uint16_t *one = rtl ? [self reversed_:i to:j] : NULL;
+      const uint16_t *put = one ?: text + i;
+      CGFloat own = apx_text_width(r->font, r->size, put, j - i, NULL), more = beside(i, j), spare = w - own * stretch - r->kern - more;
+      // A mirrored letter goes to the left from where it starts, and a turned one up or down.
+      CGFloat begin = x1 + (rtl ? more : 0) + spare / 2 + (letters.a < 0 ? -letters.a * own : 0);
+      if (r->stands) {
+        // About the middle of its square. The points that end a phrase stand in the corner that is right and up.
+        CGPoint middle = {begin + own * stretch / 2, y - (r->ascent - r->descent) / 2};
+        bool point = _text[i] == 0x3001 || _text[i] == 0x3002 || _text[i] == 0xFF0C || _text[i] == 0xFF0E;
+        CGContextSaveGState(c);
+        CGContextTranslateCTM(c, middle.x, middle.y);
+        CGContextRotateCTM(c, -M_PI_2);
+        CGContextTranslateCTM(c, (point ? r->size / 2 : 0) - middle.x, (point ? -r->size / 2 : 0) - middle.y);
+        PUT(put, j - i, begin);
+        CGContextRestoreGState(c);
+      } else if (_text[i] != '\t') {
+        PUT(put, j - i, begin);
+      }
+      free(one);
+      if (!rtl) x1 += w;
+    }
+    if (rtl) x1 = x + width;
   } else {
     // Whole stretches between tabs; between spaces too when justification has widened them.
     bool words = [((NSParagraphStyle *)a[NSParagraphStyleAttributeName]) alignment] == NSTextAlignmentJustified;
@@ -929,7 +1233,7 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
       if (rtl) {
         x1 -= w;
         uint16_t *turned = [self reversed_:i to:j];
-        if (j > i) PUT(turned, j - i, x1);
+        if (j > i) PUT(turned, j - i, x1 + beside(i, j));
         free(turned);
         if (j < to) x1 -= _advance[j++];
       } else {
@@ -941,8 +1245,8 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     }
     if (rtl) x1 = x + width;
   }
+  if (!dots && !_secure && to > from && _text[to - 1] == 0xAD && _advance[to - 1] > 0) PUT(&hyphen, 1, rtl ? x : x1 - _advance[to - 1]);
 #undef PUT
-  if (slant != 0) CGContextRestoreGState(c);
   NSInteger under = [a[NSUnderlineStyleAttributeName] integerValue],
             through = [a[NSStrikethroughStyleAttributeName] integerValue];
   if (link && !under) under = NSUnderlineStyleSingle;
@@ -967,6 +1271,102 @@ static CGColorRef color_of(id v, UIColor *otherwise) {
     }
   }
   CGContextRestoreGState(c);
+}
+
+// What stands beside the last character of an annotated text: a column of small letters about the middle of the line, and text like its own.
+// UNDOCUMENTED: that a column which is higher than the line reaches out of it.
+- (void)drawBeside_:(Ruby *)y of:(Run *)r x:(CGFloat)x rtl:(bool)rtl baseline:(CGFloat)base color:(UIColor *)override {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  id own = r->attributes[NSForegroundColorAttributeName] ?: r->attributes[@"CTForegroundColor"];
+  CGContextSaveGState(c);
+  CGContextSetFillColorWithColor(c, override ? override.CGColor : color_of(own, UIColor.blackColor));
+  if (y->length[2]) {
+    NSUInteger n = 0;
+    for (NSUInteger i = 0; i < y->length[2]; i++) n += (y->text[2][i] & 0xFC00) != 0xDC00;
+    CGFloat step = y->size, line = base - (r->ascent - r->descent) / 2 - step * n / 2 + (step + y->ascent - y->descent) / 2, left = rtl ? x + y->width[3] : x;
+    for (NSUInteger i = 0, one; i < y->length[2]; i += one, line += step) {
+      one = char_at(y->text[2], i, y->length[2]) > 0xFFFF ? 2 : 1;
+      CGFloat w = apx_text_width(y->font, y->size, y->text[2] + i, one, NULL);
+      ApxCGContextDrawText(c, y->font, y->size, y->text[2] + i, one, left + (y->width[2] - w) / 2, line, 0, false);
+    }
+  }
+  if (y->length[3]) ApxCGContextDrawText(c, r->font, r->size, y->text[3], y->length[3], rtl ? x : x + y->width[2], base, 0, false);
+  CGContextRestoreGState(c);
+}
+
+// The small text of an annotation whose first run is r, over text that starts at x.
+- (void)drawRuby_:(Run *)r in:(Line *)l x:(CGFloat)x width:(CGFloat)width rtl:(bool)rtl baseline:(CGFloat)y color:(UIColor *)override {
+  Ruby *ruby = &_rubies[r->ruby - 1];
+  if (l->ellipsis > 0 && l->cutStart < ruby->end && l->cutEnd > ruby->start) return;
+  CGFloat all = 0, up = 0, down = 0;
+  for (NSUInteger i = ruby->start; i < MIN(ruby->end, l->visible); i++) all += _advance[i];
+  for (Run *each = r; each < _runs + _runCount && each->ruby == r->ruby; each++) up = fmax(up, each->ascent + each->raise), down = fmax(down, each->descent - each->raise);
+  if (rtl) x += width - all;
+  if (ruby->beside > 0 && ruby->last < l->visible) {
+    CGFloat at = rtl ? x : x + all - ruby->beside;
+    all -= ruby->beside;
+    if (rtl) x += ruby->beside;
+    [self drawBeside_:ruby of:r x:at rtl:rtl baseline:y - r->raise color:override];
+  }
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  id own = r->attributes[NSForegroundColorAttributeName] ?: r->attributes[@"CTForegroundColor"];
+  if (!own && [r->attributes[@"CTForegroundColorFromContext"] boolValue]) own = (__bridge id)ApxCGContextGetFillColor(c);
+  CGContextSaveGState(c);
+  CGContextSetFillColorWithColor(c, override ? override.CGColor : color_of(own, UIColor.blackColor));
+  for (int k = 0; k < 2; k++) {
+    if (!ruby->length[k]) continue;
+    CGFloat spare = fmax(all - ruby->width[k], 0), at = x + spare / 2, kern = 0;
+    NSUInteger n = ruby->length[k];
+    switch (ruby->alignment) {
+      case 1: at = rtl ? x + spare : x; break;                               // start
+      case 3: at = rtl ? x : x + spare; break;                               // end
+      case 4: if (n > 1) at = x, kern = spare / (n - 1); break;              // the first and last letters at the edges
+      case 5: kern = spare / n, at = x + kern / 2; break;                    // half as much beside them as between them
+    }
+    CGFloat line = k ? y + down + ruby->ascent : y - up - ruby->descent;
+    if (!_columns) {
+      ApxCGContextDrawText(c, ruby->font, ruby->size, ruby->text[k], n, at, line, kern, false);
+      continue;
+    }
+    for (NSUInteger i = 0, one; i < n; i += one) {  // in a column some of its letters stand
+      uint32_t letter = char_at(ruby->text[k], i, n);
+      one = letter > 0xFFFF ? 2 : 1;
+      CGFloat w = apx_text_width(ruby->font, ruby->size, ruby->text[k] + i, one, NULL);
+      CGPoint middle = {at + w / 2, line - (ruby->ascent - ruby->descent) / 2};
+      CGContextSaveGState(c);
+      if (apx_upright(letter)) {
+        CGContextTranslateCTM(c, middle.x, middle.y);
+        CGContextRotateCTM(c, -M_PI_2);
+        CGContextTranslateCTM(c, -middle.x, -middle.y);
+      }
+      ApxCGContextDrawText(c, ruby->font, ruby->size, ruby->text[k] + i, one, at, line, 0, false);
+      CGContextRestoreGState(c);
+      at += w + kern;
+    }
+  }
+  CGContextRestoreGState(c);
+}
+
+// UNDOCUMENTED: which signs stand for the characters that do not show.
+- (void)drawInvisibles_:(Line *)l range:(NSRange)range atPoint:(CGPoint)origin color:(UIColor *)override {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  CGFloat x = l->x;
+  NSUInteger end = MIN(l->end, NSMaxRange(range));
+  for (NSUInteger i = l->start; i < end; x += _advance[i++]) {
+    if (l->ellipsis > 0 && i == l->cutStart) {
+      if (l->cutEnd >= end) return;
+      x += l->ellipsis;
+      i = l->cutEnd;
+    }
+    uint16_t t = _text[i], sign = t == ' ' || t == 0xA0 ? 0xB7 : t == '\t' ? 0x2192 : t == 0x2028 ? 0x21B5 : is_newline(t) ? 0xB6 : 0;
+    if (!sign || i < range.location || (t == '\r' && i + 1 < _length && _text[i + 1] == '\n')) continue;
+    Run *r = &_runs[[self runAt_:i]];
+    CGFloat at = _level ? _left[i] : x, w = apx_text_width(r->font, r->size, &sign, 1, NULL);
+    CGContextSaveGState(c);
+    CGContextSetFillColorWithColor(c, [override ?: [UIColor colorWithCGColor:color_of(r->attributes[NSForegroundColorAttributeName], UIColor.blackColor)] colorWithAlphaComponent:0.4].CGColor);
+    ApxCGContextDrawText(c, r->font, r->size, &sign, 1, origin.x + at + (sign == 0xB7 ? (_advance[i] - w) / 2 : 0), origin.y + l->baseline, 0, false);
+    CGContextRestoreGState(c);
+  }
 }
 
 typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat width, BOOL dots);
@@ -1036,22 +1436,49 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     piece(&_runs[l->ellipsisRun], l->cutStart, l->cutStart, x, l->ellipsis, YES);
 }
 
+// The cells' colours, and over them their borders: solid lines on the edges, half on each side.
+- (void)drawRow_:(TableRow *)row atPoint:(CGPoint)origin {
+  CGContextRef c = UIGraphicsGetCurrentContext();
+  ApxTextCells *cells = row->cells;
+  CGContextSaveGState(c);
+  for (int pass = 0; pass < 2; pass++)
+    for (int i = 0; i < cells->count; i++) {
+      CGFloat x0 = origin.x + cells->left + ((i ? cells->right[i - 1] : cells->left) - cells->left) * row->scale;
+      CGFloat x1 = origin.x + cells->left + (cells->right[i] - cells->left) * row->scale, y0 = origin.y + row->top, y1 = origin.y + row->bottom;
+      if (!pass) {
+        if (!cells->back[i]) continue;
+        CGContextSetFillColorWithColor(c, cells->back[i].CGColor);
+        CGContextFillRect(c, CGRectMake(x0, y0, x1 - x0, y1 - y0));
+        continue;
+      }
+      for (int side = 0; side < 4; side++) {
+        CGFloat w = cells->borders[i][side], h = w / 2;
+        if (w <= 0) continue;
+        CGContextSetFillColorWithColor(c, (cells->colors[i][side] ?: UIColor.blackColor).CGColor);
+        CGContextFillRect(c, side % 2 ? CGRectMake((side == 1 ? x0 : x1) - h, y0 - h, w, y1 - y0 + w) : CGRectMake(x0 - h, (side ? y1 : y0) - h, x1 - x0 + w, w));
+      }
+    }
+  CGContextRestoreGState(c);
+}
 - (void)drawAtPoint:(CGPoint)origin { [self drawRange:NSMakeRange(0, NSUIntegerMax / 2) atPoint:origin color:nil]; }
 - (void)drawRange:(NSRange)range atPoint:(CGPoint)origin color:(UIColor *)color {
   [self layout_];
   CGContextRef c = UIGraphicsGetCurrentContext();
   if (!c) return;
+  ApxCGContextBeginText(c);
   CGRect clip = CGContextGetClipBoundingBox(c);
   CGFloat above = CGRectGetMinY(clip) - origin.y, below = CGRectGetMaxY(clip) - origin.y;
   // Lines are in order of y: find the first that may show.
   NSUInteger lo = 0, hi = _lineCount;
   while (lo < hi) {
     NSUInteger mid = (lo + hi) / 2;
-    if (_lines[mid].top + _lines[mid].height * 2 < above) lo = mid + 1; else hi = mid;
+    Line *l = &_lines[mid];
+    if ((l->row ? _rows[l->row - 1].bottom : l->top + l->height) + l->height < above) lo = mid + 1; else hi = mid;
   }
+  if (!color) for (int i = 0; i < _rowCount && _rows[i].top <= below; i++) if (_rows[i].bottom >= above && NSLocationInRange(_rows[i].start, range)) [self drawRow_:&_rows[i] atPoint:origin];
   for (NSUInteger i = lo; i < _lineCount; i++) {
     Line *l = &_lines[i];
-    if (l->top - l->height > below || l->start >= NSMaxRange(range)) break;
+    if ((l->row ? _rows[l->row - 1].top : l->top) - l->height > below || l->start >= NSMaxRange(range)) break;
     if (l->end <= range.location) continue;
     CGFloat y = origin.y + l->baseline;
     if (l->clip > 0) {
@@ -1070,9 +1497,12 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     [self line_:l range:range each:^(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat w, BOOL dots) {
       bool rtl = !dots && _level && [self level_:from in:l] & 1;
       [self drawRun_:r from:from to:to x:origin.x + x width:w rtl:rtl baseline:y color:color dots:dots];
+      if (r->ruby && !dots && from == self->_rubies[r->ruby - 1].start) [self drawRuby_:r in:l x:origin.x + x width:w rtl:rtl baseline:y color:color];
     }];
+    if (_showsInvisibles && !_secure) [self drawInvisibles_:l range:range atPoint:origin color:color];
     if (l->clip > 0) CGContextRestoreGState(c);
   }
+  ApxCGContextEndText(c);
 }
 
 // ---- Index and position ----
@@ -1103,13 +1533,17 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   }
   return x;
 }
+- (CGFloat)top_:(NSUInteger)i { return _lines[i].row ? _rows[_lines[i].row - 1].top : _lines[i].top; }
 - (Line *)lineAt_:(CGPoint)p {
   CGFloat y = p.y;
   NSUInteger lo = 0, hi = _lineCount - 1;
   while (lo < hi) {
     NSUInteger mid = (lo + hi) / 2;
-    if (y < _lines[mid + 1].top) hi = mid; else lo = mid + 1;
+    if (y < [self top_:mid + 1]) hi = mid; else lo = mid + 1;
   }
+  int row = _lines[lo].row;  // of the cell at or before the point, and the last of its lines that is not below it
+  while (row && lo > _rows[row - 1].line && p.x < _lines[lo].from) lo--;
+  while (row && lo > _rows[row - 1].line && y < _lines[lo].top && _lines[lo - 1].from == _lines[lo].from) lo--;
   while (_spans && lo > 0 && _lines[lo - 1].top == _lines[lo].top && p.x < _lines[lo].from) lo--;
   return &_lines[lo];
 }
@@ -1121,6 +1555,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   NSUInteger end = l->end;  // not after the newline
   if (end > l->start && is_newline(_text[end - 1])) end--;
   if (end > l->start && end < _length && _text[end] == '\n' && _text[end - 1] == '\r') end--;
+  if (l->row && end > l->start && _text[end - 1] == '\t') end--;
   if (l->wrapped) end = l->visible > l->start && l->visible < end ? l->visible : end;
   if (_level) {
     NSUInteger best = l->start;
@@ -1181,6 +1616,10 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   }
   return lo;
 }
+- (NSUInteger)lineIndexAtPoint:(CGPoint)point {
+  [self layout_];
+  return (NSUInteger)([self lineAt_:point] - _lines);
+}
 - (CGRect)caretRectForIndex:(NSUInteger)index {
   [self layout_];
   if (index > _length) index = _length;
@@ -1196,7 +1635,7 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
                 : natural && rtl                          ? width - style.firstLineHeadIndent
                 : style.alignment == NSTextAlignmentRight ? width
                                                           : style.firstLineHeadIndent;
-    return CGRectMake(x, l->top + l->height + style.lineSpacing + style.paragraphSpacing, 0, height);
+    return CGRectMake(x, (l->row ? _rows[l->row - 1].bottom : l->top + l->height) + style.lineSpacing + style.paragraphSpacing, 0, height);
   }
   CGFloat x = [self xOf_:index in:l];
   if (l->rtl) x = fmax(x, fmin(0, l->x));

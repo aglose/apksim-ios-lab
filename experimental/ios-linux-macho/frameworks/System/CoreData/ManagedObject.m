@@ -223,6 +223,17 @@ static id transformed(NSAttributeDescription *a, id value, BOOL store) {
     [NSException raise:NSInvalidArgumentException format:@"The transformer %@ gave no data for the attribute %@.", name, a.name];
   return result;
 }
+// The dictionary of a composite attribute, with each value as its element has it.
+static NSDictionary *composite(NSAttributeDescription *a, NSDictionary *values, id (*convert)(NSAttributeDescription *, id)) {
+  if (![values isKindOfClass:NSDictionary.class])
+    [NSException raise:NSInvalidArgumentException format:@"The composite attribute %@ takes a dictionary, not %@.", a.name, values];
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+  for (NSAttributeDescription *e in [a isKindOfClass:NSCompositeAttributeDescription.class] ? [(NSCompositeAttributeDescription *)a elements] : @[]) {
+    id value = values[e.name];
+    if (e.name && value && value != NSNull.null) all[e.name] = convert(e, value);
+  }
+  return [all copy];
+}
 id ApxLiveValue(NSAttributeDescription *attribute, id v) {
   if (!v) return nil;
   switch (attribute.attributeType) {
@@ -230,6 +241,7 @@ id ApxLiveValue(NSAttributeDescription *attribute, id v) {
     case NSURIAttributeType: return [NSURL URLWithString:v];
     case NSDecimalAttributeType: return [NSDecimalNumber decimalNumberWithString:v];
     case NSTransformableAttributeType: return attribute.transient ? v : transformed(attribute, v, NO);
+    case NSCompositeAttributeType: return composite(attribute, v, ApxLiveValue);
     default: return v;
   }
 }
@@ -238,6 +250,7 @@ id ApxStoredValue(NSAttributeDescription *attribute, id value) {
   if (attribute.transient && attribute.attributeType <= NSUndefinedAttributeType) return value;
   switch (attribute.attributeType) {
     case NSTransformableAttributeType: return attribute.transient ? value : transformed(attribute, value, YES);
+    case NSCompositeAttributeType: return composite(attribute, value, ApxStoredValue);
     case NSUUIDAttributeType: return [value UUIDString];
     case NSURIAttributeType: return [value absoluteString];
     case NSDecimalAttributeType: return [value stringValue];
@@ -249,12 +262,25 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   return !r.toMany ? @[value] : r.ordered ? [value array] : [value allObjects];
 }
 
+// A merge can detach a previous member after the edit was recorded. Undo
+// can only restore members still in this context, in their original order.
+static id undoValue(NSRelationshipDescription *r, id previous, NSManagedObjectContext *context) {
+  if (!r) return previous;
+  if (!r.toMany) return [previous managedObjectContext] == context ? previous : nil;
+  id kept = [previous mutableCopy];
+  for (NSManagedObject *item in previous)
+    if (item.managedObjectContext != context) [kept removeObject:item];
+  return kept;
+}
+
 @interface NSManagedObject (ApxCombine)
 - (void)_apxManagedObjectWillChange;
 @end
 @implementation NSManagedObject {
   NSMutableDictionary *_before;  // the members of a relationship between willChange and didChange
+  NSMutableDictionary *_undoBefore;  // pending changes from custom primitive accessors too
   NSDictionary *_event;  // the values when the current event began
+  NSMutableDictionary<NSString *, NSArray *> *_fetched;  // of fetched properties, until the object is a fault again
 }
 + (NSEntityDescription *)entity {
   @synchronized (NSManagedObject.class) {
@@ -313,19 +339,24 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   if (!self.fault) return;
   NSDictionary *row = [self.managedObjectContext _apxStored:self.objectID._apxKey];
   if (row) self._apxCommitted = row[@"values"];
+  else [self.managedObjectContext _apxInaccessible:self];
   self.fault = NO;
   self._apxValues = self._apxCommitted;
   [self awakeFromFetch];
 }
+- (void)_apxForget { _fetched = nil; }
 - (id)primitiveValueForKey:(NSString *)key {
   [self _apxWake];
   NSPropertyDescription *property = _entity.propertiesByName[key];
   if ([property isKindOfClass:NSFetchedPropertyDescription.class]) {
+    if (_fetched[key]) return _fetched[key];
     NSFetchRequest *request = [[(NSFetchedPropertyDescription *)property fetchRequest] copy];
     if (!request || !self.managedObjectContext) return nil;
     request.predicate = [request.predicate predicateWithSubstitutionVariables:@{@"FETCH_SOURCE":self, @"FETCHED_PROPERTY":property}];
     NSArray *result = [self.managedObjectContext executeFetchRequest:request error:NULL];
     if (!result) apx_gap("Core Data: failed to evaluate fetched property");
+    else if (!_fetched) _fetched = [NSMutableDictionary dictionary];
+    _fetched[key] = result;
     return result;
   }
   id v = self._apxValues[key];
@@ -403,6 +434,10 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
   if (p) {
     [self _apxWake];
     [self _apxWillChange];
+    if (self.managedObjectContext.undoManager.undoRegistrationEnabled) {
+      if (!_undoBefore) _undoBefore = [NSMutableDictionary dictionary];
+      _undoBefore[key] = self._apxValues ?: @{};
+    }
     if (!_event) _event = self._apxValues ?: @{};
     if (_entity.relationshipsByName[key].inverseRelationship) {
       if (!_before) _before = [NSMutableDictionary dictionary];
@@ -413,6 +448,20 @@ static NSArray *members(NSRelationshipDescription *r, id value) {
 }
 - (void)didChangeValueForKey:(NSString *)key {
   NSRelationshipDescription *r = _entity.relationshipsByName[key];
+  NSDictionary *prior = _undoBefore[key];
+  if (prior) {
+    [_undoBefore removeObjectForKey:key];
+    id old = prior[key], new = self._apxValues[key];
+    NSManagedObjectContext *context = self.managedObjectContext;
+    if (old != new && ![old isEqual:new] && context.undoManager.undoRegistrationEnabled) {
+      id previous = [self _apxLive:key of:prior];
+      // The undo manager holds its target weakly. Capture the managed
+      // object, whose reference to the context is also weak.
+      [context.undoManager registerUndoWithTarget:context handler:^(NSManagedObjectContext *target) {
+        if (self.managedObjectContext == target) [self setValue:undoValue(r, previous, target) forKey:key];
+      }];
+    }
+  }
   NSArray *before = _before[key];
   if (before) {
     [_before removeObjectForKey:key];

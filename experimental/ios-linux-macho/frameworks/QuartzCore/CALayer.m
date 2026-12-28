@@ -336,13 +336,6 @@ static IOSurface *showing(id contents) { return [contents isKindOfClass:IOSurfac
   }
   return self;
 }
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [self init])) apx_gap("-[CALayer initWithCoder:]");
-  return self;
-}
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[CALayer encodeWithCoder:]");
-}
 - (BOOL)shouldArchiveValueForKey:(NSString *)key {
   return YES;
 }
@@ -414,7 +407,8 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
   if (_view && !_model && !_movesFirst) ApxViewLayerGeometryChanged(_view, self, _v.bounds, NO);
   didChange(self, @"position", action);
 }
-#define VALUE(type, name, Name, same)                \
+#define VALUE(type, name, Name, same) VALUE_THEN(type, name, Name, same, )
+#define VALUE_THEN(type, name, Name, same, then)     \
   -(type)name {                                      \
     return _v.name;                                  \
   }                                                  \
@@ -423,19 +417,33 @@ static void checkFinite(CALayer *l, const char *what, double a, double b, double
     id<CAAction> action = willChange(self, @ #name); \
     _v.name = value;                                 \
     didChange(self, @ #name, action);                \
+    then                                             \
   }
 #define SCALAR_VALUE(type, name, Name) VALUE(type, name, Name, _v.name == value)
 SCALAR_VALUE(CGFloat, zPosition, ZPosition)
 SCALAR_VALUE(CGFloat, anchorPointZ, AnchorPointZ)
-SCALAR_VALUE(CGFloat, cornerRadius, CornerRadius)
+#define ROUNDED if (_view && !_model) ApxViewLayerRounded(_view, self);
+VALUE_THEN(CGFloat, cornerRadius, CornerRadius, _v.cornerRadius == value, ROUNDED)
 SCALAR_VALUE(CGFloat, borderWidth, BorderWidth)
 SCALAR_VALUE(CGFloat, shadowRadius, ShadowRadius)
 SCALAR_VALUE(float, opacity, Opacity)
 SCALAR_VALUE(float, shadowOpacity, ShadowOpacity)
 SCALAR_VALUE(CGFloat, rasterizationScale, RasterizationScale)
 SCALAR_VALUE(float, minificationFilterBias, MinificationFilterBias)
-SCALAR_VALUE(CACornerMask, maskedCorners, MaskedCorners)
+VALUE_THEN(CACornerMask, maskedCorners, MaskedCorners, _v.maskedCorners == value, ROUNDED)
 SCALAR_VALUE(CAEdgeAntialiasingMask, edgeAntialiasingMask, EdgeAntialiasingMask)
+// Of a view with a corner configuration. Corners that are alike are a cornerRadius, which animates as any.
+- (void)_apxGetRadii:(CGFloat *)r {
+  for (int i = 0; i < 4; i++) r[i] = _v.ownRadii ? _v.radii[i] : _v.cornerRadius;
+}
+- (void)_apxSetRadii:(const CGFloat *)r {
+  BOOL same = r[0] == r[1] && r[1] == r[2] && r[2] == r[3];
+  id<CAAction> action = willChange(self, @"_apxRadii");
+  for (int i = 0; i < 4; i++) _v.radii[i] = r[i];
+  _v.ownRadii = !same;
+  didChange(self, @"_apxRadii", action);
+  self.cornerRadius = same ? r[0] : 0;
+}
 VALUE(CGPoint, anchorPoint, AnchorPoint, CGPointEqualToPoint(_v.anchorPoint, value))
 VALUE(CGSize, shadowOffset, ShadowOffset, CGSizeEqualToSize(_v.shadowOffset, value))
 VALUE(CGRect, contentsRect, ContentsRect, CGRectEqualToRect(_v.contentsRect, value))
@@ -658,6 +666,7 @@ OBJECT(NSDictionary *, style, Style, nil)
 }
 - (void)setMask:(CALayer *)mask {
   if (mask == _mask) return;
+  for (CALayer *l = mask ? self : nil; l; l = l->_superlayer) if (l == mask) return;  // it cannot be in itself
   ApxLayerRemember(self);
   if (_mask) ApxLayerRemember(_mask);
   if (mask) ApxLayerRemember(mask);
@@ -798,8 +807,8 @@ static const ApxLayerValues *sublayerTransformAbove(CALayer *l) {
   CALayer *parent = l->_model ? l->_model->_superlayer : l->_superlayer;
   return parent && parent->_v.hasSublayerTransform && !l->_isMask ? &parent->_v : NULL;
 }
-// The way to the superlayer's plane: a layer has no depth there, so what concerns z is left out.
-static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *above) {
+// The way to the superlayer's space.
+static CATransform3D intoParent(const ApxLayerValues *v, const ApxLayerValues *above) {
   CGPoint a = anchorOf(v);
   CATransform3D m = CATransform3DConcat(CATransform3DMakeTranslation(-a.x, -a.y, -v->anchorPointZ), v->transform);
   m = CATransform3DConcat(m, CATransform3DMakeTranslation(v->position.x, v->position.y, v->zPosition));
@@ -809,6 +818,12 @@ static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *abo
     m = CATransform3DConcat(m, above->sublayerTransform);
     m = CATransform3DConcat(m, CATransform3DMakeTranslation(c.x, c.y, 0));
   }
+  return m;
+}
+CATransform3D ApxLayerDeepToParent(CALayer *l) { return intoParent(&l->_v, sublayerTransformAbove(l)); }
+// To its plane: a layer has no depth there, so what concerns z is left out.
+static CATransform3D toParent(const ApxLayerValues *v, const ApxLayerValues *above) {
+  CATransform3D m = intoParent(v, above);
   m.m13 = m.m23 = m.m43 = m.m31 = m.m32 = m.m34 = 0;
   m.m33 = 1;
   return m;

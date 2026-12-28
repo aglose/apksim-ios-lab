@@ -480,6 +480,11 @@ def files(app):
     app.tap_text("Cancel")
     app.wait_text("done cancelled")
     app.tap_text("ask bring")
+    app.tap_text("elsewhere")  # in the folder that the app opens it at
+    app.wait_text("done brought offered")
+    app.tap_text("ask bring")
+    app.wait_text("elsewhere")
+    app.tap_text("Files")      # back to where all is
     app.tap_text("drawing")
     app.wait_text("done brought [1,2]")
     app.tap_text("review")

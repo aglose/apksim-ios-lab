@@ -22,6 +22,26 @@ func checkAttributed() throws {
   expect(try runs("snake_case_name **open", inline), ["snake_case_name **open|"])
   expect(try runs("[a **b**](x)", inline), ["a |<x>", "b|2<x>"]); expect(try runs("![alt](http://h/i.png)", inline), ["alt|"])
   expect(try AttributedString(markdown: "![alt](http://h/i.png)").runs.first?.imageURL?.lastPathComponent, "i.png")
+  expect(try String(AttributedString(markdown: "[a]: <\n").characters), "[a]: <")  // no address, no definition
+  expect(try runs("[] ![] [ab] ![cd] [e f][ab]\n\n[ab]: http://h/1\n[cd]: http://h/2.png\n"),
+         ["[] ![] |", "ab|<http://h/1>", " |", "cd|", " |", "e f|<http://h/1>"])
+  expect(try runs("[a](<b c> (t)) [a](<b<c>) [a](x (t(u)) <b c='>'>d</b><!-- e -->", inline),
+         ["a|<b%20c>", " [a](<b|", "<c>|256", ") [a](x (t(u)) |", "<b c='>'>|256", "d|", "</b><!-- e -->|256"])
+  expect(try runs("(www.a.b/(c))) http://h.com/x). http://h www. *a _b* c_ **d*", inline),
+         ["(|", "www.a.b/(c)|<http://www.a.b/(c)>", ")) |", "http://h.com/x|<http://h.com/x>", "). http://h www. |", "a _b|1", " c_ *|", "d|1"])
+  let long = String(repeating: "n", count: 999)
+  expect(try runs("[\(long)] [\(long)n]\n\n[\(long)]: /u\n").count, 2)
+  let begun = Date()  // small texts that must not take the square of their length
+  for text in [String(repeating: "[", count: 5000) + String(repeating: "]", count: 5000), "[x]: /u\n\n" + String(repeating: "[", count: 5000) + String(repeating: "]", count: 5000), String(repeating: "[a](", count: 10000),
+               String(repeating: "[a](<", count: 10000), String(repeating: "[a](x (", count: 10000), String(repeating: "<", count: 40000) + ">", String(repeating: "<!--", count: 10000),
+               String(repeating: "<a b='", count: 10000), "[x]: /u\n\n" + String(repeating: "[", count: 5000) + String(repeating: "][x", count: 5000),
+               String(repeating: "(http://a", count: 10000), "www.a.b" + String(repeating: ")", count: 20000), String(repeating: "*a ", count: 20000) + String(repeating: "a_ ", count: 20000)] {
+    expect(try AttributedString(markdown: text).characters.count > 1000, true)
+  }
+  var extended = AttributedString.MarkdownParsingOptions(); extended.allowsExtendedAttributes = true
+  expect(try AttributedString(markdown: String(repeating: "^[a](\\'", count: 20000), options: extended).characters.count > 1000, true)
+  let slow = max(1, ProcessInfo.processInfo.environment["APKSIM_TEST_SLOW"].flatMap(Double.init) ?? 1)  // as in tests/apptest.py
+  expect(Date().timeIntervalSince(begun) < 20 * slow, true)
   let full = try AttributedString(markdown: "# Title\n\nOne\ntwo.\n\n- a\n- b\n\n1. x\n\n> q\n\n```swift\nlet x\n```\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n\n---")
   expect(full.runs.map { r in String(full[r.range].characters) }, ["Title", "One", " ", "two.", "a", "b", "x", "q", "let x\n", "A", "B", "1", "2", "\u{2E3B}"])
   let kinds = full.runs.compactMap { $0.presentationIntent?.components.map(\.kind) }

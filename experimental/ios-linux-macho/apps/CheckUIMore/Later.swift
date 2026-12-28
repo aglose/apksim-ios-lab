@@ -22,8 +22,15 @@ struct Files: View {
     .background {
       Color.clear.fileImporter(isPresented: on(.bring), allowedContentTypes: [.json]) {
         if case .success(let u) = $0 { let f = u.startAccessingSecurityScopedResource(); done = "brought \((try? String(contentsOf: u, encoding: .utf8)) ?? "nothing")"; if f { u.stopAccessingSecurityScopedResource() } }
-      }
+      }.fileDialogDefaultDirectory(offered)
     }
+  }
+  /// A folder that the picker shows only because the app names it, with one file in it.
+  private var offered: URL {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("offered")
+    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    try? Data("offered".utf8).write(to: u.appendingPathComponent("elsewhere.json"))
+    return u
   }
   private func on(_ a: Asks) -> Binding<Bool> { Binding(get: { asks == a }, set: { if !$0 && asks == a { asks = nil } }) }
   private func tell(_ what: String, _ r: Result<URL, any Error>) { switch r { case .success(let u): done = "\(what) \(u.lastPathComponent)"; case .failure: done = "\(what) failed" } }

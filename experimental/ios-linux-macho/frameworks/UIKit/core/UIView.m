@@ -273,12 +273,17 @@ void ApxViewLayerGeometryChanged(id object, CALayer *layer, CGRect old, BOOL bou
     for (UIView *s in [v->_subviews copy]) ApxAutoresize(s, old.size, now);
   }
   apx_layout_geometry_changed(v);
+  ApxCornersMoved(v, resized);
   UIView *up = v->_superview;
   if (!up) return;
   if (hasSafeArea(v, up)) [v _apxSafeAreaFromParent];
   if (resized && !noInsets(v->_safeArea) && !v->_safeAreaPasses) {
     for (UIView *s in [v->_subviews copy]) [s _apxSafeAreaFromParent];
   }
+}
+
+void ApxViewLayerRounded(id object, CALayer *layer) {
+  if (((UIView *)object)->_layer == layer) ApxCornersOfLayer(object);
 }
 
 const CGFloat UIViewNoIntrinsicMetric = -1;
@@ -317,9 +322,7 @@ const CGFloat UIViewNoIntrinsicMetric = -1;
   return self;
 }
 #pragma clang diagnostic pop
-- (void)encodeWithCoder:(NSCoder *)coder {
-  apx_gap("-[UIView encodeWithCoder:]");
-}
+- (void)encodeWithCoder:(NSCoder *)coder { apx_encode_view(self, coder); }
 - (void)dealloc {
   for (UIView *s in [_subviews copy]) {
     // Views that watch the one they are in, or have a timer, end that here: it still is their superview.
@@ -615,6 +618,7 @@ static void releaseFirstResponder(UIView *v) {
   if (from != to) assignWindow(view, to);
   [self _apxPlaceLayerOf:view at:index];
   apx_layout_did_add(view);
+  ApxCornersMoved(view, NO);
   if (hasSafeArea(view, self)) [view _apxSafeAreaFromParent];
   if (view->_preservesMargins) apx_layout_insets_changed(view);
   if (tint && ![tint isEqual:view.tintColor]) [view _apxTintChanged];
@@ -651,6 +655,7 @@ static void releaseFirstResponder(UIView *v) {
   _superview = nil;
   if (from) assignWindow(self, nil);
   [_layer removeFromSuperlayer];
+  ApxCornersMoved(self, NO);
   if (from) didMoveTree(self, nil);
   [keep didMoveToSuperview];
 }
@@ -1049,12 +1054,6 @@ static void releaseFirstResponder(UIView *v) {
   return ApxTraitsOfView(self).layoutDirection == UITraitEnvironmentLayoutDirectionRightToLeft
              ? UIUserInterfaceLayoutDirectionRightToLeft
              : UIUserInterfaceLayoutDirectionLeftToRight;
-}
-- (BOOL)canBecomeFocused {
-  return NO;
-}
-- (BOOL)isFocused {
-  return NO;
 }
 
 // ---- Traits ----

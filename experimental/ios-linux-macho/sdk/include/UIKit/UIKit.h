@@ -13,6 +13,7 @@
 #import <UIKit/UITouch.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIView.h>
+#import <UIKit/UICornerConfiguration.h>
 #import <UIKit/UIWebView.h>
 #import <UIKit/UIWindow.h>
 #import <UIKit/UIScreen.h>
@@ -21,6 +22,14 @@
 #import <UIKit/UIScene.h>
 #import <UIKit/UISceneSession.h>
 #import <UIKit/UIWindowScene.h>
+#import <UIKit/UIWindowSceneActivation.h>
+#import <UIKit/UIEventAttribution.h>
+#import <UIKit/UITextInputContext.h>
+#import <UIKit/UIToolTipInteraction.h>
+#import <UIKit/UICloudSharingController.h>
+#import <UIKit/UIHingeInteraction.h>
+#import <UIKit/UIConversationContext.h>
+#import <UIKit/UIWritingTools.h>
 #import <UIKit/UIControl.h>
 #import <UIKit/UIInteraction.h>
 #import <UIKit/UIEditMenuInteraction.h>
@@ -74,6 +83,9 @@
 #import <UIKit/UILocalNotification.h>
 #import <UIKit/UIKitControls.h>
 #import <UIKit/UICommand.h>
+#import <UIKit/UIDocumentProperties.h>
+#import <UIKit/UIDocumentBrowserViewController.h>
+#import <UIKit/UIManagedDocument.h>
 #import <UIKit/UIKeyCommand.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/UIStateRestoration.h>
@@ -82,8 +94,24 @@
 #import <UIKit/UIAttachmentBehavior.h>
 #import <UIKit/UICollisionBehavior.h>
 #import <UIKit/UIDynamicItemBehavior.h>
+#import <UIKit/UIFieldBehavior.h>
+#import <UIKit/UIRegion.h>
 #import <UIKit/UIGravityBehavior.h>
 #import <UIKit/UIPushBehavior.h>
 #import <UIKit/UISnapBehavior.h>
 #import <UIKit/UITextAids.h>
+#import <UIKit/UITextDragging.h>
+#import <UIKit/UIBandSelectionInteraction.h>
+#import <UIKit/UIPencilInteraction.h>
+#import <UIKit/UIPreviewInteraction.h>
+#import <UIKit/UISpringLoadedInteraction.h>
+#import <UIKit/UITextSelectionDisplay.h>
+#import <UIKit/UISymbolContentTransition.h>
+#import <UIKit/NSSymbolEffect.h>
+#import <UIKit/UIPopoverBackgroundView.h>
+#import <UIKit/UIFontPickerViewController.h>
+#import <UIKit/UITextFormattingViewController.h>
+#import <UIKit/UIShape.h>
+#import <UIKit/UIHoverStyle.h>
+#import <UIKit/UIPointerInteraction.h>
 #endif

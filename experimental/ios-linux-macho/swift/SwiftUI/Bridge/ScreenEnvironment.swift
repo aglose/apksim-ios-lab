@@ -49,7 +49,8 @@ extension EnvironmentValues {
   public internal(set) var colorSchemeContrast: ColorSchemeContrast { get { self[_ApxKey(Contrast.self, .standard)] } set { self[_ApxKey(Contrast.self, .standard)] = newValue } }
   /// UNDOCUMENTED: which of the views here have a strong background: a row of a List has none, chosen or not.
   public var backgroundProminence: BackgroundProminence { get { self[_ApxKey(Prominence.self, .standard)] } set { _apxUnread("backgroundProminence", newValue, .standard); self[_ApxKey(Prominence.self, .standard)] = newValue } }
-  public var backgroundMaterial: Material? { get { self[_ApxKey(Material_.self, nil)] } set { if newValue != nil { _apxGap("the environment's backgroundMaterial: nothing here looks at it") }; self[_ApxKey(Material_.self, nil)] = newValue } }
+  /// UNDOCUMENTED: what "vibrant rendering" looks like. Styles are drawn over a material as they are over a color.
+  public var backgroundMaterial: Material? { get { self[_ApxKey(Material_.self, nil)] } set { self[_ApxKey(Material_.self, nil)] = newValue } }
   public var isLuminanceReduced: Bool { get { self[_ApxKey(Luminance.self, false)] } set { _apxUnread("isLuminanceReduced", newValue, false); self[_ApxKey(Luminance.self, false)] = newValue } }
   public var defaultWheelPickerItemHeight: CGFloat { get { self[_ApxKey(Wheel.self, 32)] } set { _apxUnread("defaultWheelPickerItemHeight", newValue, 32); self[_ApxKey(Wheel.self, 32)] = newValue } }
   /// Of the document around, or, UNDOCUMENTED which, of the window that the user works in.

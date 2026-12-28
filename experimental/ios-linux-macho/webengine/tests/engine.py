@@ -22,6 +22,7 @@ class Engine:
         self.answer = files            # Request -> None, or an Answer
         self.allow = lambda m: 1       # POLICY -> 0 or 1
         self.requests, self.policies = [], []
+        self.bodies = {}               # id -> the start of a long body
         self.pending = {}              # id -> [bytes left, window]
         self.views = {}
         if start:
@@ -56,7 +57,9 @@ class Engine:
         """The next message that is for the test; the questions of the engine are answered here."""
         m = self.next(until)
         if m is None: return None
-        if m.op == 'REQUEST':
+        if m.op == 'BODY': self.bodies[m.id] = self.bodies.get(m.id, b'') + m[0]
+        elif m.op == 'REQUEST':
+            m.fields[4] = self.bodies.pop(m.id, b'') + m[4]
             self.requests.append(m)
             a = self.answer(m)
             if a: self.reply(m.id, a)
@@ -81,7 +84,7 @@ class Engine:
             except TimeoutError: raise Failed(f'no {op} in {wait or self.time:g} s; last: ' + '; '.join(map(repr, self.log[-8:]))) from None
             if m is None: raise Failed(f'the helper ended (status {self.process.wait(5)}) while {op} was awaited; last: ' + '; '.join(map(repr, self.log[-4:])))
             if m.op == op and (id is None or m.id == id) and test(m): return m
-            if m.op not in ('REQUEST', 'TAKEN', 'POLICY', 'FRAME', 'STATE'): self.inbox.append(m)
+            if m.op not in ('REQUEST', 'BODY', 'TAKEN', 'POLICY', 'FRAME', 'STATE'): self.inbox.append(m)
 
     def ask(self, op, *fields, view=0, answer='RESULT', wait=None):
         self.last_id += 1
@@ -194,8 +197,8 @@ class View:
         with open(file, 'wb') as f:
             f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', self.w, self.h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows, 6)) + chunk(b'IEND', b''))
 
-    def load(self, address, method='GET', headers=(), body=b'', wait=None, done=True):
-        self.e.send('LOAD', method, address, headers, body, view=self.id)
+    def load(self, address, method='GET', headers=(), body=b'', wait=None, done=True, kept=0):
+        self.e.send('LOAD', method, address, headers, body, kept, view=self.id)
         if done: self.finished(wait)
         return self
     def finished(self, wait=None):

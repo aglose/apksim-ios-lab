@@ -84,8 +84,17 @@ NSNotificationName const UITextInputCurrentInputModeDidChangeNotification =
 @end
 
 // ---- Popovers of the iPad ----
+void apx_vc_finish_presentations(UIViewController *vc);
+@interface UIPopoverController () <UIPopoverPresentationControllerDelegate>
+@end
 @implementation UIPopoverController {
   UIViewController *_content;
+  UIPopoverController *_kept;  // itself, while it is on the screen
+  UIView *_from;
+  CGRect _rect;
+  UIBarButtonItem *_item;
+  __weak UIPresentationController *_shownBy;
+  UIPopoverArrowDirection _allowed;
 }
 @synthesize contentViewController = _content;
 - (instancetype)initWithContentViewController:(UIViewController *)content {
@@ -93,19 +102,106 @@ NSNotificationName const UITextInputCurrentInputModeDidChangeNotification =
     [NSException raise:NSInvalidArgumentException
                 format:@"-[UIPopoverController initWithContentViewController:] called when not running under "
                        @"UIUserInterfaceIdiomPad."];
-  apx_gap("UIPopoverController: a popover on the iPad");
-  if ((self = [super init])) _content = content;
+  if ((self = [super init])) {
+    _content = content;
+    _popoverContentSize = content.preferredContentSize;
+    _popoverLayoutMargins = UIEdgeInsetsMake(10, 10, 10, 10);
+  }
   return self;
 }
-- (void)setContentViewController:(UIViewController *)content animated:(BOOL)animated { _content = content; }
-- (void)setPopoverContentSize:(CGSize)size animated:(BOOL)animated { _popoverContentSize = size; }
+- (UIPopoverPresentationController *)_apxShown { return _kept ? _content.popoverPresentationController : nil; }
+- (BOOL)isPopoverVisible { return _kept != nil; }
+// Whoever dismissed the content.
+- (void)_apxGone:(UIPresentationController *)p { if (p == _shownBy) _kept = nil; }
+- (UIPopoverArrowDirection)popoverArrowDirection { return _kept ? [self _apxShown].arrowDirection : UIPopoverArrowDirectionUnknown; }
+- (void)setContentViewController:(UIViewController *)content { [self setContentViewController:content animated:NO]; }
+- (void)setContentViewController:(UIViewController *)content animated:(BOOL)animated {
+  if (content == _content) return;
+  BOOL shown = _kept != nil;
+  if (shown) [self dismissPopoverAnimated:NO];
+  _content = content;
+  _popoverContentSize = content.preferredContentSize;  // documented: a size of the app's own is for the one before
+  if (shown) [self _apxPresent:NO];
+}
+- (void)setPopoverContentSize:(CGSize)size { [self setPopoverContentSize:size animated:_kept != nil]; }
+- (void)setPopoverContentSize:(CGSize)size animated:(BOOL)animated {
+  _popoverContentSize = size;
+  if (!_kept) return;
+  UIView *all = [self _apxShown].containerView;
+  void (^change)(void) = ^{
+    self->_content.preferredContentSize = size;
+    [all setNeedsLayout];
+    [all layoutIfNeeded];
+  };
+  if (animated) [UIView animateWithDuration:.25 animations:change];
+  else change();
+}
+- (void)setBackgroundColor:(UIColor *)color {
+  _backgroundColor = [color copy];
+  [self _apxShown].backgroundColor = color;
+}
+- (void)setPassthroughViews:(NSArray<UIView *> *)views {
+  _passthroughViews = [views copy];
+  [self _apxShown].passthroughViews = views;
+}
 - (void)presentPopoverFromRect:(CGRect)rect inView:(UIView *)view
-      permittedArrowDirections:(UIPopoverArrowDirection)directions animated:(BOOL)animated {}
+      permittedArrowDirections:(UIPopoverArrowDirection)directions animated:(BOOL)animated {
+  _from = view, _rect = rect, _item = nil, _allowed = directions;
+  [self _apxPresent:animated];
+}
 - (void)presentPopoverFromBarButtonItem:(UIBarButtonItem *)item
                permittedArrowDirections:(UIPopoverArrowDirection)directions
                                animated:(BOOL)animated {
+  _from = nil, _item = item, _allowed = directions;
+  [self _apxPresent:animated];
 }
-- (void)dismissPopoverAnimated:(BOOL)animated {}
+- (void)_apxPresent:(BOOL)animated {
+  if (_kept) [self dismissPopoverAnimated:NO];  // it moves to its new place
+  if (_content.beingDismissed) apx_vc_finish_presentations(_content.presentingViewController);  // it comes back with a new presentation
+  UIWindow *window = _from.window ?: ((UIView *)[_item valueForKey:@"view"]).window ?: UIApplication.sharedApplication.keyWindow;
+  UIViewController *over = window.rootViewController;
+  while (over.presentedViewController && !over.presentedViewController.beingDismissed) over = over.presentedViewController;
+  if (!over || !_content || _content.presentingViewController) return;
+  if (_popoverContentSize.width > 0 && _popoverContentSize.height > 0) _content.preferredContentSize = _popoverContentSize;
+  _content.modalPresentationStyle = UIModalPresentationPopover;
+  UIPopoverPresentationController *p = _content.popoverPresentationController;
+  p.delegate = self;
+  _shownBy = p;
+  if (_item) p.barButtonItem = _item;
+  else p.sourceView = _from, p.sourceRect = _rect;
+  p.permittedArrowDirections = _allowed;
+  p.passthroughViews = _passthroughViews;
+  p.popoverLayoutMargins = _popoverLayoutMargins;
+  if (_backgroundColor) p.backgroundColor = _backgroundColor;
+  p.popoverBackgroundViewClass = _popoverBackgroundViewClass;
+  _kept = self;
+  [over presentViewController:_content animated:animated completion:nil];
+}
+// The delegate hears only of what the user does.
+- (void)dismissPopoverAnimated:(BOOL)animated {
+  if (!_kept) return;
+  UIPopoverController *me = _kept;
+  _kept = nil;
+  [me->_content.presentingViewController dismissViewControllerAnimated:animated completion:nil];
+}
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)p { return UIModalPresentationNone; }
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)p traitCollection:(UITraitCollection *)t {
+  return UIModalPresentationNone;
+}
+- (BOOL)presentationControllerShouldDismiss:(UIPresentationController *)p {
+  id<UIPopoverControllerDelegate> d = _delegate;
+  return ![d respondsToSelector:@selector(popoverControllerShouldDismissPopover:)] || [d popoverControllerShouldDismissPopover:self];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)p {
+  UIPopoverController *me = self;
+  _kept = nil;
+  id<UIPopoverControllerDelegate> d = me.delegate;
+  if ([d respondsToSelector:@selector(popoverControllerDidDismissPopover:)]) [d popoverControllerDidDismissPopover:me];
+}
+- (void)popoverPresentationController:(UIPopoverPresentationController *)p willRepositionPopoverToRect:(inout CGRect *)rect inView:(inout UIView **)view {
+  id<UIPopoverControllerDelegate> d = _delegate;
+  if ([d respondsToSelector:@selector(popoverController:willRepositionPopoverToRect:inView:)]) [d popoverController:self willRepositionPopoverToRect:rect inView:view];
+}
 @end
 @implementation UIStoryboardPopoverSegue
 @end

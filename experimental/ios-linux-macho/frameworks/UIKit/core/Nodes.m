@@ -332,7 +332,7 @@ static BOOL same(NSString *s, NSString *wanted) {
   return s.length && [s.lowercaseString isEqualToString:wanted];
 }
 // Scrolls every scroll view around the view until the rect (the view's coordinates) shows.
-static BOOL reveal(UIView *v, CGRect r) {
+BOOL ApxReveal(UIView *v, CGRect r) {
   BOOL moved = NO;
   // An element inside the view itself, such as a link of a text view.
   if ([v isKindOfClass:[UIScrollView class]] && !CGRectContainsRect(v.bounds, r))
@@ -365,7 +365,7 @@ static BOOL centre(UIView *host, CGRect local, CGPoint *at) {
     BOOL shows = !CGRectIsNull(part) && part.size.width > 0 && part.size.height > 0;
     if (shows) *at = CGPointMake(CGRectGetMidX(part), CGRectGetMidY(part));
     if (shows && part.size.height >= fmin(px.size.height, 40) - 1 && !covered(*at, host)) return YES;
-    if (attempt || !reveal(host, local)) return shows;
+    if (attempt || !ApxReveal(host, local)) return shows;
   }
   return NO;
 }

@@ -1,6 +1,7 @@
 // Run delegates and ruby annotations: values of attributes.
 #import <CoreText/CoreText.h>
 #import "UIKit/gfx/ApxTextLayout.h"
+#include "apx.h"
 
 #define GIVE(type, object) ((__bridge_retained type)(object))
 
@@ -29,7 +30,7 @@ CTRunDelegateRef CTRunDelegateCreate(const CTRunDelegateCallbacks *callbacks, vo
 }
 void *CTRunDelegateGetRefCon(CTRunDelegateRef d) { return d ? ((__bridge ApxCTRunDelegate *)d)->info : NULL; }
 
-@interface ApxCTRuby : NSObject {
+@interface ApxCTRuby : NSObject <ApxTextRuby> {
  @public
   CTRubyAlignment alignment;
   CTRubyOverhang overhang;
@@ -39,6 +40,9 @@ void *CTRunDelegateGetRefCon(CTRunDelegateRef d) { return d ? ((__bridge ApxCTRu
 @end
 @implementation ApxCTRuby
 - (CFTypeID)_cfTypeID { return CTRubyAnnotationGetTypeID(); }
+- (NSString *)_apxRubyText:(int)place { return text[place]; }
+- (int)_apxRubyAlignment { return alignment; }
+- (CGFloat)_apxRubyFactor { return factor; }
 @end
 static ApxCTRuby *ruby(CTRubyAnnotationRef r) { return (__bridge ApxCTRuby *)r; }
 CFTypeID CTRubyAnnotationGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCTRuby class]; }

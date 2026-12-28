@@ -63,11 +63,23 @@ UIKIT_EXTERN NSAttributedStringDocumentReadingOptionKey const NSDefaultAttribute
 UIKIT_EXTERN NSAttributedStringDocumentReadingOptionKey const NSCharacterEncodingDocumentOption NS_SWIFT_NAME(characterEncoding);
 
 @interface NSAttributedString (NSAttributedStringDocumentFormats)
-// Plain text and a useful subset of HTML (b, i, u, s, br, p, h1-h6, a, font colour, lists); RTF is a gap.
+// Plain text, RTF with its PNG and JPEG pictures, its tables as lines with columns, RTFD (a folder, or a file wrapper's serialized form), and a useful
+// subset of HTML (b, i, u, s, br, p, h1-h6, a, img of data: and of files beside the document, font colour, lists, margins).
 - (nullable instancetype)initWithData:(NSData *)data
                      options:(NSDictionary<NSAttributedStringDocumentReadingOptionKey, id> *)options
           documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> *_Nullable *_Nullable)dict
                        error:(NSError *_Nullable *_Nullable)error;
+- (nullable instancetype)initWithURL:(NSURL *)url
+                    options:(NSDictionary<NSAttributedStringDocumentReadingOptionKey, id> *)options
+         documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> *_Nullable *_Nullable)dict
+                      error:(NSError *_Nullable *_Nullable)error;
+// RTF, RTFD, HTML and plain text.
+- (nullable NSData *)dataFromRange:(NSRange)range
+                documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> *)dict
+                             error:(NSError *_Nullable *_Nullable)error;
+- (nullable NSFileWrapper *)fileWrapperFromRange:(NSRange)range
+                              documentAttributes:(NSDictionary<NSAttributedStringDocumentAttributeKey, id> *)dict
+                                           error:(NSError *_Nullable *_Nullable)error;
 @end
 @interface NSAttributedString (NSItemProvider) <NSItemProviderReading, NSItemProviderWriting>
 @end

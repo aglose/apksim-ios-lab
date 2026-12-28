@@ -42,6 +42,8 @@ void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
 @interface ApxTexture : ApxResource <MTLTexture> {
  @package
   GxTexture _gx;
+  GxTexture _plain;  // what shaders read of a texture in ASTC or PVRTC: the same as RGBA8, made anew where it is written. Without a format: there is none
+  void *_plainMemory;
   MTLTextureDescriptor *_shape;
   id _keeps;  // what owns the pixels: a buffer, another texture, a pixel buffer; nil: itself
   void *_memory;
@@ -57,8 +59,10 @@ void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)d bytes:(void *)bytes row:(NSUInteger)row keeping:(id)owner;  // one level, someone's memory
 - (void)_apxCheck:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice;  // ends the app when it lies outside
 - (uint8_t *)_apxAt:(MTLOrigin)o level:(NSUInteger)level slice:(NSUInteger)slice;  // y in rows of blocks
+- (void)_apxDecode:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice;  // after a write into the region
 - (void)_apxCopy:(uint8_t *)bytes row:(NSUInteger)row image:(NSUInteger)image region:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice in:(BOOL)in;
 @end
+size_t ApxBlocks(const GxFormat *f, size_t pixels, BOOL high);  // how many go across, or down; PVRTC has two at least
 NSString *ApxTextureFault(MTLTextureDescriptor *d);  // why there can be no such texture, or nil
 @interface ApxHeap : NSObject <MTLHeap>
 - (instancetype)initWithDescriptor:(MTLHeapDescriptor *)d;

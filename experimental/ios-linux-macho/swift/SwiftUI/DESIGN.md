@@ -20,7 +20,7 @@ This is the design that the folders beside it are built from; read it before cha
 | Tests without UIKit | the kernel builds and runs natively | seconds instead of emulation |
 | Library | one module, one library; `SwiftUICore` is another path to it | no app names it |
 | Surface | generated once from the names that apps want (`../surface.py`), then replaced by hand | |
-| Frozen layouts | only from our own probe app, by what it prints | reads no binary at all (3.4) |
+| Frozen layouts | only from our own probe app, by what it prints | reads no binary (3.4, which names the one exception: a fixture of ours) |
 
 **The trap that shaped it.** An app compiled against a module in which our requirement is visible works, and the same app from Xcode dies at
 its first `UIViewRepresentable`: the runtime can only fill in the default of `extension View`, never a more special one of
@@ -76,11 +76,16 @@ A fixture of ours, `../fixtures/LayoutProbe`, built by the Xcode workflow and ru
 
 **How to use it.** `build.py LayoutProbe` builds the same source here against `client/`; `tests/layouts.py run` runs each with the same library and `diff` compares them. What is resilient they both ask the library for, so
 **every line that differs is a wrong layout or a wrong initializer of ours.** Bytes between fields are garbage and differ between runs: compare numbers and pointers, not those.
+**What the probe does not see:** a frozen type that has a field of a type that is not (`AccessibilityFocusState` has an `AccessibilityTechnologies?`). The app asks the library for its size and for the places of
+its fields, but copies them one by one, and has the wrong ones if ours are others. CheckReader, built by Xcode, showed it: a state that heard of nothing. The four fields come from the code of that app of ours,
+read once for this; what it prints with them agrees with all three Xcodes.
 A word that Xcode's probe prints as a value and never retains is not a reference, whatever the public initializer takes: that is how an alignment, which is made
 from a type and its conformance, turned out to be one word.
 **Which types are frozen at all** the diff cannot say, since a type that Xcode asks the library for is always ours. Two ways did: build SwiftUI once with three more fields in every `@frozen` type and run
 Xcode's probe on it, where a line that changes is not fixed in Xcode; and look in our own probe at a call that makes the value: one that is handed the place to put it (`x8`) has a type without a fixed layout.
-`AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed.
+`AsyncImage` and `AccessibilityFocusState` were frozen here by mistake, and crashed. A third way, for all that is documented: the declaration on the page
+says `@frozen`, and `../../tests/conformances.py` compares that (three enums and `AccessibilityFocusState.Binding` were free here, which would have crashed
+the first app from Xcode that passed one). A frozen type with a field that is not, as `RoundedRectangle` with its style, goes by address all the same.
 Limits: the retain test sees only the enum case whose tag is 0; other cases need values from inlined code.  `Path` was found by giving a path of the library each tag in turn.
 
 ### 3.5 Loader (`runtime/macho.c`)
@@ -245,30 +250,67 @@ still have differently sized results, including `Group` and `tag`. Some steps ar
 
 What iOS 18 and 26 added is here as far as the documentation tells it (`tests/native/Recent.swift`, `CheckUINew`):
 
+- `CheckUIDraw` exercises `GraphicsContext.Filter.alphaMultiply` and `alphaThreshold`. `CheckUINew` covers
+  tick alignment with the slider thumb, current labels and neutral fill. A slider waits for its window
+  to apply the track tint before hiding it, so removing the neutral value restores the original tint.
+  Stepped sliders built here without a tick closure skip tick generation. An explicit closure, including one
+  supplied by a precompiled app, runs at most 4,096 times per update.
 - of effect: `ConcentricRectangle` (`Draw/Concentric.swift`), `glassEffectID` and `glassEffectUnion` (`GlassGroups.swift`; the plates are flat, and views fade where Apple's flow into each other),
   `backgroundExtensionEffect` (pictures of the view, which is there once: `ApxEchoLayer` in QuartzCore), `Text.Layout` and `TextRenderer` (`TextLayout.swift`, laid out by TextKit: a letter is a character, not a glyph; two layouts are the same when they look the same, as an app may keep one in its state), `lineHeight` (`Paragraph.swift`; its types belong to CoreText,
   so there is an overlay for that), `Text(.currentDate, format:)` with its formats (`TimeText.swift`), `sectionActions`, `listSectionMargins`, `listRowInsets(_:_:)` and the index of a list
   (`Lists/SectionExtras.swift`), `DefaultToolbarItem(kind: .search)` with `searchToolbarBehavior` (`Lists/SearchToolbar.swift`), `tabViewCustomization` with its storage, `tabViewSearchActivation`;
-- accepted, as a phone has nothing for it: what a sidebar of tabs, a pointer, the edge of a window or hands do;
-- accepted, with a gap: Writing Tools, `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, the ticks and the neutral value of a `Slider`,
-  `searchToolbarBehavior(.minimize)` for a field that is in no toolbar, dragging tabs, `textVariant(.sizeDependent)`.
+- accepted, as a phone has nothing for it: what a pointer, the edge of a window or hands do;
+- accepted, with a gap: `textInputSuggestions` (documented for other platforms only), `onPencilSqueeze` and `onPencilDoubleTap`, HDR (`allowedDynamicRange`),
+  a second window (`openWindow`), `toolbar(removing:)` for kinds that nothing here shows.
+
+What was left out for longer (`CheckUIRemaining`, on an iPhone and an iPad):
+
+- **`Table`** (`Lists/Table.swift`, `TableColumns.swift`, `TableRows.swift`) has columns with headers where there is room for them, sorting by `sortOrder`, widths, alignment, rows within rows
+  and conditional columns. On an iPhone only the first column is shown, as documented. UNDOCUMENTED: how the room is shared among columns without a width.
+- **Titles**: a menu under the title, renaming, a document with its share and drag preview, subtitles, the roles `.editor` and `.browser` (`Navigation/Page.swift`; UIKit's `UINavigationItem.style`,
+  `UIDocumentProperties`).
+- **Movement**: the zoom from a view to its page (`Navigation/Zoom.swift`, `frameworks/UIKit/vc/ZoomTransition.m`), a pinch or a drag back; glass that comes out of its neighbor
+  (`matchedGeometry`, `Draw/GlassGroups.swift`), which moves a flat plate; the course of a symbol effect with its options.
+- **Bars**: a tab bar that becomes small while its page scrolls, with the accessory beside it; soft and hard edges of a scroll view; the badges of toolbar items.
+- **The tabs of an iPad** (`Navigation/TabSidebar.swift` on UIKit's sidebar): sections with headers, actions, swipes and menus, `.sidebarAdaptable`, `tabPlacement`, `defaultVisibility`, `customizationID`
+  with `TabViewCustomization`, the sidebar's header, footer, bottom bar and `contentToolbar`. UNDOCUMENTED: a section below another one is a part of it. On an iPhone a section's tabs stand by themselves.
+- **Text**: sizes that a `Text` picks by its room (`sizeDependent`), typesetting languages, bold, italic and underline from the menu, the keyboard and `TextFormattingCommands`.
+- **Drawing**: in a `GraphicsContext` the blend modes, what a layer lies on, parts of a canvas as a shading, shadows of all kinds; `plusDarker`; opaque blurs; a style spread over another rectangle.
+- **Rows swiped outside of a List** (`swipeActionsContainer`), and an arrangement that splits a page (`Layout/Arrangement.swift`).
 
 `TextEditor` of an `AttributedString` (`Controls/RichText.swift`) shows the text as `Text` would, in the kit's text view, and finds what was typed by comparing: it gets the
 attributes that are chosen, or those of the letter before it. `AttributedTextSelection`, `transformAttributes(in:)`, `replaceSelection` and formatting definitions with their constraints
 work. UNDOCUMENTED: that a definition counts for what the editor shows and writes with the next letter; the rest of the app's text it leaves alone until then. Text that is pasted is plain,
-several ranges are shown as one, and no menu has bold and italic. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
+and several ranges are shown as one. `SpatialEventGesture` (`Motion/SpatialEvents.swift`) has fingers only. `apps/CheckUIRest` checks these and the next ones.
 
-Still missing of them: `DragConfiguration`, `DragSession`, `DropSession`,
-`AssistiveAccess`, `UIHostingSceneDelegate`, `levelOfDetail`, `GraphicsContext.Filter.alphaMultiply`, the launch scene of documents, and the modifiers that other frameworks bring (WebKit's `WebView`,
-MapKit, StoreKit, Translation, Image Playground).
+Drags have sessions (`Motion/DragTypes.swift`, `Motion/DragCourse.swift`): `dragConfiguration`, `dropConfiguration`, `onDragSessionUpdated`, `onDropSessionUpdated`, the
+`dropDestination(for:isEnabled:action:)` that gets the session, and containers (`dragContainer`, `dragContainerSelection`, `draggable(containerItemID:)` and the other forms for items with an id).
+A modifier around a source or a destination is a node that is only structure (`_ApxMarkNode`); the course of a drag looks for the nearest ones when it begins, or comes over a destination.
+The course knows nothing of the kit, so `tests/native/Drags.swift` runs it with a finger that is a call; the long press and the item providers are in `Motion/Drops.swift`. UNDOCUMENTED: what is
+chosen without a `dropConfiguration` (a copy), and that a listener around another source or destination hears of that one only. Not there: drags to and from other apps (`OperationsOutsideApp` is
+kept, not asked), reordering (iOS 27), and what is a Mac's (`alias`, `delete`, formations of previews).
+The preview that an app gives a drag lies over the middle of the source and goes with the finger. `DynamicViewContent.dropDestination` and `onInsert` take what is dropped between the rows of a List: each row is a
+destination, whose upper half is the place before it. A tab's `draggable`, `dropDestination` and `popover` are the modifiers of a view that nobody sees over its button in the bar. UNDOCUMENTED: a line shows the
+place between two rows, which stay where they are, and content without rows takes nothing. `springLoadingBehavior` presses a button or a tab that a drag rests on, once and after 0.8 seconds (UNDOCUMENTED).
+The drag goes on in the page that a tab opened, though its source has left the screen. `menuActionDismissBehavior(.disabled)` keeps a menu open with the words it had, and `SymbolEffectTransition` fades symbols, whichever effect it is given.
+
+`UIHostingSceneDelegate` (`Bridge/HostingScene.swift`) brings a scene as a delegate of UIKit's: `_ApxSceneDelegate` makes the app's class, runs its `rootScene` in a tree as an app's own, and hands
+the calls on. That works both for SwiftUI apps and for UIKit-lifecycle apps via `apx_hosting_scene_delegate` in `UIScene.m`. The initializers of `UISceneSessionActivationRequest` answer nil for a window that the scene does not have; activating one fails, as there is one scene.
+
+Still missing of them: `AssistiveAccess`, the launch scene of documents, and the
+modifiers that other frameworks bring (MapKit, StoreKit, Translation, Image Playground). `LevelOfDetail` and `EnvironmentValues.levelOfDetail` are in `overlays/WidgetKit/Configurations.swift`.
 
 Older: `fileExporter` for `Transferable` items (`Navigation/ItemExport.swift`), `accessibilityChildren` (their elements are in the tree where they stand, unseen, for `nodes` and
 `tap-text`), and `DocumentGroup` for SwiftData models (`App/ModelDocuments.swift` and `overlays/_SwiftData_SwiftUI/Documents.swift`): each document is a store in the format of our
 SwiftData, saved as its context saves and when it is closed (its page only being covered by another is no end). One of
 `DocumentGroup(viewing:)` is never written, also when a migration plan brings it to a newer schema. A document of a phone cannot be opened, there is no undo, and no package with other files.
 
-Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nobody here would ask for it),
-`openDocument` and `newDocument` (for a Mac).
+`Scene.backgroundTask` (`App/BackgroundTasks.swift`) keeps its action in the scene's tree, and runs all whose task matches, off the main thread, until they return or their time is up. Nothing
+wakes an app here by itself: `BGTaskScheduler` starts nothing (the commands `background tasks|launch|expire` are for what was registered with it). Who wants the work done calls `apx_command_background` (C, a line in and a line out, as `apx_command_intent`): `refresh NAME [SECONDS]`,
+`processing NAME [SECONDS]`, `urlsession NAME [SECONDS]`, and `result` (`none`, `running`, `done`, `expired`). UNDOCUMENTED: the 30 s without a number. UIKit's
+`application(_:handleEventsForBackgroundURLSession:completionHandler:)` runs those for `urlSession` too, before the app's own delegate is asked. The tasks of a watch are not there.
+
+Older and missing: `openDocument` and `newDocument` (for a Mac).
 
 **What is for documents, keys and assistive technology** has no counterpart in the kit here, or nobody who asks for it:
 
@@ -279,8 +321,10 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 - Commands (`Controls/Commands.swift`) are answered by a view in the chain of responders around the content, so they come only while the focus is inside: `copyable`, `cuttable`, `pasteDestination`,
   `onCommand`, `onKeyPress`. A key that was handled is not typed into the field that has the focus, but
   `onMoveCommand` and `onDeleteCommand` leave their keys to one. `focusable` makes a view that can have it (`Controls/FocusViews.swift`).
-- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work.
-- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). No reader is here, so only tests ask for them.
+- `commands` of a scene shows no menu; its buttons stand unseen behind each window's content, so that their keyboard shortcuts work. Those of the standard groups are there as well
+  (`App/StandardCommands.swift`): the sidebar, the inspector, editing and formatting text.
+- Rotors, charts and custom content end as the kit's and the module Accessibility's values (`Motion/Rotors.swift`, `Motion/AccessibilityMore.swift`). Only tests ask for them.
+- What a reader's cursor asks for (`Motion/AccessibilityReader.swift`): `AccessibilityFocusState` follows the cursor of `voiceover` and moves it, and is false or nil while no reader runs. A scroll view scrolls by itself, and `accessibilityScrollAction` runs where it cannot go further: UNDOCUMENTED which comes first on a phone. The words after a scroll and the points of a drag are not asked for.
 
 **Published apps**, twenty-eight open ones, unmodified, in a container without a network, under emulation (December 2026):
 
@@ -295,9 +339,9 @@ Older and missing: `Scene.backgroundTask`, `accessibilityZoomAction` (a gap: nob
 | AltStore (UIKit, SwiftUI, Core Data) | asks for notifications, shows News, Browse and My Apps with itself in the list; in 2.3 the Browse page shows search and category headings offline. Its tab item decodes without an image and the icon is missing |
 | Agora | stays up; its page comes from a scheme of its own into a `WKWebView`, and there is no engine. That its storyboard's class was not found is over (`NSClassFromString` finds classes that nothing has used) |
 | Delta (UIKit, SwiftUI) | with `--plugin opengl` its sheet of news, its empty library and its settings. In 2.0.1 the footer now centers across the full width after scrolling. No game was tried. Without the plugin it ends in a trap of its own code, after it was told that there is no OpenGL ES |
-| Clip | ends: it asks by name for `PBServerConnection`, a private class of iOS, and sends to what it gets; there is none, and Swift makes `NSNull` of nil. Not ours to have |
+| Clip | 1.0 with the video plugin shows its empty list and the notification prompt. After allowing notifications, a local clipboard change brings up its banner; swiping down runs its `ClipboardReader.appex` notification content extension, saves the clipping to Core Data, and shows it in the main list. |
 | klit (Flutter) | its pages, tabs, search field and typing work, without content as the container has no network; a frame takes half a second to two and a half under emulation |
-| RetroArch | 1.22.2 unpacks with `TMP_MB=1600` in the isolated runner. Extension-only resource URLs now have a base directory, fixing a null path at startup. The Vulkan renderer reaches Metal, where its command shaders require unsupported templates. With Metal off and the OpenGL plugin loaded it still crashes after Vulkan initialization fails |
+| RetroArch | 1.22.2 with the video and OpenGL plugins reaches its main menu through Vulkan and the software Metal renderer. The runner needs room to unpack both the app and its assets (tested with a 2130 MiB temporary filesystem). The local network prompt can be dismissed. No game was run. |
 
 Sixteen more, all in Swift and mostly SwiftUI, from their projects' releases on GitHub (December 2026). All show their interface. Ten of them were used again, on several pages each, after what the
 first round found was repaired; before, five of those ended before their first page:
@@ -321,7 +365,8 @@ first round found was repaired; before, five of those ended before their first p
 | Pachyderm 0.1.1 (a Debug build, `Pachyderm.debug.dylib`) | the welcome page; takes the name of a server and says that it is not found |
 | HomeRoll 1.0.36 | the form to sign in, which moves up for the keyboard; the rest needs its server |
 
-A repeat with publicly downloadable builds covered 21 of these 28 names, with screenshots for 19. Clip and RetroArch failed during launch.
+An offline repeat with public builds covered 21 of these 28 names. Nineteen reached screenshots in that run. Separate retests of Clip and RetroArch reached screenshots after the fixes above.
+The 21 have not been run together again on one revision.
 OpenJoystickDriver, iGo, WizardChat, Bluejay, Kiwix, Agora and Imposter were unavailable for this run. Their rows above record the earlier run.
 These are offline screen checks. They do not establish that the builds are identical to those in the first run.
 

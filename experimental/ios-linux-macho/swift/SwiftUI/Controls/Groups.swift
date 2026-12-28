@@ -79,7 +79,11 @@ public struct AutomaticControlGroupStyle: ControlGroupStyle {
 }
 /// As the buttons of a bar.
 public struct NavigationControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { HStack(spacing: 16) { configuration.content } } }
-public struct PaletteControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { AutomaticControlGroupStyle().makeBody(configuration: configuration) } }
+/// Documented: outside of a menu it looks as segments do.
+public struct PaletteControlGroupStyle: ControlGroupStyle {
+  nonisolated public init() {}
+  public func makeBody(configuration: Configuration) -> some View { HStack(spacing: 2) { configuration.content }.buttonStyle(BorderlessButtonStyle()).padding(.horizontal, 8).frame(minHeight: 32).background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9)) }
+}
 public struct MenuControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { Menu { configuration.content } label: { configuration.label } } }
 public struct CompactMenuControlGroupStyle: ControlGroupStyle { nonisolated public init() {}; public func makeBody(configuration: Configuration) -> some View { Menu { configuration.content } label: { configuration.label } } }
 extension ControlGroupStyle where Self == AutomaticControlGroupStyle { @inlinable nonisolated public static var automatic: AutomaticControlGroupStyle { AutomaticControlGroupStyle() } }

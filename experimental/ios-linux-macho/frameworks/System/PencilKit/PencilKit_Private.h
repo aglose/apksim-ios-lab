@@ -20,7 +20,14 @@ typedef struct { double x, y, time, w, h, opacity, force, azimuth, altitude, sec
 @interface PKStroke ()
 - (PKStroke *)_apxMasked:(UIBezierPath *)mask;
 - (BOOL)_apxShows;                                            // something is left of it
+- (BOOL)_apxWithin:(const CGPoint *)loop count:(NSUInteger)n;  // half of its line or more is in the loop
 - (BOOL)_apxTouches:(const CGPoint *)line count:(NSUInteger)n radius:(double)r;  // the middle of the line comes that near
+@end
+
+@interface _ApxRuler : UIView
+@property (nonatomic, readonly) CGPoint middle;  // from the corner of what is seen of the canvas
+- (void)_apxFit:(CGSize)room;
+- (CGPoint)_apxGuide:(CGPoint)p width:(double)width side:(int *)side;  // where a point of a stroke goes, on the canvas
 @end
 
 ApxPoint apx_point_at(const ApxPoint *p, NSUInteger n, double u);

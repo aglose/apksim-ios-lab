@@ -2,7 +2,7 @@
 #import "AVPlayer_Private.h"
 
 // UNDOCUMENTED: which names are common ones. These are the obvious pairs.
-static AVMetadataKey commonOf(id key, AVMetadataKeySpace space) {
+static NSDictionary *commonNames(void) {
   static NSDictionary *all;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
@@ -35,8 +35,11 @@ static AVMetadataKey commonOf(id key, AVMetadataKeySpace space) {
     d[AVMetadataKeySpaceQuickTimeMetadata] = full;
     all = d;
   });
+  return all;
+}
+static AVMetadataKey commonOf(id key, AVMetadataKeySpace space) {
   if ([space isEqual:AVMetadataKeySpaceCommon]) return key;
-  return key && space ? all[space][key] : nil;
+  return key && space ? commonNames()[space][key] : nil;
 }
 
 // ---- Items ----
@@ -211,6 +214,36 @@ static NSArray *filter(NSArray *items, BOOL (^fits)(AVMetadataItem *)) {
   _identifier = nil;
 }
 @end
+
+// ---- For a file ----
+// What the file's own space has no name for is left out. UNDOCUMENTED: that common names, and those of other spaces, are translated.
+NSArray<NSArray *> *ApxMetadataForFile(NSArray<AVMetadataItem *> *items, BOOL movie) {
+  AVMetadataKeySpace space = movie ? AVMetadataKeySpaceQuickTimeMetadata : AVMetadataKeySpaceiTunes;
+  NSMutableArray *all = [NSMutableArray array];
+  for (AVMetadataItem *i in items) {
+    NSString *key = [i.keySpace isEqual:space] ? (id)i.key : nil, *common = i.commonKey;
+    if (!key && common) key = [[commonNames()[space] allKeysForObject:common] sortedArrayUsingSelector:@selector(compare:)].firstObject;
+    if (![key isKindOfClass:NSString.class] || (!movie && [key dataUsingEncoding:NSISOLatin1StringEncoding].length != 4) || !key.length || key.length > 1000) continue;
+    id value = i.value;
+    if ([value isKindOfClass:NSDate.class]) value = [[NSISO8601DateFormatter new] stringFromDate:value];
+    if ([value isKindOfClass:NSNumber.class] && CFNumberIsFloatType((__bridge CFNumberRef)value)) value = [value stringValue];
+    unsigned type = 1;
+    NSData *bytes = nil;
+    if ([value isKindOfClass:NSString.class]) {
+      bytes = [value dataUsingEncoding:NSUTF8StringEncoding];
+    } else if ([value isKindOfClass:NSNumber.class]) {
+      uint64_t v = CFSwapInt64HostToBig((uint64_t)[value longLongValue]);
+      bytes = [NSData dataWithBytes:&v length:8];
+      type = 21;
+    } else if ([value isKindOfClass:NSData.class]) {
+      const uint8_t *p = [value bytes];
+      bytes = value;
+      type = bytes.length > 3 && p[0] == 0xff && p[1] == 0xd8 ? 13 : bytes.length > 3 && !memcmp(p, "\x89PNG", 4) ? 14 : 0;
+    }
+    if (bytes && bytes.length < 1u << 28 && all.count < 1000) [all addObject:@[ key, bytes, @(type) ]];
+  }
+  return all;
+}
 
 // ---- From a file ----
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace space) {

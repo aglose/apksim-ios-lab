@@ -14,7 +14,89 @@ static long left(AVAssetReaderTrackOutput *o, double *first, double *last) {  //
   }
   return n;
 }
+static AVURLAsset *copied(NSString *name, AVFileType type) {
+  AVAssetExportSession *s = [AVAssetExportSession exportSessionWithAsset:film(name) presetName:AVAssetExportPresetPassthrough];
+  s.outputURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"copied-" stringByAppendingString:name]]];
+  [NSFileManager.defaultManager removeItemAtURL:s.outputURL error:NULL];
+  s.outputFileType = type;
+  __block BOOL done = NO;
+  [s exportAsynchronouslyWithCompletionHandler:^{ done = YES; }];
+  WAIT(done);
+  if (s.status != AVAssetExportSessionStatusCompleted) check_result(NO, __FILE__, __LINE__, F(@"not exported: %@", s.error));
+  return [AVURLAsset URLAssetWithURL:s.outputURL options:nil];
+}
+// A film out of parts of the samples: nothing for 0.2 s, numbers 30 to 39, 5 to 9, nothing for 0.2 s, and 60 that stands for as long.
+static void several(void) {
+  double when, last;
+  AVAssetImageGenerator *g = exact(@"parts.mp4");
+  struct { double at; int number; double when; } want[] = {{0.21, 30, 0.2}, {0.59, 39, 0.56}, {0.61, 5, 0.6}, {0.79, 9, 0.76}, {0.9, 9, 0.76}, {1.01, 60, 1}, {1.19, 60, 1}, {0.45, 36, 0.44}, {0.65, 6, 0.64}};
+  for (int i = 0; i < 9; i++) {
+    INT(shown(g, want[i].at, &when), want[i].number);
+    NEAR(when, want[i].when, 1e-6);
+  }
+  AVAssetReaderTrackOutput *o;
+  AVAssetReader *r = reading(@"parts.mp4", AVMediaTypeVideo, @{}, kCMTimeRangeInvalid, &o);
+  NSMutableArray *numbers = [NSMutableArray array];
+  CMSampleBufferRef b;
+  while ((b = [o copyNextSampleBuffer])) {
+    [numbers addObject:F(@"%d", number_of_buffer(CMSampleBufferGetImageBuffer(b)))];
+    CFRelease(b);
+  }
+  SAME([numbers componentsJoinedByString:@" "], @"30 31 32 33 34 35 36 37 38 39 5 6 7 8 9 60");
+  INT(r.status, AVAssetReaderStatusCompleted);
+  NEAR(CMTimeGetSeconds(film(@"parts.mp4").duration), 1.2, 1e-6);
+  // As it is in the file: what others need to be decoded comes too, says that it is not shown, and all are decoded one after the other.
+  r = reading(@"parts.mp4", AVMediaTypeVideo, nil, kCMTimeRangeInvalid, &o);
+  int seen = 0, unseen = 0, wrong = 0;
+  last = -INFINITY;
+  NSMutableArray *times = [NSMutableArray array];
+  while ((b = [o copyNextSampleBuffer])) {
+    double t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), d = CMTimeGetSeconds(CMSampleBufferGetDecodeTimeStamp(b));
+    wrong += !(d > last) || d > t + 1e-9;
+    last = d;
+    if ([((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, false)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] boolValue]) unseen++, wrong += seen && t < 0.2 - 1e-6;
+    else seen++, [times addObject:@(t)];
+    CFRelease(b);
+  }
+  INT(wrong, 0);
+  INT(seen, 16);
+  INT(unseen, 23);
+  [times sortUsingSelector:@selector(compare:)];
+  NEAR([times.firstObject doubleValue], 0.2, 1e-6);
+  NEAR([times.lastObject doubleValue], 1, 1e-6);
+  // Sound for 0.3 s, silence for 0.2 s, and sound for 0.25 s.
+  r = reading(@"parts.m4a", AVMediaTypeAudio, @{AVFormatIDKey : @(kAudioFormatLinearPCM)}, kCMTimeRangeInvalid, &o);
+  double heard = 0, gap = 0;
+  last = -1;
+  while ((b = [o copyNextSampleBuffer])) {
+    double t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), n = CMTimeGetSeconds(CMSampleBufferGetDuration(b));
+    if (last >= 0) gap = MAX(gap, t - last);
+    last = t + n, heard += n;
+    CFRelease(b);
+  }
+  NEAR(heard, 0.55, 0.03);
+  NEAR(gap, 0.2, 0.03);
+  NEAR(last, 0.75, 0.03);
+  // One that begins within a packet: as it is in the file, that packet comes first, and at a time.
+  r = reading(@"within.m4a", AVMediaTypeAudio, nil, kCMTimeRangeInvalid, &o);
+  int bad = 0, packets = 0;
+  last = -1;
+  while ((b = [o copyNextSampleBuffer])) {
+    CMTime t = CMSampleBufferGetPresentationTimeStamp(b);
+    bad += !CMTIME_IS_NUMERIC(t) || CMTimeGetSeconds(t) <= last || [((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, false)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] boolValue];
+    last = CMTimeGetSeconds(t), packets++;
+    CFRelease(b);
+  }
+  INT(bad, 0);
+  CHECK(packets > 20);
+  NEAR(CMTimeGetSeconds(copied(@"within.m4a", AVFileTypeAppleM4A).duration), 0.75, 0.05);
+  // Copied, a film of such pieces would show what only others need: its pictures are written anew, and are those of the film.
+  g = [AVAssetImageGenerator assetImageGeneratorWithAsset:copied(@"parts.mp4", AVFileTypeMPEG4)];
+  g.requestedTimeToleranceBefore = g.requestedTimeToleranceAfter = kCMTimeZero;
+  for (int i = 0; i < 9; i++) INT(shown(g, want[i].at, NULL), want[i].number);
+}
 void check_edges(void) {
+  several();
   // Numbers 15 to 39 are the film. The key picture before the first one is in the file, but not in the film.
   double when, last;
   AVAssetImageGenerator *g = [AVAssetImageGenerator assetImageGeneratorWithAsset:film(@"trimmed.mp4")];

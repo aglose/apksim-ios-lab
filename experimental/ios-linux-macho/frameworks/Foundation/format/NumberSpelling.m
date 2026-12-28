@@ -11,6 +11,7 @@ typedef struct { char name[64]; Rule *rules; int count; } RuleSet;
 typedef struct { RuleSet *sets; int count; int loc; } Rules;
 
 static const Rules *load_rules(int loc, const char *key) {
+  loc &= 0xFFFF;  // without a choice of digits
   static Rules *cache[2];  // of each locale, read once and kept: other threads may be spelling with them
   @synchronized([NSNumberFormatter class]) {
     Rules **kind = &cache[key[2] == 'o'];

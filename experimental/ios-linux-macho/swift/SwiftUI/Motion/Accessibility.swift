@@ -50,6 +50,8 @@ public struct AccessibilityAttachmentModifier: ViewModifier {
   var inputs: [Text]?, children: AccessibilityChildBehavior?, more: [(_ApxNode) -> [_ApxAction]] = []
   /// AccessibilityMore.swift and Rotors.swift: what they set on the view, and that it speaks for the control in it that nobody sees.
   var extra: [(_ApxNode, _ApxSaysView) -> Void] = [], isRepresented = false, hasOthers = false
+  /// AccessibilityReader.swift: what only a reader's cursor asks for.
+  var priority: Double?, point: _ApxActivation?, scroll: ((Edge) -> Void)?, zoom: ((AccessibilityZoomGestureAction) -> Void)?, context: AccessibilityTextContentType?
   public static func _apxNode<C: View>(_ m: Self, _ c: C, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     _ApxEachNode<Self, _ApxSaysWrapper>.make(m, c, old, cx, new: { _ApxSaysWrapper($0, $1) }, tune: { w, m in w.ui.say(m, w) })
   }
@@ -59,8 +61,11 @@ final class _ApxSaysWrapper: _ApxWrapper {
   override var view: _ApxView? { ui }
 }
 final class _ApxSaysView: _ApxBox {
-  private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil)
+  private var m = AccessibilityAttachmentModifier(), says: (label: String?, value: String?, hint: String?) = (nil, nil, nil), turns = false
+  /// AccessibilityReader.swift.
+  var links: [_ApxReaderLinkBase] = [], pairs: [_ApxPairPlace] = []
   var chart: AnyObject?, details: [(key: String, content: AnyObject?)] = []
+  override func didMoveToWindow() { super.didMoveToWindow(); for l in links { l.moved() } }
   func say(_ n: AccessibilityAttachmentModifier, _ w: _ApxNode) {
     let e = w.context.environment
     m = n
@@ -73,7 +78,12 @@ final class _ApxSaysView: _ApxBox {
       guard let t = a.kind.name else { return nil }
       return UIAccessibilityCustomAction(name: t.string(e)) { _ in a.run(); return true }
     } + n.more.flatMap { $0(w) }.map { a in UIAccessibilityCustomAction(name: a.title) { _ in a.run(); return true } }
+    turns = e.layoutDirection == .rightToLeft
+    accessibilityTextualContext = n.context?.kit
+    for p in pairs { p.leave(self) }
+    pairs = []; let were = links; links = []
     if !n.extra.isEmpty { accessibilityCustomRotors = nil; for f in n.extra { f(w, self) } }
+    for l in were where !links.contains(where: { $0 === l }) { l.view = nil }
   }
   /// The one view in it that is an element by itself, a control or a text: what it is, this is too.
   private var content: UIView? {
@@ -94,22 +104,58 @@ final class _ApxSaysView: _ApxBox {
   private func run(_ k: AccessibilityActionKind) -> Bool { let a = m.actions.last { $0.kind == k }; a?.run(); return a != nil }
 
   override var isAccessibilityElement: Bool {
-    get { m.isHidden != true && m.children != .contain && (m.children != nil || says.label != nil || says.value != nil || !m.adds.isEmpty || !m.actions.isEmpty) }
+    get { m.isHidden != true && m.children != .contain && (m.children != nil || says.label != nil || says.value != nil || !m.adds.isEmpty || !m.actions.isEmpty || isOne) }
     set {}
   }
+  /// What a reader does with the view makes it an element only when there is one thing in it: a stack's children stay as they are.
+  private var isOne: Bool { (m.point != nil || m.zoom != nil || pairedLabel != nil) && content != nil }
+  private var pairedLabel: String? { pairs.last { !$0.isLabel }?.other.map { texts($0).joined(separator: ", ") } }
+  private var words: String? { content.map { texts($0).joined(separator: ", ") } }
+  @objc(_apxAccessibilityPriority) var readingPriority: NSNumber? { m.priority.map { NSNumber(value: $0) } }
+  @objc(_apxAccessibilityContains) var ordersItsOwn: Bool { m.children == .contain }
+  override var accessibilityActivationPoint: CGPoint {
+    get {
+      switch m.point {
+      case .unit(let p): let x = turns ? 1 - p.x : p.x; return UIAccessibility.convertToScreenCoordinates(CGRect(x: bounds.minX + bounds.width * x, y: bounds.minY + bounds.height * p.y, width: 0, height: 0), in: self).origin
+      case .at(let p): return UIAccessibility.convertToScreenCoordinates(CGRect(origin: p, size: .zero), in: self).origin
+      case nil: return content?.accessibilityActivationPoint ?? super.accessibilityActivationPoint
+      }
+    }
+    set {}
+  }
+  override func accessibilityScroll(_ d: UIAccessibilityScrollDirection) -> Bool {
+    guard let f = m.scroll else { return false }
+    switch d {
+    case .up, .previous: f(.top)
+    case .down, .next: f(.bottom)
+    case .left: f(turns ? .trailing : .leading)
+    case .right: f(turns ? .leading : .trailing)
+    @unknown default: return false
+    }
+    return true
+  }
+  private func zoom(_ d: AccessibilityZoomGestureAction.Direction, _ p: CGPoint) -> Bool {
+    guard let f = m.zoom else { return false }
+    let o = UIAccessibility.convertToScreenCoordinates(bounds, in: self), at = CGPoint(x: p.x - o.minX, y: p.y - o.minY)
+    f(AccessibilityZoomGestureAction(direction: d, location: UnitPoint(x: o.width > 0 ? at.x / o.width : 0, y: o.height > 0 ? at.y / o.height : 0), point: at))
+    return true
+  }
+  override func accessibilityZoomIn(at p: CGPoint) -> Bool { zoom(.zoomIn, p) }
+  override func accessibilityZoomOut(at p: CGPoint) -> Bool { zoom(.zoomOut, p) }
   override var accessibilityLabel: String? {
-    get { says.label ?? (m.isRepresented ? standIn.map { texts($0).joined(separator: ", ") } : m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : isAccessibilityElement ? content?.accessibilityLabel : nil) }
+    get { says.label ?? pairedLabel ?? (m.isRepresented ? standIn.map { texts($0).joined(separator: ", ") } : m.children == .combine ? subviews.flatMap(texts).joined(separator: ", ") : isAccessibilityElement ? content?.accessibilityLabel ?? (isOne ? words : nil) : nil) }
     set {}
   }
-  override var accessibilityValue: String? { get { says.value ?? (m.isRepresented ? content?.accessibilityValue : nil) } set {} }
+  override var accessibilityValue: String? { get { says.value ?? (m.isRepresented || isOne ? content?.accessibilityValue : nil) ?? (pairedLabel == nil ? nil : words) } set {} }
   override var accessibilityElements: [Any]? { get { m.hasOthers ? standIn.map(_apxElements) : super.accessibilityElements } set { super.accessibilityElements = newValue } }
   override var accessibilityHint: String? { get { says.hint } set {} }
   override var accessibilityTraits: UIAccessibilityTraits {
     get {
-      var t = says.label != nil || says.value != nil || m.children != nil || !m.adds.isEmpty ? content?.accessibilityTraits.rawValue ?? 0 : 0
+      var t = says.label != nil || says.value != nil || m.children != nil || !m.adds.isEmpty || isOne ? content?.accessibilityTraits.rawValue ?? 0 : 0
       if let c = content as? UIControl, c.isEnabled == false { t |= UIAccessibilityTraits.notEnabled.rawValue }
       t = (t | m.adds.bits) & ~m.removes.bits & ~AccessibilityTraits.own
       if m.adjust != nil { t |= UIAccessibilityTraits.adjustable.rawValue }
+      if m.zoom != nil { t |= UIAccessibilityTraits.supportsZoom.rawValue }
       return UIAccessibilityTraits(rawValue: t)
     }
     set {}
@@ -148,12 +194,16 @@ extension View {
   nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(nameKey)), handler)) } }
   @_disfavoredOverload nonisolated public func accessibilityAction<S: StringProtocol>(named name: S, _ handler: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(name)), handler)) } }
   nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adjust = handler } }
-  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { _ in _ = sortPriority; _apxGap("View.accessibilitySortPriority") } }
+  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.priority = sortPriority } }
   nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabelKeys.map { Text($0) } } }
   nonisolated public func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels } }
   @_disfavoredOverload nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels.map { Text($0) } } }
   nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(.isHeader) } }
-  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { _ in _ = activationPoint; _apxGap("View.accessibilityActivationPoint") } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.point = .unit(activationPoint) } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.point = .at(activationPoint) } }
+  nonisolated public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.scroll = handler } }
+  nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.zoom = handler } }
+  nonisolated public func accessibilityTextContentType(_ value: AccessibilityTextContentType) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.context = value } }
   nonisolated public func accessibility(label: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
   nonisolated public func accessibility(value: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
   nonisolated public func accessibility(hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
@@ -183,12 +233,16 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
   nonisolated public func accessibilityAction(named nameKey: LocalizedStringKey, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(nameKey)), handler)) } }
   @_disfavoredOverload nonisolated public func accessibilityAction<S: StringProtocol>(named name: S, _ handler: @escaping () -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.actions.append((AccessibilityActionKind(named: Text(name)), handler)) } }
   nonisolated public func accessibilityAdjustableAction(_ handler: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adjust = handler } }
-  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { _ in _ = sortPriority; _apxGap("View.accessibilitySortPriority") } }
+  nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.priority = sortPriority } }
   nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabelKeys.map { Text($0) } } }
   nonisolated public func accessibilityInputLabels(_ inputLabels: [Text]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels } }
   @_disfavoredOverload nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S]) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.inputs = inputLabels.map { Text($0) } } }
   nonisolated public func accessibilityHeading(_ level: AccessibilityHeadingLevel) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.adds.formUnion(.isHeader) } }
-  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { _ in _ = activationPoint; _apxGap("View.accessibilityActivationPoint") } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: UnitPoint) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.point = .unit(activationPoint) } }
+  nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.point = .at(activationPoint) } }
+  nonisolated public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.scroll = handler } }
+  nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.zoom = handler } }
+  nonisolated public func accessibilityTextContentType(_ value: AccessibilityTextContentType) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.context = value } }
   nonisolated public func accessibility(label: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.label = label } }
   nonisolated public func accessibility(value: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.value = value } }
   nonisolated public func accessibility(hint: Text) -> ModifiedContent<Content, AccessibilityAttachmentModifier> { also(self) { $0.hint = hint } }
@@ -199,7 +253,7 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 }
 extension View {
   /// The buttons in the content, as actions with a name.
-  nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(c, $0) } } }
+  nonisolated public func accessibilityActions<C: View>(@ViewBuilder _ content: () -> C) -> some View { let c = content(); return also(self) { $0.more.append { _ApxMenuTree.actions(_ApxMenuTree(c, $0)) } } }
   nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { also(self) { $0.children = children } }
   /// UNDOCUMENTED: the children in one element. Their elements are still there for a reader of the tree.
   nonisolated public func accessibilityElement<V: View>(@ViewBuilder children: () -> V) -> some View { accessibilityChildren(children: children) }

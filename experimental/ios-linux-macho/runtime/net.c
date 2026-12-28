@@ -3,6 +3,10 @@
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 #include <poll.h>
 #include <strings.h>
 #include <unistd.h>
@@ -66,6 +70,7 @@ typedef struct {
   char *head;       // header lines of the response being received
   size_t head_len, head_cap;
   int status, stopped, responded, digest, refused;  // refused: the server's certificate, by the app
+  int trusted, nobody;  // trust was asked already; the server wanted an identity and got none
   curl_off_t up, down;
   size_t body_pos;
   double active;    // when something last moved
@@ -154,6 +159,89 @@ static int certificates(const struct curl_certinfo *info, const char *pem[16]) {
       if (!strncmp(l->data, "Cert:", 5)) { pem[count++] = l->data + 5; break; }
   return count;
 }
+
+// ---- Who this side is ----
+static int use_identity(SSL *ssl, const ApxIdentity *own) {
+  int ok = own->count > 0;
+  const uint8_t *at = own->certificates;
+  for (int i = 0; ok && i < own->count; at += own->lengths[i++]) {
+    const unsigned char *p = at;
+    X509 *c = d2i_X509(NULL, &p, (long)own->lengths[i]);
+    ok = c && (i ? SSL_add1_chain_cert(ssl, c) : SSL_use_certificate(ssl, c)) == 1;
+    X509_free(c);
+  }
+  const unsigned char *p = own->key;
+  EVP_PKEY *key = ok ? d2i_AutoPrivateKey(NULL, &p, (long)own->key_len) : NULL;
+  ok = key && SSL_use_PrivateKey(ssl, key) == 1 && SSL_check_private_key(ssl) == 1;
+  EVP_PKEY_free(key);
+  ERR_clear_error();
+  return ok;
+}
+static int is_its_host(Transfer *t, X509 *certificate) {
+  char *url = NULL, *host = NULL;
+  int ok = 0;
+  CURLU *parts = curl_url();
+  curl_easy_getinfo(t->curl, CURLINFO_EFFECTIVE_URL, &url);
+  if (certificate && parts && url && !curl_url_set(parts, CURLUPART_URL, url, 0) && !curl_url_get(parts, CURLUPART_HOST, &host, 0)) {
+    size_t n = strlen(host);
+    if (n && host[n - 1] == (*host == '[' ? ']' : '.')) host[n - 1] = 0;
+    ok = X509_check_ip_asc(certificate, host + (*host == '['), 0) == 1 ||
+         X509_check_host(certificate, host, 0, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, NULL) == 1;
+  }
+  curl_free(host);
+  curl_url_cleanup(parts);
+  ERR_clear_error();
+  return ok;
+}
+// libssl asks here before it answers a server that wants a certificate. The app has to have taken the server's by then: an identity is not for anyone.
+static int on_identity(SSL *ssl, void *u) {
+  Transfer *t = u;
+  // libcurl looks at the name after the handshake, and ends a connection to another host then. That one learns nothing of who this is.
+  if (!t->s->unverified && !is_its_host(t, SSL_get0_peer_certificate(ssl))) return 1;
+  if (t->s->trust && !t->trusted) {
+    STACK_OF(X509) *chain = SSL_get_peer_cert_chain(ssl);
+    BIO *texts[16];
+    const char *pem[16];
+    int count = 0;
+    for (; count < 16 && count < sk_X509_num(chain); count++) {
+      char *text = NULL;
+      texts[count] = BIO_new(BIO_s_mem());
+      PEM_write_bio_X509(texts[count], sk_X509_value(chain, count));
+      BIO_write(texts[count], "", 1);
+      BIO_get_mem_data(texts[count], &text);
+      pem[count] = text;
+    }
+    t->trusted = 1;
+    t->refused = count ? check(t, t->s->trust(t->s->ctx, pem, count)) : 1;
+    while (count) BIO_free(texts[--count]);
+    if (t->refused) return 0;
+  }
+  const STACK_OF(X509_NAME) *names = SSL_get0_peer_CA_list(ssl);
+  uint8_t *der[64];
+  size_t lengths[64];
+  int count = 0;
+  for (int i = 0; i < sk_X509_NAME_num(names) && count < 64; i++) {
+    unsigned char *one = NULL;
+    int n = i2d_X509_NAME(sk_X509_NAME_value(names, i), &one);
+    if (n > 0) der[count] = one, lengths[count++] = (size_t)n;
+  }
+  ApxIdentity own = {0};
+  int stop = check(t, t->s->identity(t->s->ctx, (const uint8_t *const *)der, lengths, count, &own));
+  while (count) OPENSSL_free(der[--count]);
+  t->nobody = !own.count;
+  return !stop && (!own.count || use_identity(ssl, &own));
+}
+static CURLcode on_context(CURL *curl, void *context, void *u) {
+  (void)curl;
+  Transfer *t = u;
+  t->trusted = t->nobody = 0;  // this is a new connection, maybe to somebody else than the one before
+  SSL_CTX_set_cert_cb(context, on_identity, u);
+  // The connection outlives this request, and must not ask it again. UNDOCUMENTED: a server cannot ask for an identity after the handshake.
+  SSL_CTX_set_options(context, SSL_OP_NO_RENEGOTIATION);
+  SSL_CTX_set_post_handshake_auth(context, 0);
+  return CURLE_OK;
+}
+
 static int on_connected(void *u, char *ip, char *local, int port, int lport) {
   (void)ip, (void)local, (void)port, (void)lport;
   Transfer *t = u;
@@ -166,7 +254,7 @@ static int on_connected(void *u, char *ip, char *local, int port, int lport) {
     curl_easy_getinfo(t->curl, CURLINFO_NUM_CONNECTS, &made);
     if (made) return CURL_PREREQFUNC_ABORT;
   }
-  if (!handshake || (!info && !t->s->unverified)) return CURL_PREREQFUNC_OK;
+  if (!handshake || t->trusted || (!info && !t->s->unverified)) return CURL_PREREQFUNC_OK;
   const char *pem[16];
   int count = certificates(info, pem);
   t->refused = !count && t->s->unverified ? 1 : check(t, t->s->trust(t->s->ctx, pem, count));
@@ -299,6 +387,11 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
     }
   }
 
+  if (s->identity) {
+    SET(SSL_CTX_FUNCTION, on_context);
+    SET(SSL_CTX_DATA, &t);
+  }
+
   CURLM *multi = take_multi(s->connections);
   curl_multi_add_handle(multi, t.curl);
   int error = 0, running = 1;
@@ -319,6 +412,8 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   long verify = 0;
   curl_easy_getinfo(t.curl, CURLINFO_SSL_VERIFYRESULT, &verify);
   if (!error) error = t.stopped ? CANCELLED : code_of(done, verify);
+  if (done == CURLE_SSL_CLIENTCERT) error = -1205;
+  if (t.nobody && !t.stopped && !t.responded && (error == -1205 || error == -1200 || error == LOST)) error = -1206;
   if (!error && respond(&t)) error = CANCELLED;  // a response without a body, in digest mode
   if (error && text && cap) snprintf(text, cap, "%s", *message ? message : curl_easy_strerror(done));
   curl_multi_remove_handle(multi, t.curl);
@@ -332,11 +427,26 @@ int apx_http_stream(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
 }
 
 // ---- TLS for a socket that somebody else connected ----
-struct ApxTls { CURL *curl; int fd; };
+struct ApxTls { CURL *curl; int fd; SSL *ssl; };  // curl for a client, ssl for a server
 static curl_socket_t same_socket(void *fd, curlsocktype purpose, struct curl_sockaddr *address) { (void)purpose, (void)address; return (int)(intptr_t)fd; }
 static int is_connected(void *u, curl_socket_t fd, curlsocktype purpose) { (void)u, (void)fd, (void)purpose; return CURL_SOCKOPT_ALREADY_CONNECTED; }
 static int leave_open(void *u, curl_socket_t fd) { (void)u, (void)fd; return 0; }
+static CURLcode own_context(CURL *curl, void *context, void *own) {
+  (void)curl;
+  SSL *ssl = SSL_new(context);  // the way to try an identity that was given
+  int ok = ssl && use_identity(ssl, own);
+  if (ok) {
+    STACK_OF(X509) *chain = NULL;
+    SSL_get0_chain_certs(ssl, &chain);
+    ok = SSL_CTX_use_certificate(context, SSL_get_certificate(ssl)) == 1 && SSL_CTX_set1_chain(context, chain) == 1 && SSL_CTX_use_PrivateKey(context, SSL_get_privatekey(ssl)) == 1;
+  }
+  SSL_free(ssl);
+  return ok ? CURLE_OK : CURLE_SSL_CERTPROBLEM;
+}
 ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error) {
+  return apx_tls_open_as(NULL, fd, peer, verify, timeout_ms, chain, ctx, error);
+}
+ApxTls *apx_tls_open_as(const ApxIdentity *own, int fd, const char *peer, int verify, int timeout_ms, void (*chain)(void *ctx, const char *const *pem, int count), void *ctx, int *error) {
   static pthread_once_t once = PTHREAD_ONCE_INIT;
   pthread_once(&once, init);
   CURL *c = curl_easy_init();
@@ -357,6 +467,10 @@ ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void 
   curl_easy_setopt(c, CURLOPT_CERTINFO, 1L);
   curl_easy_setopt(c, CURLOPT_SSL_SESSIONID_CACHE, 0L);  // a resumed session brings no certificates
   trust_anchors(c);
+  if (own && own->count) {
+    curl_easy_setopt(c, CURLOPT_SSL_CTX_FUNCTION, own_context);
+    curl_easy_setopt(c, CURLOPT_SSL_CTX_DATA, (void *)own);
+  }
   if (!verify) curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
   if (verify < 2) curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
   CURLcode done = curl_easy_perform(c);
@@ -375,20 +489,56 @@ ApxTls *apx_tls_open(int fd, const char *peer, int verify, int timeout_ms, void 
     return NULL;
   }
   ApxTls *tls = malloc(sizeof *tls);
-  *tls = (ApxTls){c, fd};
+  *tls = (ApxTls){c, fd, NULL};
   return tls;
+}
+ApxTls *apx_tls_accept(const ApxIdentity *own, int fd, int timeout_ms) {
+  SSL_CTX *context = SSL_CTX_new(TLS_server_method());
+  SSL *ssl = context ? SSL_new(context) : NULL;
+  SSL_CTX_free(context);
+  double until = apx_now() + timeout_ms / 1000.0;
+  int done = 0, wants = SSL_ERROR_SSL;
+  if (ssl && use_identity(ssl, own) && SSL_set_fd(ssl, fd) == 1) {
+    SSL_set_min_proto_version(ssl, TLS1_2_VERSION);
+    SSL_set_options(ssl, SSL_OP_IGNORE_UNEXPECTED_EOF | SSL_OP_NO_RENEGOTIATION);
+    SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+    for (;;) {
+      ERR_clear_error();
+      if ((done = SSL_accept(ssl)) == 1) break;
+      wants = SSL_get_error(ssl, done);
+      double left = until - apx_now();
+      struct pollfd p = {fd, wants == SSL_ERROR_WANT_WRITE ? POLLOUT : POLLIN, 0};
+      if ((wants != SSL_ERROR_WANT_READ && wants != SSL_ERROR_WANT_WRITE) || left <= 0 || poll(&p, 1, (int)(left * 1000) + 1) < 0) break;
+    }
+  }
+  ERR_clear_error();
+  ApxTls *tls = done == 1 ? malloc(sizeof *tls) : NULL;
+  if (tls) *tls = (ApxTls){NULL, fd, ssl};
+  else SSL_free(ssl);
+  return tls;
+}
+static long ssl_moved(SSL *ssl, int n) {
+  int what = n > 0 ? SSL_ERROR_NONE : SSL_get_error(ssl, n);
+  ERR_clear_error();
+  return n > 0 ? n : what == SSL_ERROR_ZERO_RETURN ? 0 : what == SSL_ERROR_WANT_READ || what == SSL_ERROR_WANT_WRITE ? -1 : -2;
 }
 static long moved(CURLcode c, size_t n) { return c == CURLE_OK ? (long)n : c == CURLE_AGAIN ? -1 : -2; }
 long apx_tls_send(ApxTls *tls, const void *bytes, size_t n) {
   size_t done = 0;
+  if (tls->ssl) return ssl_moved(tls->ssl, SSL_write(tls->ssl, bytes, n > 1 << 30 ? 1 << 30 : (int)n));
   return moved(curl_easy_send(tls->curl, bytes, n, &done), done);
 }
 long apx_tls_recv(ApxTls *tls, void *bytes, size_t n) {
   size_t done = 0;
+  if (tls->ssl) return ssl_moved(tls->ssl, SSL_read(tls->ssl, bytes, n > 1 << 30 ? 1 << 30 : (int)n));
   return moved(curl_easy_recv(tls->curl, bytes, n, &done), done);
 }
 void apx_tls_close(ApxTls *tls) {
-  if (tls) curl_easy_cleanup(tls->curl);
+  if (tls && tls->ssl) {
+    SSL_shutdown(tls->ssl);
+    ERR_clear_error();
+    SSL_free(tls->ssl);
+  } else if (tls) curl_easy_cleanup(tls->curl);
   free(tls);
 }
 
@@ -521,7 +671,7 @@ ApxTls *apx_ws_open(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   curl_easy_setopt(c, CURLOPT_NOPROGRESS, 1L);
   curl_easy_setopt(c, CURLOPT_ERRORBUFFER, NULL);
   ApxTls *t = malloc(sizeof *t);
-  *t = (ApxTls){c, fd};
+  *t = (ApxTls){c, fd, NULL};
   return t;
 }
 

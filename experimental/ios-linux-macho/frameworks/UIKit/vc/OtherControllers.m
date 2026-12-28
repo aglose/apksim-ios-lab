@@ -1,6 +1,7 @@
 // Controllers whose whole work is done by others: table and collection controllers, and the system screens a runner
 // without a system cannot offer, as placeholders that can be dismissed.
 #import <LinkPresentation/LinkPresentation.h>
+#import "Photos_Private.h"
 #import "VC_Private.h"
 
 @implementation UITableViewController {
@@ -18,9 +19,11 @@
   return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  if ((self = [super initWithCoder:c]))
+  if ((self = [super initWithCoder:c])) {
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
+    if ([_view isKindOfClass:[UITableView class]]) self.tableView = (UITableView *)_view;  // the archive had it
+  }
   return self;
 }
 - (void)loadView {
@@ -106,6 +109,10 @@
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
     _installsStandardGestureForInteractiveMovement = YES;
+    for (UIView *v in _view.subviews)  // the archive had it, in its place and with its frame
+      if (!_collection && [v isKindOfClass:[UICollectionView class]]) _collection = (UICollectionView *)v;
+    if (!_collection.dataSource) _collection.dataSource = self;
+    if (!_collection.delegate) _collection.delegate = self;
   }
   return self;
 }
@@ -360,15 +367,75 @@ UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType = @"UIImag
     UIImagePickerControllerMediaURL = @"UIImagePickerControllerMediaURL",
     UIImagePickerControllerReferenceURL = @"UIImagePickerControllerReferenceURL",
     UIImagePickerControllerMediaMetadata = @"UIImagePickerControllerMediaMetadata",
-    UIImagePickerControllerImageURL = @"UIImagePickerControllerImageURL";
+    UIImagePickerControllerImageURL = @"UIImagePickerControllerImageURL",
+    UIImagePickerControllerPHAsset = @"UIImagePickerControllerPHAsset";
 
-@implementation UIImagePickerController
+// A chosen picture is moved and scaled below a square.
+@interface _ApxCropController : UIViewController <UIScrollViewDelegate>
+@property (nonatomic) UIImage *image;
+@property (nonatomic, copy) void (^done)(CGRect pixels);
+@end
+@implementation _ApxCropController {
+  UIScrollView *_scroll;
+  UIImageView *_picture;
+  UIView *_square;
+  CGFloat _side;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.title = @"Move and Scale";
+  self.view.backgroundColor = UIColor.blackColor;
+  self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Choose" style:UIBarButtonItemStyleDone target:self action:@selector(_apxChoose)];
+  _scroll = [[UIScrollView alloc] init];
+  _scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  _scroll.showsHorizontalScrollIndicator = _scroll.showsVerticalScrollIndicator = NO;
+  _scroll.delegate = self;
+  _picture = [[UIImageView alloc] initWithImage:_image];
+  _picture.frame = CGRectMake(0, 0, CGImageGetWidth(_image.CGImage), CGImageGetHeight(_image.CGImage));
+  [_scroll addSubview:_picture];
+  _scroll.contentSize = _picture.frame.size;
+  _square = [[UIView alloc] init];
+  _square.userInteractionEnabled = NO;
+  _square.layer.borderColor = UIColor.whiteColor.CGColor;
+  _square.layer.borderWidth = 1;
+  [self.view addSubview:_scroll];
+  [self.view addSubview:_square];
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scroll { return _picture; }
+// The part of the picture below the square, in its pixels.
+- (CGRect)_apxPart {
+  CGFloat z = _scroll.zoomScale, w = CGImageGetWidth(_image.CGImage), h = CGImageGetHeight(_image.CGImage), side = MAX(MIN(round(_side / z), MIN(w, h)), 1);
+  CGFloat x = round((_scroll.contentOffset.x + _scroll.contentInset.left) / z), y = round((_scroll.contentOffset.y + _scroll.contentInset.top) / z);
+  return CGRectMake(MIN(MAX(x, 0), w - side), MIN(MAX(y, 0), h - side), side, side);
+}
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  CGRect all = self.view.bounds, room = UIEdgeInsetsInsetRect(all, self.view.safeAreaInsets);
+  CGFloat side = floor(MIN(room.size.width, room.size.height));
+  if (side < 1 || (side == _side && CGRectEqualToRect(all, _scroll.frame))) return;
+  CGFloat w = _picture.bounds.size.width, h = _picture.bounds.size.height;
+  CGRect part = _side ? [self _apxPart] : CGRectMake((w - MIN(w, h)) / 2, (h - MIN(w, h)) / 2, MIN(w, h), MIN(w, h));  // at first the middle
+  _side = side;
+  _scroll.frame = all;
+  _square.frame = CGRectMake(floor(CGRectGetMidX(room) - side / 2), floor(CGRectGetMidY(room) - side / 2), side, side);
+  _scroll.contentInset = UIEdgeInsetsMake(CGRectGetMinY(_square.frame), CGRectGetMinX(_square.frame), CGRectGetMaxY(all) - CGRectGetMaxY(_square.frame), CGRectGetMaxX(all) - CGRectGetMaxX(_square.frame));
+  _scroll.minimumZoomScale = side / MIN(w, h);  // the square is always full
+  _scroll.maximumZoomScale = MAX(4 * _scroll.minimumZoomScale, 2);
+  _scroll.zoomScale = side / part.size.width;
+  _scroll.contentOffset = CGPointMake(part.origin.x * _scroll.zoomScale - _scroll.contentInset.left, part.origin.y * _scroll.zoomScale - _scroll.contentInset.top);
+}
+- (void)_apxChoose { if (_done) _done([self _apxPart]); }
+@end
+
+@implementation UIImagePickerController {
+  ApxPhotoGrid *_grid;
+}
 @dynamic delegate;
 + (BOOL)isSourceTypeAvailable:(UIImagePickerControllerSourceType)type {
   return type != UIImagePickerControllerSourceTypeCamera;
 }
 + (NSArray<NSString *> *)availableMediaTypesForSourceType:(UIImagePickerControllerSourceType)type {
-  return [self isSourceTypeAvailable:type] ? @[ @"public.image" ] : nil;
+  return [self isSourceTypeAvailable:type] ? @[ @"public.image", @"public.movie" ] : nil;
 }
 + (BOOL)isCameraDeviceAvailable:(UIImagePickerControllerCameraDevice)device { return NO; }
 - (instancetype)initWithNibName:(NSString *)nib bundle:(NSBundle *)bundle {
@@ -391,16 +458,55 @@ UIImagePickerControllerInfoKey const UIImagePickerControllerMediaType = @"UIImag
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
-  apx_gap("UIImagePickerController: there is no photo library, only Cancel");
-  self.topViewController.view.backgroundColor = UIColor.systemBackgroundColor;
-  UILabel *l = [[UILabel alloc] init];
-  l.text = @"No Photos";
-  l.textColor = UIColor.secondaryLabelColor;
-  l.translatesAutoresizingMaskIntoConstraints = NO;
+  __weak UIImagePickerController *weak = self;
+  BOOL images = [_mediaTypes containsObject:@"public.image"], videos = [_mediaTypes containsObject:@"public.movie"];
+  _grid = [[ApxPhotoGrid alloc] initWithLimit:1 chosen:nil takes:^BOOL(PHAsset *a) {
+    return a.mediaType == PHAssetMediaTypeVideo ? videos : images;
+  } changed:^{ [weak _apxPicked]; }];
   UIView *v = self.topViewController.view;
-  [v addSubview:l];
-  [l.centerXAnchor constraintEqualToAnchor:v.centerXAnchor].active = YES;
-  [l.centerYAnchor constraintEqualToAnchor:v.centerYAnchor].active = YES;
+  v.backgroundColor = UIColor.systemBackgroundColor;
+  _grid.translatesAutoresizingMaskIntoConstraints = NO;
+  [v addSubview:_grid];
+  [NSLayoutConstraint activateConstraints:@[
+    [_grid.topAnchor constraintEqualToAnchor:v.safeAreaLayoutGuide.topAnchor], [_grid.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
+    [_grid.leadingAnchor constraintEqualToAnchor:v.leadingAnchor], [_grid.trailingAnchor constraintEqualToAnchor:v.trailingAnchor],
+  ]];
+}
+- (void)_apxPicked {
+  PHAsset *a = _grid.chosen.firstObject;
+  if (!a) return;
+  BOOL video = a.mediaType == PHAssetMediaTypeVideo;
+  UIImage *whole = video ? nil : ApxPhotoImage(a, 0);
+  if (_allowsEditing && video) apx_gap("UIImagePickerController: allowsEditing for videos (they are not trimmed)");
+  if (!_allowsEditing || !whole.CGImage) return [self _apxGive:a image:whole crop:CGRectNull];
+  _ApxCropController *crop = [[_ApxCropController alloc] init];
+  __weak UIImagePickerController *weak = self;
+  crop.image = whole;
+  crop.done = ^(CGRect part) { [weak _apxGive:a image:whole crop:part]; };
+  [self pushViewController:crop animated:YES];
+}
+// The files that the app gets are copies.
+- (void)_apxGive:(PHAsset *)a image:(UIImage *)whole crop:(CGRect)crop {
+  BOOL video = a.mediaType == PHAssetMediaTypeVideo;
+  NSURL *from = [a _apxURL], *to = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+      [NSString stringWithFormat:@"%@.%@", [NSUUID UUID].UUIDString, from.pathExtension]]];
+  NSMutableDictionary *info = [@{UIImagePickerControllerMediaType : video ? @"public.movie" : @"public.image"} mutableCopy];
+  if ([NSFileManager.defaultManager copyItemAtURL:from toURL:to error:NULL])
+    info[video ? UIImagePickerControllerMediaURL : UIImagePickerControllerImageURL] = to;
+  if ([PHPhotoLibrary authorizationStatus] == PHAuthorizationStatusAuthorized) info[UIImagePickerControllerPHAsset] = a;
+  if (!video) {
+    info[UIImagePickerControllerOriginalImage] = whole;
+    if (!CGRectIsNull(crop)) {  // UNDOCUMENTED: the edited image has the pixels of that part, not scaled
+      CGImageRef part = CGImageCreateWithImageInRect(whole.CGImage, crop);
+      if (part) info[UIImagePickerControllerEditedImage] = [UIImage imageWithCGImage:part];
+      CGImageRelease(part);
+      info[UIImagePickerControllerCropRect] = [NSValue valueWithCGRect:crop];
+    }
+  }
+  id<UIImagePickerControllerDelegate> d = self.delegate;
+  if ([d respondsToSelector:@selector(imagePickerController:didFinishPickingMediaWithInfo:)])
+    [d imagePickerController:self didFinishPickingMediaWithInfo:info];
+  else [self dismissViewControllerAnimated:YES completion:nil];
 }
 - (void)_apxCancel {
   id<UIImagePickerControllerDelegate> d = self.delegate;

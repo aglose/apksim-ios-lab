@@ -36,9 +36,16 @@
 @end
 
 @interface Observer : NSObject <NSFetchedResultsControllerDelegate>
-@property NSInteger changes;
+@property NSInteger changes, updates, badUpdatePaths;
 @end
 @implementation Observer
+- (void)controller:(NSFetchedResultsController *)controller didChangeObject:(id)anObject atIndexPath:(NSIndexPath *)indexPath
+     forChangeType:(NSFetchedResultsChangeType)type newIndexPath:(NSIndexPath *)newIndexPath {
+  if (type == NSFetchedResultsChangeUpdate) {
+    self.updates++;
+    if (!indexPath || !newIndexPath || ![indexPath isEqual:newIndexPath]) self.badUpdatePaths++;
+  }
+}
 - (void)controllerDidChangeContent:(NSFetchedResultsController *)controller { self.changes++; }
 @end
 
@@ -420,6 +427,7 @@ int main(void) {
     before = observer.changes;
     [ctx mergeChangesFromContextDidSaveNotification:savedNote];
     CHECK(observer.changes == before + 1 && [rent.title isEqual:@"Temporary"]);
+    CHECK(observer.updates > 0 && observer.badUpdatePaths == 0);
     rent.title = @"Rent";
     CHECK([ctx save:NULL]);
     NSPersistentContainer *stale = ledger(NO);

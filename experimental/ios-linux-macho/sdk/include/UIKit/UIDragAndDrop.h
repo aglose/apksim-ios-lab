@@ -134,6 +134,42 @@ NS_SWIFT_UI_ACTOR
 @end
 
 // ---- Lists ----
+// A cell for something that is still to come, which the data source does not know.
+NS_SWIFT_UI_ACTOR
+@interface UITableViewPlaceholder : NSObject
+- (instancetype)initWithInsertionIndexPath:(NSIndexPath *)insertionIndexPath reuseIdentifier:(NSString *)reuseIdentifier
+                                 rowHeight:(CGFloat)rowHeight NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, copy, nullable) void (^cellUpdateHandler)(__kindof UITableViewCell *cell);
+@end
+NS_SWIFT_UI_ACTOR
+@interface UITableViewDropPlaceholder : UITableViewPlaceholder
+@property (nonatomic, copy, nullable) UIDragPreviewParameters *_Nullable (^previewParametersProvider)(__kindof UITableViewCell *cell);
+@end
+NS_SWIFT_UI_ACTOR
+@interface UICollectionViewPlaceholder : NSObject
+- (instancetype)initWithInsertionIndexPath:(NSIndexPath *)insertionIndexPath reuseIdentifier:(NSString *)reuseIdentifier NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, copy, nullable) void (^cellUpdateHandler)(__kindof UICollectionViewCell *cell);
+@end
+NS_SWIFT_UI_ACTOR
+@interface UICollectionViewDropPlaceholder : UICollectionViewPlaceholder
+@property (nonatomic, copy, nullable) UIDragPreviewParameters *_Nullable (^previewParametersProvider)(__kindof UICollectionViewCell *cell);
+@end
+NS_SWIFT_UI_ACTOR
+@protocol UITableViewDropPlaceholderContext <UIDragAnimating>
+@property (nonatomic, readonly) UIDragItem *dragItem;
+// NO when the placeholder is gone, as after reloadData.
+- (BOOL)commitInsertionWithDataSourceUpdates:(void(NS_NOESCAPE ^)(NSIndexPath *insertionIndexPath))dataSourceUpdates;
+- (BOOL)deletePlaceholder;
+@end
+NS_SWIFT_UI_ACTOR
+@protocol UICollectionViewDropPlaceholderContext <UIDragAnimating>
+@property (nonatomic, readonly) UIDragItem *dragItem;
+- (BOOL)commitInsertionWithDataSourceUpdates:(void(NS_NOESCAPE ^)(NSIndexPath *insertionIndexPath))dataSourceUpdates;
+- (BOOL)deletePlaceholder;
+- (void)setNeedsCellUpdate;
+@end
 typedef NS_ENUM(NSInteger, UITableViewDropIntent) {
   UITableViewDropIntentUnspecified, UITableViewDropIntentInsertAtDestinationIndexPath,
   UITableViewDropIntentInsertIntoDestinationIndexPath, UITableViewDropIntentAutomatic
@@ -170,6 +206,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly, nullable) NSIndexPath *destinationIndexPath;
 @property (nonatomic, readonly) UITableViewDropProposal *proposal;
 @property (nonatomic, readonly) id<UIDropSession> session;
+- (id<UITableViewDropPlaceholderContext>)dropItem:(UIDragItem *)dragItem toPlaceholder:(UITableViewDropPlaceholder *)placeholder;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem toRowAtIndexPath:(NSIndexPath *)indexPath;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem intoRowAtIndexPath:(NSIndexPath *)indexPath rect:(CGRect)rect;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem toTarget:(UIDragPreviewTarget *)target;
@@ -180,6 +217,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, readonly, nullable) NSIndexPath *destinationIndexPath;
 @property (nonatomic, readonly) UICollectionViewDropProposal *proposal;
 @property (nonatomic, readonly) id<UIDropSession> session;
+- (id<UICollectionViewDropPlaceholderContext>)dropItem:(UIDragItem *)dragItem toPlaceholder:(UICollectionViewDropPlaceholder *)placeholder;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem toItemAtIndexPath:(NSIndexPath *)indexPath;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem intoItemAtIndexPath:(NSIndexPath *)indexPath rect:(CGRect)rect;
 - (id<UIDragAnimating>)dropItem:(UIDragItem *)dragItem toTarget:(UIDragPreviewTarget *)target;

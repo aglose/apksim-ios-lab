@@ -149,7 +149,7 @@ runtime. Each backend supports a different set of commands.
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
   `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
-  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`. A runner answers
+  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc` and `call`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
   an app without a launch screen (no `UILaunchScreen`, `UILaunchStoryboardName` or `UILaunchImages` in its `Info.plist`), which iOS may show scaled up from 320x480: a
@@ -161,6 +161,28 @@ runtime. Each backend supports a different set of commands.
   Linux CI and local tests exercise the full `apksim` launcher, control channel, binary `stream` frames,
   `drive.py`, `ctl.py`, `mcp.py`, and `apksim serve` stack against synthetic `.ipa` / `.app.zip` / `.app`
   fixtures (`scripts/ios-e2e-check.py` and `scripts/ios-compat-check.py`).
+
+## XCTest and XCUITest on macOS
+
+Use Xcode's `build-for-testing` for an iOS Simulator destination first. Keep the resulting
+`.xctestrun` file with its test bundles, host apps and UI test runners in the build products folder.
+Only run trusted products. Xcode executes their code with your user account.
+
+```bash
+apksim xctest --list-devices
+apksim xctest Build/Products/Tests.xctestrun --device "iPhone 16" \
+  --only AppTests --skip AppTests/SlowTests \
+  --result-bundle Run.xcresult --junit results.xml
+```
+
+Choose an available simulator by UDID if more than one has that name. Repeat `--only` and `--skip`
+for additional Xcode test identifiers. Both filters are optional. The runner uses `test-without-building`
+on one simulator, without parallel clones. Xcode manages that device and can change its installed apps or data.
+It does not use the launcher's private CoreSimulator pool.
+
+Choose new paths for the optional result bundle and XML file. JUnit export requires the bundle and Xcode 16
+or later. It reports one result per test case, including the outcome of retries. Test failures preserve
+Xcode's exit status even if report export also fails. A requested report with no cases fails the command.
 
 ## iOS apps on Linux (experimental)
 
@@ -239,5 +261,5 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
   provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
   entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
   behavior.
-- **No XCTest / XCUITest runner yet:** `apksim --instrument` remains Android-only; iOS automation currently
-  uses the control channel and the headless tools above.
+- **XCTest and XCUITest** require macOS, Xcode and simulator test products. For Linux or a standalone device IPA,
+  use the control channel and the headless tools above. `apksim --instrument` runs Android test APKs.

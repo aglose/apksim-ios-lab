@@ -148,6 +148,19 @@ struct Canvases: View {
       Row("symbols") { Canvas { c, z in if let s = c.resolveSymbol(id: "a") { c.draw(s, at: CGPoint(x: 20, y: 20)); c.draw(s, at: CGPoint(x: 60, y: 20)) } } symbols: { Circle().fill(.red).frame(width: 20, height: 20).tag("a") } }
       Row("words") { Canvas { c, z in c.draw(Text("MMMM").font(.system(size: 30, weight: .black)).foregroundColor(.red), at: CGPoint(x: 40, y: 20)) } }
       Row("filter") { Canvas { c, z in c.addFilter(.blur(radius: 6)); c.fill(Path(CGRect(x: 0, y: 0, width: 40, height: 40)), with: .color(.red)) } }
+      Row("threshold") { Canvas { c, z in
+        c.addFilter(.alphaThreshold(min: 0.25, max: 0.75, color: .green))
+        c.drawLayer { layer in
+          for i in 1...3 {
+            layer.fill(Path(CGRect(x: i * 20, y: 0, width: 20, height: 40)), with: .color(.blue.opacity([0.1, 0.5, 1.0][i - 1])))
+          }
+        }
+      } }
+      Row("alpha tint") { Canvas { c, z in
+        c.addFilter(.alphaMultiply(.red.opacity(0.5)))
+        c.fill(Path(CGRect(x: 0, y: 0, width: 40, height: 20)), with: .color(.blue))
+        c.fill(Path(CGRect(x: 40, y: 0, width: 40, height: 20)), with: .color(.green.opacity(0.5)))
+      } }
       Row("layer") { Canvas { c, z in c.drawLayer { l in l.opacity = 0.5; l.fill(Path(CGRect(x: 0, y: 0, width: 40, height: 40)), with: .color(.red)) } } }
       Row("upside") { Canvas { c, z in c.draw(Image(uiImage: corner), in: CGRect(origin: .zero, size: z)) } }
       Row("drawn image") { if #available(iOS 16, *) { Image(size: CGSize(width: 80, height: 40), opaque: false) { c in c.fill(Path(CGRect(x: 40, y: 0, width: 40, height: 40)), with: .color(.red)) } } }

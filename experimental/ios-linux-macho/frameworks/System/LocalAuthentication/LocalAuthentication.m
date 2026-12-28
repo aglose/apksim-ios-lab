@@ -158,11 +158,13 @@ static NSError *failure(NSInteger code) {
 }
 - (LABiometryType)biometryType { return _checked ? LABiometryTypeFaceID : LABiometryTypeNone; }
 - (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError **)error {
+  if (policy == LAPolicyDeviceOwnerAuthenticationWithBiometricsOrCompanion) policy = LAPolicyDeviceOwnerAuthenticationWithBiometrics;
   if (error) *error = nil;
   _checked = YES;
   NSInteger code = _invalid ? LAErrorInvalidContext
                    : policy == LAPolicyDeviceOwnerAuthenticationWithBiometrics && !ApxBiometricsEnrolled()
                        ? LAErrorBiometryNotEnrolled
+                   : policy == LAPolicyDeviceOwnerAuthenticationWithCompanion ? LAErrorCompanionNotAvailable
                        : 0;
   if (code && error) *error = failure(code);
   return code == 0;
@@ -179,8 +181,9 @@ static NSError *failure(NSInteger code) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
                    ^{ reply(!code, code ? failure(code) : nil); });
   };
-  if (_invalid || _interactionNotAllowed) {
-    send(_invalid ? LAErrorInvalidContext : LAErrorNotInteractive);
+  BOOL companion = policy == LAPolicyDeviceOwnerAuthenticationWithCompanion;
+  if (_invalid || _interactionNotAllowed || companion) {
+    send(_invalid ? LAErrorInvalidContext : companion ? LAErrorCompanionNotAvailable : LAErrorNotInteractive);
     return;
   }
   if (policy != LAPolicyDeviceOwnerAuthentication && !ApxUsage(@"NSFaceIDUsageDescription"))

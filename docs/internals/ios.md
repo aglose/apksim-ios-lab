@@ -234,6 +234,15 @@ checked before DNS/loopback checks). `Session` starts one per iOS session when n
 or recording is active, passes `--ios-net-proxy 127.0.0.1:<PORT> --ios-ca-cert <ca.crt>` to the runner, and
 routes `network ...` commands to it.
 
+## XCTest and XCUITest
+
+`apksim xctest` runs `scripts/ios-xctest.py` before JVM setup. It resolves an exact iOS Simulator UDID or
+unique name from simctl and passes the discovered ID to Xcode. No app is repackaged. Only trusted
+`.xctestrun` products belong here. `scripts/ios-xctest-check.py` covers routing, device ambiguity, test selection,
+failure exit codes and JUnit output from the xcresulttool test tree. Reports declare UTF-8 even under an ASCII locale.
+The exporter removes characters forbidden in XML 1.0 from failure messages and test names.
+The Linux image omits the Mac script.
+
 ## Serve, Beam and Python tooling compatibility
 - `Catalog`, `Serve`, `Session`, `Beam`, `BeamStore`, `DeviceHandoff`, `SlotPack`, `serve.html`, `compare.html`:
   catalog `.ipa`/`.app.zip`/`.app` alongside APKs with `"platform": "ios"`, `"iosTarget"`, `"encrypted"`,

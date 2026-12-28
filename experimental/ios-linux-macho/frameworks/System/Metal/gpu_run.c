@@ -587,7 +587,7 @@ static void texture(GxMachine *m, const GxTexOp *o, const uint8_t *mask) {
     float at[3] = {F(o->at[0], i), F(o->at[1], i), F(o->at[2], i)};
     int offset[3] = {(int)U(o->offset[0], i), (int)U(o->offset[1], i), (int)U(o->offset[2], i)};
     uint32_t slice = U(o->slice, i);
-    if (t && t->format->block_w > 1 && t->level[0].data && o->kind != GX_TEX_SIZE) apxg_gap("Metal: a compressed texture is read by a shader: its format is not decoded");
+    if (t && t->format->block_w > 1 && t->level[0].data && o->kind != GX_TEX_SIZE) apxg_gap("Metal: a compressed texture is read by a shader: its format is not decoded (ASTC and PVRTC are)");
     switch (o->kind) {
       case GX_TEX_SAMPLE: case GX_TEX_COMPARE: {
         float lod = o->level >= 0 ? F(o->level, i) : 0;

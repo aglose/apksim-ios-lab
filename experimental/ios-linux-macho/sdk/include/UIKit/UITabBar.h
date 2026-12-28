@@ -11,6 +11,12 @@ NS_SWIFT_UI_ACTOR
 @protocol UITabBarDelegate <NSObject>
 @optional
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item;
+- (void)tabBar:(UITabBar *)tabBar willBeginCustomizingItems:(NSArray<UITabBarItem *> *)items NS_SWIFT_NAME(tabBar(_:willBeginCustomizing:));
+- (void)tabBar:(UITabBar *)tabBar didBeginCustomizingItems:(NSArray<UITabBarItem *> *)items NS_SWIFT_NAME(tabBar(_:didBeginCustomizing:));
+- (void)tabBar:(UITabBar *)tabBar willEndCustomizingItems:(NSArray<UITabBarItem *> *)items changed:(BOOL)changed
+    NS_SWIFT_NAME(tabBar(_:willEndCustomizing:changed:));
+- (void)tabBar:(UITabBar *)tabBar didEndCustomizingItems:(NSArray<UITabBarItem *> *)items changed:(BOOL)changed
+    NS_SWIFT_NAME(tabBar(_:didEndCustomizing:changed:));
 @end
 NS_SWIFT_UI_ACTOR
 @interface UITabBar : UIView
@@ -18,6 +24,9 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, nullable) NSArray<UITabBarItem *> *items;
 @property (nonatomic, weak, nullable) UITabBarItem *selectedItem;
 - (void)setItems:(NSArray<UITabBarItem *> *_Nullable)items animated:(BOOL)animated;
+- (void)beginCustomizingItems:(NSArray<UITabBarItem *> *)items;
+- (BOOL)endCustomizingAnimated:(BOOL)animated;
+@property(nonatomic, readonly, getter=isCustomizing) BOOL customizing;
 @property(nonatomic, strong, null_resettable) UIColor *tintColor;
 @property(nonatomic, strong, nullable) UIColor *barTintColor;
 @property(nonatomic, strong, nullable) UIColor *unselectedItemTintColor;

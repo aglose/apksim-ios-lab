@@ -1,8 +1,9 @@
 // TextKit 1 on the kit's own text layout (gfx/ApxTextLayout): a layout manager lays out its text storage into its
 // containers, one ApxTextLayout each. Glyphs are characters.
-#import "TextKit_Private.h"
+#import "TextKit2_Private.h"
 #import "UIKit/gfx/ApxTextShape.h"
 #include "apx.h"
+#include <objc/message.h>
 
 NSNotificationName const NSTextStorageWillProcessEditingNotification = @"NSTextStorageWillProcessEditingNotification",
     NSTextStorageDidProcessEditingNotification = @"NSTextStorageDidProcessEditingNotification";
@@ -101,6 +102,7 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
   _delta = 0;
   for (NSLayoutManager *m in [_managers copy])
     [m processEditingForTextStorage:self edited:mask range:range changeInLength:delta invalidatedRange:range];
+  [_textStorageObserver processEditingForTextStorage:self edited:mask range:range changeInLength:delta invalidatedRange:range];
 }
 - (BOOL)fixesAttributesLazily { return NO; }
 - (void)invalidateAttributesInRange:(NSRange)range { [self fixAttributesInRange:range]; }
@@ -147,7 +149,13 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
   [text removeLayoutManager:old];
   [text addLayoutManager:manager];
 }
-- (void)_apxChanged { [_layoutManager textContainerChangedGeometry:self]; }
+- (void)_apxChanged {
+  [_layoutManager textContainerChangedGeometry:self];
+  [self._apxTextLayoutManager _apxContainerChanged];
+}
+- (NSLayoutManager *)_apxLayoutManager { return _layoutManager; }
+- (NSLayoutManager *)layoutManager { return self._apxTextLayoutManager ? nil : _layoutManager; }
+- (NSTextLayoutManager *)textLayoutManager { return self._apxTextLayoutManager; }
 - (void)setSize:(CGSize)size {
   if (CGSizeEqualToSize(size, _size)) return;
   _size = size;
@@ -194,6 +202,7 @@ static BOOL limited(CGFloat length) { return length > 0 && length < UNLIMITED; }
 @implementation NSLayoutManager {
   NSMutableArray<NSTextContainer *> *_containers;
   NSArray<ApxTextSlot *> *_slots;  // nil = to be laid out
+  BOOL _asking;  // the delegate, in the middle of laying out: there are no lines to tell it of
 }
 - (instancetype)init {
   if ((self = [super init])) {
@@ -251,36 +260,96 @@ SET(BOOL, set_apxSecure, __apxSecure)
   __apxEmptyFont = font;
   [self _apxInvalidate];
 }
-- (void)setHyphenationFactor:(CGFloat)factor {
-  _hyphenationFactor = factor;
-  if (factor > 0) apx_gap("NSLayoutManager.hyphenationFactor: words are not hyphenated");
+SET(CGFloat, setHyphenationFactor, _hyphenationFactor)
+SET(BOOL, setUsesDefaultHyphenation, _usesDefaultHyphenation)
+SET(BOOL, setShowsInvisibleCharacters, _showsInvisibleCharacters)
+- (void)set_apxMarked:(NSRange)marked {
+  if (NSEqualRanges(marked, __apxMarked)) return;
+  __apxMarked = marked;
+  [self _apxInvalidate];
 }
-- (void)setShowsInvisibleCharacters:(BOOL)shows {
-  _showsInvisibleCharacters = shows;
-  if (shows) apx_gap("NSLayoutManager.showsInvisibleCharacters");
+- (void)set_apxMarkedStyle:(NSDictionary *)style {
+  if (style == __apxMarkedStyle || [style isEqual:__apxMarkedStyle]) return;
+  __apxMarkedStyle = [style copy];
+  [self _apxInvalidate];
 }
 - (void)setDelegate:(id<NSLayoutManagerDelegate>)delegate {
+  BOOL spaced = [self _apxSpaced];
   _delegate = delegate;
-  if ([delegate respondsToSelector:@selector(layoutManager:lineSpacingAfterGlyphAtIndex:withProposedLineFragmentRect:)])
-    apx_gap("NSLayoutManagerDelegate lineSpacingAfterGlyphAtIndex: only paragraph styles space lines");
+  if (spaced || [self _apxSpaced]) [self _apxInvalidate];
+}
+static SEL spacing(ApxTextSpace which) {
+  return which == ApxTextSpaceLine              ? @selector(layoutManager:lineSpacingAfterGlyphAtIndex:withProposedLineFragmentRect:)
+         : which == ApxTextSpaceBeforeParagraph ? @selector(layoutManager:paragraphSpacingBeforeGlyphAtIndex:withProposedLineFragmentRect:)
+                                                : @selector(layoutManager:paragraphSpacingAfterGlyphAtIndex:withProposedLineFragmentRect:);
+}
+- (BOOL)_apxSpaced {
+  for (int i = 0; i < 3; i++)
+    if ([_delegate respondsToSelector:spacing(i)]) return YES;
+  return NO;
+}
+// What the delegate says of a space between lines takes the place of the paragraph style's.
+- (ApxTextSpacing)_apxSpacingFrom:(NSUInteger)start in:(NSTextContainer *)container {
+  if (![self _apxSpaced]) return nil;
+  __weak NSLayoutManager *weak = self;
+  CGFloat beside = container.lineFragmentPadding;
+  return ^CGFloat(ApxTextSpace which, NSUInteger glyph, CGRect line, CGFloat own) {
+    NSLayoutManager *m = weak;
+    id<NSLayoutManagerDelegate> d = m.delegate;
+    if (![d respondsToSelector:spacing(which)] || m->_asking) return own;
+    line.size.width += 2 * beside;
+    m->_asking = YES;
+    CGFloat space = ((CGFloat (*)(id, SEL, NSLayoutManager *, NSUInteger, CGRect))objc_msgSend)(d, spacing(which), m, start + glyph, line);
+    m->_asking = NO;
+    return isfinite(space) ? MIN(MAX(space, 0), 1e6) : own;
+  };
 }
 
 - (NSAttributedString *)_apxShown {
   NSTextStorage *text = _textStorage;
   if (!text) return [[NSAttributedString alloc] init];
-  if (!__apxLinkAttributes) return text;
-  __block NSMutableAttributedString *shown = nil;
-  [text enumerateAttribute:NSLinkAttributeName
-                   inRange:NSMakeRange(0, text.length)
-                   options:0
-                usingBlock:^(id link, NSRange range, BOOL *stop) {
-                  if (!link) return;
-                  if (!shown) shown = [text mutableCopy];
-                  [shown addAttributes:self->__apxLinkAttributes range:range];
-                }];
-  return shown ?: text;
+  id<ApxTextContainerOwner> owner = _containers.firstObject._apxOwner;
+  NSTextLayoutManager *new = [owner _apxNewLayout:NO];
+  NSTextContentManager *content = new.textContentManager;
+  NSAttributedString *displayed = [content isKindOfClass:NSTextContentStorage.class] ? [(NSTextContentStorage *)content _apxDisplayed] : nil;
+  __block NSMutableAttributedString *shown = [displayed mutableCopy];
+  NSRange all = NSMakeRange(0, text.length), marked = NSIntersectionRange(all, __apxMarked);
+  if (__apxLinkAttributes) {
+    [text enumerateAttribute:NSLinkAttributeName inRange:all options:0 usingBlock:^(id link, NSRange range, BOOL *stop) {
+      if (!link) return;
+      if (!shown) shown = [text mutableCopy];
+      [shown addAttributes:self->__apxLinkAttributes range:range];
+    }];
+    for (NSTextCheckingResult *found in [_containers.firstObject._apxOwner _apxFoundLinks]) {
+      if (NSMaxRange(found.range) > all.length) break;
+      if (!shown) shown = [text mutableCopy];
+      [shown addAttributes:__apxLinkAttributes range:found.range];
+    }
+  }
+  if (__apxMarkedStyle && marked.length) {
+    if (!shown) shown = [text mutableCopy];
+    [shown addAttributes:__apxMarkedStyle range:marked];
+  }
+  __block BOOL views = NO, attached = NO;
+  [text enumerateAttribute:NSAttachmentAttributeName inRange:all options:0 usingBlock:^(NSTextAttachment *a, NSRange range, BOOL *stop) {
+    if (!a) return;
+    attached = YES;
+    if (owner && !new && [NSTextAttachment _apxMayHaveViews:a]) views = *stop = YES;
+  }];
+  if (!attached) return shown ?: text;
+  return apx_fit_attachments(shown ?: text, _containers.firstObject, views ? [owner _apxNewLayout:YES] : new, 0);
 }
-- (ApxTextLayout *)_apxLay:(NSAttributedString *)text in:(NSTextContainer *)c width:(CGFloat)width {
+ApxTextSpans apx_container_spans(NSTextContainer *c, CGFloat room, CGFloat top) {
+  if (!c.exclusionPaths.count) return nil;
+  ApxTextShape *shape = [[ApxTextShape alloc] init];
+  CGAffineTransform map = CGAffineTransformMakeTranslation(-c.lineFragmentPadding, 0);
+  for (UIBezierPath *p in c.exclusionPaths)  // the padding is at both ends of every piece of a line
+    [shape addPath:p.CGPath map:map evenOdd:p.usesEvenOddFillRule hole:YES margin:CGSizeMake(c.lineFragmentPadding, 0)];
+  ApxTextSpans spans = [shape spansInWidth:room];
+  if (!top) return spans;
+  return ^NSUInteger(CGFloat y, CGFloat height, CGFloat (*into)[2], NSUInteger most) { return spans(top + y, height, into, most); };
+}
+- (ApxTextLayout *)_apxLay:(NSAttributedString *)text from:(NSUInteger)start in:(NSTextContainer *)c width:(CGFloat)width {
   double room = limited(width) ? MAX(1, width - 2 * c.lineFragmentPadding) : 0;
   ApxTextLayout *l = [[ApxTextLayout alloc] initWithAttributedString:text size:CGSizeMake(room, c.size.height)];
   l.maximumNumberOfLines = (NSInteger)c.maximumNumberOfLines;
@@ -291,28 +360,21 @@ SET(BOOL, set_apxSecure, __apxSecure)
   l.plainLinks = __apxLinkAttributes != nil;
   l.defaultFont = __apxEmptyFont;
   l.secure = __apxSecure;
-  if (c.exclusionPaths.count && room) {
-    ApxTextShape *shape = [[ApxTextShape alloc] init];
-    CGAffineTransform map = CGAffineTransformMakeTranslation(-c.lineFragmentPadding, 0);
-    for (UIBezierPath *p in c.exclusionPaths)  // the padding is at both ends of every piece of a line
-      [shape addPath:p.CGPath
-                 map:map
-             evenOdd:p.usesEvenOddFillRule
-                hole:YES
-              margin:CGSizeMake(c.lineFragmentPadding, 0)];
-    l.spans = [shape spansInWidth:room];
-  }
+  l.showsInvisibles = _showsInvisibleCharacters;
+  l.hyphenationFactor = _usesDefaultHyphenation ? 1 : _hyphenationFactor;
+  l.spacing = [self _apxSpacingFrom:start in:c];
+  if (room) l.spans = apx_container_spans(c, room, 0);
   return l;
 }
 - (CGSize)_apxSizeOf:(NSTextContainer *)c forWidth:(CGFloat)width {
   CGSize s = CGSizeZero;
   if (limited(width) && width == c.size.width && c == _containers.firstObject) s = [self _apxLayoutFor:c].usedSize;
-  else s = [self _apxLay:[self _apxShown] in:c width:width].usedSize;
+  else s = [self _apxLay:[self _apxShown] from:0 in:c width:width].usedSize;
   s.width += 2 * c.lineFragmentPadding;
   return s;
 }
 - (void)_apxLayOut {
-  if (_slots) return;
+  if (_slots || _asking) return;
   NSMutableArray *slots = [NSMutableArray array];
   NSAttributedString *text = [self _apxShown];
   NSUInteger start = 0, length = text.length;
@@ -322,7 +384,7 @@ SET(BOOL, set_apxSecure, __apxSecure)
     if (start < length || !start) {
       NSAttributedString *part =
           start ? [text attributedSubstringFromRange:NSMakeRange(start, length - start)] : text;
-      slot.layout = [self _apxLay:part in:c width:c.size.width];
+      slot.layout = [self _apxLay:part from:start in:c width:c.size.width];
       BOOL whole = !limited(c.size.height) && !c.maximumNumberOfLines;
       taken = whole ? length - start : NSMaxRange(slot.layout.lines.lastObject.range);
     }
@@ -341,12 +403,14 @@ SET(BOOL, set_apxSecure, __apxSecure)
   }
 }
 - (ApxTextSlot *)_apxSlotOf:(NSTextContainer *)container {
+  if (_asking) return nil;
   [self _apxLayOut];
   for (ApxTextSlot *s in _slots)
     if (s.container == container) return s;
   return nil;
 }
 - (ApxTextSlot *)_apxSlotAt:(NSUInteger)index {  // the one with the character, or the last that has any
+  if (_asking) return nil;
   [self _apxLayOut];
   ApxTextSlot *found = nil;
   for (ApxTextSlot *s in _slots) {
@@ -409,7 +473,7 @@ SET(BOOL, set_apxSecure, __apxSecure)
 }
 - (NSUInteger)firstUnlaidCharacterIndex {
   [self _apxLayOut];
-  return _slots.count ? NSMaxRange(_slots.lastObject.range) : 0;
+  return _slots.count && !_asking ? NSMaxRange(_slots.lastObject.range) : 0;
 }
 - (NSUInteger)firstUnlaidGlyphIndex { return [self firstUnlaidCharacterIndex]; }
 
@@ -507,6 +571,7 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
 }
 - (void)enumerateLineFragmentsForGlyphRange:(NSRange)range
                                  usingBlock:(void (^)(CGRect, CGRect, NSTextContainer *, NSRange, BOOL *))block {
+  if (_asking) return;
   [self _apxLayOut];
   BOOL stop = NO;
   for (ApxTextSlot *slot in _slots) {
@@ -566,8 +631,9 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   ApxTextSlot *slot = [self _apxSlotOf:container];
   NSRange all = NSMakeRange(NSNotFound, 0);
   for (ApxTextLine *line in slot.layout.lines) {
+    if (line.rowTop >= CGRectGetMaxY(bounds)) break;
     if (CGRectGetMaxY(line.rect) <= CGRectGetMinY(bounds)) continue;
-    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) break;
+    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) continue;  // the next cell of a table begins above
     all = all.location == NSNotFound ? line.range : NSUnionRange(all, line.range);
   }
   if (all.location == NSNotFound) return NSMakeRange(slot ? NSMaxRange(slot.range) : 0, 0);
@@ -578,38 +644,32 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
                                             inTextContainer:(NSTextContainer *)container {
   return [self glyphRangeForBoundingRect:bounds inTextContainer:container];
 }
+NSUInteger apx_character_at(ApxTextLayout *l, NSUInteger index, CGFloat x, NSString *text, NSUInteger start, CGFloat *fraction) {
+  ApxTextLine *in = l.lines[index];
+  NSRange line = in.range;
+  // The insertion point nearest to it, then the character on the side of the point.
+  NSUInteger at = [l closestIndexToPoint:CGPointMake(x, CGRectGetMidY(in.rect))];
+  CGFloat caret = [l caretRectForIndex:at].origin.x;
+  BOOL rtl = [l rightToLeftAtIndex:at < NSMaxRange(line) ? at : NSMaxRange(line) - 1];
+  BOOL before = at > line.location && (at >= NSMaxRange(line) || (rtl ? x > caret : x < caret));
+  NSRange c = [text rangeOfComposedCharacterSequenceAtIndex:MIN(start + at - (before ? 1 : 0), text.length - 1)];
+  if (fraction) {
+    CGRect r = [l rectsForRange:NSMakeRange(c.location - start, c.length)].firstObject.CGRectValue;
+    *fraction = r.size.width > 0 ? MAX(0, MIN(1, (x - r.origin.x) / r.size.width)) : 0;
+    if (rtl && r.size.width > 0) *fraction = 1 - *fraction;
+  }
+  return c.location;
+}
 - (NSUInteger)characterIndexForPoint:(CGPoint)point
                              inTextContainer:(NSTextContainer *)container
     fractionOfDistanceBetweenInsertionPoints:(CGFloat *)fraction {
   if (fraction) *fraction = 0;
   ApxTextSlot *slot = [self _apxSlotOf:container];
   if (!slot.range.length) return slot ? slot.range.location : 0;
-  ApxTextLayout *l = slot.layout;
-  point.x -= container.lineFragmentPadding;
-  NSArray<ApxTextLine *> *lines = l.lines;
-  NSUInteger low = 0, high = lines.count - 1;
-  while (low < high) {
-    NSUInteger mid = (low + high) / 2;
-    if (point.y < lines[mid + 1].rect.origin.y) high = mid;
-    else low = mid + 1;
-  }
+  NSArray<ApxTextLine *> *lines = slot.layout.lines;
+  NSUInteger low = [slot.layout lineIndexAtPoint:CGPointMake(point.x - container.lineFragmentPadding, point.y)];
   if (!lines[low].range.length && low) low--;  // the empty last line has no characters
-  NSRange line = lines[low].range;
-  // The insertion point nearest to it, then the character on the side of the point.
-  double y = CGRectGetMidY(lines[low].rect);
-  NSUInteger at = [l closestIndexToPoint:CGPointMake(point.x, y)];
-  CGFloat caret = [l caretRectForIndex:at].origin.x;
-  BOOL rtl = [l rightToLeftAtIndex:at < NSMaxRange(line) ? at : NSMaxRange(line) - 1];
-  BOOL before = at > line.location && (at >= NSMaxRange(line) || (rtl ? point.x > caret : point.x < caret));
-  NSString *text = _textStorage.string;
-  NSUInteger start = slot.range.location;
-  NSRange c = [text rangeOfComposedCharacterSequenceAtIndex:MIN(start + at - (before ? 1 : 0), text.length - 1)];
-  if (fraction) {
-    CGRect r = [l rectsForRange:NSMakeRange(c.location - start, c.length)].firstObject.CGRectValue;
-    *fraction = r.size.width > 0 ? MAX(0, MIN(1, (point.x - r.origin.x) / r.size.width)) : 0;
-    if (rtl && r.size.width > 0) *fraction = 1 - *fraction;
-  }
-  return c.location;
+  return apx_character_at(slot.layout, low, point.x - container.lineFragmentPadding, _textStorage.string, slot.range.location, fraction);
 }
 - (NSUInteger)glyphIndexForPoint:(CGPoint)point
                   inTextContainer:(NSTextContainer *)container
@@ -633,6 +693,7 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   // NSBackgroundColorAttributeName is drawn line by line with the glyphs. For subclasses that draw something here.
 }
 - (void)drawGlyphsForGlyphRange:(NSRange)range atPoint:(CGPoint)origin {
+  if (_asking) return;
   [self _apxLayOut];
   for (ApxTextSlot *slot in _slots) {
     NSRange part = NSIntersectionRange(range, slot.range);

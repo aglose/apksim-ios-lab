@@ -20,6 +20,7 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   BOOL _tried;
 }
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track {
+  if ([track isKindOfClass:AVCompositionTrack.class] && self.class == ApxTrackSamples.class) return (id)[[ApxComposedSamples alloc] initWithAsset:asset track:track];
   if ((self = [super init])) {
     _source = asset._apxSource;
     _track = track;
@@ -48,9 +49,11 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   }
   _opened = YES;
   ApxMedia *m = NULL;
+  BOOL fragments = NO;
   int wrong = ApxMediaOpen(readSource, (__bridge void *)_source, _source->_length, &m);
   if (!wrong) {
     int number = 0;
+    fragments = m->fragmented != 0;
     while (number < m->count && m->tracks[number].id != _t->id) number++;
     wrong = ApxMediaSamples(readSource, (__bridge void *)_source, _source->_length, m, number, &_samples);
     if (_t->ends > 0 && !m->fragmented) _ends = _t->ends - 1e-3;  // which was rounded to the film's own timescale
@@ -64,22 +67,27 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
   _empty = wrong == ApxMediaEmpty;
   if (wrong) _error = _unread && _source->_error ? _source->_error : damaged();
   else if (!_samples->whole) apx_gap("AVFoundation: a film with more than two million samples (what follows is left out)");
-  if (!wrong && _t->parts > 1) apx_gap("AVFoundation: an edit list of several parts (only where the first one begins is looked at)");
+  if (!wrong && _t->parts > 1 && fragments) apx_gap("AVFoundation: an edit list of several parts in a film in fragments (only where the first one begins is looked at)");
+  if (!wrong && _t->speeds) apx_gap("AVFoundation: an edit list that changes the speed (its parts run at their own)");
   return !wrong;
 }
 - (NSData *)bytesOf:(uint32_t)number {
   const ApxSample *s = _samples->sample + number;
-  if (s->size > 256 << 20) {  // no picture and no sound is that large, whatever the headers say
+  return [self bytesAt:s->at size:s->size];
+}
+- (NSData *)bytesAt:(int64_t)at size:(uint32_t)size {
+  if (size > 256 << 20) {  // no picture and no sound is that large, whatever the headers say
     _error = damaged();
     return nil;
   }
   if (!_bytes) _bytes = [NSMutableData data];
-  _bytes.length = s->size;
-  int64_t got = [_source readAt:s->at into:_bytes.mutableBytes length:s->size];
-  if (got == (int64_t)s->size) return _bytes;
+  _bytes.length = size;
+  int64_t got = [_source readAt:at into:_bytes.mutableBytes length:size];
+  if (got == (int64_t)size) return _bytes;
   _error = _source->_error ?: damaged();
   return nil;
 }
+- (CMFormatDescriptionRef)formatOf:(uint32_t)number { return (__bridge CMFormatDescriptionRef)_track.formatDescriptions.firstObject; }
 - (CMTime)timeOf:(uint32_t)number {
   int64_t before = llround(_t->start * _t->timescale);
   return CMTimeMake(ApxSampleShown(_samples->sample + number) - _t->from + before, (int32_t)MIN(_t->timescale, INT32_MAX));
@@ -123,7 +131,7 @@ static int usualMatrix(const ApxMediaTrack *t, int height) { return t && t->colo
   return self;
 }
 - (void)dealloc {
-  apx_media_decoder()->drop(_picture);
+  if (_picture) apx_media_decoder()->drop(_picture);
   if (_surface) cairo_surface_destroy(_surface);
 }
 - (CGSize)size { return CGSizeMake(_clean[2], _clean[3]); }
@@ -333,7 +341,7 @@ static uint32_t keyBefore(const ApxSamples *s, uint32_t number) {
 - (double)lost:(double)seconds {
   const ApxSamples *s = _file->_samples;
   uint32_t i = s->shown[[_file rankAt:seconds]] + 1;
-  while (i < s->count && !s->sample[i].key) i++;
+  while (i < s->count && (!s->sample[i].key || ApxSampleShown(s->sample + i) < _file->_t->from)) i++;  // nor one that is never shown
   return i < s->count ? CMTimeGetSeconds([_file timeOf:i]) : INFINITY;
 }
 - (ApxFilmPicture *)pictureOfRank:(uint32_t)rank early:(void (^)(ApxFilmPicture *))early {

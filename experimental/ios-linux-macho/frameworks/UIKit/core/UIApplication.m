@@ -65,8 +65,17 @@ UIApplicationExtensionPointIdentifier const UIApplicationKeyboardExtensionPointI
   return self;
 }
 @end
+@interface UIApplicationShortcutItem () {
+ @package
+  NSString *_type, *_title, *_subtitle;
+  UIApplicationShortcutIcon *_icon;
+  NSDictionary *_info;
+  id _target;
+}
+@end
 @implementation UIApplicationShortcutItem
-@synthesize type = _type, localizedTitle = _title, localizedSubtitle = _subtitle, icon = _icon, userInfo = _info;
+@synthesize type = _type, localizedTitle = _title, localizedSubtitle = _subtitle, icon = _icon, userInfo = _info,
+            targetContentIdentifier = _target;
 - (instancetype)initWithType:(NSString *)type
               localizedTitle:(NSString *)title
            localizedSubtitle:(NSString *)subtitle
@@ -86,6 +95,28 @@ UIApplicationExtensionPointIdentifier const UIApplicationKeyboardExtensionPointI
 }
 - (id)copyWithZone:(NSZone *)zone {
   return self;
+}
+@end
+@implementation UIMutableApplicationShortcutItem
+@dynamic type, localizedTitle, localizedSubtitle, icon, userInfo, targetContentIdentifier;
+- (void)setType:(NSString *)type { _type = [type copy]; }
+- (void)setLocalizedTitle:(NSString *)title { _title = [title copy]; }
+- (void)setLocalizedSubtitle:(NSString *)subtitle { _subtitle = [subtitle copy]; }
+- (void)setIcon:(UIApplicationShortcutIcon *)icon { _icon = icon; }
+- (void)setUserInfo:(NSDictionary<NSString *, id<NSSecureCoding>> *)info { _info = [info copy]; }
+- (void)setTargetContentIdentifier:(id)target { _target = [target copy]; }
+// The copy does not change: what is given to the application is as it was then.
+- (id)copyWithZone:(NSZone *)zone {
+  UIApplicationShortcutItem *i = [[UIApplicationShortcutItem alloc] initWithType:_type localizedTitle:_title localizedSubtitle:_subtitle
+                                                                            icon:_icon userInfo:_info];
+  i->_target = _target;
+  return i;
+}
+- (id)mutableCopyWithZone:(NSZone *)zone {
+  UIMutableApplicationShortcutItem *i = [[[self class] alloc] initWithType:_type localizedTitle:_title localizedSubtitle:_subtitle
+                                                                      icon:_icon userInfo:_info];
+  i->_target = _target;
+  return i;
 }
 @end
 
@@ -368,13 +399,16 @@ static BOOL systemScheme(NSString *scheme) {
                          userActivity:(NSUserActivity *)activity
                               options:(UISceneActivationRequestOptions *)options
                          errorHandler:(void (^)(NSError *error))handler {
-  if (session && session == ApxScene.session) return;
-  if (handler) handler([NSError errorWithDomain:@"UISceneErrorDomain" code:0 userInfo:nil]);  // one scene on a phone
+  if (session && session == ApxScene.session) {
+    if (activity) dispatch_async(dispatch_get_main_queue(), ^{ ApxSceneOpen(nil, activity, nil); });
+    return;
+  }
+  if (handler) handler([NSError errorWithDomain:UISceneErrorDomain code:UISceneErrorCodeMultipleScenesNotSupported userInfo:nil]);  // one scene on a phone
 }
 - (void)requestSceneSessionDestruction:(UISceneSession *)session
-                               options:(id)options
+                               options:(UISceneDestructionRequestOptions *)options
                           errorHandler:(void (^)(NSError *error))handler {
-  if (handler) handler([NSError errorWithDomain:@"UISceneErrorDomain" code:1 userInfo:nil]);
+  if (handler) handler([NSError errorWithDomain:UISceneErrorDomain code:UISceneErrorCodeRequestDenied userInfo:nil]);
 }
 - (void)requestSceneSessionRefresh:(UISceneSession *)session {
 }

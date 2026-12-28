@@ -15,9 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APXWEB_API 4                    // changes whenever a line of the table, or the meaning of one, does
+#define APXWEB_API 5                    // changes whenever a line of the table, or the meaning of one, does
 #define APXWEB_HEAD 18                  // bytes before the fields, with the length itself
 #define APXWEB_LIMIT (16u << 20)        // bytes of a message
+#define APXWEB_PART (8u << 20)          // bytes of what is cut up in a PIECE or a BODY
+#define APXWEB_WHOLE (256u << 20)       // bytes of a page that comes in pieces
+#define APXWEB_UPLOAD (48u << 20)       // bytes of the body that a page may send
 #define APXWEB_DEPTH 64                 // arrays and dictionaries in one another
 #define APXWEB_WINDOW (1u << 20)        // bytes of an answer that the runner may send before the engine has taken them (TAKEN)
 #define APXWEB_PIXELS 8192              // pixels of a side of a view
@@ -34,13 +37,14 @@
     X(SCHEMES, 7, 'e', "L")             /* more of the app's own schemes */ \
     X(SETTINGS, 8, 'e', "usd")          /* APXWEB_SETTING_ flags, user agent ("": that of START), smallest size of text */ \
     X(READS, 9, 'e', "s")               /* the folder (or file) that this view's file: pages may read, inside one of --read; "": none, as at the start */ \
-    X(LOAD, 10, 'e', "ssPb")            /* method, address, headers, body */ \
-    X(LOAD_DATA, 11, 'e', "bsss")       /* contents, MIME type, encoding, base address */ \
+    X(LOAD, 10, 'e', "ssPbq")           /* method, address, headers, body; not 0: the body is long and stays with the runner, under this number */ \
+    X(LOAD_DATA, 11, 'e', "bsss")       /* contents (what is left of them after PIECE), MIME type, encoding, base address */ \
     X(RELOAD, 12, 'e', "u")             /* 1: without the cache */ \
     X(STOP, 13, 'e', "") \
     X(GO, 14, 'e', "u")                 /* steps in the list, as an i32 */ \
     X(HISTORY, 15, 'e', "")             /* HISTORY_IS */ \
     X(DECIDE, 16, 'e', "uu")            /* answers POLICY: 0 no, 1 yes; for one of the kind OPEN the view that it becomes, which was opened for it, or 0 */ \
+    X(PIECE, 17, 'e', "b")              /* the next bytes of the contents of the LOAD_DATA that follows; all together at most APXWEB_WHOLE */ \
     X(RESPOND, 20, 'e', "usPq")         /* answers REQUEST: status, reason, headers, length or ~0; then DATA and END, or FAIL at any time */ \
     X(DATA, 21, 'e', "b") \
     X(END, 22, 'e', "") \
@@ -81,9 +85,11 @@
     X(ENDED, 115, 'r', "u")             /* the page's process is gone: 0 crashed, 1 too much memory, 2 ended by us. The view can load again */ \
     X(RESPONSIVE, 116, 'r', "u")        /* 0: the page's process does not answer, 1: it does again */ \
     X(CLOSED, 117, 'r', "")             /* window.close(): the view is the runner's to close */ \
-    X(REQUEST, 120, 'r', "sssPbu")      /* view: 0 if it is not known; scheme, method, address, headers, body, 1: one of the app's own schemes */ \
+    X(REQUEST, 120, 'r', "sssPbuq")     /* view: 0 if it is not known; scheme, method, address, headers, body (what is left of it after BODY), 1: one of the
+                                           app's own schemes; not 0: the body is the one that the runner kept under this number at LOAD */ \
     X(TAKEN, 121, 'r', "u")             /* bytes of the answer that the engine has taken */ \
     X(REQUEST_STOP, 122, 'r', "")       /* nobody waits for the answer any more */ \
+    X(BODY, 123, 'r', "b")              /* the next bytes of the body of the REQUEST with this id, which follows; all together at most APXWEB_UPLOAD */ \
     X(RESULT, 130, 'r', "uvsuus")       /* APXWEB_RESULT_, value, the error's text, line, column, address */ \
     X(MESSAGE, 131, 'r', "ssqussv")     /* id: 0, or a REPLY is awaited; handler, world, frame, 1 if it is the main one, its address, its origin, value */ \
     X(TOUCH_UNUSED, 140, 'r', "uudd")   /* a touch that the page has not taken for itself; the runner scrolls with SCROLL */ \

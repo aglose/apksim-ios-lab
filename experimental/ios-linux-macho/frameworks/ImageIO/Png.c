@@ -8,13 +8,6 @@
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static uint32_t be16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
 
-static uint32_t premultiplied(uint32_t c) {
-  uint32_t a = c >> 24, out = a << 24;
-  if (a == 255) return c;
-  for (int s = 0; s < 24; s += 8) out |= ((c >> s & 255) * a + 127) / 255 << s;
-  return out;
-}
-
 static const int CHANNELS[] = {1, 0, 3, 1, 2, 0, 4};
 static uint32_t colour(const ApxMovie *f, const uint8_t *row, size_t x) {
   int v[4], channels = CHANNELS[f->kind];
@@ -30,13 +23,13 @@ static uint32_t colour(const ApxMovie *f, const uint8_t *row, size_t x) {
     else if (f->depth == 8) v[i] = row[at];
     else v[i] = row[at * f->depth / 8] >> (8 - f->depth - at * f->depth % 8) & ((1 << f->depth) - 1);
   }
-  if (f->kind == 3) return v[0] < f->entries ? premultiplied(f->palette[v[0]]) : 0xFF000000;
+  if (f->kind == 3) return v[0] < f->entries ? ApxPremultiplied(f->palette[v[0]]) : 0xFF000000;
   bool rgb = f->kind & 2, alpha = f->kind & 4;
   if (!alpha && f->key[0] == v[0] && (!rgb || (f->key[1] == v[1] && f->key[2] == v[2]))) return 0;
   for (int i = 0; i < channels; i++) v[i] = f->depth == 16 ? v[i] >> 8 : v[i] * 255 / ((1 << f->depth) - 1);
   uint32_t r = (uint32_t)v[0], g = rgb ? (uint32_t)v[1] : r, b = rgb ? (uint32_t)v[2] : r,
            a = alpha ? (uint32_t)v[channels - 1] : 255;
-  return premultiplied(a << 24 | r << 16 | g << 8 | b);
+  return ApxPremultiplied(a << 24 | r << 16 | g << 8 | b);
 }
 
 static bool unfilter(uint8_t *row, const uint8_t *up, size_t n, size_t step, int filter) {
@@ -81,16 +74,6 @@ static int read_row(Chunks *c, z_stream *z, uint8_t *row, size_t n) {
   return Z_OK;
 }
 
-static uint32_t over(uint32_t c, uint32_t under) {
-  uint32_t left = 255 - (c >> 24), sum = 0;
-  if (!left) return c;
-  for (int s = 0; s < 32; s += 8) {
-    uint32_t v = (c >> s & 255) + ((under >> s & 255) * left + 127) / 255;
-    sum |= (v > 255 ? 255 : v) << s;
-  }
-  return sum;
-}
-
 int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
   static const int x0[] = {0, 4, 0, 2, 0, 1, 0, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1, 0}, dx[] = {8, 8, 4, 4, 2, 2, 1, 1},
                    dy[] = {8, 8, 8, 4, 4, 2, 2, 1};
@@ -116,7 +99,7 @@ int ApxPngFrameDraw(const ApxMovie *m, const ApxFrame *f, uint32_t *canvas) {
       if (!more) break;
       uint32_t *to = place + (size_t)y * m->width + x0[p];
       for (size_t x = 0; x < cols; x++, to += dx[p])
-        *to = f->blend ? over(colour(m, row + 1, x), *to) : colour(m, row + 1, x);
+        *to = f->blend ? ApxOver(colour(m, row + 1, x), *to) : colour(m, row + 1, x);
       last = y + 1 > last ? y + 1 : last, up = row, row = row == rows ? rows + widest : rows;
     }
   }

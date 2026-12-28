@@ -63,6 +63,15 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 
 static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>", [vc class], vc]; }
 
+// The bar is laid out again only when the effect is another one or says something else than when it was laid out last.
+void apx_set_edge(UIView *bar, UIScrollEdgeEffect *edge) {
+  static char key;
+  NSString *now = edge && (edge.hidden || edge.style != UIScrollEdgeEffectStyle.automaticStyle) ? [NSString stringWithFormat:@"%p %d %p", edge, edge.hidden, edge.style] : @"";
+  if ([objc_getAssociatedObject(bar, &key) ?: @"" isEqualToString:now]) return;
+  objc_setAssociatedObject(bar, &key, now, OBJC_ASSOCIATION_COPY_NONATOMIC);
+  [(UINavigationBar *)bar _apxSetEdge:edge];
+}
+
 @implementation UINavigationController {
   UINavigationBar *_navigationBar;
   UIToolbar *_tools;
@@ -109,6 +118,11 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     if (children.count) [self setViewControllers:children animated:NO];
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeBool:_barHidden forKey:@"UINavigationBarHidden"];
+  [c encodeBool:!_toolbarHidden forKey:@"UIToolbarShown"];
 }
 
 - (void)loadView {
@@ -323,7 +337,13 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
                         toViewController:to];
   if (t.animator && [d respondsToSelector:@selector(navigationController:interactionControllerForAnimationController:)])
     t.interactor = [d navigationController:self interactionControllerForAnimationController:t.animator];
-  if (!t.animator) t.interactor = _edgePop;
+  if (!t.animator && animated) {
+    BOOL pushes = op == UINavigationControllerOperationPush;
+    UIViewController *zoomed = pushes ? to : from;
+    if (zoomed.preferredTransition && !pushes) apx_vc_place(to, [self _apxFrameFor:to]);
+    t.animator = apx_vc_preferred_animator(zoomed, pushes ? from : to, pushes);
+    t.interactor = apx_vc_preferred_hand(zoomed) ?: _edgePop;
+  }
 
   from->_managed = to->_managed = YES;
   from->_movingFromParent = ![_stack containsObject:from];
@@ -486,6 +506,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   _scrollIsUnder = scroll.adjustedContentInset.top > scroll.contentInset.top;
   double large = full > 0 ? MAX(0, full - moved) : 0;
   [_navigationBar _apxSetScrolled:moved > full + 0.5 large:large];
+  apx_set_edge(_navigationBar, scroll.topEdgeEffect);
   double height = [_navigationBar _apxRowHeight] + large + palette;
   CGRect f = CGRectMake(0, _barHidden ? -height : status, b.size.width, height);
   if (!CGRectEqualToRect(_navigationBar.frame, f)) _navigationBar.frame = f;
@@ -506,6 +527,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     if (_tools.items != items && ![_tools.items isEqualToArray:items ?: @[]]) _tools.items = items;
     double y = _toolbarHidden ? b.size.height : b.size.height - _view.safeAreaInsets.bottom - 44;
     _tools.frame = CGRectMake(0, y, b.size.width, 44);
+    apx_set_edge(_tools, scroll.bottomEdgeEffect);
     _tools.hidden = _toolbarHidden && !UIView.inheritedAnimationDuration;
   }
 }
@@ -530,6 +552,7 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
   [self _apxLayoutBars];
 }
 - (void)_apxScrolled:(UIScrollView *)scroll {
+  if (scroll.tracking || scroll.decelerating) [self.tabBarController _apxTabScrolled:scroll];
   if (_move || _pending || !_view.window) return;
   double covered = [self _apxCoveredFor:_shown];
   [self _apxLayoutBars];
@@ -702,6 +725,11 @@ static NSString *name_of(id vc) { return [NSString stringWithFormat:@"<%@: %p>",
     default: break;
   }
 }
+// Documented: Rename in the title menu asks for it, and an app may too.
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+  return action == @selector(rename:) ? [_navigationBar canPerformAction:action withSender:sender] : [super canPerformAction:action withSender:sender];
+}
+- (void)rename:(id)sender { [_navigationBar rename:sender]; }
 - (BOOL)_apxBack {
   if (_stack.count < 2) return [super _apxBack];
   UIViewController *top = _stack.lastObject;

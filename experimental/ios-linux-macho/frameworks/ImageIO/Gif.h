@@ -1,4 +1,4 @@
-// Files of one or more pictures, GIF and PNG. Reading one only finds out which frames there are and where they are in
+// Files of one or more pictures, GIF, PNG and WebP. Reading one only finds out which frames there are and where they are in
 // the file: a small file can hold many large ones. The pixels of a frame are made when they are asked for, composed
 // over the frames before it.
 #include <stdbool.h>
@@ -23,7 +23,7 @@ typedef struct { int left, top, right, bottom; } ApxBox;
 typedef struct {
   const uint8_t *data;  // borrowed
   size_t length;
-  bool png, animated;
+  bool png, webp, animated;
   int width, height, count, loops;  // loops: 0 = for ever, -1 = no loop count in the file
   ApxFrame *frames;
   bool colours;           // GIF: there is a common table
@@ -48,7 +48,7 @@ enum { APX_PICTURE_SIDE = 32767, APX_PICTURE_AREA = 100 << 20 };
 #define APX_REPLAY (2ul << 30)
 #endif
 
-// NULL for what is neither, or has no frame. The data has to last as long as the movie.
+// NULL for what is none of them, or has no frame. The data has to last as long as the movie.
 ApxMovie *ApxMovieRead(const uint8_t *data, size_t length);
 void ApxMovieFree(ApxMovie *movie);
 // More of the same file has come: takes the canvas over from what was read of it before.
@@ -62,13 +62,33 @@ bool ApxMovieDraw(ApxMovie *movie, int i, uint32_t *pixels);
 // file of Xcode's the second, after one of its own.
 size_t ApxPngHeader(const uint8_t *data, size_t length);
 
-// Between Movie.c, Gif.c and Png.c. The last two draw over what there is. They return how many rows of the frame, from
+// The chunk of that name of a WebP file, whose first 12 bytes are there.
+const uint8_t *ApxWebpChunk(const uint8_t *data, size_t length, const char *name, size_t *size);
+
+// Between Movie.c, Gif.c, Png.c and Webp.c. The last three draw over what there is. They return how many rows of the frame, from
 // its first one, have all the pixels that came: 0 when there was none, and -1 when there was no memory for all of them.
 void ApxGifScan(ApxMovie *movie);
 void ApxPngScan(ApxMovie *movie);
+void ApxWebpScan(ApxMovie *movie);
 bool ApxMovieAdd(ApxMovie *movie, const ApxFrame *frame);
 int ApxGifFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
 int ApxPngFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+int ApxWebpFrameDraw(const ApxMovie *movie, const ApxFrame *frame, uint32_t *canvas);
+static inline uint32_t ApxPremultiplied(uint32_t c) {
+  uint32_t a = c >> 24, out = a << 24;
+  if (a == 255) return c;
+  for (int s = 0; s < 24; s += 8) out |= ((c >> s & 255) * a + 127) / 255 << s;
+  return out;
+}
+static inline uint32_t ApxOver(uint32_t c, uint32_t under) {
+  uint32_t left = 255 - (c >> 24), sum = 0;
+  if (!left) return c;
+  for (int s = 0; s < 32; s += 8) {
+    uint32_t v = (c >> s & 255) + ((under >> s & 255) * left + 127) / 255;
+    sum |= (v > 255 ? 255 : v) << s;
+  }
+  return sum;
+}
 
 // Writing: malloc'ed files, NULL when there is no memory for one or a frame is NULL.
 typedef struct {

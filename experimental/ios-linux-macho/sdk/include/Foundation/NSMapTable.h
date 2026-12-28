@@ -12,6 +12,11 @@ typedef NSUInteger NSMapTableOptions;
 - (instancetype)initWithKeyOptions:(NSPointerFunctionsOptions)keyOptions
                       valueOptions:(NSPointerFunctionsOptions)valueOptions
                           capacity:(NSUInteger)initialCapacity NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithKeyPointerFunctions:(nullable NSPointerFunctions *)keyFunctions
+                      valuePointerFunctions:(nullable NSPointerFunctions *)valueFunctions
+                                   capacity:(NSUInteger)initialCapacity NS_DESIGNATED_INITIALIZER;
+@property(readonly, copy) NSPointerFunctions *keyPointerFunctions;
+@property(readonly, copy) NSPointerFunctions *valuePointerFunctions;
 + (NSMapTable<KeyType, ObjectType> *)mapTableWithKeyOptions:(NSPointerFunctionsOptions)keyOptions
                                                valueOptions:(NSPointerFunctionsOptions)valueOptions;
 + (NSMapTable<KeyType, ObjectType> *)strongToStrongObjectsMapTable;

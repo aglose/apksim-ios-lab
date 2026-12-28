@@ -17,7 +17,7 @@ void check_tracks(void) {
   INT([film statusOfValueForKey:@"duration" error:&error], AVKeyValueStatusLoaded);
   CHECK(!error);
   NEAR(CMTimeGetSeconds(film.duration), 3, 0.05);
-  CHECK(film.playable && !film.hasProtectedContent && !film.exportable);
+  CHECK(film.playable && !film.hasProtectedContent && film.exportable);
   INT(film.tracks.count, 2);
 
   AVAssetTrack *v = [film tracksWithMediaType:AVMediaTypeVideo].firstObject;

@@ -38,7 +38,7 @@ CG_EXTERN const CFStringRef kCTFontWeightTrait;
 CG_EXTERN const CFStringRef kCTFontWidthTrait;
 CG_EXTERN const CFStringRef kCTFontSlantTrait;
 CG_EXTERN const CFStringRef kCTFontFormatAttribute, kCTFontCharacterSetAttribute, kCTFontVariationAttribute, kCTFontVariationAxesAttribute,
-    kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey, kCTFontVariationAxisIdentifierKey, kCTFontVariationAxisMinimumValueKey,
+    kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey, kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue, kCTFontVariationAxisIdentifierKey, kCTFontVariationAxisMinimumValueKey,
     kCTFontVariationAxisMaximumValueKey, kCTFontVariationAxisDefaultValueKey, kCTFontVariationAxisNameKey, kCTFontVariationAxisHiddenKey;
 CG_EXTERN CFTypeID CTFontDescriptorGetTypeID(void);
 CG_EXTERN CTFontDescriptorRef CTFontDescriptorCreateWithNameAndSize(CFStringRef name, CGFloat size);

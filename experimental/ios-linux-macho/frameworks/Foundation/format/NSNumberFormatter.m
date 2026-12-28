@@ -519,6 +519,12 @@ static Digits digits_of(NSNumber *n) {
     least = (int)MIN(self.minimumFractionDigits, 300ul);
   }
   int fraction = MAX(most, least);
+  if (_loc >> 16 && !fraction && whole < 18) {
+    long v = 0;
+    for (int i = 0; i < whole; i++) v = v * 10 + (i < x->n ? x->d[i] - '0' : 0);
+    NSString *letters = APXLetterNumber(_loc, v);
+    if (letters) return letters;
+  }
   int shown = MAX(whole, minInt);
   if (!shown && !fraction) shown = 1;
   if (whole > maxInt) shown = (int)maxInt;

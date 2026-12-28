@@ -11,13 +11,20 @@ SYSTEM = [("UserInterfaceIdiom", "UIUserInterfaceIdiom", ".unspecified"), ("User
           ("ForceTouchCapability", "UIForceTouchCapability", ".unknown"), ("PreferredContentSizeCategory", "UIContentSizeCategory", ".unspecified"),
           ("DisplayGamut", "UIDisplayGamut", ".unspecified"), ("AccessibilityContrast", "UIAccessibilityContrast", ".unspecified"),
           ("UserInterfaceLevel", "UIUserInterfaceLevel", ".unspecified"), ("LegibilityWeight", "UILegibilityWeight", ".unspecified"),
-          ("ActiveAppearance", "UIUserInterfaceActiveAppearance", ".unspecified"), ("TypesettingLanguage", "Locale.Language?", "nil")]
+          ("ActiveAppearance", "UIUserInterfaceActiveAppearance", ".unspecified"), ("TypesettingLanguage", "Locale.Language?", "nil"),
+          ("ListEnvironment", "UIListEnvironment", ".unspecified"), ("ImageDynamicRange", "UIImage.DynamicRange", ".unspecified"),
+          ("SceneCaptureState", "UISceneCaptureState", ".unspecified"), ("HDRHeadroomUsageLimit", "UIHDRHeadroomUsageLimit", ".unspecified"),
+          ("ToolbarItemPresentationSize", "UINSToolbarItemPresentationSize", ".unspecified"),
+          ("SplitViewControllerLayoutEnvironment", "UISplitViewController.LayoutEnvironment", ".none"),
+          ("TabAccessoryEnvironment", "UITabAccessory.Environment", ".unspecified"),
+          ("NavigationTitleAlignment", "UINavigationItem.TitleAlignment", ".automatic"),
+          ("ResolvesNaturalAlignmentWithBaseWritingDirection", "Bool", "false"), ("SystemPrefersReducedResourceUsage", "Bool", "false")]
 COLOR = ("UserInterfaceStyle", "DisplayGamut", "AccessibilityContrast", "UserInterfaceLevel", "ActiveAppearance")
 }%
 // Traits in Swift: types that stand for a value in a trait collection, the system's and an app's own; registrations for their changes, and
 // overrides. The values are in UIKit's trait collections (frameworks/UIKit/core/UITraitCollection.m), by the traits' identifiers, as the numbers
 // and objects that the documentation says a trait has in Objective-C: a trait that an app defines in both languages is one.
-// Not here: the traits whose values are in no public documentation (image dynamic range, scene capture, list environment and those of iOS 26).
+// UNDOCUMENTED: the numbers behind the values of the last ten.
 @_exported import UIKit
 @_implementationOnly import _ApxTraits
 import CoreGraphics
@@ -165,6 +172,11 @@ import Foundation
   }
   @nonobjc public static var systemTraitsAffectingColorAppearance: [UITrait] { system(__systemTraitsAffectingColorAppearance) }
   @nonobjc public static var systemTraitsAffectingImageLookup: [UITrait] { system(__systemTraitsAffectingImageLookup) }
+  @nonobjc public static var systemTraitsAffectingVerticalBarEdge: [UITrait] { system(__systemTraitsAffectingVerticalBarEdge) }
+  @nonobjc public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { __resolvesNaturalAlignmentWithBaseWritingDirection }
+  @nonobjc public var systemPrefersReducedResourceUsage: Bool { __systemPrefersReducedResourceUsage }
+  @nonobjc public convenience init(resolvesNaturalAlignmentWithBaseWritingDirection value: Bool) { self.init { $0.resolvesNaturalAlignmentWithBaseWritingDirection = value } }
+  @nonobjc public convenience init(systemPrefersReducedResourceUsage value: Bool) { self.init { $0.systemPrefersReducedResourceUsage = value } }
   private static func system(_ all: [AnyClass]) -> [UITrait] { all.compactMap { Seen.shared.type(of: NSStringFromClass($0)) } }
 % for r in rows():
   @nonobjc public convenience init<T>(_ trait: T.Type, value: T.Value) where ${r} { self.init { $0[trait] = value } }

@@ -69,22 +69,13 @@ public struct ToolbarItemGroup<Content: View>: ToolbarContent {
 }
 /// Where there is room for the content a phone shows it, and never the label.
 public struct LabeledToolbarItemGroupContent<Content: View, Label: View>: View { let content: Content, label: Label; public var body: some View { content } }
-/// The title of the page, which opens the menu. Without content: that of `toolbarTitleMenu`, of the document, of which there is none here.
+/// The title of the page, which opens the menu. Without content: what is there without it, Rename.
 public struct ToolbarTitleMenu<Content: View>: CustomizableToolbarContent {
   public typealias Body = Never
   let content: Content
   nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
   nonisolated public init() where Content == EmptyView { content = EmptyView() }
   public static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode { _ApxBarPart.make(ToolbarItemPlacement(_apx: _ApxToken("titleMenu")), AnyView(s.content), old, cx) }
-}
-final class _ApxTitleMenu: UIButton {
-  func show(_ title: String) {
-    let t = NSMutableAttributedString(string: title + " ", attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.label])
-    t.append(NSAttributedString(attachment: NSTextAttachment(image: UIImage(systemName: "chevron.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))!.withTintColor(.secondaryLabel))))
-    setAttributedTitle(t, for: .normal)
-    accessibilityLabel = title
-    sizeToFit()
-  }
 }
 /// What always stands in the menu that takes in what the bar has no room for: here that of `.secondaryAction`.
 public struct ToolbarOverflowMenu<Content: View>: ToolbarContent {
@@ -211,14 +202,36 @@ extension ToolbarContent {
   public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent { self }
   public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { self }
   nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent { self }
-  /// The zoom that would begin there is missing: `navigationTransition` says so.
-  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some ToolbarContent { self }
+  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some ToolbarContent { _ApxSourceItems(content: self, name: _ApxZoomName(id: AnyHashable(id), namespace: namespace)) }
 }
 extension CustomizableToolbarContent {
   nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent { self }
   public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some CustomizableToolbarContent { self }
   nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent { self }
-  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some CustomizableToolbarContent { self }
+  nonisolated public func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some CustomizableToolbarContent { _ApxSourceItems(content: self, name: _ApxZoomName(id: AnyHashable(id), namespace: namespace)) }
+}
+/// Items that a page can grow out of: the first of them is the one.
+struct _ApxSourceItems<T: ToolbarContent>: CustomizableToolbarContent {
+  typealias Body = Never
+  let content: T, name: _ApxZoomName
+  static func _apxPartOfToolbar(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
+    let n = old as? _ApxSourcePart ?? _ApxSourcePart(cx)
+    n.context = cx
+    n.set([T._apxPartOfToolbar(s.content, n.children.first, cx)])
+    n.take(s.name); return n
+  }
+}
+final class _ApxSourcePart: _ApxPartNode {
+  private weak var view: UIView?
+  private var name: _ApxZoomName?
+  func take(_ n: _ApxZoomName?) {
+    let v = n == nil ? nil : bars.first?.view
+    if v === view && n == name { return }
+    if let view, let name { _ApxZoomSources.remove(view, name) }
+    view = v; name = n
+    if let v, let n { _ApxZoomSources.add(v, n) }
+  }
+  override func end() { take(nil); super.end() }
 }
 
 // MARK: Modifiers
@@ -269,7 +282,13 @@ final class _ApxBarEntry {
   let view: _ApxBarView
   private(set) var placement = "", content = AnyView(EmptyView()), node: _ApxNode
   private var from: _ApxEnvironmentEntry?, inner: EnvironmentValues?
-  lazy var item = UIBarButtonItem(customView: view)
+  private lazy var own = UIBarButtonItem(customView: view)
+  /// It stands for the button of the sidebar, wherever the app wants that.
+  var isSidebarToggle = false
+  /// It has the field of a search, or would have it if no other item did.
+  enum Search { case seat, spare }
+  var search: Search?
+  var item: UIBarButtonItem { isSidebarToggle ? (view.host.controller as? UIViewController)?.splitViewController?.displayModeButtonItem ?? own : own }
   /// The row that it stands in shows it again.
   var changed: (() -> Void)?
   init(_ n: _ApxNode) { node = n; view = _ApxBarView(rootView: AnyView(EmptyView())); view.setUp(n) }
@@ -279,6 +298,8 @@ final class _ApxBarEntry {
     if inner == nil || from !== cx.environment.head {
       var e = cx.environment
       e.isInBar = true; e.font = p == "confirmationAction" ? .headline : .body; e.imageScale = .large
+      // In the menu under the title it is the title that a RenameButton changes, unless the app says otherwise.
+      if p == "titleMenu", e.rename == nil { e.rename = RenameAction { [weak c = cx.host.controller as? UIViewController] in c?.navigationController?.rename(nil) } }
       from = cx.environment.head; inner = e
     }
     view.host.controller = cx.host.controller
@@ -333,7 +354,7 @@ final class _ApxBarView: _UIHostingView<AnyView> {
 
 /// Puts the items of a page where a phone has them.
 func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentValues) {
-  var leading: [UIBarButtonItem] = [], trailing: [UIBarButtonItem] = [], bottom: [_ApxBarEntry] = [], keyboard: [_ApxBarEntry] = [], more: [_ApxBarEntry] = [], title: UIView?, titleMenu: _ApxBarEntry?
+  var leading: [UIBarButtonItem] = [], trailing: [UIBarButtonItem] = [], bottom: [_ApxBarEntry] = [], keyboard: [_ApxBarEntry] = [], more: [_ApxBarEntry] = [], title: UIView?, titleMenu: _ApxBarEntry?, under: UIView?, underLarge: UIView?
   if let back = (c.navigationController as? _ApxNavigationController)?.back, c.navigationController?.viewControllers.first === c {
     let b = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { _ in back() })
     b.accessibilityLabel = "Back"; leading.append(b)
@@ -346,36 +367,30 @@ func _apxShow(_ all: [_ApxBarEntry], in c: UIViewController, _ e: EnvironmentVal
     case "bottomBar", "status": bottom.append(i)
     case "keyboard": keyboard.append(i)
     case "secondaryAction": more.append(i)
-    case "subtitle", "largeSubtitle": _apxGap("the toolbar placement .\(i.placement)")
+    case "subtitle": under = i.view
+    case "largeSubtitle": underLarge = i.view
     default: trailing.append(i.item)                     // UNDOCUMENTED: what is automatic is on the trailing side
     }
   }
-  func menu(_ of: [_ApxBarEntry]) -> UIMenu { UIMenu(title: "", children: [UIDeferredMenuElement.uncached { done in done(of.flatMap { e in e.view.host.root.map { _apxActions($0) } ?? [] }.map(_apxMenuElement)) }]) }
-  if let titleMenu, title == nil {
-    let b = c.navigationItem.titleView as? _ApxTitleMenu ?? _ApxTitleMenu(type: .custom)
-    b.menu = menu([titleMenu]); b.showsMenuAsPrimaryAction = true; b.show(c.navigationItem.title ?? ""); title = b
-  }
+  func menu(_ of: [_ApxBarEntry]) -> UIMenu { UIMenu(title: "", children: [UIDeferredMenuElement.uncached { done in done(of.flatMap { e in e.view.host.root.map { _ApxMenuTree.elements($0) } ?? [] }) }]) }
   if !more.isEmpty {
     let b = UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: menu(more))
     b.accessibilityLabel = "More"; trailing.append(b)
   }
   let item = c.navigationItem
+  if let titleMenu {
+    item.titleMenuProvider = { [weak titleMenu] suggested in let own = titleMenu?.view.host.root.map { _ApxMenuTree.elements($0) } ?? []; return UIMenu(children: own.isEmpty ? suggested : own) }
+  } else if item.titleMenuProvider != nil { item.titleMenuProvider = nil }
   item.leftItemsSupplementBackButton = true
   item.leftBarButtonItems = leading
   item.rightBarButtonItems = trailing.reversed()
   item.titleView = title
+  if item.subtitleView !== under { item.subtitleView = under }
+  if item.largeSubtitleView !== underLarge { item.largeSubtitleView = underLarge }
   let row = bottom.isEmpty ? nil : _ApxRowOfBar.of(c, 0, bottom)
   c.setToolbarItems(row.map { [UIBarButtonItem(customView: $0)] }, animated: false)
   _ApxKeyboardBar.of(c)?.row = keyboard.isEmpty ? nil : _ApxRowOfBar.of(c, 1, keyboard)
 }
-func _apxMenuElement(_ a: _ApxAction) -> UIMenuElement {
-  if !a.children.isEmpty { return UIMenu(title: a.title, image: a.image as? UIImage, children: a.children.map(_apxMenuElement)) }
-  var o: UIMenuElement.Attributes = []
-  if a.isDestructive { o.insert(.destructive) }
-  if !a.isEnabled { o.insert(.disabled) }
-  return UIAction(title: a.title, image: a.image as? UIImage, attributes: o, state: a.isOn == true ? .on : .off) { _ in a.run() }
-}
-
 /// The items at the bottom, or over the keyboard: one row over the whole width. UNDOCUMENTED: what does not fill it is in the middle.
 enum _ApxRowOfBar {
   static func of(_ c: UIViewController, _ kind: Int, _ all: [_ApxBarEntry]) -> _ApxBarView {
@@ -418,7 +433,7 @@ final class _ApxKeyboardBar {
   private func began(_ v: UIView?) {
     guard let v, let own = page?.viewIfLoaded, v.isDescendant(of: own) else { return }
     let new = row == nil ? nil : bar, old = v.inputAccessoryView
-    if old === new || old != nil && !(old is Bar) || new == nil && old !== bar { return }
+    if old === new || old != nil && !(old is Bar) && !(new != nil && old is _ApxFormatBar) || new == nil && old !== bar { return }
     bar.frame.size.width = own.bounds.width
     if let f = v as? UITextField { f.inputAccessoryView = new } else if let t = v as? UITextView { t.inputAccessoryView = new }
     v.reloadInputViews()

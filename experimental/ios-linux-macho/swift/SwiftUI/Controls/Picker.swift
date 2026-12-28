@@ -44,11 +44,14 @@ public struct InlinePickerStyle: PickerStyle { nonisolated public init() {} }
 public struct MenuPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct SegmentedPickerStyle: PickerStyle { nonisolated public init() {} }
 public struct WheelPickerStyle: PickerStyle { nonisolated public init() {} }
-// A palette collapses to the phone picker. Its selection effect is still a distinct value.
 public struct PaletteSelectionEffect: Equatable, Sendable {
-  private let value: Int
-  public static let automatic = Self(value: 0), custom = Self(value: 1), symbolVariant = Self(value: 2)
+  enum Kind: Equatable, Sendable { case automatic, custom, variant(SymbolVariants) }
+  let kind: Kind
+  public static var automatic: PaletteSelectionEffect { PaletteSelectionEffect(kind: .automatic) }
+  public static var custom: PaletteSelectionEffect { PaletteSelectionEffect(kind: .custom) }
+  public static func symbolVariant(_ variant: SymbolVariants) -> PaletteSelectionEffect { PaletteSelectionEffect(kind: .variant(variant)) }
 }
+extension View { nonisolated public func paletteSelectionEffect(_ effect: PaletteSelectionEffect) -> some View { environment(\.paletteEffect, effect) } }
 public struct PalettePickerStyle: PickerStyle { nonisolated public init() {} }
 public struct NavigationLinkPickerStyle: PickerStyle { nonisolated public init() {} }
 extension PickerStyle where Self == DefaultPickerStyle { @inlinable nonisolated public static var automatic: DefaultPickerStyle { DefaultPickerStyle() } }
@@ -59,20 +62,25 @@ extension PickerStyle where Self == WheelPickerStyle { @inlinable nonisolated pu
 extension PickerStyle where Self == PalettePickerStyle { @inlinable nonisolated public static var palette: PalettePickerStyle { PalettePickerStyle() } }
 extension PickerStyle where Self == NavigationLinkPickerStyle { @inlinable nonisolated public static var navigationLink: NavigationLinkPickerStyle { NavigationLinkPickerStyle() } }
 
-enum _ApxPickerLook { case menu, segments, wheel, inline, link }
+/// Outside of a menu `automatic` is the menu and `palette` the segments.
+enum _ApxPickerLook { case automatic, menu, palette, segments, wheel, inline, link }
 extension EnvironmentValues {
   private enum Look {}
-  var pickerLook: _ApxPickerLook { get { self[_ApxKey(Look.self, .menu)] } set { self[_ApxKey(Look.self, .menu)] = newValue } }
+  private enum Effect {}
+  var pickerLook: _ApxPickerLook { get { self[_ApxKey(Look.self, .automatic)] } set { self[_ApxKey(Look.self, .automatic)] = newValue } }
+  var paletteEffect: PaletteSelectionEffect { get { self[_ApxKey(Effect.self, .automatic)] } set { self[_ApxKey(Effect.self, .automatic)] = newValue } }
 }
 extension View {
   nonisolated public func pickerStyle<S: PickerStyle>(_ style: S) -> some View {
     let look: _ApxPickerLook
     switch style {
-    case is SegmentedPickerStyle, is PalettePickerStyle: look = .segments
+    case is SegmentedPickerStyle: look = .segments
+    case is PalettePickerStyle: look = .palette
+    case is MenuPickerStyle: look = .menu
     case is WheelPickerStyle: look = .wheel
     case is InlinePickerStyle: look = .inline
     case is NavigationLinkPickerStyle: look = .link
-    default: look = .menu
+    default: look = .automatic
     }
     return environment(\.pickerLook, look)
   }
@@ -138,9 +146,15 @@ final class _ApxPickerNode<V: Hashable>: _ApxNode, _ApxActionNode {
   }
   var action: _ApxAction {
     let v = chosen
-    return _ApxAction(title: children.first.flatMap(Self.name) ?? "", children: all().map { o in
-      _ApxAction(title: o.option.title, image: o.option.image, isOn: o.value == v, isEnabled: o.option.isEnabled, run: { [weak self] in self?.choose(o.value) })
-    }, isInline: true)
+    let look = context.environment.pickerLook, e = context.environment
+    var a = _ApxAction(title: children.first.flatMap(Self.name) ?? "", children: all().map { o in
+      var a = _ApxAction(title: o.option.title, image: o.option.image, isOn: o.value == v, isEnabled: o.option.isEnabled, run: { [weak self] in self?.choose(o.value) })
+      if look == .palette { _apxPalette(&a, o.option.node, e.paletteEffect, o.option.node.context.environment.tint == nil ? nil : o.option.node.context.environment.tintColorNow) }
+      return a
+    // Documented: as a menu it is a submenu within another one.
+    }, isInline: look != .menu)
+    a.isPalette = look == .palette
+    return a
   }
   private static func name(_ n: _ApxNode) -> String? { if n is _ApxControlLabelNode { return _apxTitle(n) }; for c in n.children { if let s = name(c) { return s } }; return nil }
 }
@@ -152,11 +166,11 @@ struct _ApxPickerBody: View {
   @Environment(\.labelsAreHidden) private var isHidden
   var body: some View {
     switch look {
-    case .menu:
+    case .menu, .automatic:
       // UNDOCUMENTED: gray in a row, in the tint color elsewhere, and there without the label.
-      let button = _ApxOpens(menu: { _ApxMenuTree({ [action()] }, $0) }) { open in _ApxPress(action: open) { _ in value(isRow || !isEnabled ? AnyShapeStyle(Color.secondary) : tint) } }
+      let button = _ApxOpens(isPicker: true, menu: { _ApxMenuTree({ var a = action(); a.isInline = true; return [a] }, $0) }) { open in _ApxPress(action: open) { _ in value(isRow || !isEnabled ? AnyShapeStyle(Color.secondary) : tint) } }
       if isRow { _ApxControlRow(label) { button } } else { HStack(spacing: 0) { _ApxControlLabel(label: label, isHidden: true); button }.modifier(_ApxNamedControl()) }
-    case .segments:
+    case .segments, .palette:
       HStack(spacing: 0) { _ApxControlLabel(label: label, isHidden: true); _ApxSegments(options: options, chosen: chosen, choose: choose) }.modifier(_ApxNamedControl())
     case .wheel: wheel
     case .inline:

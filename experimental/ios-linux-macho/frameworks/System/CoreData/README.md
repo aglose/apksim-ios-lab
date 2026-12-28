@@ -4,6 +4,18 @@ The SQLite store holds a revisioned property list. Row changes and history
 commit together. Use a fresh store created by this implementation. Apple SQLite
 stores and compiled mapping models have different formats.
 
+The model, each entity and the store metadata expose version hashes. Each
+hash describes the name and persistent columns of one entity in the runner's
+format. Property declaration order does not affect it. A store reports only
+its configuration's entities, including when read before opening the store.
+The hashes are specific to this format and cannot identify Apple's stores.
+A container subclass can choose where its SQLite file goes by overriding
+`defaultDirectoryURL`.
+
+Before a coordinator loads its first store, a fetch sees the context's pending
+inserts unless `includesPendingChanges` is off. This follows a macOS Core Data
+probe. A save still needs a loaded store.
+
 ## Several contexts and containers
 
 A save writes the rows of its own objects. If the store moved on since the
@@ -22,6 +34,15 @@ for writers in this process.
 Private queues are entered in place by a thread that already waits for them, so
 a parent's block may call `performBlockAndWait:` on a child that saves.
 
+A context with an undo manager registers direct insertions, deletions and
+managed property edits. Undo and redo use that manager's grouping and can be
+disabled for imports. Reset and rollback clear actions for that context.
+Undo restores only the relationship members still attached to the context.
+Store-level batches, merges from other contexts and uniqueness conflict
+resolution do not register undo. If an undo handler throws, the manager
+restores the outer group and clears its playback flags before propagating
+the exception. CheckFormat exercises recovery with another undo and redo.
+
 Uniqueness constraints, from a model in code or a compiled one, are checked
 when a root context saves. Without a merge policy the save fails with
 `NSManagedObjectConstraintMergeError`; the policies keep one object and delete
@@ -35,9 +56,9 @@ A coordinator can have stores for configurations of its model, as
 the first store whose configuration has its entity, or to the one it was
 assigned to; fetches read all stores, or the `affectedStores` of the request.
 Each store is written on its own, so a save that fails in the second one leaves
-the first one saved. A batch request changes the first store that has the
-entity, and a history request reads the first store with a history; both report
-a gap when there is a choice.
+the first one saved, and so does a batch request, which changes every store that
+has the entity. A history request puts the transactions of all stores with a
+history in order of time, and a token remembers a place in each of them.
 
 ## History and snapshots
 
@@ -68,7 +89,7 @@ Refresh previously registered objects separately when repinning.
 
 ## Properties and migration
 
-Fetched properties execute on each read with `FETCH_SOURCE` and
+Fetched properties are fetched once, until their object is refreshed, with `FETCH_SOURCE` and
 `FETCHED_PROPERTY` substitutions. Dictionary fetches evaluate named row
 expressions or aggregate the selected rows with sum, count, average, minimum
 or maximum. Offset and limit apply before aggregation. Mixed aggregate and
@@ -82,10 +103,12 @@ a fetch includes subentities unless asked not to. Transformable attributes use
 their value transformer, by default the secure keyed archive.
 
 [Explicit migration](https://developer.apple.com/documentation/coredata/nsmigrationmanager)
-uses an inferred mapping, an existing source and a new destination SQLite URL.
-Compatible field renames, defaults and optional fields use the same conversion
-as automatic migration. The copy starts with a fresh identity and history.
-Custom mapping and entity policy callbacks report an error and a gap.
+goes from an existing source to a new destination SQLite URL, with an inferred
+mapping or one made in code. `Migration.m` carries out entity mappings in their
+three stages, value expressions with `$source`, `$manager` and `$entityPolicy`,
+and the callbacks of entity migration policies. The copy starts with a fresh
+identity and history. Compiled mapping models (`.cdm`) are not read, and automatic
+migration only infers; both report a gap.
 The manager consumes a [cancellation error](https://developer.apple.com/documentation/coredata/nsmigrationmanager/cancelmigrationwitherror%28_%3A%29)
 once. This implementation permits retrying with the same manager after
 cancellation. A macOS probe returned a failure without an error on retry,
@@ -100,5 +123,6 @@ coding, pruning, pinned reads across batches, save conflicts, saves of several
 contexts and coordinators, constraints, validation, inheritance, nested queue
 calls, 10,000 inserts, results controller snapshots and differences, fetched
 properties, aggregate projections, history after entity removal, migration
-cancellation and retry, and the existing context and batch behavior. The CheckLedger variants
-exercise Swift callers.
+cancellation and retry, and the existing context and batch behavior. CheckDataMore
+has mappings in code, entity policies, merge policies of the app, delayed delete rules
+and batches and history over two stores. The CheckLedger variants exercise Swift callers.

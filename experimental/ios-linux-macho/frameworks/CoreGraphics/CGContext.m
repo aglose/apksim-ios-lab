@@ -36,8 +36,10 @@
   }
   if (releaseData) releaseData(releaseInfo, data);
   if (ownsData) free(data);
+  free(pixels);
   [space release];
   [path release];
+  [textClip release];
   [(id)pdf release];
   [super dealloc];
 }
@@ -58,6 +60,13 @@ static void sync_matrix(ApxCGContext *c) {
   if (!isfinite(m.xx) || !isfinite(m.xy) || !isfinite(m.yx) || !isfinite(m.yy) || !isfinite(m.x0) || !isfinite(m.y0))
     return;
   cairo_set_matrix(c->cr, &m);
+}
+
+static void clip_to_text(ApxCGContext *c);
+static void forget_text(ApxCGContext *c) {
+  if (c->inText) return;
+  [c->textClip release];
+  c->textClip = nil;
 }
 
 void ApxCGContextInit(ApxCGContext *c, cairo_t *cr) {
@@ -104,7 +113,11 @@ void ApxCGContextSetBase(CGContextRef c) {
 }
 
 CGColorRef ApxCGContextGetFillColor(CGContextRef c) { return c ? (CGColorRef)obj(c)->g->fill : NULL; }
-cairo_t *ApxCGContextGetCairo(CGContextRef c) { return c ? obj(c)->cr : NULL; }
+cairo_t *ApxCGContextGetCairo(CGContextRef c) {
+  if (!c) return NULL;
+  clip_to_text(obj(c));
+  return obj(c)->cr;
+}
 
 CGContextRef CGContextRetain(CGContextRef c) { return (CGContextRef)[(id)c retain]; }
 void CGContextRelease(CGContextRef c) { [(id)c release]; }
@@ -118,6 +131,7 @@ void CGContextSynchronize(CGContextRef c) { CGContextFlush(c); }
 void CGContextSaveGState(CGContextRef ref) {
   if (!ref) return;
   ApxCGContext *c = obj(ref);
+  clip_to_text(c);
   ApxGState *g = malloc(sizeof *g);
   if (!g) abort();
   *g = *c->g;
@@ -145,6 +159,7 @@ void CGContextRestoreGState(CGContextRef ref) {
     apx_log("CGContextRestoreGState: invalid context: gstate stack underflow");
     return;
   }
+  forget_text(c);  // that clips what follows in the state that ends
   c->g = g->next;
   [g->fill release];
   [g->stroke release];
@@ -436,7 +451,6 @@ static int cairo_op(CGBlendMode m) {
                                 CAIRO_OPERATOR_DEST_IN,     CAIRO_OPERATOR_DEST_OUT,
                                 CAIRO_OPERATOR_DEST_ATOP,   CAIRO_OPERATOR_XOR,
                                 CAIRO_OPERATOR_COLOR_BURN,  CAIRO_OPERATOR_ADD};
-  if (m == kCGBlendModePlusDarker) apx_gap("kCGBlendModePlusDarker: drawn as colour burn");
   return m >= 0 && m < (int)sizeof ops ? ops[m] : CAIRO_OPERATOR_OVER;
 }
 // Operators that in cairo also change what the shape does not cover; Core Graphics changes only what it covers.
@@ -553,19 +567,104 @@ static void device_clip(cairo_t *cr, int out[4]) {
   out[2] = (int)fmin(ceil(x1), 32000), out[3] = (int)fmin(ceil(y1), 32000);
 }
 
+// R = MAX(0, 1 - ((1 - D) + (1 - S))), as the documentation has it, for colours that are multiplied by their alpha, which adds up.
+bool ApxPaintDarker(cairo_t *cr, cairo_pattern_t *source, double alpha, cairo_surface_t *mask, double x, double y) {
+  cairo_surface_t *under = cairo_get_group_target(cr);
+  if (cairo_surface_get_type(under) != CAIRO_SURFACE_TYPE_IMAGE) {
+    apx_gap("kCGBlendModePlusDarker where there are no pixels to darken, as in a PDF: drawn as colour burn");
+    return false;
+  }
+  int clip[4];
+  device_clip(cr, clip);
+  int w = clip[2] - clip[0], h = clip[3] - clip[1];
+  if (w < 1 || h < 1) return true;
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h), *d = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_matrix_t m;
+  cairo_get_matrix(cr, &m);
+  m.x0 -= clip[0], m.y0 -= clip[1];
+  cairo_t *t = cairo_create(s);
+  cairo_set_matrix(t, &m);
+  cairo_set_source(t, source);
+  cairo_paint_with_alpha(t, alpha);
+  cairo_destroy(t);
+  t = cairo_create(d);
+  cairo_set_source_surface(t, under, -clip[0], -clip[1]);
+  cairo_paint(t);
+  cairo_destroy(t);
+  cairo_surface_flush(s), cairo_surface_flush(d);
+  int row = cairo_image_surface_get_stride(s);
+  for (int j = 0; j < h; j++) {
+    const uint32_t *a = (const uint32_t *)(void *)(cairo_image_surface_get_data(s) + (size_t)j * row);
+    uint32_t *b = (uint32_t *)(void *)(cairo_image_surface_get_data(d) + (size_t)j * row);
+    for (int i = 0; i < w; i++) {
+      if (!a[i]) continue;
+      int sa = a[i] >> 24, da = b[i] >> 24, all = sa + da < 255 ? sa + da : 255;
+      uint32_t made = (uint32_t)all << 24;
+      for (int k = 0; k < 24; k += 8) {
+        int v = all - (sa - (int)(a[i] >> k & 255)) - (da - (int)(b[i] >> k & 255));
+        if (v > 0) made |= (uint32_t)(v < all ? v : all) << k;
+      }
+      b[i] = made;
+    }
+  }
+  cairo_surface_mark_dirty(d);
+  cairo_save(cr);
+  cairo_identity_matrix(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_surface(cr, d, clip[0], clip[1]);
+  cairo_new_path(cr);
+  cairo_rectangle(cr, clip[0], clip[1], w, h);
+  cairo_clip(cr);
+  if (mask) cairo_mask_surface(cr, mask, x, y); else cairo_paint(cr);
+  cairo_restore(cr);
+  cairo_surface_destroy(s), cairo_surface_destroy(d);
+  return true;
+}
+
+// The same of one colour in the shape of a mask.
+static bool paint_darker_shape(cairo_t *cr, cairo_pattern_t *color, cairo_surface_t *shape, double x, double y) {
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(shape), cairo_image_surface_get_height(shape));
+  cairo_t *t = cairo_create(s);
+  cairo_set_source(t, color);
+  cairo_mask_surface(t, shape, 0, 0);
+  cairo_destroy(t);
+  cairo_pattern_t *p = cairo_pattern_create_for_surface(s);
+  cairo_matrix_t m;
+  cairo_matrix_init_translate(&m, -x, -y);
+  cairo_pattern_set_matrix(p, &m);
+  bool done = ApxPaintDarker(cr, p, 1, NULL, 0, 0);
+  cairo_pattern_destroy(p);
+  cairo_surface_destroy(s);
+  return done;
+}
+
 // Runs fn, which paints with cr's current operator, with the state's shadow, mask and blend mode. dirty: what it can
 // touch, in user space (null = anything). bounded: fn leaves pixels outside its shape alone whatever the operator is.
+static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx);
 static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *ctx) {
   ApxGState *g = c->g;
+  if (fn != draw_run || g->textMode < kCGTextFillClip) clip_to_text(c);
   cairo_t *cr = c->cr;
-  if (c->copies) ApxBitmapLoad(c);
+  int touched[4];
+  if (c->copies) {  // only what can change is converted
+    device_clip(cr, touched);
+    if (!CGRectIsNull(dirty) && !g->shadow) {
+      cairo_matrix_t m;
+      cairo_get_matrix(cr, &m);
+      CGRect d = CGRectApplyAffineTransform(dirty, (CGAffineTransform){m.xx, m.yx, m.xy, m.yy, m.x0, m.y0});
+      touched[0] = (int)fmax(touched[0], floor(CGRectGetMinX(d)) - 1), touched[1] = (int)fmax(touched[1], floor(CGRectGetMinY(d)) - 1);
+      touched[2] = (int)fmin(touched[2], ceil(CGRectGetMaxX(d)) + 1), touched[3] = (int)fmin(touched[3], ceil(CGRectGetMaxY(d)) + 1);
+    }
+    ApxBitmapLoad(c, touched);
+  }
   int op = cairo_op(g->blend);
+  bool darker = g->blend == kCGBlendModePlusDarker;
   CGFloat shade[4] = {0};
   if (g->shadow) ApxCGColorGetRGBA((CGColorRef)g->shadow, shade);
   cairo_save(cr);
   cairo_set_antialias(cr, g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
   bool shadowed = g->shadow && shade[3] > 0;
-  if (!shadowed && !g->mask && (bounded || !unbounded(op))) {
+  if (!shadowed && !g->mask && !darker && (bounded || !unbounded(op))) {
     cairo_set_operator(cr, op);
     fn(c, cr, ctx);
   } else {
@@ -632,7 +731,10 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
           cairo_rectangle(cr, area[0] - spread + dx, area[1] - spread + dy, pw, ph);
           cairo_clip(cr);
         }
-        cairo_mask_surface(cr, blur, area[0] - spread + dx, area[1] - spread + dy);
+        cairo_pattern_t *full = darker ? cairo_pattern_reference(cairo_get_source(cr)) : NULL;
+        if (!full || !paint_darker_shape(cr, full, blur, area[0] - spread + dx, area[1] - spread + dy))
+          cairo_mask_surface(cr, blur, area[0] - spread + dx, area[1] - spread + dy);
+        if (full) cairo_pattern_destroy(full);
         cairo_surface_destroy(blur);
       }
       cairo_set_operator(cr, op);
@@ -643,13 +745,15 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
         cairo_rectangle(cr, area[0], area[1], w, h);
         cairo_clip(cr);
       }
-      if (g->mask) cairo_mask_surface(cr, g->mask, g->maskX, g->maskY); else cairo_paint(cr);
+      if (darker && ApxPaintDarker(cr, cairo_get_source(cr), 1, g->mask, g->maskX, g->maskY)) {}
+      else if (g->mask) cairo_mask_surface(cr, g->mask, g->maskX, g->maskY);
+      else cairo_paint(cr);
       cairo_surface_destroy(group);
     }
   }
   cairo_restore(cr);
   cairo_new_path(cr);
-  if (c->copies) ApxBitmapStore(c);
+  if (c->copies) ApxBitmapStore(c, touched);
 }
 
 // ---- Filling and stroking ----
@@ -758,7 +862,8 @@ void CGContextClearRect(CGContextRef ref, CGRect r) {
   STATE(ref);
   CGContextBeginPath(ref);
   if (CGRectIsNull(r)) return;
-  if (c->copies) ApxBitmapLoad(c);
+  clip_to_text(c);
+  if (c->copies) ApxBitmapLoad(c, NULL);
   r = CGRectStandardize(r);
   cairo_save(c->cr);
   cairo_set_operator(c->cr, CAIRO_OPERATOR_CLEAR);
@@ -766,7 +871,7 @@ void CGContextClearRect(CGContextRef ref, CGRect r) {
   cairo_rectangle(c->cr, r.origin.x, r.origin.y, r.size.width, r.size.height);
   cairo_fill(c->cr);
   cairo_restore(c->cr);
-  if (c->copies) ApxBitmapStore(c);
+  if (c->copies) ApxBitmapStore(c, NULL);
 }
 void CGContextFillEllipseInRect(CGContextRef c, CGRect r) {
   CGContextBeginPath(c);
@@ -1054,10 +1159,20 @@ void CGContextDrawTiledImage(CGContextRef c, CGRect rect, CGImageRef image) {
 // ---- Clip ----
 
 static void clip_to(ApxCGContext *c, const Shape *s) {
+  clip_to_text(c);
   trace(c, c->cr, s);
   cairo_set_fill_rule(c->cr, s->eo ? CAIRO_FILL_RULE_EVEN_ODD : CAIRO_FILL_RULE_WINDING);
   cairo_set_antialias(c->cr, c->g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
   cairo_clip(c->cr);
+}
+// UNDOCUMENTED: text that is shown in several parts, one after the other, clips as one, until something else is drawn or the state is saved. With a
+// clip that each part cut down, two of them would leave nothing.
+static void clip_to_text(ApxCGContext *c) {
+  if (!c->textClip || c->inText) return;
+  ApxCGPath *text = c->textClip;
+  c->textClip = nil;
+  clip_to(c, &(Shape){.path = text});
+  [text release];
 }
 void CGContextClip(CGContextRef ref) {
   STATE(ref);
@@ -1082,12 +1197,14 @@ void CGContextClipToRects(CGContextRef c, const CGRect *r, size_t n) {
 }
 void CGContextResetClip(CGContextRef ref) {
   STATE(ref);
+  forget_text(c);
   cairo_reset_clip(c->cr);
   if (g->mask) cairo_surface_destroy(g->mask);
   g->mask = NULL;
 }
 CGRect CGContextGetClipBoundingBox(CGContextRef c) {
   if (!c) return CGRectNull;
+  clip_to_text(obj(c));
   double x0, y0, x1, y1;
   cairo_clip_extents(obj(c)->cr, &x0, &y0, &x1, &y1);
   return x1 <= x0 || y1 <= y0 ? CGRectNull : CGRectMake(x0, y0, x1 - x0, y1 - y0);
@@ -1269,10 +1386,7 @@ static void run_pieces(cairo_t *cr, Run *r, bool path) {
   free(advances);
 }
 
-static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
-  Run *r = ctx;
-  cairo_save(cr);
-  set_paint(c, cr, r->stroke ? c->g->stroke : c->g->fill, c->g->alpha);
+static void place_run(ApxCGContext *c, cairo_t *cr, Run *r) {
   if (r->matrix) {
     cairo_matrix_t t = ApxMatrix(c->textMatrix);
     cairo_transform(cr, &t);
@@ -1282,6 +1396,12 @@ static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
     cairo_scale(cr, 1, -1);
     r->x = r->baseline = 0;
   }
+}
+static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
+  Run *r = ctx;
+  cairo_save(cr);
+  set_paint(c, cr, r->stroke ? c->g->stroke : c->g->fill, c->g->alpha);
+  place_run(c, cr, r);
   if (r->stroke) {
     cairo_new_path(cr);
     run_pieces(cr, r, true);
@@ -1293,6 +1413,46 @@ static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
     run_pieces(cr, r, false);
   }
   cairo_restore(cr);
+}
+
+// Adds the run's outlines to the text that clips. What has none, as a colour picture, lets nothing through.
+static void clip_run(ApxCGContext *c, Run r) {
+  if (c->g->textMode < kCGTextFillClip) return;
+  if (!c->textClip) c->textClip = (ApxCGPath *)CGPathCreateMutable();
+  cairo_t *cr = c->cr;
+  cairo_save(cr);
+  cairo_new_path(cr);
+  place_run(c, cr, &r);
+  run_pieces(cr, &r, true);
+  cairo_set_matrix(cr, &c->base);  // so that the path is told in CG device space
+  cairo_path_t *all = cairo_copy_path(cr);
+  CGMutablePathRef to = (CGMutablePathRef)c->textClip;
+  for (int i = 0; !all->status && i < all->num_data && all->data[i].header.length > 0; i += all->data[i].header.length) {
+    const cairo_path_data_t *d = &all->data[i];
+    switch (d->header.type) {
+      case CAIRO_PATH_MOVE_TO: CGPathMoveToPoint(to, NULL, d[1].point.x, d[1].point.y); break;
+      case CAIRO_PATH_LINE_TO: CGPathAddLineToPoint(to, NULL, d[1].point.x, d[1].point.y); break;
+      case CAIRO_PATH_CURVE_TO: CGPathAddCurveToPoint(to, NULL, d[1].point.x, d[1].point.y, d[2].point.x, d[2].point.y, d[3].point.x, d[3].point.y); break;
+      default: CGPathCloseSubpath(to);
+    }
+  }
+  cairo_path_destroy(all);
+  cairo_new_path(cr);
+  cairo_restore(cr);
+}
+void ApxCGContextBeginText(CGContextRef ref) {
+  STATE(ref);
+  if (g->textMode < kCGTextFillClip) clip_to_text(c);
+  c->inText++;
+  CGContextSaveGState(ref);
+}
+void ApxCGContextEndText(CGContextRef ref) {
+  if (!ref) return;
+  CGContextRestoreGState(ref);
+  if (obj(ref)->inText > 0) obj(ref)->inText--;
+}
+void ApxCGContextClipText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x, CGFloat baseline, CGFloat spacing) {
+  if (ref && font && n) clip_run(obj(ref), (Run){font, size, x, baseline, spacing, text, n});
 }
 
 void ApxCGContextDrawText(CGContextRef ref, ApxFont *font, CGFloat size, const uint16_t *text, size_t n, CGFloat x,
@@ -1320,7 +1480,6 @@ void ApxCGContextGetTextMode(CGContextRef ref, bool *fill, bool *stroke) {
   *fill = mode == kCGTextFill || mode == kCGTextFillStroke || mode == kCGTextFillClip || mode == kCGTextFillStrokeClip;
   *stroke =
       mode == kCGTextStroke || mode == kCGTextFillStroke || mode == kCGTextStrokeClip || mode == kCGTextFillStrokeClip;
-  if (mode >= kCGTextFillClip) apx_gap("CGContextSetTextDrawingMode: clipping to text");
 }
 void CGContextSetFont(CGContextRef ref, CGFontRef v) {
   STATE(ref);
@@ -1352,6 +1511,7 @@ void ApxCGContextShowText(CGContextRef ref, ApxFont *font, CGFloat size, const u
       Run r = {font, size, 0, 0, g->spacing, text, n, true, pass == 1, true};
       paint(c, box, true, draw_run, &r);
     }
+  clip_run(c, (Run){font, size, 0, 0, g->spacing, text, n, true, false, true});
   c->textMatrix = CGAffineTransformTranslate(c->textMatrix, width + g->spacing * n, 0);
 }
 // The same for a glyph of the font, also one that it takes from others.
@@ -1373,6 +1533,7 @@ void ApxCGContextShowGlyph(CGContextRef ref, ApxFont *font, CGFloat size, CGGlyp
       Run r = {.font = font, .size = size, .flip = true, .stroke = pass == 1, .matrix = true, .glyph = glyph};
       paint(c, box, true, draw_run, &r);
     }
+  clip_run(c, (Run){.font = font, .size = size, .flip = true, .matrix = true, .glyph = glyph});
   c->textMatrix = CGAffineTransformTranslate(c->textMatrix, width + g->spacing, 0);
 }
 void CGContextShowText(CGContextRef c, const char *string, size_t length) {

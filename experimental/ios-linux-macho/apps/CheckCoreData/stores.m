@@ -393,6 +393,91 @@ static void migrations(void) {
   EXPECT(!error && [[ann valueForKey:@"years"] isEqual:@30] && [[ann valueForKey:@"rank"] isEqual:@7] && ![ann valueForKey:@"note"]);
 }
 
+static void undoEdits(void) {
+  NSPersistentContainer *c = openStore(people(), newURL(), NULL);
+  NSManagedObjectContext *ctx = c.viewContext;
+  NSUndoManager *manager = [NSUndoManager new];
+  ctx.undoManager = manager;
+  NSManagedObject *ann = add(ctx, @"Person", @"Ann");
+  [ctx undo];
+  EXPECT(!ctx.hasChanges && !ann.managedObjectContext && count(ctx, @"Person") == 0);
+  [ctx redo];
+  EXPECT(ann.inserted && [[ann valueForKey:@"name"] isEqual:@"Ann"] && count(ctx, @"Person") == 1);
+  EXPECT([ctx save:NULL]);
+  [manager removeAllActions];
+  [manager disableUndoRegistration];
+  [ann setValue:@"York" forKey:@"city"];
+  [manager enableUndoRegistration];
+  [ann setValue:@"Ann" forKey:@"name"];
+  [ann willChangeValueForKey:@"name"];
+  [ann setPrimitiveValue:@"Ann" forKey:@"name"];
+  [ann didChangeValueForKey:@"name"];
+  EXPECT(!manager.canUndo);
+  [ann setValue:@20 forKey:@"age"];
+  [ann setValue:@"Anne" forKey:@"name"];
+  [ctx undo];
+  EXPECT([[ann valueForKey:@"age"] isEqual:@0] && [[ann valueForKey:@"name"] isEqual:@"Ann"]);
+  EXPECT([[ann valueForKey:@"city"] isEqual:@"York"] && ann.updated);
+  [ctx redo];
+  EXPECT([[ann valueForKey:@"age"] isEqual:@20] && [[ann valueForKey:@"name"] isEqual:@"Anne"]);
+  [ctx deleteObject:ann];
+  EXPECT(ann.deleted);
+  [ctx undo];
+  EXPECT(!ann.deleted && ann.updated && [[ann valueForKey:@"name"] isEqual:@"Anne"]);
+  [ctx redo];
+  EXPECT(ann.deleted && [ctx save:NULL] && count(ctx, @"Person") == 0);
+  [ctx undo];
+  EXPECT(ann.inserted && [ctx save:NULL] && count(ctx, @"Person") == 1);
+  [ann setValue:@"A" forKey:@"name"];
+  [ctx rollback];
+  EXPECT(!manager.canUndo && !manager.canRedo && [[ann valueForKey:@"name"] isEqual:@"Anne"]);
+  [ann setValue:@"B" forKey:@"name"];
+  [ctx reset];
+  EXPECT(!manager.canUndo && !ann.managedObjectContext);
+}
+
+@interface CustomDirectory : NSPersistentContainer
+@end
+@implementation CustomDirectory
++ (NSURL *)defaultDirectoryURL { return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]; }
+@end
+
+static void versionHashes(void) {
+  NSManagedObjectModel *model = people();
+  NSPersistentContainer *c = [CustomDirectory persistentContainerWithName:NSUUID.UUID.UUIDString managedObjectModel:model];
+  NSURL *url = c.persistentStoreDescriptions.firstObject.URL;
+  EXPECT([url.path isEqual:[[CustomDirectory.defaultDirectoryURL URLByAppendingPathComponent:[c.name stringByAppendingString:@".sqlite"]] path]]);
+  NSFetchRequest *fetch = [NSFetchRequest fetchRequestWithEntityName:@"Person"];
+  NSError *error = nil;
+  EXPECT([[c.viewContext executeFetchRequest:fetch error:&error] isEqual:@[]] && !error);
+  NSManagedObject *pending = add(c.viewContext, @"Person", @"Pending");
+  EXPECT([[c.viewContext executeFetchRequest:fetch error:NULL] isEqual:@[pending]]);
+  fetch.includesPendingChanges = NO;
+  EXPECT([[c.viewContext executeFetchRequest:fetch error:NULL] isEqual:@[]]);
+  EXPECT(![c.viewContext save:&error] && error.code == NSPersistentStoreOpenError);
+  [c.viewContext rollback];
+  fetch.includesPendingChanges = YES;
+  [c loadPersistentStoresWithCompletionHandler:^(NSPersistentStoreDescription *d, NSError *e) { EXPECT(!e); }];
+  EXPECT([[c.viewContext executeFetchRequest:fetch error:NULL] isEqual:@[]]);
+  NSFetchRequest *missing = [NSFetchRequest fetchRequestWithEntityName:@"Missing"];
+  EXPECT(![c.viewContext executeFetchRequest:missing error:&error] && [error.localizedDescription containsString:@"Missing"]);
+  NSPersistentStore *store = c.persistentStoreCoordinator.persistentStores.firstObject;
+  NSDictionary *hashes = model.entityVersionHashesByName;
+  EXPECT([hashes[@"Person"] isKindOfClass:NSData.class] && [hashes[@"Person"] length] > 0);
+  EXPECT([hashes[@"Person"] isEqual:model.entitiesByName[@"Person"].versionHash]);
+  EXPECT([hashes isEqual:store.metadata[NSStoreModelVersionHashesKey]]);
+  NSDictionary *peek = [NSPersistentStoreCoordinator metadataForPersistentStoreOfType:NSSQLiteStoreType URL:url options:nil error:NULL];
+  EXPECT([hashes isEqual:peek[NSStoreModelVersionHashesKey]]);
+  NSDictionary *info = @{NSStoreModelVersionHashesKey:hashes};
+  NSManagedObjectModel *copy = people();
+  NSEntityDescription *person = copy.entitiesByName[@"Person"];
+  person.properties = person.properties.reverseObjectEnumerator.allObjects;
+  EXPECT([copy isConfiguration:nil compatibleWithStoreMetadata:info]);
+  person.attributesByName[@"age"].attributeType = NSStringAttributeType;
+  EXPECT(![copy isConfiguration:nil compatibleWithStoreMetadata:info]);
+  EXPECT(![copy isConfiguration:nil compatibleWithStoreMetadata:peek]);
+}
+
 static void files(void) {
   NSURL *url = newURL();
   NSPersistentContainer *c = openStore(people(), url, NULL);
@@ -429,22 +514,75 @@ static void files(void) {
   [NSNotificationCenter.defaultCenter removeObserver:token];
 }
 
+static NSArray<NSEntityDescription *> *peopleAndPets(void) {
+  NSRelationshipDescription *pets = [NSRelationshipDescription new], *owner = [NSRelationshipDescription new];
+  pets.name = @"pets";
+  owner.name = @"owner";
+  NSEntityDescription *person = entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), pets]);
+  NSEntityDescription *pet = entityNamed(@"Pet", @[column(@"name", NSStringAttributeType, @"?"), owner]);
+  pets.destinationEntity = pet;
+  owner.destinationEntity = person;
+  pets.inverseRelationship = owner;
+  owner.inverseRelationship = pets;
+  owner.maxCount = 1;
+  pets.optional = NO;
+  return @[person, pet];
+}
+
+static void undoAfterMerge(void) {
+  NSArray<NSEntityDescription *> *entities = peopleAndPets();
+  entities.firstObject.uniquenessConstraints = @[@[@"name"]];
+  NSPersistentContainer *c = openStore(modelWith(entities), newURL(), NULL);
+  NSManagedObjectContext *ctx = c.viewContext, *other = [c newBackgroundContext];
+  NSManagedObject *ann = add(ctx, @"Person", @"Ann"), *bob = add(ctx, @"Person", @"Bob");
+  NSManagedObject *rex = add(ctx, @"Pet", @"Rex"), *max = add(ctx, @"Pet", @"Max"), *kit = add(ctx, @"Pet", @"Kit");
+  [rex setValue:ann forKey:@"owner"];
+  [max setValue:bob forKey:@"owner"];
+  [kit setValue:bob forKey:@"owner"];
+  EXPECT([ctx save:NULL]);
+  ctx.undoManager = [NSUndoManager new];
+  [rex setValue:bob forKey:@"owner"];
+
+  // Rex's previous owner and one member of Bob's previous pets disappear.
+  __block NSNotification *note;
+  id token = [NSNotificationCenter.defaultCenter addObserverForName:NSManagedObjectContextDidSaveNotification object:other queue:nil
+                                                         usingBlock:^(NSNotification *n) { note = n; }];
+  NSArray *ids = @[ann.objectID, max.objectID];
+  [other performBlockAndWait:^{
+    for (NSManagedObjectID *oid in ids) [other deleteObject:[other objectWithID:oid]];
+    EXPECT([other save:NULL]);
+  }];
+  [NSNotificationCenter.defaultCenter removeObserver:token];
+  [ctx mergeChangesFromContextDidSaveNotification:note];
+  EXPECT(!ann.managedObjectContext && !max.managedObjectContext);
+  [ctx undo];
+  EXPECT(![rex valueForKey:@"owner"] && [[bob valueForKey:@"pets"] isEqual:[NSSet setWithObject:kit]]);
+  [ctx redo];
+  EXPECT([rex valueForKey:@"owner"] == bob && [[bob valueForKey:@"pets"] containsObject:rex]);
+  [rex setValue:nil forKey:@"owner"];
+  EXPECT([ctx save:NULL]);
+
+  // Dropping a duplicate must not register undo on the inverse. Reverting
+  // a conflicting name must not offer to restore that name, either.
+  ctx.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy;
+  NSManagedObject *twin = add(ctx, @"Person", @"Bob");
+  [rex setValue:twin forKey:@"owner"];
+  [ctx.undoManager removeAllActions];
+  EXPECT([ctx save:NULL] && !twin.managedObjectContext && ![rex valueForKey:@"owner"]);
+  EXPECT(!ctx.undoManager.canUndo && ctx.undoManager.undoRegistrationEnabled);
+  NSManagedObject *cid = add(ctx, @"Person", @"Cid");
+  EXPECT([ctx save:NULL]);
+  [cid setValue:@"Bob" forKey:@"name"];
+  [ctx.undoManager removeAllActions];
+  EXPECT([ctx save:NULL] && [[cid valueForKey:@"name"] isEqual:@"Cid"]);
+  EXPECT(!ctx.undoManager.canUndo && ctx.undoManager.undoRegistrationEnabled);
+}
+
 // A store for each configuration, as an app has that keeps some objects apart.
 static void configurations(void) {
   NSManagedObjectModel *(^model)(void) = ^{
-    NSRelationshipDescription *pets = [NSRelationshipDescription new], *owner = [NSRelationshipDescription new];
-    NSEntityDescription *person = entityNamed(@"Person", @[column(@"name", NSStringAttributeType, @"?"), pets]);
-    NSEntityDescription *pet = entityNamed(@"Pet", @[column(@"name", NSStringAttributeType, @"?"), owner]);
-    pets.name = @"pets";
-    owner.name = @"owner";
-    pets.destinationEntity = pet;
-    owner.destinationEntity = person;
-    pets.inverseRelationship = owner;
-    owner.inverseRelationship = pets;
-    owner.maxCount = 1;
-    pets.optional = NO;
-    person.properties = @[person.properties[0], pets];
-    pet.properties = @[pet.properties[0], owner];
+    NSArray *entities = peopleAndPets();
+    NSEntityDescription *person = entities[0], *pet = entities[1];
     NSEntityDescription *score = entityNamed(@"Score", @[column(@"name", NSStringAttributeType, @"?")]);
     NSEntityDescription *note = entityNamed(@"Note", @[column(@"name", NSStringAttributeType, @"?")]);
     NSManagedObjectModel *m = modelWith(@[person, pet, score, note]);
@@ -469,6 +607,10 @@ static void configurations(void) {
   NSPersistentStoreCoordinator *psc = c.persistentStoreCoordinator;
   NSPersistentStore *first = [psc persistentStoreForURL:cloud], *second = [psc persistentStoreForURL:local];
   EXPECT([first.configurationName isEqual:@"Cloud"] && [second.configurationName isEqual:@"Local"] && psc.persistentStores.count == 2);
+  NSDictionary *hashes = first.metadata[NSStoreModelVersionHashesKey];
+  EXPECT(hashes.count == 3 && !hashes[@"Score"] && [hashes[@"Person"] isEqual:c.managedObjectModel.entityVersionHashesByName[@"Person"]]);
+  EXPECT([c.managedObjectModel isConfiguration:@"Cloud" compatibleWithStoreMetadata:first.metadata]);
+  EXPECT(![c.managedObjectModel isConfiguration:@"Local" compatibleWithStoreMetadata:first.metadata]);
   NSManagedObjectContext *ctx = c.viewContext;
   // Without pets, though they are not optional: the least count is zero.
   NSManagedObject *ann = add(ctx, @"Person", @"Ann"), *score = add(ctx, @"Score", @"high");
@@ -482,7 +624,17 @@ static void configurations(void) {
   EXPECT(here.objectID.persistentStore == first && there.objectID.persistentStore == second);
   EXPECT([[psc managedObjectIDForURIRepresentation:score.objectID.URIRepresentation] isEqual:score.objectID]);
   @try { [ctx assignObject:score toPersistentStore:first]; EXPECT(!"an entity in the wrong store"); } @catch (NSException *e) {}
-  [add(ctx, @"Pet", @"Rex") setValue:ann forKey:@"owner"];
+  NSManagedObject *rex = add(ctx, @"Pet", @"Rex");
+  ctx.undoManager = [NSUndoManager new];
+  [rex setValue:ann forKey:@"owner"];
+  [ctx undo];
+  EXPECT(![rex valueForKey:@"owner"] && ![[ann valueForKey:@"pets"] containsObject:rex]);
+  [ctx redo];
+  EXPECT([rex valueForKey:@"owner"] == ann && [[ann valueForKey:@"pets"] containsObject:rex]);
+  [ctx undo];
+  EXPECT(!ctx.undoManager.canUndo && ![rex valueForKey:@"owner"]);
+  [ctx redo];
+  ctx.undoManager = nil;
   [score setValue:@"higher" forKey:@"name"];
   [ctx deleteObject:here];
   EXPECT([ctx save:NULL] && count(ctx, @"Note") == 1 && count(ctx, @"Score") == 1);
@@ -505,6 +657,9 @@ static void configurations(void) {
 }
 
 int stores(void) {
+  undoEdits();
+  undoAfterMerge();
+  versionHashes();
   configurations();
   constraints();
   inheritance();

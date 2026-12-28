@@ -10,6 +10,7 @@
 - (void)dealloc {
   [name release];
   [base release];
+  free(table);
   [super dealloc];
 }
 - (CFTypeID)_cfTypeID { return CGColorSpaceGetTypeID(); }
@@ -18,7 +19,8 @@
   if (![other isKindOfClass:[ApxCGColorSpace class]]) return NO;
   ApxCGColorSpace *o = other;
   return o->model == model && o->gamut == gamut && (o->name == name || [o->name isEqualToString:name]) &&
-         (o->base == base || [o->base isEqual:base]);
+         (o->base == base || [o->base isEqual:base]) && o->last == last && !o->table == !table &&
+         (!table || !memcmp(o->table, table, (last + 1) * (size_t)base->components));
 }
 - (NSUInteger)hash { return model * 31 + gamut; }
 - (NSString *)description {
@@ -98,6 +100,17 @@ CGColorSpaceRef CGColorSpaceCreatePattern(CGColorSpaceRef base) {
   s->base = [(ApxCGColorSpace *)base retain];
   return (CGColorSpaceRef)s;
 }
+CGColorSpaceRef CGColorSpaceCreateIndexed(CGColorSpaceRef base, size_t last, const unsigned char *table) {
+  CGColorSpaceModel model = CGColorSpaceGetModel(base);
+  if (!base || !table || last > 255 || model < kCGColorSpaceModelMonochrome || model > kCGColorSpaceModelCMYK) return NULL;
+  ApxCGColorSpace *s = make_space(kCGColorSpaceModelIndexed, 1, nil, 0);
+  s->base = [(ApxCGColorSpace *)base retain];
+  s->last = last;
+  s->table = malloc((last + 1) * (size_t)s->base->components);
+  if (!s->table) abort();
+  memcpy(s->table, table, (last + 1) * (size_t)s->base->components);
+  return (CGColorSpaceRef)s;
+}
 CGColorSpaceRef CGColorSpaceRetain(CGColorSpaceRef s) { return (CGColorSpaceRef)[(id)s retain]; }
 void CGColorSpaceRelease(CGColorSpaceRef s) { [(id)s release]; }
 CFStringRef CGColorSpaceGetName(CGColorSpaceRef s) { return s ? (CFStringRef)((ApxCGColorSpace *)s)->name : NULL; }
@@ -111,9 +124,11 @@ CGColorSpaceModel CGColorSpaceGetModel(CGColorSpaceRef s) {
 CGColorSpaceRef CGColorSpaceGetBaseColorSpace(CGColorSpaceRef s) {
   return s ? (CGColorSpaceRef)((ApxCGColorSpace *)s)->base : NULL;
 }
-// Indexed spaces cannot be made here, so no space has a table. Swift's overlay asks for one.
-size_t CGColorSpaceGetColorTableCount(CGColorSpaceRef s) { return 0; }
-void CGColorSpaceGetColorTable(CGColorSpaceRef s, uint8_t *table) {}
+size_t CGColorSpaceGetColorTableCount(CGColorSpaceRef s) { return s && ((ApxCGColorSpace *)s)->table ? ((ApxCGColorSpace *)s)->last + 1 : 0; }
+void CGColorSpaceGetColorTable(CGColorSpaceRef s, uint8_t *table) {
+  size_t n = CGColorSpaceGetColorTableCount(s);
+  if (n && table) memcpy(table, ((ApxCGColorSpace *)s)->table, n * (size_t)((ApxCGColorSpace *)s)->base->components);
+}
 bool CGColorSpaceIsWideGamutRGB(CGColorSpaceRef s) { return s && ((ApxCGColorSpace *)s)->gamut == 1; }
 bool CGColorSpaceUsesITUR_2100TF(CGColorSpaceRef s) { return false; }
 bool CGColorSpaceIsHDR(CGColorSpaceRef s) { return false; }
@@ -146,6 +161,12 @@ static void to_srgb(ApxCGColorSpace *s, const CGFloat *c, CGFloat out[4]) {
       r = gamma_(clamp(r)), g = gamma_(clamp(g)), b = gamma_(clamp(b));
     }
     out[0] = clamp(r), out[1] = clamp(g), out[2] = clamp(b), out[3] = clamp(c[3]);
+  } else if (model == kCGColorSpaceModelIndexed && s->table) {
+    size_t n = (size_t)s->base->components, i = (size_t)fmin(fmax(c[0], 0) + 0.5, s->last);
+    CGFloat own[5] = {0};
+    for (size_t k = 0; k < n; k++) own[k] = s->table[i * n + k] / 255.0;
+    own[n] = c[1];
+    to_srgb(s->base, own, out);
   } else {
     out[0] = out[1] = out[2] = 0.5;
     out[3] = 1;
@@ -269,13 +290,12 @@ bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]) {
   return !c->pattern;
 }
 
-CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColorRenderingIntent intent,
-                                                   CGColorRef color, CFDictionaryRef options) {
-  if (!space || !color || ((ApxCGColor *)color)->pattern) return NULL;
-  if ([(id)space isEqual:((ApxCGColor *)color)->space]) return CGColorRetain(color);
-  CGFloat c[5];
-  ApxCGColorGetRGBA(color, c);
-  switch (((ApxCGColorSpace *)space)->model) {
+void ApxCGColorSpaceToSRGB(ApxCGColorSpace *s, const CGFloat *c, CGFloat out[4]) { to_srgb(s, c, out); }
+void ApxColorToSRGB(CGColorSpaceRef s, const CGFloat *c, CGFloat rgba[4]) { to_srgb((ApxCGColorSpace *)s, c, rgba); }
+bool ApxColorFromSRGB(CGColorSpaceRef s, const CGFloat rgba[4], CGFloat c[5]) { return ApxCGColorSpaceFromSRGB((ApxCGColorSpace *)s, rgba, c); }
+bool ApxCGColorSpaceFromSRGB(ApxCGColorSpace *s, const CGFloat rgba[4], CGFloat c[5]) {
+  memcpy(c, rgba, 4 * sizeof *c);
+  switch (s->model) {
     case kCGColorSpaceModelMonochrome:
       c[0] = 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2];
       c[1] = c[3];
@@ -288,17 +308,27 @@ CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColo
       break;
     }
     case kCGColorSpaceModelRGB:
-      if (((ApxCGColorSpace *)space)->gamut == 1) {
+      if (s->gamut == 1) {
         CGFloat r = linear(c[0]), g = linear(c[1]), b = linear(c[2]);
         c[0] = gamma_(0.8224619687143623 * r + 0.1775380312856377 * g);
         c[1] = gamma_(0.0331941988509616 * r + 0.9668058011490384 * g);
         c[2] = gamma_(0.0170826307211200 * r + 0.0723974407397101 * g + 0.9105199285391699 * b);
-      } else if (((ApxCGColorSpace *)space)->gamut == 2) {
+      } else if (s->gamut == 2) {
         for (int i = 0; i < 3; i++) c[i] = linear(c[i]);
       }
       break;
-    default: return NULL;
+    default: return false;
   }
+  return true;
+}
+
+CGColorRef CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef space, CGColorRenderingIntent intent,
+                                                   CGColorRef color, CFDictionaryRef options) {
+  if (!space || !color || ((ApxCGColor *)color)->pattern) return NULL;
+  if ([(id)space isEqual:((ApxCGColor *)color)->space]) return CGColorRetain(color);
+  CGFloat rgba[4], c[5];
+  ApxCGColorGetRGBA(color, rgba);
+  if (!ApxCGColorSpaceFromSRGB((ApxCGColorSpace *)space, rgba, c)) return NULL;
   return CGColorCreate(space, c);
 }
 

@@ -98,7 +98,9 @@ void *apx_gl_stub(const char *name) {
   X(glTexStorage2D) X(glRenderbufferStorage) X(glRenderbufferStorageMultisample) X(glGetString) X(glGetStringi) X(glGetIntegerv) X(glGetFloatv) \
   X(glEnable) X(glGetFramebufferAttachmentParameteriv) X(glGetRenderbufferParameteriv) X(glBindRenderbuffer) X(glCreateShader) \
   X(glCompileShader) X(glCreateProgram) X(glProgramParameteri) X(glGetShaderiv) X(glAttachShader) X(glLinkProgram) X(glDetachShader) X(glDeleteShader) \
-  X(glBindTexture) X(glTexStorage1D) X(glTexStorage3D) X(glFramebufferTexture2D) X(glBindFramebuffer) X(glFlush) X(glFinish)
+  X(glBindTexture) X(glTexStorage1D) X(glTexStorage3D) X(glFramebufferTexture2D) X(glBindFramebuffer) X(glFlush) X(glFinish) X(glCompressedTexImage3D) X(glCompressedTexSubImage2D) X(glPixelStorei) \
+  X(glBindBuffer) X(glGetBufferSubData)
+void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *to);  // not in OpenGL ES
 void glTexStorage1D(GLenum target, GLsizei levels, GLenum in, GLsizei w);  // not in OpenGL ES without an extension
 #define X(n) static typeof(&n) real_##n;
 REAL(X)
@@ -153,10 +155,64 @@ static GLuint sh_glCreateShaderProgramvEXT(GLenum type, GLsizei count, const GLc
   return program;
 }
 
+// Compressed textures that Mesa has no decoder for: ASTC and PVRTC become RGBA8 (blocks.c).
+typedef struct { int bw, bh; bool srgb, pvrtc, two, opaque; } Blocks;
+static bool blocks_of(GLenum in, Blocks *b) {
+  static const uint8_t SIZES[14][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
+  *b = (Blocks){0};
+  if ((in >= 0x93B0 && in <= 0x93BD) || (in >= 0x93D0 && in <= 0x93DD)) {
+    b->bw = SIZES[in & 15][0], b->bh = SIZES[in & 15][1], b->srgb = in >= 0x93D0;
+  } else if (in >= 0x8C00 && in <= 0x8C03) {  // RGB with 4 and 2 bits, RGBA with 4 and 2
+    b->pvrtc = true, b->two = in & 1, b->opaque = !(in & 2);
+  } else if (in >= 0x8A54 && in <= 0x8A57) {  // GL_EXT_pvrtc_sRGB: RGB with 2 and 4 bits, RGBA with 2 and 4
+    b->pvrtc = b->srgb = true, b->two = !(in & 1), b->opaque = !(in & 2);
+  } else {
+    return false;
+  }
+  return true;
+}
+// Decodes d pictures of w x h, and sets aside what the app has said of how its own pictures lie. false: the data has another size, which is an error.
+typedef struct { GLint had[6], buffer; uint8_t *rgba; } Upload;
+static const GLenum UNPACK[6] = {GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES};
+static bool begin_upload(Upload *u, const Blocks *b, GLsizei w, GLsizei h, GLsizei d, GLsizei size, const void *p) {
+  bool sane = w > 0 && h > 0 && d > 0 && w <= 1 << 15 && h <= 1 << 15 && size > 0;
+  size_t wide = !sane || b->pvrtc ? 0 : ((size_t)w + (size_t)b->bw - 1) / (size_t)b->bw * 16;
+  size_t each = !sane ? 0 : b->pvrtc ? apx_pvrtc_size(w, h, b->two) : wide * (((size_t)h + (size_t)b->bh - 1) / (size_t)b->bh);
+  if (!each || each * (size_t)d != (size_t)size) {
+    real_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, -1, -1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);  // for its GL_INVALID_VALUE
+    return false;
+  }
+  uint8_t *own = NULL;
+  real_glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &u->buffer);
+  if (u->buffer) {  // p is a place in it
+    if ((own = calloc(1, (size_t)size))) real_glGetBufferSubData(GL_PIXEL_UNPACK_BUFFER, (GLintptr)p, size, own);
+    p = own;
+    real_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+  }
+  for (int i = 0; i < 6; i++) real_glGetIntegerv(UNPACK[i], &u->had[i]), real_glPixelStorei(UNPACK[i], i ? 0 : 4);
+  size_t stride = (size_t)w * 4;
+  u->rgba = p ? calloc((size_t)h * (size_t)d, stride) : NULL;
+  for (size_t k = 0; u->rgba && k < (size_t)d; k++) {
+    const uint8_t *from = (const uint8_t *)p + k * each;
+    uint8_t *to = u->rgba + k * stride * (size_t)h;
+    if (b->pvrtc) apx_pvrtc_decode(from, w, h, b->two, b->opaque, to, stride);
+    else if (apx_astc_decode(from, wide, b->bw, b->bh, w, h, b->srgb, to, stride)) apx_gap("OpenGL ES: ASTC textures in HDR");
+  }
+  free(own);
+  return true;
+}
+static void end_upload(Upload *u) {
+  for (int i = 0; i < 6; i++) real_glPixelStorei(UNPACK[i], u->had[i]);
+  if (u->buffer) real_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)u->buffer);
+  free(u->rgba);
+}
+
 // Formats that only OpenGL ES has. An unsized format means what its type says: on the desktop floats would become bytes.
 static GLenum type_of(GLenum type) { return type == GL_HALF_FLOAT_OES ? GL_HALF_FLOAT : type; }
 static GLint inside(GLint format, GLenum type) {
   if (format == GL_BGRA_EXT || format == GL_BGRA8_EXT) return GL_RGBA8;
+  Blocks b;
+  if (blocks_of((GLenum)format, &b)) return b.srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8;
   bool half = type == GL_HALF_FLOAT || type == GL_HALF_FLOAT_OES;
   if (!half && type != GL_FLOAT) return format;
   switch (format) {
@@ -174,14 +230,34 @@ static void sh_glTexImage2D(GLenum t, GLint level, GLint in, GLsizei w, GLsizei 
   real_glTexImage2D(t, level, inside(in, type), w, h, border, format, type_of(type), p);
 }
 static void sh_glCompressedTexImage2D(GLenum t, GLint level, GLenum in, GLsizei w, GLsizei h, GLint border, GLsizei size, const void *p) {
-  if ((in >= 0x8C00 && in <= 0x8C03) || (in >= 0x8A54 && in <= 0x8A57)) apx_gap("OpenGL ES: textures in PVRTC");
-  else if ((in >= 0x93B0 && in <= 0x93BD) || (in >= 0x93D0 && in <= 0x93DD)) apx_gap("OpenGL ES: textures in ASTC");
-  real_glCompressedTexImage2D(t, level, in, w, h, border, size, p);  // which makes it an error
+  Blocks b;
+  Upload u;
+  if (!blocks_of(in, &b)) return real_glCompressedTexImage2D(t, level, in, w, h, border, size, p);
+  if (!begin_upload(&u, &b, w, h, 1, size, p)) return;
+  real_glTexImage2D(t, level, inside((GLint)in, 0), w, h, border, GL_RGBA, GL_UNSIGNED_BYTE, u.rgba);
+  end_upload(&u);
+}
+static void sh_glCompressedTexSubImage2D(GLenum t, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum in, GLsizei size, const void *p) {
+  Blocks b;
+  Upload u;
+  if (!blocks_of(in, &b)) return real_glCompressedTexSubImage2D(t, level, x, y, w, h, in, size, p);
+  if (!begin_upload(&u, &b, w, h, 1, size, p)) return;
+  if (u.rgba) real_glTexSubImage2D(t, level, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, u.rgba);
+  end_upload(&u);
+}
+static void sh_glCompressedTexImage3D(GLenum t, GLint level, GLenum in, GLsizei w, GLsizei h, GLsizei d, GLint border, GLsizei size, const void *p) {
+  Blocks b;
+  Upload u;
+  if (!blocks_of(in, &b)) return real_glCompressedTexImage3D(t, level, in, w, h, d, border, size, p);
+  if (!begin_upload(&u, &b, w, h, d, size, p)) return;
+  real_glTexImage3D(t, level, inside((GLint)in, 0), w, h, d, border, GL_RGBA, GL_UNSIGNED_BYTE, u.rgba);
+  end_upload(&u);
 }
 static void sh_glTexSubImage2D(GLenum t, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *p) {
   real_glTexSubImage2D(t, level, x, y, w, h, format, type_of(type), p);
 }
 static void sh_glTexStorage2D(GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h) { real_glTexStorage2D(t, levels, (GLenum)inside((GLint)in, 0), w, h); }
+static void sh_glTexStorage3D(GLenum t, GLsizei levels, GLenum in, GLsizei w, GLsizei h, GLsizei d) { real_glTexStorage3D(t, levels, (GLenum)inside((GLint)in, 0), w, h, d); }
 // The desktop's functions without EXT take no target.
 static GLint texture_at(GLenum t, GLuint name) {  // binds it, and tells what was bound
   GLint before = 0;
@@ -218,7 +294,12 @@ static void sh_glTexSubImage3D(GLenum t, GLint level, GLint x, GLint y, GLint z,
   real_glTexSubImage3D(t, level, x, y, z, w, h, d, p.format, type_of(p.type), p.pixels);
 }
 static void sh_glCompressedTexSubImage3D(GLenum t, GLint level, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d, Packed p) {
-  real_glCompressedTexSubImage3D(t, level, x, y, z, w, h, d, p.format, (GLsizei)p.type, p.pixels);
+  Blocks b;
+  Upload u;
+  if (!blocks_of(p.format, &b)) return real_glCompressedTexSubImage3D(t, level, x, y, z, w, h, d, p.format, (GLsizei)p.type, p.pixels);
+  if (!begin_upload(&u, &b, w, h, d, (GLsizei)p.type, p.pixels)) return;
+  if (u.rgba) real_glTexSubImage3D(t, level, x, y, z, w, h, d, GL_RGBA, GL_UNSIGNED_BYTE, u.rgba);
+  end_upload(&u);
 }
 static void sh_glTexImage3D(GLenum t, GLint level, GLint in, GLsizei w, GLsizei h, GLsizei d, GLint border, GLenum format, GLenum type, const void *p) {
   real_glTexImage3D(t, level, inside(in, type), w, h, d, border, format, type_of(type), p);
@@ -282,7 +363,8 @@ static const char *const EXTENSIONS[] = {
     "GL_OES_standard_derivatives", "GL_OES_texture_float", "GL_OES_texture_half_float", "GL_OES_texture_half_float_linear", "GL_OES_depth_texture",
     "GL_EXT_texture_format_BGRA8888", "GL_APPLE_texture_format_BGRA8888", "GL_APPLE_framebuffer_multisample", "GL_APPLE_sync", "GL_EXT_blend_minmax",
     "GL_EXT_debug_label", "GL_EXT_debug_marker", "GL_EXT_discard_framebuffer", "GL_EXT_draw_instanced", "GL_EXT_instanced_arrays", "GL_EXT_map_buffer_range",
-    "GL_EXT_occlusion_query_boolean", "GL_EXT_separate_shader_objects", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_rg", "GL_EXT_texture_storage"};
+    "GL_EXT_occlusion_query_boolean", "GL_EXT_separate_shader_objects", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_rg", "GL_EXT_texture_storage",
+    "GL_IMG_texture_compression_pvrtc", "GL_EXT_pvrtc_sRGB", "GL_KHR_texture_compression_astc_ldr"};
 enum { EXTENSION_COUNT = sizeof EXTENSIONS / sizeof *EXTENSIONS };
 static const GLubyte *sh_glGetString(GLenum name) {
   static char all[EXTENSION_COUNT * 48];
@@ -306,12 +388,12 @@ static void sh_glGetFloatv(GLenum name, GLfloat *to) { int own = own_integer(nam
 
 #define S(n) {#n, (void *)sh_##n}
 static const struct { const char *name; void *fn; } own[] = {
-    S(glShaderSource), S(glCreateShaderProgramvEXT), S(glTexImage2D), S(glTexSubImage2D), S(glCompressedTexImage2D), S(glTexStorage2D), S(glTexImage3D), S(glTexSubImage3D),
+    S(glShaderSource), S(glCreateShaderProgramvEXT), S(glTexImage2D), S(glTexSubImage2D), S(glCompressedTexImage2D), S(glCompressedTexSubImage2D), S(glCompressedTexImage3D), S(glTexStorage2D), S(glTexStorage3D), S(glTexImage3D), S(glTexSubImage3D),
     S(glCompressedTexSubImage3D), S(glBlitFramebuffer), S(glRenderbufferStorage), S(glRenderbufferStorageMultisample),
     S(glResolveMultisampleFramebufferAPPLE), S(glGetString), S(glGetStringi), S(glGetIntegerv), S(glGetFloatv),
     S(glTextureStorage1DEXT), S(glTextureStorage2DEXT), S(glTextureStorage3DEXT), S(glGetObjectLabelEXT), S(glFramebufferTexture2D), S(glBindFramebuffer),
     S(glFlush), S(glFinish),
-    {"glTexStorage2DEXT", (void *)sh_glTexStorage2D}, {"glRenderbufferStorageMultisampleAPPLE", (void *)sh_glRenderbufferStorageMultisample},
+    {"glTexStorage2DEXT", (void *)sh_glTexStorage2D}, {"glTexStorage3DEXT", (void *)sh_glTexStorage3D}, {"glRenderbufferStorageMultisampleAPPLE", (void *)sh_glRenderbufferStorageMultisample},
     {"glDiscardFramebufferEXT", NULL}, {"glLabelObjectEXT", (void *)nothing}, {"glInsertEventMarkerEXT", (void *)nothing},
     {"glPushGroupMarkerEXT", (void *)nothing}, {"glPopGroupMarkerEXT", (void *)nothing}};
 

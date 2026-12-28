@@ -2,6 +2,7 @@
 // takes views that went out of sight for others. Updates are the same step with the places from before remembered.
 // Touches, selection and moving items are in CollectionTouch.m.
 #import "UICollectionView_Private.h"
+#import "../drag/Placeholders_Private.h"
 #include <math.h>
 
 static NSString *const kCells = @"UICollectionElementKindCell";
@@ -84,8 +85,6 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setDelegate:(id<UICollectionViewDelegate>)delegate {
   [super setDelegate:delegate];
   [self _apxMenuNeeded];
-  if ([delegate respondsToSelector:@selector(collectionView:shouldBeginMultipleSelectionInteractionAtIndexPath:)])
-    apx_gap("-[UICollectionView setDelegate:]: selecting many items with a two-finger drag");
 }
 - (id<UICollectionViewDelegate>)delegate { return (id)[super delegate]; }
 - (void)setAllowsSelection:(BOOL)on {
@@ -95,6 +94,10 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 - (void)setAllowsMultipleSelection:(BOOL)on {
   _allowsMultipleSelection = on;
   if (!on && _selection.count > 1) [self _apxDropSelection];
+}
+- (void)setAllowsMultipleSelectionDuringEditing:(BOOL)on {
+  _allowsMultipleSelectionDuringEditing = on;
+  if (on && !_many) [self addGestureRecognizer:_many = [[ApxManyPan alloc] initWithList:self]];
 }
 - (void)setEditing:(BOOL)editing {
   if (editing == _editing) return;
@@ -116,11 +119,11 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   _dataSource = source;
   [self reloadData];
 }
+- (void)_apxHold:(ApxHolders *)holders source:(id)source { _holding = holders, _dataSource = source; }
+- (id)_apxSource { return _dataSource; }
 - (void)_apxLoadCounts {
   if (_counts) return;
-  // Swift's diffable data source always has the method, and has nothing to say unless the app overrides it.
-  if ([_dataSource respondsToSelector:@selector(indexTitlesForCollectionView:)] && [_dataSource indexTitlesForCollectionView:self].count)
-    apx_gap("UICollectionView: index titles beside the scroll bar");
+  _indexLoaded = NO;
   id<UICollectionViewDataSource> d = _dataSource;
   if (!d) {
     _counts = @[];
@@ -150,6 +153,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
          path.item < _counts[path.section].integerValue;
 }
 - (void)reloadData {
+  [_holding forget];
   _counts = nil;
   [_selection removeAllObjects];
   [_touchedCell setHighlighted:NO];
@@ -400,7 +404,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
 }
 - (UICollectionViewLayoutAttributes *)_apxAttributesForDequeue:(id)key {
   if (_making && [[_making _apxKey] isEqual:key]) return _making;
-  if (_drag && [key isKindOfClass:[NSIndexPath class]] && _making) return _making;  // the data source's own path
+  if ((_drag || _holding) && [key isKindOfClass:[NSIndexPath class]] && _making) return _making;  // the data source's own path
   return _ready ? [self _apxPlaceOf:key] : nil;
 }
 - (__kindof UICollectionViewCell *)dequeueReusableCellWithReuseIdentifier:(NSString *)identifier
@@ -623,6 +627,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   id<UICollectionViewDelegate> d = self.delegate;
   UICollectionViewLayoutAttributes *a = v->_attributes;
   if (a->_category == UICollectionElementCategoryCell) {
+    ApxFocusShown(self, a->_indexPath);
     if ([d respondsToSelector:@selector(collectionView:willDisplayCell:forItemAtIndexPath:)])
       [d collectionView:self willDisplayCell:(UICollectionViewCell *)v
           forItemAtIndexPath:[self _apxModelPath:a->_indexPath]];
@@ -637,6 +642,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   [self _apxTellGone:v key:key];
   if ([v isKindOfClass:[UICollectionViewCell class]]) {
     UICollectionViewCell *c = (UICollectionViewCell *)v;
+    ApxFocusReused(c);
     if (c == _touchedCell) _touchedCell = nil;
     if (c.highlighted) c.highlighted = NO;
     if (c.selected) c.selected = NO;
@@ -760,6 +766,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
     if (!CGRectEqualToRect(_backgroundView.frame, b)) _backgroundView.frame = b;
   }
   [self _apxUpdateSight];
+  [self _apxLayoutIndex];
   if (_prefetchDataSource) [self _apxPrefetchSoon];
 }
 - (void)setBackgroundView:(UIView *)view {
@@ -964,7 +971,7 @@ static double to_place(double low, double high, double start, double end, double
 - (ApxListUpdates *)_apxNewUpdates {
   return [[ApxListUpdates alloc] initWithOwner:self noun:@"item" view:@"collection view"];
 }
-- (BOOL)hasUncommittedUpdates { return _updates != nil; }
+- (BOOL)hasUncommittedUpdates { return _updates != nil || _holding; }
 // Where everything is now, in sight and around it, for what an update brings in from there.
 - (void)_apxRememberPlaces {
   _before = [NSMutableDictionary dictionary];
@@ -1001,6 +1008,7 @@ static double to_place(double low, double high, double start, double end, double
   _counts = nil;
   [self _apxLoadCounts];
   [u resolveFrom:was to:_counts];
+  [_holding changed:u];
   NSMutableArray *now = [NSMutableArray array];
   for (NSIndexPath *p in again) {
     NSIndexPath *q = [u reloads:p] ? nil : [u pathAfter:p];

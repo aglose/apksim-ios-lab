@@ -178,6 +178,9 @@ UITraitCollection *ApxSwapTraits(UITraitCollection *t) {
   return before;
 }
 
+@interface NSObject (ApxShownTrait)
++ (NSInteger)_apxShown;
+@end
 @implementation UITraitCollection
 #define TRAIT(type, name, Name, field, argument, bit)                      \
   -(type)name {                                                            \
@@ -205,6 +208,33 @@ TRAIT(UIAccessibilityContrast, accessibilityContrast, AccessibilityContrast, con
 TRAIT(UIUserInterfaceLevel, userInterfaceLevel, UserInterfaceLevel, level, UserInterfaceLevel, 5)
 TRAIT(UILegibilityWeight, legibilityWeight, LegibilityWeight, legibility, LegibilityWeight, 6)
 TRAIT(UIUserInterfaceActiveAppearance, activeAppearance, ActiveAppearance, active, ActiveAppearance, 7)
+// Those that few apps ask for are among the app's own.
+#define MORE(type, name, Name, Trait)                                                                   \
+  -(type)name { return (type)[self valueForNSIntegerTrait:UITrait##Trait.class]; }                      \
+  -(void)set##Name : (type)value { [self setNSIntegerValue:value forTrait:UITrait##Trait.class]; }
+#define WITH(type, Name, name)                                                                          \
+  +(UITraitCollection *)traitCollectionWith##Name : (type)value {                                       \
+    return [self traitCollectionWithTraits:^(id<UIMutableTraits> t) { t.name = value; }];               \
+  }
+MORE(UIListEnvironment, listEnvironment, ListEnvironment, ListEnvironment)
+WITH(UIListEnvironment, ListEnvironment, listEnvironment)
+MORE(UIImageDynamicRange, imageDynamicRange, ImageDynamicRange, ImageDynamicRange)
+WITH(UIImageDynamicRange, ImageDynamicRange, imageDynamicRange)
+MORE(UISceneCaptureState, sceneCaptureState, SceneCaptureState, SceneCaptureState)
+WITH(UISceneCaptureState, SceneCaptureState, sceneCaptureState)
+MORE(UIHDRHeadroomUsageLimit, hdrHeadroomUsageLimit, HdrHeadroomUsageLimit, HDRHeadroomUsageLimit)
+WITH(UIHDRHeadroomUsageLimit, HDRHeadroomUsageLimit, hdrHeadroomUsageLimit)
+MORE(UINSToolbarItemPresentationSize, toolbarItemPresentationSize, ToolbarItemPresentationSize, ToolbarItemPresentationSize)
+WITH(UINSToolbarItemPresentationSize, ToolbarItemPresentationSize, toolbarItemPresentationSize)
+MORE(UISplitViewControllerLayoutEnvironment, splitViewControllerLayoutEnvironment, SplitViewControllerLayoutEnvironment, SplitViewControllerLayoutEnvironment)
+MORE(UITabAccessoryEnvironment, tabAccessoryEnvironment, TabAccessoryEnvironment, TabAccessoryEnvironment)
+WITH(UITabAccessoryEnvironment, TabAccessoryEnvironment, tabAccessoryEnvironment)
+MORE(BOOL, resolvesNaturalAlignmentWithBaseWritingDirection, ResolvesNaturalAlignmentWithBaseWritingDirection, ResolvesNaturalAlignmentWithBaseWritingDirection)
+WITH(BOOL, ResolvesNaturalAlignmentWithBaseWritingDirection, resolvesNaturalAlignmentWithBaseWritingDirection)
+MORE(BOOL, systemPrefersReducedResourceUsage, SystemPrefersReducedResourceUsage, SystemPrefersReducedResourceUsage)
+WITH(BOOL, SystemPrefersReducedResourceUsage, systemPrefersReducedResourceUsage)
+- (UIVerticalBarEdge)verticalBarEdge { return UIVerticalBarEdgeUnspecified; }
++ (NSArray<UITrait> *)systemTraitsAffectingVerticalBarEdge { return @[ UITraitHorizontalSizeClass.class, UITraitVerticalSizeClass.class ]; }
 - (UIContentSizeCategory)preferredContentSizeCategory {
   ApxTraitDidReadBit(self, 12);
   return _category ?: UIContentSizeCategoryUnspecified;
@@ -315,7 +345,10 @@ static id rawValueOf(UITraitCollection *self, NSString *identifier) {
 }
 - (NSInteger)valueForNSIntegerTrait:(UINSIntegerTrait)trait {
   id v = [self _apxValueOf:ApxTraitIdentifier(trait)];
-  return v ? [v integerValue] : [trait defaultValue];
+  if (v) return [v integerValue];
+  // The traits of something on the screen say more than nothing, though nobody has set it.
+  Class c = trait;
+  return _v.idiom != kUnspecified.idiom && [c respondsToSelector:@selector(_apxShown)] ? [c _apxShown] : [trait defaultValue];
 }
 - (CGFloat)valueForCGFloatTrait:(UICGFloatTrait)trait {
   id v = [self _apxValueOf:ApxTraitIdentifier(trait)];
@@ -506,3 +539,24 @@ DEFINITION(UITraitForceTouchCapability, NSInteger, UIForceTouchCapabilityUnknown
 DEFINITION(UITraitDisplayScale, CGFloat, 0)
 DEFINITION(UITraitPreferredContentSizeCategory, id<NSObject>, UIContentSizeCategoryUnspecified)
 DEFINITION(UITraitTypesettingLanguage, id<NSObject>, nil)
+// The default is known from the start, so that a trait which is set to it is no change.
+#define MORE_DEFINITION(Name, value, shown)                                 \
+  @implementation UITrait##Name                                             \
+  +(void)load { ApxTraitDefine(@"UITrait" #Name, @(value), NO); }           \
+  +(NSInteger)defaultValue { return value; }                                \
+  +(NSInteger)_apxShown { return shown; }                                   \
+  @end
+// UNDOCUMENTED: what each is where nothing is set. Lists do not say here that they are around a cell: as if there was no word of it.
+MORE_DEFINITION(ListEnvironment, UIListEnvironmentUnspecified, UIListEnvironmentUnspecified)
+MORE_DEFINITION(ImageDynamicRange, UIImageDynamicRangeUnspecified, UIImageDynamicRangeStandard)
+MORE_DEFINITION(SceneCaptureState, UISceneCaptureStateUnspecified, UIScreen.mainScreen.captured ? UISceneCaptureStateActive : UISceneCaptureStateInactive)
+MORE_DEFINITION(HDRHeadroomUsageLimit, UIHDRHeadroomUsageLimitUnspecified, UIHDRHeadroomUsageLimitActive)
+MORE_DEFINITION(ToolbarItemPresentationSize, UINSToolbarItemPresentationSizeUnspecified, UINSToolbarItemPresentationSizeUnspecified)
+MORE_DEFINITION(SplitViewControllerLayoutEnvironment, UISplitViewControllerLayoutEnvironmentNone, UISplitViewControllerLayoutEnvironmentNone)
+MORE_DEFINITION(TabAccessoryEnvironment, UITabAccessoryEnvironmentUnspecified, UITabAccessoryEnvironmentUnspecified)
+MORE_DEFINITION(NavigationTitleAlignment, UINavigationItemTitleAlignmentAutomatic, UINavigationItemTitleAlignmentAutomatic)
+MORE_DEFINITION(ResolvesNaturalAlignmentWithBaseWritingDirection, NO, NO)
+MORE_DEFINITION(SystemPrefersReducedResourceUsage, NO, NSProcessInfo.processInfo.lowPowerModeEnabled)
+@implementation UITraitCollection (UINavigationTitleAlignment)
+- (UINavigationItemTitleAlignment)navigationTitleAlignment { return [self valueForNSIntegerTrait:UITraitNavigationTitleAlignment.class]; }
+@end

@@ -335,9 +335,28 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   if (!isfinite(_constant)) _constant = 0;
   if (!isfinite(_multiplier)) _multiplier = 1;
   self.identifier = [c decodeObjectForKey:@"NSLayoutIdentifier"];
+  for (int i = 0; i < 2; i++) {  // of a distance between two anchors
+    NSLayoutAnchor *minus = [c decodeObjectForKey:i ? @"ApxSecondMinus" : @"ApxFirstMinus"];
+    if (![minus isKindOfClass:[NSLayoutAnchor class]] || minus->_minus) continue;
+    if (i) _minus2 = minus;
+    else _minus1 = minus;
+  }
+  self.shouldBeArchived = YES;  // as it was
   return _attribute1 ? self : nil;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[NSLayoutConstraint encodeWithCoder:]"); }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:self.firstItem forKey:@"NSFirstItem"];
+  if (self.secondItem) [c encodeObject:self.secondItem forKey:@"NSSecondItem"];
+  [c encodeInteger:_attribute1 forKey:@"NSFirstAttribute"];
+  [c encodeInteger:_attribute2 forKey:@"NSSecondAttribute"];
+  [c encodeInteger:_relation forKey:@"NSRelation"];
+  [c encodeDouble:_multiplier forKey:@"NSMultiplier"];
+  [c encodeDouble:_constant forKey:@"NSConstant"];
+  [c encodeDouble:_priority forKey:@"NSPriority"];
+  if (self.identifier) [c encodeObject:self.identifier forKey:@"NSLayoutIdentifier"];
+  if (_minus1) [c encodeObject:_minus1 forKey:@"ApxFirstMinus"];
+  if (_minus2) [c encodeObject:_minus2 forKey:@"ApxSecondMinus"];
+}
 - (NSNumber *)encodedConstant { return @(_constant); }
 - (void)setEncodedConstant:(NSNumber *)constant { self.constant = constant.doubleValue; }
 @end
@@ -392,7 +411,15 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c {}
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_attributedTitle) [c encodeObject:_attributedTitle forKey:@"UIAttributedTitle"];
+  if (_titleColor) [c encodeObject:_titleColor forKey:@"UITitleColor"];
+  if (_shadowColor) [c encodeObject:_shadowColor forKey:@"UIShadowColor"];
+  if (_image) [c encodeObject:_image forKey:@"UIImage"];
+  if (_backgroundImage) [c encodeObject:_backgroundImage forKey:@"UIBackgroundImage"];
+  if (_symbolConfiguration) [c encodeObject:_symbolConfiguration forKey:@"UIImageSymbolConfiguration"];
+}
 @end
 @interface UISegment : NSObject <NSCoding> {  // a view in UIKit; here only what it says
   NSString *_apxNibTitle;
@@ -412,7 +439,12 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c {}
+- (void)encodeWithCoder:(NSCoder *)c {
+  id info = _apxNibImage ?: _apxNibTitle;
+  if (info) [c encodeObject:info forKey:@"UISegmentInfo"];
+  [c encodeBool:_apxNibDisabled forKey:@"UISegmentDisabled"];
+  [c encodeDouble:_apxNibWidth forKey:@"UISegmentWidth"];
+}
 @end
 
 @implementation UIBackgroundConfiguration (ApxNib)
@@ -429,12 +461,15 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   return self;
 }
 @end
+@interface UIButtonConfiguration (ApxLook)
++ (instancetype)_apxLookNamed:(NSString *)name;  // what an archive says; anything else is plain
+@end
 @implementation UIButtonConfiguration (ApxNib)
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSInteger style = [c decodeIntegerForKey:@"UIButtonConfigurationButtonStyle"];
   if (style)
     apx_gap([NSString stringWithFormat:@"nib: button configuration style %d, shown as plain", (int)style].UTF8String);
-  self = [UIButtonConfiguration plainButtonConfiguration];
+  self = [UIButtonConfiguration _apxLookNamed:[c decodeObjectForKey:@"apx.look"]];
   NSString *title = [c decodeObjectForKey:@"UIButtonConfigurationTitle"],
            *subtitle = [c decodeObjectForKey:@"UIButtonConfigurationSubtitle"];
   if ([title isKindOfClass:[NSAttributedString class]]) {
@@ -494,7 +529,10 @@ void apx_nib_install(NSLayoutConstraint *k, UIView *view) {
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c {}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeInteger:_taps forKey:@"UITapRecognizer.numberOfTapsRequired"];
+  [c encodeInteger:_touches forKey:@"UITapRecognizer.numberOfTouchesRequired"];
+}
 @end
 void apx_nib_decode_gesture(UIGestureRecognizer *g, NSCoder *c) {
 #define GESTURE(class, name) @"UI" class "GestureRecognizer." name

@@ -16,6 +16,21 @@ NSString *const UIPasteboardTypeAutomatic = @"com.apple.uikit.type-automatic";
 
 static NSMutableDictionary<NSString *, UIPasteboard *> *gBoards;
 
+// Clip looks this up by name and performs the selector on the class.
+// UNDOCUMENTED: the notification is opt-in, synchronous and has no payload.
+// It is confined to this process's general pasteboard.
+// There is no connection to the host clipboard or to other apps.
+static _Atomic BOOL gListening;
+@interface PBServerConnection : NSObject
++ (id)beginListeningToPasteboardChangeNotifications;
+@end
+@implementation PBServerConnection
++ (id)beginListeningToPasteboardChangeNotifications {
+  gListening = YES;
+  return nil;
+}
+@end
+
 @implementation UIPasteboard {
   NSString *_name;
   NSArray<NSDictionary<NSString *, id> *> *_items;
@@ -52,7 +67,9 @@ static NSMutableDictionary<NSString *, UIPasteboard *> *gBoards;
 - (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items {
   _items = [items copy] ?: @[];
   _changes++;
+  BOOL notify = gListening && [_name isEqualToString:UIPasteboardNameGeneral];
   [[NSNotificationCenter defaultCenter] postNotificationName:UIPasteboardChangedNotification object:self];
+  if (notify) [[NSNotificationCenter defaultCenter] postNotificationName:@"com.apple.pasteboard.changed" object:nil];
 }
 - (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items {
   self.items = [_items arrayByAddingObjectsFromArray:items ?: @[]];
@@ -208,6 +225,13 @@ static UIColor *colorOf(NSDictionary *item) { return item[COLOR]; }
 @end
 @implementation UINotificationFeedbackGenerator
 - (void)notificationOccurred:(UINotificationFeedbackType)type {
+}
+@end
+
+@implementation UICanvasFeedbackGenerator
+- (void)alignmentOccurredAtLocation:(CGPoint)location {
+}
+- (void)pathCompletedAtLocation:(CGPoint)location {
 }
 @end
 

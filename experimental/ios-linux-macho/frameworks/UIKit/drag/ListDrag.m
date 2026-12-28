@@ -1,6 +1,7 @@
 // Dragging the rows of a table and the items of a collection: both sides of the list's delegates, on the interactions of
 // UIDragInteraction.m. While something is dragged, the list does not make room for it.
 #import <UIKit/UIKit.h>
+#import "Placeholders_Private.h"
 #import <objc/runtime.h>
 #include "apx.h"
 
@@ -36,12 +37,28 @@
 }
 @end
 
+// Of a placeholder that stands for a dropped item.
+@interface ApxHolderContext : ApxListAnimator <UITableViewDropPlaceholderContext, UICollectionViewDropPlaceholderContext> {
+ @public
+  ApxHolder *_holder;
+  ApxHolders *_holders;
+}
+@property (nonatomic, strong) UIDragItem *dragItem;
+@end
+@implementation ApxHolderContext
+- (BOOL)commitInsertionWithDataSourceUpdates:(void(NS_NOESCAPE ^)(NSIndexPath *))updates { return [_holders commit:_holder updates:updates]; }
+- (BOOL)deletePlaceholder { return [_holders remove:_holder]; }
+- (void)setNeedsCellUpdate { [_holders dress:_holder]; }
+@end
+
 @interface ApxListDrag : NSObject <UIDragInteractionDelegate, UIDropInteractionDelegate, UITableViewDropCoordinator, UICollectionViewDropCoordinator>
 @property (nonatomic, weak) UIScrollView *list;
 @property (nonatomic, weak) id drag, drop;
 @property (nonatomic, strong) UIDragInteraction *dragging;
 @property (nonatomic, strong) UIDropInteraction *dropping;
 @property (nonatomic, strong) NSMapTable<UIDragItem *, NSIndexPath *> *sources;  // while something of this list is dragged
+@property (nonatomic, strong) ApxHolders *holders;
+@property (nonatomic, strong) NSMapTable<UIDragItem *, UITargetedDragPreview * (^)(void)> *landings;  // where dropped items fly to
 @property (nonatomic, strong) NSArray *items;
 @property (nonatomic, strong) NSIndexPath *destinationIndexPath;
 @property (nonatomic, strong) id proposal;
@@ -51,8 +68,16 @@
 @implementation ApxListDrag
 - (UITableView *)table { return [_list isKindOfClass:UITableView.class] ? (UITableView *)_list : nil; }
 - (UICollectionView *)collection { return [_list isKindOfClass:UICollectionView.class] ? (UICollectionView *)_list : nil; }
-- (NSIndexPath *)at:(CGPoint)point { return self.table ? [self.table indexPathForRowAtPoint:point] : [self.collection indexPathForItemAtPoint:point]; }
-- (UIView *)cell:(NSIndexPath *)path { return self.table ? [self.table cellForRowAtIndexPath:path] : [self.collection cellForItemAtIndexPath:path]; }
+// The app's own paths: they do not count the placeholders of earlier drops.
+- (NSIndexPath *)at:(CGPoint)point {
+  NSIndexPath *path = self.table ? [self.table indexPathForRowAtPoint:point] : [self.collection indexPathForItemAtPoint:point];
+  return _holders && path ? [_holders known:path] : path;
+}
+- (UIView *)cell:(NSIndexPath *)path {
+  if (_holders && path) path = [_holders shown:path];
+  return [self shownCell:path];
+}
+- (UIView *)shownCell:(NSIndexPath *)path { return !path ? nil : self.table ? [self.table cellForRowAtIndexPath:path] : [self.collection cellForItemAtIndexPath:path]; }
 - (BOOL)enabled { return self.table ? self.table.dragInteractionEnabled : self.collection.dragInteractionEnabled; }
 
 // ---- The drag ----
@@ -136,6 +161,7 @@
 - (void)dropInteraction:(UIDropInteraction *)interaction sessionDidEnd:(id<UIDropSession>)session {
   _session = nil;
   _items = nil;
+  _landings = nil;
   if (self.table && [_drop respondsToSelector:@selector(tableView:dropSessionDidEnd:)]) [_drop tableView:self.table dropSessionDidEnd:session];
   if (self.collection && [_drop respondsToSelector:@selector(collectionView:dropSessionDidEnd:)]) [_drop collectionView:self.collection dropSessionDidEnd:session];
 }
@@ -159,11 +185,70 @@
   } else if (table) [_drop tableView:table performDropWithCoordinator:self];
   else [_drop collectionView:self.collection performDropWithCoordinator:self];
 }
-- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toRowAtIndexPath:(NSIndexPath *)path { return [ApxListAnimator new]; }
-- (id<UIDragAnimating>)dropItem:(UIDragItem *)item intoRowAtIndexPath:(NSIndexPath *)path rect:(CGRect)rect { return [ApxListAnimator new]; }
-- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toItemAtIndexPath:(NSIndexPath *)path { return [ApxListAnimator new]; }
-- (id<UIDragAnimating>)dropItem:(UIDragItem *)item intoItemAtIndexPath:(NSIndexPath *)path rect:(CGRect)rect { return [ApxListAnimator new]; }
-- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toTarget:(UIDragPreviewTarget *)target { return [ApxListAnimator new]; }
+// ---- Where the dropped items go ----
+- (id<UIDragAnimating>)drop:(UIDragItem *)item to:(UITargetedDragPreview * (^)(void))landing {
+  if (!_landings) _landings = [NSMapTable strongToStrongObjectsMapTable];
+  [_landings setObject:[landing copy] forKey:item];
+  return [ApxListAnimator new];
+}
+- (UITargetedDragPreview *)over:(UIView *)cell parameters:(UIDragPreviewParameters *)parameters {
+  return cell.window ? [[UITargetedDragPreview alloc] initWithView:cell parameters:parameters ?: [UIDragPreviewParameters new]] : nil;
+}
+- (id<UIDragAnimating>)drop:(UIDragItem *)item toCell:(NSIndexPath *)path {
+  __weak ApxListDrag *weak = self;
+  return [self drop:item to:^{ return [weak over:[weak cell:path] parameters:nil]; }];
+}
+- (id<UIDragAnimating>)drop:(UIDragItem *)item intoCell:(NSIndexPath *)path rect:(CGRect)rect {
+  __weak ApxListDrag *weak = self;
+  return [self drop:item to:^UITargetedDragPreview *{
+    UIView *cell = [weak cell:path];
+    if (!cell.window) return nil;
+    // As small as the rectangle it goes into.
+    CGFloat k = MIN(rect.size.width / MAX(1, cell.bounds.size.width), rect.size.height / MAX(1, cell.bounds.size.height));
+    UIDragPreviewTarget *target = [[UIDragPreviewTarget alloc] initWithContainer:cell center:CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect))
+                                                                       transform:CGAffineTransformMakeScale(k, k)];
+    return [[UITargetedDragPreview alloc] initWithView:cell parameters:[UIDragPreviewParameters new] target:target];
+  }];
+}
+- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toRowAtIndexPath:(NSIndexPath *)path { return [self drop:item toCell:path]; }
+- (id<UIDragAnimating>)dropItem:(UIDragItem *)item intoRowAtIndexPath:(NSIndexPath *)path rect:(CGRect)rect { return [self drop:item intoCell:path rect:rect]; }
+- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toItemAtIndexPath:(NSIndexPath *)path { return [self drop:item toCell:path]; }
+- (id<UIDragAnimating>)dropItem:(UIDragItem *)item intoItemAtIndexPath:(NSIndexPath *)path rect:(CGRect)rect { return [self drop:item intoCell:path rect:rect]; }
+- (id<UIDragAnimating>)dropItem:(UIDragItem *)item toTarget:(UIDragPreviewTarget *)target {
+  return [self drop:item to:^{ return [[UITargetedDragPreview alloc] initWithView:target.container parameters:[UIDragPreviewParameters new] target:target]; }];
+}
+- (id)dropItem:(UIDragItem *)item toPlaceholder:(id)placeholder {
+  ApxHolder *holder = [ApxHolder new];
+  UIDragPreviewParameters * (^looks)(id);
+  if (self.table) {
+    UITableViewDropPlaceholder *p = placeholder;
+    holder->_path = p->_apxPath, holder->_reuse = p->_apxReuse, holder->_height = p->_apxHeight, holder->_update = p.cellUpdateHandler;
+    looks = p.previewParametersProvider;
+  } else {
+    UICollectionViewDropPlaceholder *p = placeholder;
+    holder->_path = p->_apxPath, holder->_reuse = p->_apxReuse, holder->_update = p.cellUpdateHandler;
+    looks = p.previewParametersProvider;
+  }
+  if (!holder->_path || !holder->_reuse) [NSException raise:NSInvalidArgumentException format:@"a placeholder needs an index path and a reuse identifier"];
+  if (!_holders) _holders = [[ApxHolders alloc] initWithList:_list];
+  [_holders add:holder];
+  ApxHolderContext *context = [ApxHolderContext new];
+  context.dragItem = item;
+  context->_holder = holder;
+  context->_holders = _holders;
+  __weak ApxListDrag *weak = self;
+  [self drop:item to:^{
+    UIView *cell = [weak shownCell:holder->_path];
+    return [weak over:cell parameters:cell && looks ? looks(cell) : nil];
+  }];
+  return context;
+}
+- (UITargetedDragPreview *)dropInteraction:(UIDropInteraction *)interaction previewForDroppingItem:(UIDragItem *)item withDefault:(UITargetedDragPreview *)usual {
+  UITargetedDragPreview * (^landing)(void) = [_landings objectForKey:item];
+  if (!landing) return usual;
+  [_list layoutIfNeeded];
+  return landing() ?: usual;
+}
 @end
 
 static char dragKey;

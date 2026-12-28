@@ -240,6 +240,7 @@ static BOOL changeScreen(BOOL (^change)(void)) {
                                                         object:[UIDevice currentDevice]];
   for (UIWindow *w in [ApxWindows copy]) [w _apxScreenChanged];
   if (new.orientation != old.orientation) ApxSceneChanged(old.orientation, before);
+  ApxSceneGeometryChanged();
   ApxCASetDirty();
   changed();
   return YES;
@@ -268,12 +269,28 @@ static UIWindow *turningWindow(void) {
     if (w.windowLevel == UIWindowLevelNormal && w.rootViewController) return w;
   return key;
 }
-BOOL ApxOrientationAllowed(UIInterfaceOrientation to) {
+BOOL ApxOrientationLocked(void) {
+  UIViewController *decides = apx_vc_that_turns(turningWindow());
+  for (int depth = 0; decides && depth < 100; depth++) {
+    UIViewController *child = decides.childViewControllerForInterfaceOrientationLock;
+    if (!child || child == decides) break;
+    decides = child;
+  }
+  return decides.prefersInterfaceOrientationLocked;
+}
+static BOOL gStayed;  // the device was turned while the interface was locked
+static BOOL supported(UIInterfaceOrientation to) {
   UIWindow *w = turningWindow();
   UIInterfaceOrientationMask allowed = [[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:w];
   UIViewController *decides = apx_vc_that_turns(w);
   if (decides) allowed &= decides.supportedInterfaceOrientations;
   return (allowed & (1 << to)) != 0;
+}
+BOOL ApxOrientationAllowed(UIInterfaceOrientation to) {
+  if (!supported(to)) return NO;
+  if (to == ApxOrientation || !ApxOrientationLocked() || !supported(ApxOrientation)) return YES;
+  gStayed = YES;
+  return NO;
 }
 void ApxFollowDevice(void) {
   if (!ApxDeviceTurned) ApxDeviceTurned = ApxOrientation;
@@ -286,7 +303,11 @@ void ApxFollowDevice(void) {
     if (all[i] && ApxOrientationAllowed(all[i])) return turn(all[i], YES);
 }
 void ApxFollowTop(void) {
-  if (gForced || !ApxOrientationAllowed(ApxOrientation)) ApxFollowDevice();
+  if (gForced || gStayed || !ApxOrientationAllowed(ApxOrientation)) {
+    gStayed = NO;
+    ApxFollowDevice();
+  }
+  ApxSceneGeometryChanged();  // it may be locked now, or no longer
 }
 int ApxScreenResize(const char *spec) {
   UIInterfaceOrientation was = ApxOrientation;

@@ -59,7 +59,6 @@ public protocol FormStyle {
     @ViewBuilder @MainActor(unsafe) func makeBody(configuration: Configuration) -> Body
     typealias Configuration = FormStyleConfiguration
 }
-public protocol ArrangementViewStyle {}
 public protocol HoverEffectContent {}
 public protocol CustomHoverEffect {
     associatedtype Body: CustomHoverEffect

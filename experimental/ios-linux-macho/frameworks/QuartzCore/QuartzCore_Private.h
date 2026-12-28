@@ -20,13 +20,14 @@ typedef struct {
   CGSize shadowOffset;
   float opacity, shadowOpacity, minificationFilterBias;
   CACornerMask maskedCorners;
+  CGFloat radii[4];  // with `ownRadii`, in place of the two: top left, top right, bottom left, bottom right
   CAEdgeAntialiasingMask edgeAntialiasingMask;
   // CAMediaTiming
   CFTimeInterval beginTime, duration, timeOffset, repeatDuration;
   float speed, repeatCount;
   unsigned hidden : 1, doubleSided : 1, geometryFlipped : 1, masksToBounds : 1, opaque : 1,
       needsDisplayOnBoundsChange : 1, drawsAsynchronously : 1, allowsEdgeAntialiasing : 1, allowsGroupOpacity : 1,
-      shouldRasterize : 1, autoreverses : 1, hasTransform : 1, hasSublayerTransform : 1;
+      shouldRasterize : 1, autoreverses : 1, hasTransform : 1, hasSublayerTransform : 1, ownRadii : 1;
 } ApxLayerValues;
 
 @interface CALayer () {
@@ -51,7 +52,7 @@ typedef struct {
   ApxLayerBefore *_before;         // how it was at the last commit, if it has changed since
   cairo_surface_t *_backing;       // what display drew; _contents wins
   cairo_surface_t *_shadowCache;   // A8, device pixels
-  double _shadowKey[8];
+  double _shadowKey[12];
   CGPathRef _shadowCachePath;      // the path it was made from, NULL for the outline of the bounds
   CGPoint _shadowOrigin;
   unsigned _layoutRun;  // the last run of the layout that came here, and how often it did
@@ -68,6 +69,8 @@ typedef struct {
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha;
 // YES when _apxDrawContentInCairo: draws something, so group opacity is needed with a background or a border.
 - (BOOL)_apxHasOwnContent;
+- (void)_apxGetRadii:(CGFloat *)radii;  // four, as in ApxLayerValues
+- (void)_apxSetRadii:(const CGFloat *)radii;
 // Everything _apxDrawContentInCairo: can reach: the bounds, or a shape's path with its line.
 - (CGRect)_apxContentReach;
 @end
@@ -115,10 +118,19 @@ typedef struct {
 }
 @end
 
+// A page that turns about an edge. When it comes, the new state is the page, else the one from before.
+typedef struct {
+  BOOL on, comes;
+  CGRectEdge spine;  // where the page is held
+  BOOL middle;       // the spine is in the middle, seen from that edge: the back of the page is the new state's other half
+  double roll;       // how much of the back is seen at most, 0: all
+} ApxCurl;
 @interface CATransition () {
  @package
   id _apxFrom;       // CGImage taken before the change (UIView transitions), else what the last commit showed
   int _apxFlip;      // 0, or 1..4: flip from left, right, top, bottom
+  ApxCurl _apxCurl;
+  id _apxBack;       // CGImage for the back of a page that turns; without one its front shows through
 }
 @end
 
@@ -153,6 +165,10 @@ int ApxCABusy(void);
 extern NSArray<CALayer *> *(*ApxCARoots)(void);
 extern void (*ApxCAPrepareLayout)(CALayer *root);
 extern void (*ApxCADidCommit)(void);
+// The steps of an update, for UIKit's update links: a frame begins, its display links are done, a commit begins, and is over.
+enum { ApxPhaseFrame, ApxPhaseLinked, ApxPhaseCommit, ApxPhaseCommitted };
+extern void (*ApxCAPhase)(int step);
+void ApxCAUpdate(void);  // a commit at the end of this turn, though nothing has changed
 // Draws the roots into a cairo context scaled to device pixels.
 // Whether the renderer does all of them, see "Effects" there.
 // An effect that somebody else computes: a shader of SwiftUI's (Metal). `pixels` are premultiplied, 0xAARRGGBB; `matrix` takes the layer's
@@ -169,6 +185,9 @@ void ApxCARenderRoots(cairo_t *cr, double scale);
 void ApxCAPaintThrough(cairo_surface_t *from, cairo_surface_t *to, CATransform3D m, const double *color, BOOL add);
 // Draws one layer's tree in its own coordinates (bounds origin at bounds.origin).
 void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation);
+// The same as it is at `time` of a film that is put together: what is animated begins at its beginTime, not when the layer comes on the screen.
+void ApxCARenderFilmLayer(CALayer *layer, cairo_t *cr, double time);
+extern _Thread_local BOOL ApxDrawingFilm;
 // A picture of the layer's bounds as it was last shown, +1.
 CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL presentation) CF_RETURNS_RETAINED;
 // What a transition starts from, +1: the same, but with the layer's opacity, and empty when it is hidden.
@@ -196,8 +215,10 @@ void ApxLayerEndAll(CALayer *layer);
 // The transition running on the layer and how far it is, or nil.
 CATransition *ApxLayerTransition(CALayer *layer, double now, double *progress);
 id ApxInterpolate(id from, id to, double p);
+id ApxCurveThrough(id a, id b, id c, id d, double p);
 id ApxValueAdd(id a, id b);
 id ApxValueSubtract(id a, id b);
+BOOL ApxValueIsFinite(id value);  // YES for what has no numbers too
 CFTimeInterval ApxSpringSettling(double mass, double stiffness, double damping, double velocity);
 
 // ---- Particles (CAEmitterLayer.m) ----
@@ -224,6 +245,7 @@ CGAffineTransform ApxLayerToParent(
     CALayer *l);  // includes position, anchor, transform and the parent's sublayerTransform
 // YES when that is no affine map, as with m34 and a turn out of the plane: then *m has it, without what concerns z.
 BOOL ApxLayerPerspective(CALayer *l, CATransform3D *m);
+CATransform3D ApxLayerDeepToParent(CALayer *l);  // with what z does
 CGRect ApxLayerRectToParent(CALayer *l, CGRect r);
 NSArray<CALayer *> *ApxLayerSorted(CALayer *layer);
 void ApxLayersCommitted(void);
@@ -258,4 +280,5 @@ void ApxScreenSize(int *width, int *height, double *scale);
 @end
 extern BOOL ApxViewAnimationActive;  // inside an animation block
 void ApxViewLayerGeometryChanged(id view, CALayer *layer, CGRect oldBounds, BOOL boundsChanged);  // any layer a view is the delegate of
+void ApxViewLayerRounded(id view, CALayer *layer);  // the same, with another cornerRadius or other maskedCorners
 #endif

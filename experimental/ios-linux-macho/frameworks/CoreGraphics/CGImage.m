@@ -265,6 +265,23 @@ static int decoded(const CGFloat *d, int channel, int v) {
   return f <= 0 ? 0 : f >= 1 ? 255 : (int)(f * 255 + 0.5);
 }
 
+static cairo_surface_t *convert_rare(ApxCGImage *i, const uint8_t *bytes, size_t size) {
+  ApxPixels *f = malloc(sizeof *f);
+  cairo_surface_t *s = NULL;
+  if (!f || !ApxPixelsDescribe(f, i->bitsPerComponent, i->bitsPerPixel, i->space, i->bitmapInfo)) {
+    apx_gap("CGImage: a pixel format without a meaning here");
+  } else {
+    s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)i->width, (int)i->height);
+    uint8_t *out = cairo_image_surface_get_data(s);
+    size_t stride = (size_t)cairo_image_surface_get_stride(s), row = (i->width * i->bitsPerPixel + 7) / 8;
+    for (size_t y = 0; out && y < i->height && y * i->bytesPerRow + row <= size; y++)  // short data: the rest stays transparent
+      for (size_t x = 0; x < i->width; x++) ApxPixelToCairo(f, bytes + y * i->bytesPerRow, x, i->decode, i->maskingColors, out + y * stride + x * 4);
+    cairo_surface_mark_dirty(s);
+  }
+  free(f);
+  return s;
+}
+
 static cairo_surface_t *convert(ApxCGImage *i) {
   const uint8_t *bytes = i->provider ? i->provider->bytes : NULL;
   size_t size = i->provider ? i->provider->size : 0;
@@ -294,15 +311,13 @@ static cairo_surface_t *convert(ApxCGImage *i) {
   bool premultiplied = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaPremultipliedLast;
   int channels = color + (has ? 1 : 0), bits = (int)i->bitsPerComponent, bpp = (int)i->bitsPerPixel;
   bool packed = bits == 5 && bpp == 16, small = bits < 8 && !packed;
-  if ((i->bitmapInfo & kCGBitmapFloatComponents) || (!packed && !small && bits != 8 && bits != 16) ||
-      (small && channels != 1) || (!packed && bpp < bits * channels) || model > kCGColorSpaceModelCMYK) {
-    apx_gap("CGImage: float, indexed or unusual pixel format");
-    return NULL;
-  }
+  if ((i->bitmapInfo & (kCGBitmapFloatComponents | kCGImagePixelFormatMask)) || (!packed && !small && bits != 8) ||
+      (small && (channels != 1 || bpp != bits)) || (!packed && bpp < bits * channels) || model > kCGColorSpaceModelCMYK)
+    return convert_rare(i, bytes, size);
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
   if (cairo_surface_status(s)) return s;
   uint8_t *out = cairo_image_surface_get_data(s);
-  int stride = cairo_image_surface_get_stride(s), step = bpp / 8, wide = bits == 16 ? 2 : 1;
+  int stride = cairo_image_surface_get_stride(s), step = bpp / 8;
   bool little32 = order == kCGBitmapByteOrder32Little && bpp == 32, little16 = order == kCGBitmapByteOrder16Little;
   for (int y = 0; y < h; y++) {
     if ((size_t)y * i->bytesPerRow + ((size_t)w * bpp + 7) / 8 > size) break;  // short data: the rest stays transparent
@@ -323,8 +338,7 @@ static cairo_surface_t *convert(ApxCGImage *i) {
       } else {
         const uint8_t *p = row + (size_t)x * step;
         for (int k = 0; k < channels; k++) {
-          int at = k * wide + (wide == 2 && little16 ? 1 : 0);  // 16 bits: the high byte
-          int v = little32 ? p[3 - at] : p[at];
+          int v = little32 ? p[3 - k] : p[k];
           int slot = has ? (first ? k - 1 : k) : k;
           if (has && slot == (first ? -1 : color)) a = v; else if (slot >= 0) c[slot] = v;
         }
@@ -469,7 +483,7 @@ CGImageRef CGImageCreateWithImageInRect(CGImageRef image, CGRect rect) {
   } else {
     i->surface = cairo_image_surface_create_for_data(cairo_image_surface_get_data(s) + y * stride + x * 4, format,
                                                      (int)w, (int)h, stride);
-    if (i->bitsPerPixel != 32 || i->space->model != kCGColorSpaceModelRGB) {  // the bytes made for it later are RGBA
+    if (i->bitsPerPixel != 32 || i->bitsPerComponent != 8 || i->space->model != kCGColorSpaceModelRGB) {  // the bytes made for it later are RGBA
       i->bitsPerPixel = 32;
       i->bitsPerComponent = 8;
       i->bitmapInfo = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;

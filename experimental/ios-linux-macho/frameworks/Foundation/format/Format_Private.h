@@ -76,6 +76,7 @@ FOUNDATION_EXPORT NSString *APXJoinList(int loc, const char *kind, NSArray<NSStr
 FOUNDATION_EXPORT NSString *APXCapitalizeFirst(NSString *s);
 // The zero of the locale's digits: '0', or U+0660 where numbers are written ٠١٢. APXLocalDigits puts them for 0...9.
 FOUNDATION_EXPORT unichar APXZeroDigit(int loc);
+FOUNDATION_EXPORT NSString *APXLetterNumber(int loc, long v);  // of a numbering system without ten digits in a row ("roman"); nil: it is written with digits
 FOUNDATION_EXPORT NSString *APXLocalDigits(int loc, NSString *text);
 // The value of a decimal digit of any of the scripts that formatted text may come in, or -1.
 NS_INLINE int APXDigitValue(uint32_t c) {

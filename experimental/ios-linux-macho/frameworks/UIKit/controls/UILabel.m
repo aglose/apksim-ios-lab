@@ -43,6 +43,21 @@
   }
   return self;
 }
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  if (_font) [c encodeObject:_font forKey:@"UIFont"];
+  if (_textColor) [c encodeObject:_textColor forKey:@"UITextColor"];
+  if (_highlightedTextColor) [c encodeObject:_highlightedTextColor forKey:@"UIHighlightedColor"];
+  if (_shadowColor) [c encodeObject:_shadowColor forKey:@"UIShadowColor"];
+  [c encodeInteger:_numberOfLines forKey:@"UINumberOfLines"];
+  [c encodeInteger:_lineBreakMode forKey:@"UILineBreakMode"];
+  [c encodeInteger:_textAlignment forKey:@"UITextAlignment"];
+  [c encodeBool:_adjustsFontSizeToFitWidth forKey:@"UIAdjustsFontSizeToFit"];
+  [c encodeDouble:_minimumScaleFactor forKey:@"UIMinimumScaleFactor"];
+  [c encodeDouble:_preferredMaxLayoutWidth forKey:@"UIPreferredMaxLayoutWidth"];
+  if (_rich) [c encodeObject:_rich forKey:@"UIAttributedText"];
+  else if (_text) [c encodeObject:_text forKey:@"UIText"];
+}
 
 - (UIFont *)font { return _font ?: [UIFont systemFontOfSize:17]; }
 - (UIColor *)textColor { return _textColor ?: UIColor.labelColor; }

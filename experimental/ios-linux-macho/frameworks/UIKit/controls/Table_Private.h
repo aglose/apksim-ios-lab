@@ -17,10 +17,28 @@ double apx_content_height(UIView *content, UIView *configured, double width);
 
 UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *actions, NSIndexPath *path);
 
-// The letters at the right edge.
+// Two fingers that select many (SelectMany.m).
+@protocol ApxManyList <NSObject>
+- (NSIndexPath *)_apxManyAt:(CGPoint)p;
+- (NSInteger)numberOfSections;
+- (NSInteger)_apxManyIn:(NSInteger)section;
+- (NSArray<NSIndexPath *> *)_apxManySelected;
+- (BOOL)_apxManyMayBegin:(NSIndexPath *)path;  // asks the delegate
+- (void)setEditing:(BOOL)editing;
+- (void)_apxManyBegan:(NSIndexPath *)path;
+- (void)_apxMany:(NSIndexPath *)path selected:(BOOL)selected;  // by the user: the delegate is asked and told
+- (void)_apxManyEnded;
+@end
+@interface ApxManyPan : UIPanGestureRecognizer
+- (instancetype)initWithList:(UIScrollView<ApxManyList> *)list;
+- (BOOL)_apxMayBegin;
+@end
+
+// The letters at the right edge, of a table or a collection view.
+extern const double ApxIndexWidth;
 @interface ApxTableIndex : UIView {
  @package
-  __weak UITableView *_table;
+  void (^_chosen)(NSInteger title);
   NSArray<NSString *> *_titles;
   UIColor *_color, *_restColor, *_trackingColor;
   NSInteger _at;
@@ -69,6 +87,8 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
   CADisplayLink *_dragLink;
   ApxTableIndex *_index;
   BOOL _indexLoaded;
+  ApxManyPan *_many;
+  id _holding;               // the placeholders of drops (drag/Placeholders.m)
   NSIndexPath *_prefetched;  // the last row the data source was asked to prepare
 }
 - (void)_apxLoadIfNeeded;
@@ -78,9 +98,10 @@ UISwipeActionsConfiguration *apx_row_actions(NSArray<UITableViewRowAction *> *ac
 - (BOOL)_apxHas:(NSIndexPath *)path;
 - (CGRect)_apxRect:(NSIndexPath *)path;
 - (void)_apxDress:(UITableViewCell *)cell at:(NSIndexPath *)path;
+- (void)_apxUserSelects:(NSIndexPath *)path;  // or, of many, takes it out
 - (void)_apxRestyle;                         // dresses what is on the screen again
 @end
-@interface UITableView (ApxEditing)  // TableEditing.m
+@interface UITableView (ApxEditing) <ApxManyList>  // TableEditing.m
 - (void)_apxSetUpEditing;
 - (void)_apxCloseSwipe;
 - (void)_apxDressEditing:(UITableViewCell *)cell at:(NSIndexPath *)path;

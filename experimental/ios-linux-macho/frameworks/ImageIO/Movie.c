@@ -1,4 +1,4 @@
-// What GIF and PNG have in common: the list of the frames, and one picture composed over the other.
+// What GIF, PNG and WebP have in common: the list of the frames, and one picture composed over the other.
 #include <stdlib.h>
 #include <string.h>
 #include "Gif.h"
@@ -25,11 +25,13 @@ bool ApxMovieAdd(ApxMovie *m, const ApxFrame *frame) {
 }
 
 ApxMovie *ApxMovieRead(const uint8_t *data, size_t length) {
-  bool gif = length >= 13 && !memcmp(data, "GIF8", 4), png = length >= 33 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8);
-  ApxMovie *m = gif || png ? calloc(1, sizeof *m) : NULL;
+  bool gif = length >= 13 && !memcmp(data, "GIF8", 4), png = length >= 33 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8),
+       webp = length >= 30 && !memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WEBP", 4);
+  ApxMovie *m = gif || png || webp ? calloc(1, sizeof *m) : NULL;
   if (!m) return NULL;
-  m->data = data, m->length = length, m->png = png, m->loops = m->at = -1, m->empty = true;
+  m->data = data, m->length = length, m->png = png, m->webp = webp, m->loops = m->at = -1, m->empty = true;
   if (png) ApxPngScan(m);
+  else if (webp) ApxWebpScan(m);
   else ApxGifScan(m);
   if (m->count && m->width > 0 && m->height > 0) return m;
   ApxMovieFree(m);
@@ -75,13 +77,13 @@ static size_t wipe(ApxMovie *m, ApxBox b, uint32_t *canvas) {
 }
 
 static int paint(const ApxMovie *m, const ApxFrame *f, uint32_t *pixels) {
-  return m->png ? ApxPngFrameDraw(m, f, pixels) : ApxGifFrameDraw(m, f, pixels);
+  return m->png ? ApxPngFrameDraw(m, f, pixels) : m->webp ? ApxWebpFrameDraw(m, f, pixels) : ApxGifFrameDraw(m, f, pixels);
 }
 // Onto the canvas or a copy of it. Adds to *done how much work it was.
 static int draw(ApxMovie *m, const ApxFrame *f, uint32_t *canvas, size_t *done) {
   if (!f->blend) *done += wipe(m, place(m, f, f->h), canvas);
   int rows = paint(m, f, canvas);
-  if (rows > 0) *done += work(f->w, rows) * (m->png ? 4 : 1);  // about what a pixel of each costs
+  if (rows > 0) *done += work(f->w, rows) * (m->png || m->webp ? 4 : 1);  // about what a pixel of each costs
   ApxBox b = place(m, f, rows < 0 ? f->h : rows), *u = &m->used;
   if (canvas != m->canvas || nothing(b)) return rows;
   if (nothing(*u)) *u = b;

@@ -148,7 +148,7 @@ V(AVAudioTimePitchAlgorithmVarispeed, "Varispeed")
 // ---- Metadata ----
 K(AVMetadataFormatUnknown)
 V(AVMetadataKeySpaceCommon, "comn") V(AVMetadataKeySpaceiTunes, "itsk") V(AVMetadataKeySpaceID3, "org.id3")
-V(AVMetadataKeySpaceIcy, "icy") V(AVMetadataKeySpaceQuickTimeMetadata, "mdta")
+V(AVMetadataKeySpaceIcy, "icy") V(AVMetadataIdentifierIcyMetadataStreamTitle, "icy/StreamTitle") V(AVMetadataKeySpaceQuickTimeMetadata, "mdta")
 V(AVMetadataKeySpaceQuickTimeUserData, "udta") V(AVMetadataKeySpaceISOUserData, "uiso")
 V(AVMetadataKeySpaceHLSDateRange, "lsdr") V(AVMetadataKeySpaceAudioFile, "caaf")
 V(AVMetadataFormatID3Metadata, "org.id3") V(AVMetadataFormatiTunesMetadata, "com.apple.itunes")

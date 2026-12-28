@@ -13,10 +13,8 @@ import UniformTypeIdentifiers
 // MARK: Structure
 
 extension View {
-    nonisolated public func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { _apxGap("View.handlesExternalEvents"); return self }
-}
-extension DynamicViewContent {
-    nonisolated public func onInsert(of supportedContentTypes: [UTType], perform action: @escaping (Int, [NSItemProvider]) -> Void) -> some DynamicViewContent { _apxGap("DynamicViewContent.onInsert"); return self }
+    /// Which of several scenes an event goes to: here there is one.
+    nonisolated public func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { self }
 }
 // MARK: Layout
 
@@ -103,20 +101,17 @@ extension View { nonisolated public func previewLayout(_ value: PreviewLayout) -
 // MARK: What is accepted and has no effect here
 
 extension View {
-    nonisolated public func navigationDocument(_ url: URL) -> some View { _apxGap("View.navigationDocument"); return self }
-    nonisolated public func navigationDocument<D: Transferable>(_ document: D) -> some View { _apxGap("View.navigationDocument"); return self }
-    nonisolated public func navigationDocument<D: Transferable, I1: Transferable, I2: Transferable>(_ document: D, preview: SharePreview<I1, I2>) -> some View { _apxGap("View.navigationDocument"); return self }
-    nonisolated public func dialogIcon(_ icon: Image?) -> some View { if icon != nil { _apxGap("View.dialogIcon") }; return self }
-    nonisolated public func dialogSuppressionToggle(isSuppressed: Binding<Bool>) -> some View { _apxGap("View.dialogSuppressionToggle"); return self }
-    nonisolated public func dialogSuppressionToggle(_ titleKey: LocalizedStringKey, isSuppressed: Binding<Bool>) -> some View { _apxGap("View.dialogSuppressionToggle"); return self }
-    nonisolated public func dialogSuppressionToggle(_ label: Text, isSuppressed: Binding<Bool>) -> some View { _apxGap("View.dialogSuppressionToggle"); return self }
-    @_disfavoredOverload nonisolated public func dialogSuppressionToggle<S: StringProtocol>(_ title: S, isSuppressed: Binding<Bool>) -> some View { _apxGap("View.dialogSuppressionToggle"); return self }
-    nonisolated public func fileDialogMessage(_ message: Text?) -> some View { if message != nil { _apxGap("View.fileDialogMessage") }; return self }
-    nonisolated public func fileDialogMessage(_ messageKey: LocalizedStringKey) -> some View { _apxGap("View.fileDialogMessage"); return self }
-    nonisolated public func fileDialogConfirmationLabel(_ label: Text?) -> some View { if label != nil { _apxGap("View.fileDialogConfirmationLabel") }; return self }
-    nonisolated public func fileDialogConfirmationLabel(_ titleKey: LocalizedStringKey) -> some View { _apxGap("View.fileDialogConfirmationLabel"); return self }
-    nonisolated public func fileDialogDefaultDirectory(_ defaultDirectory: URL?) -> some View { if defaultDirectory != nil { _apxGap("View.fileDialogDefaultDirectory") }; return self }
-    nonisolated public func fileDialogBrowserOptions(_ options: FileDialogBrowserOptions) -> some View { _apxGap("View.fileDialogBrowserOptions"); return self }
+    // Documented: what follows is for the Mac, and does nothing on an iPhone.
+    nonisolated public func dialogIcon(_ icon: Image?) -> some View { self }
+    nonisolated public func dialogSuppressionToggle(isSuppressed: Binding<Bool>) -> some View { self }
+    nonisolated public func dialogSuppressionToggle(_ titleKey: LocalizedStringKey, isSuppressed: Binding<Bool>) -> some View { self }
+    nonisolated public func dialogSuppressionToggle(_ label: Text, isSuppressed: Binding<Bool>) -> some View { self }
+    @_disfavoredOverload nonisolated public func dialogSuppressionToggle<S: StringProtocol>(_ title: S, isSuppressed: Binding<Bool>) -> some View { self }
+    nonisolated public func fileDialogMessage(_ message: Text?) -> some View { self }
+    nonisolated public func fileDialogMessage(_ messageKey: LocalizedStringKey) -> some View { self }
+    nonisolated public func fileDialogConfirmationLabel(_ label: Text?) -> some View { self }
+    nonisolated public func fileDialogConfirmationLabel(_ titleKey: LocalizedStringKey) -> some View { self }
+    nonisolated public func fileDialogBrowserOptions(_ options: FileDialogBrowserOptions) -> some View { self }
     nonisolated public func fileDialogCustomizationID(_ id: String) -> some View { self }
     /// For the measurements that Apple gives to developers.
     nonisolated public func interactionActivityTrackingTag(_ tag: String) -> some View { self }
@@ -140,15 +135,4 @@ public struct FileDialogBrowserOptions: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let enumeratePackages = FileDialogBrowserOptions(rawValue: 1), includeHiddenFiles = FileDialogBrowserOptions(rawValue: 2), displayFileExtensions = FileDialogBrowserOptions(rawValue: 4)
-}
-
-// MARK: What only an assistive technology asks for
-
-public struct AccessibilityZoomGestureAction {
-    public enum Direction: Sendable { case zoomIn, zoomOut }
-    public let direction: Direction, location: UnitPoint, point: CGPoint
-}
-extension View {
-    nonisolated public func accessibilityZoomAction(_ handler: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { _apxGap("View.accessibilityZoomAction"); return self }
-    nonisolated public func accessibilityActivationPoint(_ activationPoint: CGPoint) -> some View { _apxGap("View.accessibilityActivationPoint"); return self }
 }

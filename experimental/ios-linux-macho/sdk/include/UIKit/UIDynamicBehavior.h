@@ -20,6 +20,11 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, readonly) UIBezierPath *collisionBoundingPath;
 @end
 NS_SWIFT_UI_ACTOR
+@interface UIDynamicItemGroup : NSObject <UIDynamicItem>
+- (instancetype)initWithItems:(NSArray<id<UIDynamicItem>> *)items;
+@property(nonatomic, readonly, copy) NSArray<id<UIDynamicItem>> *items;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UIDynamicBehavior : NSObject
 - (void)addChildBehavior:(UIDynamicBehavior *)behavior;
 - (void)removeChildBehavior:(UIDynamicBehavior *)behavior;

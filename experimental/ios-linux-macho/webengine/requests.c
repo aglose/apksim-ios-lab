@@ -25,7 +25,7 @@ struct Request {
     int64_t left;               // of the length that RESPOND told, -1 if it told none
     uint32_t untaken;           // sent by the runner, not yet taken by the engine
 };
-typedef struct { char *method; GBytes *body; unsigned status; char *address, **headers; } Replacement;
+typedef struct { char *method; GBytes *body; uint64_t kept; unsigned status; char *address, **headers; } Replacement;
 typedef struct { int code; char *text; } Failure;
 static GHashTable *open_requests, *replacements, *failures, *dropped;
 static GTlsCertificate *certificate;
@@ -41,18 +41,18 @@ static void free_request(gpointer p)
     g_clear_object(&r->scheme); g_clear_object(&r->stream); g_clear_object(&r->peer);
     g_free(r);
 }
-char *request_replace(const char *method, ApxWebText body)
+char *request_replace(const char *method, ApxWebText body, uint64_t kept)
 {
     char *token = g_uuid_string_random();
     Replacement *r = g_new0(Replacement, 1);
-    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), 0, NULL, NULL };
+    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), kept, 0, NULL, NULL };
     g_hash_table_insert(replacements, g_strdup(token), r);
     return token;
 }
-void requests_replace_next(WebKitWebView *v, const char *address, const char *method, char **headers, ApxWebText body)
+void requests_replace_next(WebKitWebView *v, const char *address, const char *method, char **headers, ApxWebText body, uint64_t kept)
 {
     Replacement *r = g_new0(Replacement, 1);
-    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), 0, g_strdup(address), g_strdupv(headers) };
+    *r = (Replacement){ g_strdup(method), g_bytes_new(body.p, body.n), kept, 0, g_strdup(address), g_strdupv(headers) };
     g_object_set_data_full(G_OBJECT(v), "next", r, free_replacement);
 }
 void request_failure(const char *address, int code, char *text)
@@ -178,18 +178,26 @@ static bool ask(Request *r, uint32_t view, const char *scheme, const char *metho
 {
     WebKitWebView *web = r->scheme ? webkit_uri_scheme_request_get_web_view(r->scheme) : NULL;
     Replacement *next = web ? g_object_get_data(G_OBJECT(web), "next") : NULL;
+    uint64_t kept = 0;
     r->id = next_id();
     const char *token = headers ? soup_message_headers_get_one(headers, LOAD_HEADER) : NULL;
     Replacement *other = token ? g_hash_table_lookup(replacements, token) : NULL;
     if (other && (!other->status || other->status == 307 || other->status == 308)) {     // after another redirect it is a plain GET
         r->token = g_strdup(token);
-        method = other->method;
+        method = other->method; kept = other->kept;
         body = g_bytes_get_data(other->body, &n);
     }
     char **more = NULL;
-    if (next && !strcmp(next->address, r->address)) { g_object_steal_data(G_OBJECT(web), "next"); method = next->method; body = g_bytes_get_data(next->body, &n); more = next->headers; }
+    if (next && !strcmp(next->address, r->address)) { g_object_steal_data(G_OBJECT(web), "next"); method = next->method; kept = next->kept; body = g_bytes_get_data(next->body, &n); more = next->headers; }
     else next = NULL;
     r->head = !strcmp(method, "HEAD");
+    bool fine = true;
+    for (; fine && n > APXWEB_PART; n -= APXWEB_PART, body = (const char *)body + APXWEB_PART) {
+        ApxWebOut part = apxweb_begin(APXWEB_BODY, view, r->id);
+        apxweb_put_bytes(&part, body, APXWEB_PART);
+        fine = send_out(&part);
+    }
+    if (!fine) n = 0;
     ApxWebOut o = apxweb_begin(APXWEB_REQUEST, view, r->id), pairs = { 0 };
     apxweb_put_text(&o, scheme); apxweb_put_text(&o, method); apxweb_put_text(&o, r->address);
     uint32_t count = 0;
@@ -208,9 +216,11 @@ static bool ask(Request *r, uint32_t view, const char *scheme, const char *metho
     apxweb_put_u32(&o, count); apxweb_put(&o, pairs.p, pairs.n); free(pairs.p);
     apxweb_put_bytes(&o, body, n);
     apxweb_put_u32(&o, r->scheme != NULL);
+    apxweb_put_u64(&o, kept);
     if (next) free_replacement(next);
     g_hash_table_insert(open_requests, &r->id, r);
-    if (send_out(&o)) return true;
+    if (!fine) free(o.p);
+    else if (send_out(&o)) return true;
     static const char why[] = "The request is too long, or there are too many";
     if (r->scheme) { fail(r, -1, g_strdup(why)); return false; }
     request_failure(r->address, -1, g_strdup(why));
@@ -226,14 +236,14 @@ static void body_read(GObject *stream, GAsyncResult *result, gpointer data)
 {
     Body *b = data;
     gssize n = g_input_stream_read_finish(G_INPUT_STREAM(stream), result, NULL);
-    if (n > 0 && b->body->len + (gsize)n <= APXWEB_LIMIT / 2) {
+    if (n > 0 && b->body->len + (gsize)n <= APXWEB_UPLOAD) {
         g_byte_array_append(b->body, (guint8 *)b->buffer, (guint)n);
         g_input_stream_read_async(G_INPUT_STREAM(stream), b->buffer, sizeof b->buffer, G_PRIORITY_DEFAULT, NULL, body_read, b);
         return;
     }
     WebKitURISchemeRequest *r = b->request->scheme;
     if (n > 0) {
-        say_gap(view_of(webkit_uri_scheme_request_get_web_view(r)), "a request's body of more than %u MB", APXWEB_LIMIT >> 21);
+        say_gap(view_of(webkit_uri_scheme_request_get_web_view(r)), "a request's body of more than %u MB", APXWEB_UPLOAD >> 20);
         g_autoptr(GError) e = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE, "The request's body is too large");
         webkit_uri_scheme_request_finish_error(r, e);
         free_request(b->request);
@@ -377,8 +387,8 @@ static void proxied(SoupServer *s, SoupServerMessage *m, const char *path, GHash
     }
     ++*n;
     SoupMessageBody *body = soup_server_message_get_request_body(m);
-    if (body->length > APXWEB_LIMIT / 2) {
-        say_gap(0, "a request's body of more than %u MB", APXWEB_LIMIT >> 21);
+    if (body->length > APXWEB_UPLOAD) {
+        say_gap(0, "a request's body of more than %u MB", APXWEB_UPLOAD >> 20);
         soup_server_message_set_status(m, 413, NULL);
         return;
     }

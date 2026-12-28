@@ -66,7 +66,6 @@ public struct Shader: Equatable, Sendable {
     case .data(let d): library = d
     case .url(let u): library = u.path
     }
-    if dithersColor { _apxGap("Shader.dithersColor") }
     func numbers(_ c: Color) -> [Float] {   // as the documentation says: premultiplied
       let k = c.box.kind.fill(e).uiColor.resolvedColor(with: e.traits).rgba.map(Float.init)
       return [k[0] * k[3], k[1] * k[3], k[2] * k[3], k[3]]
@@ -84,7 +83,7 @@ public struct Shader: Equatable, Sendable {
       }
     }
     let kinds: [UsageType] = [.shapeStyle, .colorEffect, .distortionEffect, .layerEffect]
-    let what: [String: Any] = ["library": library, "name": function.name, "kind": kinds.firstIndex(of: use)!, "reach": [Double(reach.width), Double(reach.height)], "arguments": arguments]
+    let what: [String: Any] = ["library": library, "name": function.name, "kind": kinds.firstIndex(of: use)!, "reach": [Double(reach.width), Double(reach.height)], "arguments": arguments, "dithers": dithersColor]
     return type.perform(NSSelectorFromString("effectWithDescription:"), with: what)?.takeUnretainedValue() as? NSObject
   }
 }

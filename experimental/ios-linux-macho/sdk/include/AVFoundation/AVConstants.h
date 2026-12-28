@@ -106,7 +106,6 @@ FOUNDATION_EXPORT AVFileType const AVFileTypeSCC NS_SWIFT_NAME(SCC);
 FOUNDATION_EXPORT AVFileType const AVFileTypeAHAP NS_SWIFT_NAME(AHAP);
 FOUNDATION_EXPORT NSString *const AVStreamingKeyDeliveryContentKeyType,
     *const AVStreamingKeyDeliveryPersistentContentKeyType;
-typedef NSString *AVVideoCodecType NS_TYPED_ENUM;
 FOUNDATION_EXPORT AVVideoCodecType const AVVideoCodecTypeHEVC NS_SWIFT_NAME(hevc);
 FOUNDATION_EXPORT AVVideoCodecType const AVVideoCodecTypeHEVCWithAlpha NS_SWIFT_NAME(hevcWithAlpha);
 FOUNDATION_EXPORT AVVideoCodecType const AVVideoCodecTypeH264 NS_SWIFT_NAME(h264);
@@ -180,6 +179,7 @@ FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceCommon;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceiTunes NS_SWIFT_NAME(iTunes);
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceID3 NS_SWIFT_NAME(id3);
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceIcy;
+FOUNDATION_EXPORT AVMetadataIdentifier const AVMetadataIdentifierIcyMetadataStreamTitle NS_SWIFT_NAME(icyMetadataStreamTitle);
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceQuickTimeMetadata;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceQuickTimeUserData;
 FOUNDATION_EXPORT AVMetadataKeySpace const AVMetadataKeySpaceISOUserData;

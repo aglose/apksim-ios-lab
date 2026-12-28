@@ -22,6 +22,7 @@ typedef struct {
   CMTimeEpoch epoch;
 } CMTime;
 typedef struct { CMTime start, duration; } CMTimeRange;
+typedef struct { CMTimeRange source, target; } CMTimeMapping;  // the two sides of an edit: what of the media, and when it is shown
 #pragma pack(pop)
 enum { kCMTimeMaxTimescale = 0x7fffffffL };
 typedef CF_ENUM(uint32_t, CMTimeRoundingMethod) {
@@ -90,6 +91,13 @@ CMTimeRange CMTimeRangeGetUnion(CMTimeRange range, CMTimeRange otherRange) CF_SW
 CMTimeRange CMTimeRangeGetIntersection(CMTimeRange range, CMTimeRange otherRange)
     CF_SWIFT_NAME(CMTimeRangeGetIntersection(_:otherRange:));
 Boolean CMTimeRangeEqual(CMTimeRange a, CMTimeRange b);
+extern const CMTimeMapping kCMTimeMappingInvalid;
+CMTimeMapping CMTimeMappingMake(CMTimeRange source, CMTimeRange target) CF_SWIFT_NAME(CMTimeMappingMake(source:target:));
+CMTimeMapping CMTimeMappingMakeEmpty(CMTimeRange target) CF_SWIFT_NAME(CMTimeMappingMakeEmpty(target:));
+CMTime CMTimeMapTimeFromRangeToRange(CMTime t, CMTimeRange fromRange, CMTimeRange toRange) CF_SWIFT_NAME(CMTimeMapTimeFromRangeToRange(_:fromRange:toRange:));
+CMTime CMTimeMapDurationFromRangeToRange(CMTime dur, CMTimeRange fromRange, CMTimeRange toRange)
+    CF_SWIFT_NAME(CMTimeMapDurationFromRangeToRange(_:fromRange:toRange:));
+CMTime CMTimeClampToRange(CMTime time, CMTimeRange range) CF_SWIFT_NAME(CMTimeClampToRange(_:range:));
 CF_EXTERN_C_END
 CF_ASSUME_NONNULL_END
 #endif

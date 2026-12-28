@@ -4,6 +4,7 @@
 #import <UIKit/UIStoryboardSegue.h>
 NS_ASSUME_NONNULL_BEGIN
 @class UIPopoverController;
+@protocol UIPopoverBackgroundViewMethods;
 NS_SWIFT_UI_ACTOR
 @protocol UIPopoverControllerDelegate <NSObject>
 @optional
@@ -31,7 +32,7 @@ NS_SWIFT_UI_ACTOR
 - (void)dismissPopoverAnimated:(BOOL)animated;
 @property(nonatomic, copy, nullable) UIColor *backgroundColor;
 @property (nonatomic) UIEdgeInsets popoverLayoutMargins;
-@property(nonatomic, strong, nullable) Class popoverBackgroundViewClass;
+@property(nonatomic, strong, nullable) Class<UIPopoverBackgroundViewMethods> popoverBackgroundViewClass;
 @end
 NS_SWIFT_UI_ACTOR
 @interface UIStoryboardPopoverSegue : UIStoryboardSegue

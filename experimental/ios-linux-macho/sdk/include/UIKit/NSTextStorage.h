@@ -7,7 +7,7 @@
 #import <UIKit/UIGeometry.h>
 #import <UIKit/NSParagraphStyle.h>
 NS_ASSUME_NONNULL_BEGIN
-@class NSLayoutManager, NSTextStorage, NSTextContainer, UIBezierPath, UIFont;
+@class NSLayoutManager, NSTextStorage, NSTextContainer, NSTextLayoutManager, UIBezierPath, UIFont;
 
 typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
   NSTextStorageEditedAttributes = 1 << 0, NSTextStorageEditedCharacters = 1 << 1,
@@ -19,6 +19,7 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @interface NSTextContainer : NSObject <NSSecureCoding>
 - (instancetype)initWithSize:(CGSize)size;
 @property(nonatomic, assign, nullable) NSLayoutManager *layoutManager;
+@property (nonatomic, weak, readonly, nullable) NSTextLayoutManager *textLayoutManager;  // when there is one, layoutManager is nil
 - (void)replaceLayoutManager:(NSLayoutManager *)newLayoutManager;
 @property (nonatomic) CGSize size;  // 0 or less: no limit
 @property (nonatomic, copy) NSArray<UIBezierPath *> *exclusionPaths;
@@ -39,6 +40,12 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 - (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
     lineSpacingAfterGlyphAtIndex:(NSUInteger)glyphIndex
     withProposedLineFragmentRect:(CGRect)rect;
+- (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
+    paragraphSpacingBeforeGlyphAtIndex:(NSUInteger)glyphIndex
+          withProposedLineFragmentRect:(CGRect)rect;
+- (CGFloat)layoutManager:(NSLayoutManager *)layoutManager
+    paragraphSpacingAfterGlyphAtIndex:(NSUInteger)glyphIndex
+         withProposedLineFragmentRect:(CGRect)rect;
 @end
 
 @interface NSLayoutManager : NSObject <NSSecureCoding>
@@ -140,6 +147,15 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
        changeInLength:(NSInteger)delta;
 @end
 
+// What hears of every edit of a text storage: the content storage of TextKit 2.
+@protocol NSTextStorageObserving <NSObject>
+@property (nonatomic, strong, nullable) NSTextStorage *textStorage;
+- (void)processEditingForTextStorage:(NSTextStorage *)textStorage edited:(NSTextStorageEditActions)editMask range:(NSRange)newCharRange
+                      changeInLength:(NSInteger)delta invalidatedRange:(NSRange)invalidatedCharRange
+    NS_SWIFT_NAME(processEditing(for:edited:range:changeInLength:invalidatedRange:));
+- (void)performEditingTransactionForTextStorage:(NSTextStorage *)textStorage usingBlock:(void (NS_NOESCAPE ^)(void))transaction
+    NS_SWIFT_NAME(performEditingTransaction(for:using:));
+@end
 @interface NSTextStorage : NSMutableAttributedString <NSSecureCoding>
 @property (nonatomic, readonly, copy) NSArray<NSLayoutManager *> *layoutManagers;
 - (void)addLayoutManager:(NSLayoutManager *)aLayoutManager;
@@ -153,6 +169,7 @@ typedef NS_OPTIONS(NSUInteger, NSTextStorageEditActions) {
 @property (nonatomic, readonly) BOOL fixesAttributesLazily;
 - (void)invalidateAttributesInRange:(NSRange)range;
 - (void)ensureAttributesAreFixedInRange:(NSRange)range;
+@property (nonatomic, weak, nullable) id<NSTextStorageObserving> textStorageObserver;
 @end
 @interface NSMutableAttributedString (NSMutableAttributedStringKitAdditions)
 - (void)fixAttributesInRange:(NSRange)range;

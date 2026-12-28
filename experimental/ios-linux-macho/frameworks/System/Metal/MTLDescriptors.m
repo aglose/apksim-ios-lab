@@ -270,7 +270,13 @@ HELD(MTLRenderPipelineColorAttachmentDescriptorArray, colorAttachments)
 HELD(MTLPipelineBufferDescriptorArray, vertexBuffers)
 HELD(MTLPipelineBufferDescriptorArray, fragmentBuffers)
 - (instancetype)init {
-  if ((self = [super init])) _rasterizationEnabled = YES, _rasterSampleCount = 1;
+  if ((self = [super init])) {
+    _rasterizationEnabled = YES;
+    _rasterSampleCount = 1;
+    // A client can fill in attributes directly on a fresh pipeline. The
+    // copy setter still accepts an explicit nil for a vertex-ID-only shader.
+    _vertexDescriptor = [MTLVertexDescriptor new];
+  }
   return self;
 }
 - (NSUInteger)sampleCount { return _rasterSampleCount; }

@@ -3,6 +3,7 @@
 #import <UIKit/NSAttributedString.h>
 #import <UIKit/NSParagraphStyle.h>
 #import "CoreGraphics/CGPrivate.h"
+#import "UIKit/gfx/ApxTextLayout.h"
 #import "UIKit/gfx/UIFont_Private.h"
 #include <math.h>
 #include <stdlib.h>
@@ -30,6 +31,8 @@ KEY(kCTFontVariationAttribute, "NSCTFontVariationAttribute");
 KEY(kCTFontVariationAxesAttribute, "NSCTFontVariationAxesAttribute");
 KEY(kCTFontFeatureTypeIdentifierKey, "CTFeatureTypeIdentifier");
 KEY(kCTFontFeatureSelectorIdentifierKey, "CTFeatureSelectorIdentifier");
+KEY(kCTFontOpenTypeFeatureTag, "CTFeatureOpenTypeTag");
+KEY(kCTFontOpenTypeFeatureValue, "CTFeatureOpenTypeValue");
 KEY(kCTFontVariationAxisIdentifierKey, "NSCTVariationAxisIdentifier");
 KEY(kCTFontVariationAxisMinimumValueKey, "NSCTVariationAxisMinimumValue");
 KEY(kCTFontVariationAxisMaximumValueKey, "NSCTVariationAxisMaximumValue");
@@ -185,18 +188,8 @@ CTFontRef CTFontCreateWithNameAndOptions(CFStringRef name, CGFloat size, const C
                                          CTFontOptions options) {
   return CTFontCreateWithName(name, size, m);
 }
-static void vary(CTFontRef f, CTFontDescriptorRef d) {
-  NSDictionary *want = d ? [descriptor(d) objectForKey:(__bridge NSString *)kCTFontVariationAttribute] : nil;
-  if (!want.count || !f) return;
-  for (NSDictionary *axis in CFBridgingRelease(CTFontCopyVariationAxes(f))) {
-    NSNumber *v = want[axis[(__bridge id)kCTFontVariationAxisIdentifierKey]];
-    if (v && fabs(v.doubleValue - [axis[(__bridge id)kCTFontVariationAxisDefaultValueKey] doubleValue]) > 1e-3) apx_gap("Core Text: a variable font at other values than its default ones");
-  }
-}
 CTFontRef CTFontCreateWithFontDescriptor(CTFontDescriptorRef d, CGFloat size, const CGAffineTransform *m) {
-  CTFontRef f = give([UIFont fontWithDescriptor:descriptor(d) size:size], m);
-  vary(f, d);
-  return f;
+  return give([UIFont fontWithDescriptor:descriptor(d) size:size], m);
 }
 CTFontRef CTFontCreateUIFontForLanguage(CTFontUIFontType type, CGFloat size, CFStringRef language) {
   bool bold = type == kCTFontUIFontEmphasizedSystem || type == kCTFontUIFontSmallEmphasizedSystem;
@@ -209,7 +202,6 @@ CTFontRef CTFontCreateCopyWithAttributes(CTFontRef f, CGFloat size, const CGAffi
   if (!f) return NULL;
   UIFontDescriptor *all = font(f).fontDescriptor;
   if (d) all = [all fontDescriptorByAddingAttributes:descriptor(d).fontAttributes];
-  vary(f, d);
   return give([UIFont fontWithDescriptor:all size:size > 0 ? size : font(f).pointSize], m);
 }
 CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const CGAffineTransform *m,
@@ -304,7 +296,7 @@ CFDataRef CTFontCopyTable(CTFontRef f, CTFontTableTag tag, CTFontTableOptions op
   void *bytes = f && tag ? apx_font_table(font(f)._apxFace->font, tag, &size) : NULL;
   return bytes ? GIVE(CFDataRef, [NSData dataWithBytesNoCopy:bytes length:size freeWhenDone:YES]) : NULL;
 }
-// The axes of the file's fvar table (OpenType). A font is always drawn at their default values: other ones are a gap.
+// The axes of the file's fvar table (OpenType).
 CFArrayRef CTFontCopyVariationAxes(CTFontRef f) {
   NSData *d = f ? CFBridgingRelease(CTFontCopyTable(f, 'fvar', 0)) : nil;
   const uint8_t *p = d.bytes;
@@ -324,7 +316,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef f) {
 #undef FIXED
   return all.count ? GIVE(CFArrayRef, all) : NULL;
 }
-CFDictionaryRef CTFontCopyVariation(CTFontRef f) { return NULL; }  // nothing but default values
+CFDictionaryRef CTFontCopyVariation(CTFontRef f) { return f && font(f)._apxFace->axes ? GIVE(CFDictionaryRef, font(f)._apxFace->axes) : NULL; }  // the values that are not the default ones
 CFIndex CTFontGetGlyphCount(CTFontRef f) { return f ? apx_font_glyph_count(font(f)._apxFace->font, NULL) : 0; }
 CGRect CTFontGetBoundingBox(CTFontRef f) {
   CGFloat s = CTFontGetSize(f);
@@ -403,7 +395,8 @@ static double advance(CTFontRef f, CGGlyph g) {
   if (!g) return 0;
   UniChar text[LONGEST];
   size_t n = characters(f, g, text);
-  return n ? apx_text_width(file(f), font(f).pointSize, text, n, NULL) : apx_glyph_advance(file(f), font(f).pointSize, g);
+  CGAffineTransform m = font(f)._apxMatrix;
+  return (n ? apx_text_width(file(f), font(f).pointSize, text, n, NULL) : apx_glyph_advance(file(f), font(f).pointSize, g)) * hypot(m.a, m.b);
 }
 double CTFontGetAdvancesForGlyphs(CTFontRef f, CTFontOrientation o, const CGGlyph glyphs[], CGSize advances[],
                                   CFIndex n) {
@@ -429,6 +422,7 @@ CGPathRef CTFontCreatePathForGlyph(CTFontRef f, CGGlyph glyph, const CGAffineTra
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
   cairo_t *cr = cairo_create(s);
   CGAffineTransform up = CGAffineTransformMakeScale(1, -1);  // glyphs have y up
+  up = CGAffineTransformConcat(up, font(f)._apxMatrix);
   if (m) up = CGAffineTransformConcat(up, *m);
   if (n) apx_text_path(cr, file(f), font(f).pointSize, text, n, 0, 0);
   else apx_glyph_out(cr, file(f), font(f).pointSize, glyph, 0, 0, true);
@@ -469,13 +463,13 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph glyphs[], const CGPoint at[], s
   for (size_t i = 0; i < n; i++) {
     if (!glyphs[i]) continue;
     CGPoint p = CGPointApplyAffineTransform(at[i], CGContextGetTextMatrix(c));
-    CGContextSaveGState(c);
+    ApxCGContextBeginText(c);
     CGAffineTransform m = CGContextGetTextMatrix(c);
     CGContextSetTextMatrix(c, CGAffineTransformConcat(font(f)._apxMatrix, m));
     CGContextSetTextPosition(c, p.x, p.y);
     ApxCGContextShowGlyph(c, file(f), font(f).pointSize, glyphs[i]);
     CGContextSetTextMatrix(c, m);
-    CGContextRestoreGState(c);
+    ApxCGContextEndText(c);
   }
   CGContextSetTextPosition(c, keep.x, keep.y);
 }
@@ -558,7 +552,12 @@ CTParagraphStyleRef CTParagraphStyleCreate(const CTParagraphStyleSetting *s, siz
       case kCTParagraphStyleSpecifierBaseWritingDirection: p.baseWritingDirection = *(const int8_t *)v; break;
       case kCTParagraphStyleSpecifierTabStops: p.tabStops = (__bridge NSArray *)*(const CFArrayRef *)v; break;
       case kCTParagraphStyleSpecifierMaximumLineSpacing: break;  // a limit that no line here reaches
-      default: apx_gap("CTParagraphStyleCreate: line bounds options");
+      case kCTParagraphStyleSpecifierLineBoundsOptions:
+        [p set_apxLineBounds:*(const CTLineBoundsOptions *)v];
+        if (*(const CTLineBoundsOptions *)v & ~(CTLineBoundsOptions)(ApxLineBoundsNoLeading | ApxLineBoundsNoShifts | ApxLineBoundsHang | kCTLineBoundsUseOpticalBounds))
+          apx_gap("CTParagraphStyleCreate: lines do not stand by the ink of their letters or the room other languages need");
+        break;
+      default: break;
     }
   }
   return GIVE(CTParagraphStyleRef, [p copy]);
@@ -582,6 +581,10 @@ bool CTParagraphStyleGetValueForSpecifier(CTParagraphStyleRef ref, CTParagraphSt
       return true;
     case kCTParagraphStyleSpecifierLineBreakMode: *(uint8_t *)out = p.lineBreakMode; return true;
     case kCTParagraphStyleSpecifierBaseWritingDirection: *(int8_t *)out = p.baseWritingDirection; return true;
+    case kCTParagraphStyleSpecifierLineBoundsOptions:
+      if (size < sizeof(CTLineBoundsOptions)) return false;
+      *(CTLineBoundsOptions *)out = p._apxLineBounds;
+      return true;
     case kCTParagraphStyleSpecifierTabStops: *(CFArrayRef *)out = (__bridge CFArrayRef)p.tabStops; return true;
     default: return false;
   }

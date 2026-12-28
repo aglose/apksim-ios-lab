@@ -1,5 +1,5 @@
 // What Apple's documentation says of Vision (https://developer.apple.com/documentation/vision), without what needs Core ML, the
-// matrices of <simd/simd.h> or a movie: VNCoreMLRequest, 3D poses, VNVideoProcessor.
+// matrices of <simd/simd.h>: VNCoreMLRequest, 3D poses.
 #ifndef APX_VISION_H
 #define APX_VISION_H
 #import <CoreGraphics/CoreGraphics.h>
@@ -721,6 +721,28 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 
 @interface VNTrackTranslationalImageRegistrationRequest : VNStatefulRequest
 @property (copy, readonly, nullable) NSArray<VNImageTranslationAlignmentObservation *> *results;
+@end
+
+// ---- A film, some of its frames given to requests ----
+@interface VNVideoProcessorCadence : NSObject <NSCopying>
+@end
+@interface VNVideoProcessorFrameRateCadence : VNVideoProcessorCadence
+- (instancetype)initWithFrameRate:(NSInteger)frameRate;
+@property (readonly) NSInteger frameRate;
+@end
+@interface VNVideoProcessorTimeIntervalCadence : VNVideoProcessorCadence
+- (instancetype)initWithTimeInterval:(CFTimeInterval)timeInterval;
+@property (readonly) CFTimeInterval timeInterval;
+@end
+@interface VNVideoProcessorRequestProcessingOptions : NSObject <NSCopying>
+@property (copy, nullable) VNVideoProcessorCadence *cadence;  // nil: every frame
+@end
+@interface VNVideoProcessor : NSObject
+- (instancetype)initWithURL:(NSURL *)videoURL;
+- (BOOL)addRequest:(VNRequest *)request processingOptions:(VNVideoProcessorRequestProcessingOptions *)options error:(NSError **)error;
+- (BOOL)removeRequest:(VNRequest *)request error:(NSError **)error;
+- (BOOL)analyzeTimeRange:(CMTimeRange)timeRange error:(NSError **)error NS_SWIFT_NAME(analyze(_:));
+- (void)cancel;
 @end
 
 @interface VNTrajectoryObservation : VNObservation

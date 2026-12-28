@@ -1,5 +1,6 @@
 // What media is made of. The size of H.264 video is read from its sequence parameter set.
 #include "Buffer_Private.h"
+#include "Layout.h"
 
 // GUESS: the text of these keys, but for the atoms' own names, which are those of the file format.
 const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms = CFSTR("SampleDescriptionExtensionAtoms"),
@@ -13,7 +14,7 @@ const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms 
   NSDictionary *_extensions;
   CMVideoDimensions _size;
   AudioStreamBasicDescription _sound;
-  NSData *_cookie;
+  NSData *_cookie, *_layout;
   NSArray<NSData *> *_sets;
   int _header;
 }
@@ -25,7 +26,7 @@ const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms 
   ApxMediaFormat *o = other;
 #define SAME(field) (field == o->field || [field isEqual:o->field])
   return _type == o->_type && _subtype == o->_subtype && _size.width == o->_size.width && _size.height == o->_size.height && _header == o->_header &&
-         !memcmp(&_sound, &o->_sound, sizeof _sound) && SAME(_extensions) && SAME(_cookie) && SAME(_sets);
+         !memcmp(&_sound, &o->_sound, sizeof _sound) && SAME(_extensions) && SAME(_cookie) && SAME(_layout) && SAME(_sets);
 }
 - (NSUInteger)hash { return _type ^ _subtype ^ (NSUInteger)_size.width << 16 ^ (NSUInteger)_size.height; }
 @end
@@ -202,6 +203,19 @@ Boolean CMVideoFormatDescriptionMatchesImageBuffer(CMVideoFormatDescriptionRef d
          fd(d)->_size.height == (int32_t)CVPixelBufferGetHeight(b);
 }
 CMVideoDimensions CMVideoFormatDescriptionGetDimensions(CMVideoFormatDescriptionRef d) { return d ? fd(d)->_size : (CMVideoDimensions){0, 0}; }
+// Its offsets go from the middle of the picture to that of the part, to the right and down (ISO/IEC 14496-12, 'clap'). Without one, or with one that is
+// not inside the picture, all of it is clean.
+CGRect CMVideoFormatDescriptionGetCleanAperture(CMVideoFormatDescriptionRef f, Boolean top) {
+  CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(f);
+  CGRect all = CGRectMake(0, 0, d.width, d.height);
+  NSDictionary *part = f ? (__bridge NSDictionary *)CMFormatDescriptionGetExtension(f, kCVImageBufferCleanApertureKey) : nil;
+  double (^value)(CFStringRef) = ^(CFStringRef key) { return [part[(__bridge id)key] doubleValue]; };
+  double w = value(kCVImageBufferCleanApertureWidthKey), h = value(kCVImageBufferCleanApertureHeightKey);
+  if (!(w > 0) || !(h > 0)) return all;
+  double x = (d.width - w) / 2 + value(kCVImageBufferCleanApertureHorizontalOffsetKey), y = (d.height - h) / 2 + value(kCVImageBufferCleanApertureVerticalOffsetKey);
+  CGRect r = CGRectMake(x, top ? y : d.height - y - h, w, h);
+  return CGRectContainsRect(all, r) ? r : all;
+}
 CGSize CMVideoFormatDescriptionGetPresentationDimensions(CMVideoFormatDescriptionRef f, Boolean aspect, Boolean clean) {
   CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(f);
   CGSize size = CGSizeMake(d.width, d.height);
@@ -215,19 +229,29 @@ CGSize CMVideoFormatDescriptionGetPresentationDimensions(CMVideoFormatDescriptio
 }
 
 // ---- Audio ----
-OSStatus CMAudioFormatDescriptionCreate(CFAllocatorRef a, const AudioStreamBasicDescription *sound, size_t layoutSize, const void *layout, size_t cookieSize, const void *cookie,
+OSStatus CMAudioFormatDescriptionCreate(CFAllocatorRef a, const AudioStreamBasicDescription *sound, size_t layoutSize, const AudioChannelLayout *layout, size_t cookieSize, const void *cookie,
                                         CFDictionaryRef extensions, CMAudioFormatDescriptionRef *out) {
   if (!out || !sound) return kCMFormatDescriptionError_InvalidParameter;
-  if (layoutSize) apx_gap("CMAudioFormatDescriptionCreate: the channel layout is not kept");
+  if (layoutSize && (!layout || layoutSize < APX_LAYOUT_HEAD || layoutSize > 1 << 20 || ApxLayoutSize(layout) > MAX(layoutSize, sizeof *layout))) return kCMFormatDescriptionError_InvalidParameter;
   ApxMediaFormat *f = [ApxMediaFormat new];
   f->_type = kCMMediaType_Audio;
   f->_subtype = sound->mFormatID;
   f->_sound = *sound;
+  if (layoutSize) {  // whole, also when it came without the place of a first description
+    NSMutableData *whole = [NSMutableData dataWithLength:MAX(layoutSize, sizeof *layout)];
+    memcpy(whole.mutableBytes, layout, layoutSize);
+    f->_layout = whole;
+  }
   f->_cookie = cookieSize ? [NSData dataWithBytes:cookie length:cookieSize] : nil;
   f->_extensions = [(__bridge NSDictionary *)extensions copy];
   return give(f, out);
 }
 const AudioStreamBasicDescription *CMAudioFormatDescriptionGetStreamBasicDescription(CMAudioFormatDescriptionRef d) { return d && fd(d)->_type == kCMMediaType_Audio ? &fd(d)->_sound : NULL; }
+const AudioChannelLayout *CMAudioFormatDescriptionGetChannelLayout(CMAudioFormatDescriptionRef d, size_t *size) {
+  NSData *layout = d ? fd(d)->_layout : nil;
+  if (size) *size = layout.length;
+  return layout.bytes;
+}
 const void *CMAudioFormatDescriptionGetMagicCookie(CMAudioFormatDescriptionRef d, size_t *size) {
   NSData *cookie = d ? fd(d)->_cookie : nil;
   if (size) *size = cookie.length;

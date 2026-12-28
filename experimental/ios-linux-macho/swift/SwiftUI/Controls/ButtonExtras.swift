@@ -106,16 +106,38 @@ extension _ApxPressable {
 
 // MARK: Glass
 
-/// Flat: nothing here bends what is behind it.
+/// As `glassEffect` draws it: a clear plate with an edge. UNDOCUMENTED: that a prominent one is filled with the tint.
 public struct GlassButtonStyle: PrimitiveButtonStyle {
-  nonisolated public init() {}
-  public func makeBody(configuration: Configuration) -> some View { let _ = _apxGap("the glass of a button: a flat plate"); _ApxLookButton(configuration: configuration, look: _ApxButtonLook(hasPlate: true)).buttonBorderShape(.capsule) }
+  let glass: Glass
+  nonisolated public init() { glass = .regular }
+  nonisolated public init(_ glass: Glass) { self.glass = glass }
+  public func makeBody(configuration: Configuration) -> some View { _ApxLookButton(configuration: configuration, look: _ApxButtonLook(hasPlate: true, glass: glass)).modifier(_ApxGlassShape()) }
 }
 public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
   nonisolated public init() {}
-  public func makeBody(configuration: Configuration) -> some View { let _ = _apxGap("the glass of a button: a flat plate"); _ApxLookButton(configuration: configuration, look: _ApxButtonLook(hasPlate: true, isProminent: true)).buttonBorderShape(.capsule) }
+  public func makeBody(configuration: Configuration) -> some View { _ApxLookButton(configuration: configuration, look: _ApxButtonLook(hasPlate: true, isProminent: true, glass: .regular)).modifier(_ApxGlassShape()) }
 }
-extension PrimitiveButtonStyle where Self == GlassButtonStyle { @inlinable nonisolated public static var glass: GlassButtonStyle { GlassButtonStyle() } }
+/// A capsule, unless the app wants another shape.
+private struct _ApxGlassShape: ViewModifier {
+  @Environment(\._buttonBorderShape) private var shape
+  func body(content: Content) -> some View { content.buttonBorderShape(shape.kind == .automatic ? .capsule : shape) }
+}
+struct _ApxButtonPlate: ViewModifier {
+  let flat: _ApxPlate, glass: Glass?
+  private var shape: AnyShape { switch flat.corner { case .radius(let r): AnyShape(RoundedRectangle(cornerRadius: r)); case .capsule: AnyShape(Capsule()); case .circle: AnyShape(Circle()) } }
+  func body(content: Content) -> some View {
+    if let glass {
+      // The clear plate has the size that the corners ask for.
+      content.modifier(_ApxPlate(style: AnyShapeStyle(Color.clear), opacity: 1, corner: flat.corner)).background {
+        ZStack { _ApxGlassBack(glass: glass, shape: shape); if flat.opacity == 1 { shape.fill(flat.style); shape.stroke(Color.white.opacity(0.4), lineWidth: 0.5) } }
+      }
+    } else { content.modifier(flat) }
+  }
+}
+extension PrimitiveButtonStyle where Self == GlassButtonStyle {
+  nonisolated public static func glass(_ glass: Glass) -> Self { GlassButtonStyle(glass) }
+  @inlinable nonisolated public static var glass: GlassButtonStyle { GlassButtonStyle() }
+}
 extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { @inlinable nonisolated public static var glassProminent: GlassProminentButtonStyle { GlassProminentButtonStyle() } }
 
 // MARK: RenameButton

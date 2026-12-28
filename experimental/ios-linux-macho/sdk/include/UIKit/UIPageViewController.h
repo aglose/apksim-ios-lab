@@ -26,6 +26,10 @@ NS_SWIFT_UI_ACTOR
     willTransitionToViewControllers:(NSArray<UIViewController *> *)pendingViewControllers;
 - (void)pageViewController:(UIPageViewController *)pageViewController didFinishAnimating:(BOOL)finished
     previousViewControllers:(NSArray<UIViewController *> *)previousViewControllers transitionCompleted:(BOOL)completed;
+- (UIPageViewControllerSpineLocation)pageViewController:(UIPageViewController *)pageViewController
+                  spineLocationForInterfaceOrientation:(UIInterfaceOrientation)orientation;
+- (UIInterfaceOrientationMask)pageViewControllerSupportedInterfaceOrientations:(UIPageViewController *)pageViewController;
+- (UIInterfaceOrientation)pageViewControllerPreferredInterfaceOrientationForPresentation:(UIPageViewController *)pageViewController;
 @end
 NS_SWIFT_UI_ACTOR
 @protocol UIPageViewControllerDataSource <NSObject>

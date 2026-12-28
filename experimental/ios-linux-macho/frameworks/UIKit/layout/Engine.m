@@ -130,6 +130,8 @@ typedef struct {
   int n, cap;
   Relation *rel;
   int nrel, relcap;
+  __unsafe_unretained UIView *wished;  // as in ApxEngine
+  const double *wish;
   BOOL mixed, readable, open;  // open: leave undetermined what the constraints do
   LSolver *solver[2];
 } Build;
@@ -573,6 +575,17 @@ static LSolver *solve_axes(Build *b, int axes, BOOL report) {
   }
   ls_solve(s);
   if (b->open) return s;
+  for (int i = 0; b->wished && i < b->n; i++) {
+    if (b->items[i].obj != b->wished || b->items[i].parent < 0) continue;
+    for (int q = 3; q >= 0; q--) {
+      if (!(axes & 1 << (q & 1))) continue;
+      e.n = 0, e.c = 0;
+      part(b, i, q, 1, &e);
+      if (q < 2) part(b, b->items[i].parent, q, -1, &e);
+      if (e.n) ls_add(s, e.t, e.n, e.c - b->wish[q], L_EQ, q < 2 ? 0.25 : 0.5, -5);
+    }
+    ls_solve(s);
+  }
   // An edge of the content that nothing moves away from the start is where the app set it.
   for (int axis = 0; axis < 2; axis++) {
     if (!(axes & 1 << axis)) continue;
@@ -824,6 +837,8 @@ static void solve_engine(ApxEngine *e) {
     e->size = host.bounds.size;
     Build b;
     build_start(&b, host, NO);
+    UIView *wished = e->wished;
+    b.wished = wished, b.wish = e->wish;
     for (int i = 0; i < b.n; i++) {
       ApxLayoutState *s = b.items[i].guide ? nil : apx_state(b.items[i].obj);
       if (s && (i == 0 || !is_host(b.items[i].obj, s))) s->offsetUsed = s->contentOpen = 0;  // of those that this engine fills
@@ -884,6 +899,7 @@ static void solve_engine(ApxEngine *e) {
     build_end(&b);
     if (!again && !e->dirty) break;
   }
+  e->wished = nil;
   e->solving = NO;
 }
 
@@ -1349,7 +1365,17 @@ NSArray<NSLayoutConstraint *> *apx_layout_affecting(id obj, BOOL guide, NSLayout
 }
 - (BOOL)hasAmbiguousLayout { return apx_layout_ambiguous(self, NO, NSLayoutAttributeNotAnAttribute); }
 - (void)exerciseAmbiguityInLayout {
-  if (self.hasAmbiguousLayout) apx_gap("-[UIView exerciseAmbiguityInLayout]: the view stays where it is");
+  if (!self.superview || !self.hasAmbiguousLayout) return;
+  ApxEngine *e = engine_placing_content(self.superview);
+  if (!e) return;
+  // Somewhere in the superview: the constraints change that as far as they do not leave it open. UNDOCUMENTED: it stays until the next change
+  // that has the layout solved.
+  CGSize room = self.superview.bounds.size;
+  double *w = e->wish;
+  w[2] = arc4random_uniform((uint32_t)fmin(fmax(room.width, 1), 1e6)), w[3] = arc4random_uniform((uint32_t)fmin(fmax(room.height, 1), 1e6));
+  w[0] = arc4random_uniform((uint32_t)fmin(fmax(room.width - w[2], 1), 1e6)), w[1] = arc4random_uniform((uint32_t)fmin(fmax(room.height - w[3], 1), 1e6));
+  e->wished = self;
+  apx_invalidate_place(self);
 }
 @end
 

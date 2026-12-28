@@ -4,7 +4,7 @@
 
 typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxAppeared, ApxDisappearing };
 
-@class ApxTransition;
+@class ApxTransition, ApxCurledPage;
 
 @interface UIViewController () {
  @public
@@ -20,6 +20,8 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
   BOOL _beingPresented, _beingDismissed, _movingToParent, _movingFromParent;
   BOOL _removed;  // by the app, with -removeFromParentViewController, from a parent that lets it go when its move is over
   BOOL _loadingView;
+  UITraitCollection *_containerTraits;  // _apxSetOwnTraits:forChild: of this container
+  __weak UIViewController *_containerOfTraits;
   UIPresentationController *_presentationController;
   ApxTransition *_transition;  // running with this controller as container or presenter
   UINavigationItem *_navigationItem;
@@ -32,6 +34,7 @@ typedef NS_ENUM(NSInteger, ApxAppearance) { ApxDisappeared, ApxAppearing, ApxApp
 - (UIEdgeInsets)_apxInsetsForChild:(UIViewController *)child inherited:(UIEdgeInsets)inherited;  // containers with bars
 - (void)_apxAddChild:(UIViewController *)child;  // containment alone; the public methods also go to the list of tabs or the stack
 - (void)_apxLeaveParent;
+- (void)_apxSetOwnTraits:(UITraitCollection *)traits forChild:(UIViewController *)child;  // a container's; the app's own override goes over them
 - (BOOL)_apxLetGoOf:(UIViewController *)child;  // YES: it was on such a list, and has left with its place there
 - (BOOL)_apxPlacesChildren;  // a container of UIKit, which puts their views in place
 - (NSArray<UIViewController *> *)_apxVisibleChildren;  // those that appear and disappear with it
@@ -109,11 +112,38 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
 - (BOOL)_apxStarting;  // it is still being set up
 - (void)follow;  // the change is made already: only what was asked to run alongside
 // For UIPercentDrivenInteractiveTransition.
-- (void)_apxScrub;                 // starts the animator with time standing still
-- (void)_apxSeek:(double)percent;
-- (void)_apxFlow:(double)speed;    // time goes on from here
-- (void)_apxRewound;               // back at the start: everything ends
+- (void)_apxStart;                 // the animator, by itself
+- (void)_apxScrub;                 // the same, with time standing still
 - (BOOL)_apxDone;
+- (BOOL)_apxHeld;                  // the user moves it
+- (void)_apxSeek:(double)percent;
+- (void)_apxGoOn:(BOOL)on speed:(double)speed timing:(id<UITimingCurveProvider>)timing;
+@end
+@interface UIPercentDrivenInteractiveTransition () {
+ @package
+  ApxTransition *_context;  // while it runs
+  BOOL _deciding;           // it tells the context, and moves on itself
+}
+@end
+@interface UIPercentDrivenInteractiveTransition (ApxTransition)
+- (void)_apxLetGo:(ApxTransition *)context;
+@end
+
+// The pages of a UIPageViewController that curl (PageCurl.m).
+@interface ApxBook : NSObject <UIGestureRecognizerDelegate>
+@property(nonatomic) UIPageViewControllerSpineLocation spine;
+@property(nonatomic, copy) NSArray<UIViewController *> *given;  // by the app while it is asked where the spine goes
+@property(nonatomic, readonly) UIView *room;  // where they are
+@property(nonatomic, readonly) NSArray<UIViewController *> *pages;
+@property(nonatomic, readonly) NSArray<UIGestureRecognizer *> *gestures;
+- (instancetype)initWithOwner:(UIPageViewController *)owner spine:(UIPageViewControllerSpineLocation)spine;
+- (void)setPages:(NSArray<UIViewController *> *)pages forward:(BOOL)forward animated:(BOOL)animated completion:(void (^)(BOOL))completion;
+- (void)layout;
+@end
+@interface ApxCurledPage : UIView <UIViewControllerAnimatedTransitioning>
+@property(nonatomic) BOOL up;
+- (instancetype)initOf:(UIViewController *)presenter frame:(CGRect)frame;
+- (void)curl:(double)seconds then:(void (^)(void))done;
 @end
 
 @interface UIPresentationController () {
@@ -130,12 +160,14 @@ __attribute__((objc_runtime_name("UILayoutContainerView"))) @interface ApxContai
   CGSize _placeSize;  // of the superview, then
   NSArray<NSLayoutConstraint *> *_placeConstraints;
   BOOL _inContext;  // the container is beside the presenter's view, not in the window
+  ApxCurledPage *_curled;  // the presenter, with the style of a partial curl
   UIView *_wrapper;  // has the container while the child is away
   enum { ApxNothing, ApxDismissed, ApxCalledOff } _untold;  // how it ended, until it has heard so
 }
 - (void)_apxLayout;
 - (void)_apxWillTransition:(ApxTransition *)transition presenting:(BOOL)presenting;
 - (BOOL)_apxUserDismiss;  // swipe, tap outside, back; asks the delegate
+- (BOOL)_apxDismissByHand;  // the same whatever the style: a zoomed page can be dragged away from a full screen too
 @end
 void apx_present(UIViewController *presented, UIViewController *source, BOOL animated, void (^completion)(void));
 void apx_dismiss(UIViewController *presenter, BOOL animated, void (^completion)(void));
@@ -149,6 +181,16 @@ void apx_vc_status_bar_changed(void);
 void apx_vc_watch_scroll(UIScrollView *scroll, UIViewController *watcher);
 // The scroll view of a controller that a bar at the top (or bottom) lies over; nil when it has none.
 UIScrollView *apx_vc_content_scroll(UIViewController *vc);
+@interface UITabBarController (ApxScroll)
+- (void)_apxTabScrolled:(UIScrollView *)scroll;  // the content of a tab moves
+@end
+// The animator of its preferredTransition when it comes over the other one or leaves it, or nil, and the finger that moves it back.
+id<UIViewControllerAnimatedTransitioning> apx_vc_preferred_animator(UIViewController *vc, UIViewController *other, BOOL comes);
+id<UIViewControllerInteractiveTransitioning> apx_vc_preferred_hand(UIViewController *vc);
+BOOL apx_vc_zooms(UIViewController *vc);  // it goes back into the view that it grew from
+@interface UISheetPresentationController (ApxDrag)
+- (BOOL)_apxIsSmallest;  // a drag down takes the sheet away, and no longer to a smaller detent
+@end
 BOOL apx_vc_in_sheet(UIViewController *vc);
 // Where content starts below the bars now: the adjusted top inset less what a collapsed large title gave free.
 double apx_vc_visible_top(UIScrollView *scroll);

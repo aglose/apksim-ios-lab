@@ -12,6 +12,7 @@ cost.
 import os
 import pathlib
 import re
+import resource
 import struct
 import subprocess
 import sys
@@ -378,6 +379,17 @@ STREAMS = [
             "  2 turn 0 c 0+0 at 2 for 1 map 1 locked by k1",
         ],
     ),
+    (
+        b'#EXTM3U\n#EXT-X-DEFINE:NAME="host",VALUE="//far/a"\n#EXT-X-DEFINE:NAME="tail",VALUE=""\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="g",NAME="Deutsch",LANGUAGE="de",DEFAULT=YES,URI="{$host}/de"\n'
+        b'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="t",NAME="{x",URI="t"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="g"\n{$host}/v{$tail}{$tail}.m3u8',
+        [
+            "master 0 segments 0 s, 0 maps, 0 keys, 2 renditions target 0 begin nan",
+            "  //far/a/v.m3u8 1/-1 0x0 0 -",
+            "  Deutsch of g: de //far/a/de first",
+            "  {x of t: - t",
+        ],
+    ),
+    (b"#EXTM3U\n#EXT-X-DEFINE:NAME=\"a\",VALUE=\"b\"\n#EXTINF:1,\n{$c}.ts\n", ["no playlist"]),
     (b"#EXTM3U", [
             "media 0 segments 0 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
         ]),
@@ -746,6 +758,30 @@ MOST = (
 MOST_FILM = (400, 5000)  # MB, ms of CPU: without the limits in the reader it is 4000 MB, or a minute and more
 
 
+def webps():
+    """A picture with alpha, and a moving one of three frames; what they show is libwebp's to say, which is not here."""
+
+    def chunk(name, body):
+        return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) % 2)
+
+    def three(*v):
+        return b"".join(struct.pack("<I", x)[:3] for x in v)
+
+    def lossless(w, h):
+        return chunk(b"VP8L", b"\x2f" + struct.pack("<I", w - 1 | h - 1 << 14 | 1 << 28) + bytes(7))
+
+    def file(flags, *chunks):
+        body = b"WEBP" + chunk(b"VP8X", bytes([flags, 0, 0, 0]) + three(8, 6)) + b"".join(chunks)
+        return b"RIFF" + struct.pack("<I", len(body)) + body
+
+    def frame(x, y, w, h, ms, flags):
+        return chunk(b"ANMF", three(x // 2, y // 2, w - 1, h - 1, ms) + bytes([flags]) + lossless(w, h))
+
+    lossy = b"\x10\x02\x00\x9d\x01\x2a" + struct.pack("<HH", 9, 7) + bytes(20)
+    yield file(0x10, chunk(b"ALPH", bytes(9)), chunk(b"VP8 ", lossy))
+    yield file(0x12, chunk(b"ANIM", bytes(4) + b"\3\0"), frame(0, 0, 9, 7, 40, 0), frame(2, 4, 3, 3, 120, 1), frame(4, 0, 5, 6, 500, 2))
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
     with tempfile.TemporaryDirectory() as t:
@@ -764,6 +800,10 @@ def main():
             IMAGES / "Movie.c",
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
+            IMAGES / "Flat.c",
+            IMAGES / "Webp.c",
+            # Not KernelLanguage.c: it reads an app's own program, and GCC does not have its vectors.
+            *sorted(p for p in (HERE.parent / "frameworks/CoreImage").glob("*.c") if p.name != "KernelLanguage.c"),
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
             MEDIA / "MediaSamples.c",
@@ -917,6 +957,9 @@ def main():
             "pieces.mp4": "track 1: 50 samples, 2 keys, reorder 2, from 0",
             "live.mp4": "track 1: 10 samples, 1 keys, reorder 0, from 0",
             "tone.m4a": "track 1: 45 samples, 45 keys, reorder 0, from 1024",
+            "parts.mp4": "track 1: 39 samples, 3 keys, reorder 2, from 16384",
+            "parts.m4a": "track 1: 23 samples, 23 keys, reorder 0, from 1024",
+            "within.m4a": "track 1: 23 samples, 23 keys, reorder 0, from 2088",
         }.items():
             code, text = run("samples", clips / name)
             check(f"samples of {name}", text == want, text)
@@ -930,12 +973,29 @@ def main():
             code, text = run("stream", path)
             check(f"stream {path.name}", text.splitlines() == want, text)
             streams.append(path)
+        # Beginnings of names without an end, and many long names that differ in their last letters. CPU time, of which a busy machine takes no more.
+        names = [b"n" * 247 + b"%03d" % i for i in range(256)]
+        for name, file in (
+            ("a line full of names that do not end", b'#EXTM3U\n#EXT-X-DEFINE:NAME="a",VALUE="b"\n#EXTINF:1,\n' + b"{$" * 8_000_000 + b"\n"),
+            ("many long names", b"#EXTM3U\n" + b"".join(b'#EXT-X-DEFINE:NAME="%s",VALUE="b"\n' % x for x in names) + b"#EXTINF:1,\n" + (b"{$%s}" % names[0]) * 40_000 + b"\n"),
+            ("a name that is too long", b'#EXTM3U\n#EXT-X-DEFINE:NAME="' + b"n" * 1000 + b'",VALUE="b"\n#EXTINF:1,\na\n'),
+        ):
+            (t / "bad").write_bytes(file)
+            before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+            code, text = run("stream", t / "bad", exe=t / "plain", what=name)
+            spent = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+            check(f"stream, {name}", spent < 5 and (code == 1) == ("too long" in name), f"{spent:.1f} s of CPU, {text[:100]}")
         damaged = run("fuzz", 5, count * 4, *streams)[1]
         for name, file, tracks, words in dear():
             (t / "bad").write_bytes(file)
             code, text = run("filmcost", t / "bad", exe=t / "plain", what=name)
             cost = [int(x) for x in text.split()] if code == 0 else [0] * 4
             check(name, cost[2:] == [tracks, words] and all(a <= b for a, b in zip(cost, MOST_FILM)), f"{len(file)} bytes cost {text}, at most {MOST_FILM}")
+        (t / "bad").write_bytes(mm.film([mm.overlapping(50000, 300000)], samples=60000))
+        began = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+        code, text = run("samples", t / "bad", exe=t / "plain")
+        spent = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - began
+        check("many parts of overlapping sounds", code == 0 and text.startswith("track 1: 50000 samples") and spent < 5, f"{spent:.1f} s of CPU, {text[:100]}")
         bad = hostile()
         for name, file in bad:
             (t / "bad").write_bytes(file)
@@ -949,12 +1009,20 @@ def main():
                 there == frames and asked == asks and all(a <= b for a, b in zip(cost, MOST)),
                 f"{len(file)} bytes with {there} frames cost {cost}, at most {MOST}; asked {asked} times, not {asks}",
             )
+        for i, file in enumerate(webps()):
+            whole.append(t / f"{i}.webp")
+            whole[-1].write_bytes(file)
+            code, text = run("picture", whole[-1], 60, os.devnull)
+            check(f"webp {i}", code == 0 and text.startswith(("9x7 loops -1 frames 1: 0", "9x7 animated loops 3 frames 3: 0.04 0.12 0.5")[i]), text)
         parsed.append(run("fuzz", 3, count // 2, *whole)[1])  # there are many, and each is drawn several times
+        flat = run("flat", 6, count // 4, what="TIFF and BMP files")[1]
+        codes = run("codes", 7, count // 4, what="barcodes")[1]
     if failed:
         sys.exit(f"resources: {failed} failed")
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
     print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[3]}")
     print(f"films: {len(shot)}, damaged ones: {parsed[2]}")
+    print(f"TIFF and BMP: {flat}; barcodes: {codes}")
     print(f"streams: {len(streams)}, damaged ones: {damaged}")
 
 

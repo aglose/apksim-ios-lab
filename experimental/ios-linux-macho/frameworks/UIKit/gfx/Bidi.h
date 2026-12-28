@@ -14,3 +14,5 @@ uint16_t apx_bidi_mirror(uint16_t c);
 // Writes the text with every Arabic letter as the character of its joined shape. An alef that has melted into the lam
 // before it becomes U+200B.
 void apx_arabic_shapes(const uint16_t *text, size_t n, uint16_t *out);
+// Whether a character stands in a column, or lies on its side.
+bool apx_upright(uint32_t c);

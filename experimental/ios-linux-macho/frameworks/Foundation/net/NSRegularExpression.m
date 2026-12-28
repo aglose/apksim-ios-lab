@@ -207,6 +207,10 @@ NSTextCheckingKey const NSTextCheckingFlightKey = @"Flight";
   [c encodeObject:_expression forKey:@"NSRegularExpression"];
   [c encodeObject:_URL forKey:@"NSURL"];
   [c encodeObject:_phone forKey:@"NSPhoneNumber"];
+  [c encodeObject:_date forKey:@"NSDate"];
+  [c encodeObject:_zone forKey:@"NSTimeZone"];
+  [c encodeDouble:_duration forKey:@"NSDuration"];
+  [c encodeObject:_components forKey:@"NSComponents"];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if (!(self = [super init])) return nil;
@@ -220,6 +224,10 @@ NSTextCheckingKey const NSTextCheckingFlightKey = @"Flight";
   _expression = [c decodeObjectOfClass:[NSRegularExpression class] forKey:@"NSRegularExpression"];
   _URL = [c decodeObjectOfClass:[NSURL class] forKey:@"NSURL"];
   _phone = [c decodeObjectOfClass:[NSString class] forKey:@"NSPhoneNumber"];
+  _date = [c decodeObjectOfClass:[NSDate class] forKey:@"NSDate"];
+  _zone = [c decodeObjectOfClass:[NSTimeZone class] forKey:@"NSTimeZone"];
+  _duration = [c decodeDoubleForKey:@"NSDuration"];
+  _components = [c decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], nil] forKey:@"NSComponents"];
   return self;
 }
 @end
@@ -387,74 +395,5 @@ static NSString *quoted(NSString *s, const char *special) {
   NSMutableString *s = [string mutableCopy];
   [self replaceMatchesInString:s options:o range:range withTemplate:t];
   return s;
-}
-@end
-
-// ---- Links and phone numbers; dates, addresses and flights are a gap ----
-@implementation NSDataDetector {
-  NSTextCheckingTypes _types;
-}
-static NSString *const linkPattern =
-    @"(?<![\\w@.])(?:"
-    @"(?:https?|ftp|file)://[^\\s<>\"“”]+"
-    @"|mailto:[^\\s<>\"]+"
-    @"|(?:tel|sms):[+\\d().-]+"
-    @"|[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\\.[A-Z0-9-]+)*\\.[A-Z]{2,}"
-    @"|(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\\.)+(?:com|org|net|edu|gov|int|mil|info|biz|io|co|ai|app|dev|me|tv|cc|xyz|eu|uk|us|ca|au|de|at|ch|fr|it|es|"
-    @"pt|nl|be|dk|se|no|fi|pl|cz|ru|jp|cn|in|br|mx|kr|nz|ie|il|za)(?![\\w@-])(?::\\d+)?(?:/[^\\s<>\"“”]*)?"
-    @")";
-static NSString *const phonePattern = @"(?<![\\w.,/-])(?:\\+|\\()?\\d[\\d ().\\x{a0}-]{5,20}\\d(?![\\w/]|[.,-]\\d)";
-
-- (instancetype)initWithTypes:(NSTextCheckingTypes)types error:(NSError **)error {
-  NSTextCheckingTypes known = NSTextCheckingTypeLink | NSTextCheckingTypePhoneNumber;
-  if (types != NSTextCheckingAllTypes && (types & (NSTextCheckingTypeDate | NSTextCheckingTypeAddress | NSTextCheckingTypeTransitInformation)))
-    APXGap(self, _cmd, "detecting dates, addresses and flights");
-  NSMutableArray *parts = [NSMutableArray array];
-  if (types & NSTextCheckingTypeLink) [parts addObject:linkPattern];
-  if (types & NSTextCheckingTypePhoneNumber) [parts addObject:phonePattern];
-  if (!(types & known)) [parts addObject:@"(?!)"];
-  if ((self = [super initWithPattern:[parts componentsJoinedByString:@"|"] options:NSRegularExpressionCaseInsensitive error:error])) _types = types;
-  return self;
-}
-- (instancetype)initWithPattern:(NSString *)p options:(NSRegularExpressionOptions)o error:(NSError **)e { return [self initWithTypes:NSTextCheckingTypeLink error:e]; }
-- (instancetype)initWithCoder:(NSCoder *)c { return [self initWithTypes:[c decodeInt64ForKey:@"NSTypes"] error:NULL]; }
-- (void)encodeWithCoder:(NSCoder *)c { [c encodeInt64:_types forKey:@"NSTypes"]; }
-+ (NSDataDetector *)dataDetectorWithTypes:(NSTextCheckingTypes)types error:(NSError **)error { return [[self alloc] initWithTypes:types error:error]; }
-- (NSTextCheckingTypes)checkingTypes { return _types; }
-
-static NSTextCheckingResult *detected(NSRange range, NSString *string) {
-  NSString *s = [string substringWithRange:range];
-  unichar first = [s characterAtIndex:0];
-  if (first == '+' || first == '(' || (first < 128 && isdigit(first) && ![s rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet].length)) {
-    int digits = 0;
-    for (NSUInteger i = 0; i < s.length; i++) digits += isdigit([s characterAtIndex:i] & 0x7f) != 0;
-    BOOL date = [s rangeOfString:@"^\\d{4}-\\d{2}-\\d{2}|^\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}$" options:NSRegularExpressionSearch].length > 0;
-    if (digits < 7 || digits > 15 || date) return nil;
-    return [NSTextCheckingResult phoneNumberCheckingResultWithRange:range phoneNumber:s];
-  }
-  // What closes the sentence is not the link's, nor a bracket that it does not open.
-  while (s.length > 1) {
-    unichar last = [s characterAtIndex:s.length - 1];
-    BOOL drop = last < 128 ? strchr(".,;:!?'*", last) != NULL : last == 0x2019 || last == 0x2026;
-    if (last == ')') drop = [s componentsSeparatedByString:@"("].count < [s componentsSeparatedByString:@")"].count;
-    if (last == ']') drop = [s componentsSeparatedByString:@"["].count < [s componentsSeparatedByString:@"]"].count;
-    if (!drop) break;
-    s = [s substringToIndex:s.length - 1];
-  }
-  NSString *address = s;
-  if ([s rangeOfString:@"^[a-z]+:" options:NSRegularExpressionSearch | NSCaseInsensitiveSearch].length &&
-      ![s rangeOfString:@"^[a-z.]+:\\d" options:NSRegularExpressionSearch | NSCaseInsensitiveSearch].length) {}
-  else if ([s hasPrefix:@"tel:"] || [s hasPrefix:@"sms:"]) {}
-  else if ([s rangeOfString:@"@"].length && ![s containsString:@"/"]) address = [@"mailto:" stringByAppendingString:s];
-  else address = [@"http://" stringByAppendingString:s];
-  NSURL *url = [NSURL URLWithString:address];
-  return url ? [NSTextCheckingResult linkCheckingResultWithRange:NSMakeRange(range.location, s.length) URL:url] : nil;
-}
-- (void)enumerateMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
-                      usingBlock:(void(NS_NOESCAPE ^)(NSTextCheckingResult *, NSMatchingFlags, BOOL *))block {
-  [super enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *r, NSMatchingFlags flags, BOOL *stop) {
-    NSTextCheckingResult *found = r ? detected(r.range, string) : nil;
-    if (found || !r) block(found, flags, stop);
-  }];
 }
 @end

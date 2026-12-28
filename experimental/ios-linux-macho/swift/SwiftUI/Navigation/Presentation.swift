@@ -45,12 +45,12 @@ enum _ApxPresenter {
 
 struct _ApxSheetLook {
   var detents: Set<PresentationDetent>?, selection: Binding<PresentationDetent>?, indicator: Visibility?, isLocked = false, radius: CGFloat?, fill: AnyShapeStyle?, background: AnyView?
-  var narrow: PresentationAdaptation?, interaction: PresentationBackgroundInteraction?, content: PresentationContentInteraction?
+  var narrow: PresentationAdaptation?, interaction: PresentationBackgroundInteraction?, content: PresentationContentInteraction?, sizing: (any PresentationSizing)?
   mutating func add(_ o: _ApxSheetLook) {
     if detents == nil { detents = o.detents; selection = o.selection }
     indicator = indicator ?? o.indicator; isLocked = isLocked || o.isLocked; radius = radius ?? o.radius
     if fill == nil && background == nil { fill = o.fill; background = o.background }
-    narrow = narrow ?? o.narrow; interaction = interaction ?? o.interaction; content = content ?? o.content
+    narrow = narrow ?? o.narrow; interaction = interaction ?? o.interaction; content = content ?? o.content; sizing = sizing ?? o.sizing
   }
 }
 enum _ApxSheetLookKey: PreferenceKey {
@@ -143,6 +143,7 @@ final class _ApxSheetNode: _ApxNode {
       v.given = root.context.environment; v.rootView = b; v.frame = p.view.bounds
     }
     guard let s = p.sheetPresentationController, modifier.kind != .cover else { return }
+    size(p, l.sizing)
     delegate?.names = [:]
     let all = (l.detents ?? [.large]).map { d -> UISheetPresentationController.Detent in let u = d.native; delegate?.names[u.identifier] = d; return u }
     let new = Set(all.map { $0.identifier })
@@ -159,6 +160,15 @@ final class _ApxSheetNode: _ApxNode {
     default: free = nil
     }
     if s.largestUndimmedDetentIdentifier != free { s.largestUndimmedDetentIdentifier = free }
+  }
+  /// Documented as of effect where a sheet does not fill the width.
+  private func size(_ p: _ApxPageController, _ sizing: (any PresentationSizing)?) {
+    guard modifier.kind == .sheet, let sizing, let h = p.host, let room = context.host.container?.window?.bounds.size, context.environment.horizontalSizeClass == .regular else { return }
+    var c = PresentationSizingContext()
+    c.last = p.preferredContentSize == .zero ? nil : p.preferredContentSize; c.room = room
+    let to = sizing.proposedSize(for: PresentationSizingRoot { h.sizeThatFits($0) }, context: c)
+    let ideal = to.width == nil || to.height == nil ? h.sizeThatFits(to) : .zero, z = CGSize(width: min(to.width ?? ideal.width, room.width), height: min(to.height ?? ideal.height, room.height))
+    if p.preferredContentSize != z { p.preferredContentSize = z }
   }
   private var selection: Binding<PresentationDetent>?
   private func selected(_ i: UISheetPresentationController.Detent.Identifier?) { if let b = selection, let i, let d = delegate?.names[i], b.wrappedValue != d { b.wrappedValue = d } }
@@ -228,6 +238,7 @@ extension View {
   nonisolated public func inspector<V: View>(isPresented: Binding<Bool>, @ViewBuilder content: () -> V) -> some View { modifier(_ApxInspector(isPresented: isPresented, inspector: content())) }
 
   nonisolated private func _apxSheet(_ f: @escaping (inout _ApxSheetLook) -> Void) -> ModifiedContent<Self, _PreferenceTransformModifier<_ApxSheetLookKey>> { modifier(_PreferenceTransformModifier(transform: f)) }
+  nonisolated public func presentationSizing<S: PresentationSizing>(_ sizing: S) -> some View { _apxSheet { $0.sizing = sizing } }
   nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>) -> some View { _apxSheet { $0.detents = detents; $0.selection = nil } }
   nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>, selection: Binding<PresentationDetent>) -> some View { _apxSheet { $0.detents = detents.union([selection.wrappedValue]); $0.selection = selection } }
   nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View { _apxSheet { $0.indicator = visibility } }
@@ -262,6 +273,7 @@ struct _ApxInspector<V: View>: ViewModifier {
   let isPresented: Binding<Bool>, inspector: V
   @Environment(\.horizontalSizeClass) private var width
   @State private var own: CGFloat?
+  @State private var id = UUID()
   func body(content: Content) -> some View {
     let isWide = width == .regular, v = inspector
     _ApxBeside(width: own ?? 270) {
@@ -269,6 +281,8 @@ struct _ApxInspector<V: View>: ViewModifier {
       if isWide && isPresented.wrappedValue { v.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(uiColor: .systemBackground)).onPreferenceChange(_ApxInspectorWidth.self) { own = $0 } }
     }
     .sheet(isPresented: Binding(get: { !isWide && isPresented.wrappedValue }, set: { isPresented.wrappedValue = $0 })) { v }
+    // For InspectorCommands.
+    .onAppear { _ApxInspectors.all.append((id, isPresented)) }.onDisappear { _ApxInspectors.all.removeAll { $0.id == id } }
   }
 }
 

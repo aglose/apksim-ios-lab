@@ -177,6 +177,40 @@ static NSString *letter(NSIndexPath *path) {
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
+// What a nib of tab items decodes to. Each thing that is wrong is said; "ok" only when nothing was.
+static void check_tab_items(UITabBarController *tabs) {
+  // A nib comes out of an archive as it went in.
+  NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+  [archiver encodeObject:[UINib nibWithNibName:@"TabItems" bundle:nil] forKey:@"nib"];
+  NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:NULL];
+  unarchiver.requiresSecureCoding = NO;
+  NSArray *items = [[unarchiver decodeObjectForKey:@"nib"] instantiateWithOwner:nil options:nil];
+  if (items.count != 3) {
+    NSLog(@"FAIL: %lu tab items in the nib", (unsigned long)items.count);
+    return;
+  }
+  __block BOOL good = YES;
+  void (^expect)(BOOL, NSString *) = ^(BOOL holds, NSString *what) {
+    if (!holds) good = NO, NSLog(@"FAIL: tab items: %@", what);
+  };
+  UITabBarItem *named = items[0], *symbol = items[1], *system = items[2];
+  expect(named.tag == 1 && [named.title isEqualToString:@"Named"], @"title and tag");
+  expect(named.image.size.width == 25 && named.image.renderingMode == UIImageRenderingModeAlwaysTemplate, @"named image");
+  expect(named.selectedImage.size.width == 30, @"named selected image");
+  expect(named.landscapeImagePhone.size.width == 20 && named.largeContentSizeImage.size.width == 20, @"other images");
+  expect(UIEdgeInsetsEqualToEdgeInsets(named.imageInsets, UIEdgeInsetsMake(6, 0, -6, 0)), @"image insets");
+  expect(UIEdgeInsetsEqualToEdgeInsets(named.landscapeImagePhoneInsets, UIEdgeInsetsMake(1, 2, 3, 4)), @"landscape insets");
+  expect(named.titlePositionAdjustment.horizontal == 2 && named.titlePositionAdjustment.vertical == -3, @"title offset");
+  expect([named.badgeValue isEqualToString:@"7"] && [named.badgeColor isEqual:UIColor.systemGreenColor], @"badge");
+  expect(symbol.image.isSymbolImage && symbol.selectedImage.isSymbolImage && ![symbol.image isEqual:symbol.selectedImage],
+         @"symbol images");
+  expect(system.tag == 3 && [system.title isEqualToString:@"Search"] && system.image != nil, @"system item");
+  UITabBarItem *settings = tabs.viewControllers.lastObject.tabBarItem;
+  expect(settings.image && settings.selectedImage && ![settings.image isEqual:settings.selectedImage],
+         @"the storyboard's selected image");
+  if (good) NSLog(@"tab items: ok");
+}
+
 @implementation AppDelegate
 - (UIWindow *)window { return _window = _window ?: [OwnWindow new]; }  // how an app gets a window of a class of its own
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
@@ -184,6 +218,7 @@ static NSString *letter(NSIndexPath *path) {
   UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;  // made from the storyboard already
   if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count != 4)
     NSLog(@"FAIL: no storyboard");
+  else check_tab_items(tabs);
   // The kit's own words, as many apps take them
   NSLog(@"the kit says %@, %@", [[NSBundle bundleForClass:UIButton.class] localizedStringForKey:@"Done" value:@"" table:nil],
         [[NSBundle bundleWithIdentifier:@"com.apple.UIKit"] localizedStringForKey:@"Cancel" value:nil table:nil]);

@@ -9,7 +9,7 @@ import UIKit
   indirect enum Kind: Equatable { case system(String, value: Double? = nil), named(String, Bundle?), native(NSObject), drawn(NSObject) }
   /// What the modifiers of an Image itself say.
   struct Look: Equatable {
-    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode.Kind?
+    var isResizable = false, caps = EdgeInsets(), tiles = false, mode: TemplateRenderingMode?, interpolation: Interpolation?, isAntialiased: Bool?, symbolMode: SymbolRenderingMode.Kind?, variableMode: SymbolVariableValueMode?
     var label: Text?, isDecorative = false
   }
   @usableFromInline final class Box { let kind: Kind, look: Look; init(_ k: Kind, _ l: Look) { kind = k; look = l } }
@@ -34,6 +34,10 @@ import UIKit
   public func interpolation(_ interpolation: Interpolation) -> Image { with { $0.interpolation = interpolation } }
   public func antialiased(_ isAntialiased: Bool) -> Image { with { $0.isAntialiased = isAntialiased } }
   public func symbolRenderingMode(_ mode: SymbolRenderingMode?) -> Image { with { $0.symbolMode = mode?.kind } }
+}
+public struct SymbolVariableValueMode: Equatable, Sendable {
+  let n: Int
+  public static let color = SymbolVariableValueMode(n: 0), draw = SymbolVariableValueMode(n: 1)
 }
 public struct SymbolRenderingMode: Sendable {
   enum Kind { case monochrome, hierarchical, palette, multicolor }
@@ -126,8 +130,7 @@ extension Image {
       case .multicolor: c = c.applying(UIImage.SymbolConfiguration.configurationPreferringMulticolor())
       case .monochrome, nil: break
       }
-      if value != nil { _apxGap("Image(systemName:variableValue:): all of the symbol is drawn") }
-      for name in e.symbolVariants == .none ? [n] : e.symbolVariants.names(n) { i = UIImage(systemName: name, withConfiguration: c); if i != nil { break } }
+      for name in e.symbolVariants == .none ? [n] : e.symbolVariants.names(n) { i = UIImage(_apxSystemName: name, variableValue: value.map { min(max($0, 0), 1) } ?? -1, how: (box.look.variableMode ?? e.symbolVariableValueMode) == .draw ? 5 : 0, configuration: c); if i != nil { break } }
       what = "the symbol \(n)"
     }
     if i == nil { _apxGap(what) }
@@ -143,13 +146,13 @@ extension UIImage { var isTinted: Bool { renderingMode == .alwaysTemplate || (is
 
 final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
   var image: Image?
-  private var plain: UIImage?, last: Image?
+  private var plain: UIImage?
+  private(set) var last: Image?
   init(_ cx: _ApxContext) { super.init(_ApxImageView(), cx) }
   func show(_ v: Image) {
     let e = context.environment, look = v.box.look
     if let last, last != v { content(of: ui) }
     last = v
-    if v.isSymbol { _ = motion.show(e.symbolEffects, on: ui) }
     plain = v.picture(e)
     let fill = ForegroundStyle._apxFill(ForegroundStyle(), e, level: 0)
     if e.isCovered { ui.image = nil; ui.covered = true } else {
@@ -163,6 +166,7 @@ final class _ApxImageNode: _ApxLeaf<_ApxImageView> {
     ui.layer.magnificationFilter = look.interpolation == Image.Interpolation.none ? .nearest : .linear
     ui.isAccessibilityElement = !look.isDecorative
     ui.accessibilityLabel = look.isDecorative ? nil : look.label?.string(e) ?? v.name
+    if v.isSymbol { _ = motion.show(e.symbolEffects, on: ui) }  // with the image in its place: some effects light up its layers
     // An effect that makes the symbol larger does not take more room.
     if v.isSymbol, motion.larger != 1, !look.isResizable, !e.isCovered { ui.image = v.picture(e, larger: motion.larger); ui.contentMode = .center }
     // One that is stretched gets its outline with its place.

@@ -120,6 +120,13 @@ NSString *APXLocalizedFormat(NSString *format, const void *args) {
 
 // ---- NSBundle ----
 #define SYSTEM_FRAMEWORKS @"/System/Library/Frameworks/"
+// A client can load the pasteboard bundle by path before looking up its
+// class. Its code is already in ApksimKit. UNDOCUMENTED: the synthesized
+// bundle identifier follows the naming convention of the public frameworks.
+#define PASTEBOARD_FRAMEWORK @"/System/Library/PrivateFrameworks/Pasteboard.framework"
+static BOOL kitFramework(NSString *path) {
+  return [path hasPrefix:SYSTEM_FRAMEWORKS] || [path isEqualToString:PASTEBOARD_FRAMEWORK];
+}
 NSString *apx_kit_string(NSString *english);  // UIKit's words, in the app's language
 
 @implementation NSBundle {
@@ -153,6 +160,7 @@ static NSBundle *main_bundle;
     if (!b) {
       b = [[self alloc] init];
       b->_path = [path copy];
+      if ([path isEqualToString:PASTEBOARD_FRAMEWORK]) b->_loaded = YES;
       // The form of the Mac is good on iOS as well, and some libraries come with such bundles. But a book has contents
       // too.
       NSString *inner = [path stringByAppendingPathComponent:@"Contents"];
@@ -170,7 +178,8 @@ static NSBundle *main_bundle;
   struct stat st;
   Class c = [self class];
   [self release];
-  if (!path || stat([path fileSystemRepresentation], &st) || !S_ISDIR(st.st_mode)) return nil;
+  if (![path isEqualToString:PASTEBOARD_FRAMEWORK] &&
+      (!path || stat([path fileSystemRepresentation], &st) || !S_ISDIR(st.st_mode))) return nil;
   return [[c _apxAt:path] retain];
 }
 - (id)initWithURL:(NSURL *)url { return [self initWithPath:[url path]]; }
@@ -222,6 +231,7 @@ static NSString *framework_folder(NSString *executable) {
     if ([file hasPrefix:@"ApksimKit-"])  // a framework in a library of its own
       return [self _apxAt:[NSString stringWithFormat:SYSTEM_FRAMEWORKS @"%@.framework", [file substringFromIndex:10]]];
     const char *name = class_getName(c);
+    if (!strcmp(name, "PBServerConnection")) return [self _apxAt:PASTEBOARD_FRAMEWORK];
     BOOL ui = !strncmp(name, "UI", 2) || !strncmp(name, "_UI", 3);
     return [self
         _apxAt:ui ? SYSTEM_FRAMEWORKS @"UIKit.framework" : SYSTEM_FRAMEWORKS @"Foundation.framework"];
@@ -255,6 +265,7 @@ static NSString *framework_folder(NSString *executable) {
     if ([[b bundleIdentifier] isEqualToString:identifier]) return b;
   if ([identifier isEqualToString:@"com.apple.UIKit"]) return [self _apxAt:SYSTEM_FRAMEWORKS @"UIKit.framework"];
   if ([identifier isEqualToString:@"com.apple.Foundation"]) return [self _apxAt:SYSTEM_FRAMEWORKS @"Foundation.framework"];
+  if ([identifier isEqualToString:@"com.apple.Pasteboard"]) return [self _apxAt:PASTEBOARD_FRAMEWORK];
   return nil;
 }
 
@@ -266,7 +277,7 @@ static NSString *framework_folder(NSString *executable) {
   NSString *name = [[self infoDictionary] objectForKey:@"CFBundleExecutable"] ?:
                    [[_path lastPathComponent] stringByDeletingPathExtension];
   NSString *p = [self pathForAuxiliaryExecutable:name];
-  if (!p && [_path hasPrefix:SYSTEM_FRAMEWORKS]) return [_path stringByAppendingPathComponent:name];
+  if (!p && kitFramework(_path)) return [_path stringByAppendingPathComponent:name];
   return p;
 }
 - (NSURL *)executableURL {
@@ -302,7 +313,7 @@ static NSString *framework_folder(NSString *executable) {
     if (!_info) {
       NSData *d = [NSData dataWithContentsOfFile:[_inner stringByAppendingPathComponent:@"Info.plist"]];
       id p = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
-      if (!p && [_path hasPrefix:SYSTEM_FRAMEWORKS]) {  // the runner's own: there is no folder
+      if (!p && kitFramework(_path)) {  // the runner's own: there is no folder
         NSString *name = [[_path lastPathComponent] stringByDeletingPathExtension];
         p = @{@"CFBundleIdentifier" : [@"com.apple." stringByAppendingString:name], @"CFBundleName" : name,
               @"CFBundleExecutable" : name, @"CFBundlePackageType" : @"FMWK"};

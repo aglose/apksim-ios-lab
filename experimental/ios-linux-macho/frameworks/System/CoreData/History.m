@@ -50,38 +50,37 @@ BOOL ApxValidHistory(NSArray *history, int64_t revision) {
   return YES;
 }
 
+// How far each store's history has been read, by the store's identifier.
 @interface NSPersistentHistoryToken ()
-@property (readonly) NSString *_apxStoreID;
-@property (readonly) int64_t _apxNumber;
+@property (readonly) NSDictionary<NSString *, NSNumber *> *_apxNumbers;
 @end
 @implementation NSPersistentHistoryToken
-- (instancetype)initApxStore:(NSString *)store number:(int64_t)number {
-  if ((self = [super init])) {
-    __apxStoreID = [store copy];
-    __apxNumber = number;
-  }
+- (instancetype)initApxNumbers:(NSDictionary *)numbers {
+  if ((self = [super init])) __apxNumbers = [numbers copy];
   return self;
 }
 - (BOOL)isEqual:(NSPersistentHistoryToken *)other {
-  return [other isKindOfClass:NSPersistentHistoryToken.class] && __apxNumber == other._apxNumber &&
-         [__apxStoreID isEqual:other._apxStoreID];
+  return [other isKindOfClass:NSPersistentHistoryToken.class] && [__apxNumbers isEqual:other._apxNumbers];
 }
-- (NSUInteger)hash { return __apxStoreID.hash ^ __apxNumber; }
+- (NSUInteger)hash { return __apxNumbers.hash; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 + (BOOL)supportsSecureCoding { return YES; }
-- (void)encodeWithCoder:(NSCoder *)coder {
-  [coder encodeInt64:__apxNumber forKey:@"revision"];
-  [coder encodeObject:__apxStoreID forKey:@"store"];
-}
+- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:__apxNumbers forKey:@"stores"]; }
 - (instancetype)initWithCoder:(NSCoder *)coder {
-  NSString *store = [coder decodeObjectOfClass:NSString.class forKey:@"store"];
-  int64_t number = [coder decodeInt64ForKey:@"revision"];
-  return store.length && number > 0 ? [self initApxStore:store number:number] : nil;
+  NSSet *classes = [NSSet setWithArray:@[NSDictionary.class, NSString.class, NSNumber.class]];
+  NSDictionary *numbers = [coder decodeObjectOfClasses:classes forKey:@"stores"];
+  if (![numbers isKindOfClass:NSDictionary.class] || !numbers.count) return nil;
+  for (NSString *store in numbers)
+    if (![store isKindOfClass:NSString.class] || ![numbers[store] isKindOfClass:NSNumber.class] || [numbers[store] longLongValue] < 0) return nil;
+  return [self initApxNumbers:numbers];
 }
 @end
 
+NSPersistentHistoryToken *ApxHistoryTokenOf(NSDictionary *numbers) {
+  return numbers.count ? [[NSPersistentHistoryToken alloc] initApxNumbers:numbers] : nil;
+}
 NSPersistentHistoryToken *ApxHistoryToken(NSString *store, int64_t number) {
-  return number > 0 ? [[NSPersistentHistoryToken alloc] initApxStore:store number:number] : nil;
+  return number > 0 ? ApxHistoryTokenOf(@{store:@(number)}) : nil;
 }
 
 @interface NSPersistentHistoryChange ()
@@ -134,7 +133,7 @@ static void addIDs(NSMutableDictionary *info, NSArray *changes) {
     _timestamp = record[@"time"];
     _bundleID = record[@"bundle"];
     _processID = record[@"process"];
-    _token = [[NSPersistentHistoryToken alloc] initApxStore:_storeID number:_transactionNumber];
+    _token = ApxHistoryToken(_storeID, _transactionNumber);
     if (include) {
       NSMutableArray *changes = [NSMutableArray array];
       for (NSDictionary *item in record[@"changes"]) {
@@ -165,6 +164,14 @@ static void addIDs(NSMutableDictionary *info, NSArray *changes) {
   for (NSPersistentHistoryChange *change in items) change._apxOwner = self;
   return items;
 }
+// The changes among these that are its own; it owns them again, and they it no more.
+- (void)_apxKeep:(NSArray<NSPersistentHistoryChange *> *)changes {
+  NSMutableArray *own = [NSMutableArray array];
+  for (NSPersistentHistoryChange *change in changes) if (change.transaction == self) [own addObject:change];
+  _changes = [own copy];
+  for (NSPersistentHistoryChange *change in own) change._apxOwner = nil;
+}
+- (void)_apxReached:(NSDictionary *)numbers { _token = ApxHistoryTokenOf(numbers); }
 - (NSNotification *)objectIDNotification {
   NSMutableDictionary *info = [NSMutableDictionary dictionary];
   addIDs(info, _changes);
@@ -226,62 +233,89 @@ static void addIDs(NSMutableDictionary *info, NSArray *changes) {
 }
 @end
 
+// One store's part of a request: what a token says of that store alone.
+static NSComparisonResult against(NSDictionary *entry, NSPersistentHistoryChangeRequest *request, NSPersistentStore *store) {
+  if (request.token) return [entry[@"number"] compare:request.token._apxNumbers[store.identifier] ?: @0];
+  return request._apxDate ? [entry[@"time"] compare:request._apxDate] : NSOrderedDescending;
+}
 NSPersistentHistoryResult *ApxExecuteHistory(NSManagedObjectContext *context, NSPersistentHistoryChangeRequest *request, NSError **error) {
-  NSPersistentStore *store = nil;
-  for (NSPersistentStore *s in request.affectedStores ?: context.persistentStoreCoordinator.persistentStores) {
-    if (!s._apxHistory || (request.token && ![request.token._apxStoreID isEqual:s.identifier])) continue;
-    if (store) apx_gap("Core Data: the history of several stores at once (that of the first is given)");
-    else store = s;
-  }
-  NSArray *history = store._apxHistory;
-  NSFetchRequest *fetch = request.fetchRequest;
-  BOOL deleting = request._apxDelete;
-  BOOL byChange = [fetch.entityName isEqual:@"Change"];
-  NSPersistentHistoryResultType type = request.resultType;
-  if (!history || ![context.persistentStoreCoordinator.persistentStores containsObject:store]) {
+  NSMutableArray<NSPersistentStore *> *stores = [NSMutableArray array];
+  NSArray *known = context.persistentStoreCoordinator.persistentStores;
+  // UNDOCUMENTED: a token leaves out the stores that it says nothing of.
+  for (NSPersistentStore *s in request.affectedStores ?: known)
+    if ([known containsObject:s] && s._apxHistory && (!request.token || request.token._apxNumbers[s.identifier])) [stores addObject:s];
+  if (!stores.count) {
     ApxDataError(error, NSCoreDataError, @"A history request needs a matching store with history tracking enabled.");
     return nil;
   }
-  if ((deleting && (fetch || type != NSPersistentHistoryResultTypeStatusOnly)) ||
-      (fetch && !byChange && ![fetch.entityName isEqual:@"Transaction"]) || (byChange && type != NSPersistentHistoryResultTypeChangesOnly) ||
-      type < 0 || type > NSPersistentHistoryResultTypeTransactionsAndChanges) {
-    apx_gap("Core Data: unsupported history request");
-    ApxDataError(error, NSCoreDataError, @"Unsupported history request.");
+  NSPersistentHistoryResultType type = request.resultType;
+  if (request._apxDelete) {
+    for (NSPersistentStore *s in stores) {
+      NSArray *history = s._apxHistory;
+      NSMutableArray *kept = [NSMutableArray array];
+      for (NSDictionary *entry in history)
+        if ((request.token || request._apxDate) && against(entry, request, s) != NSOrderedAscending) [kept addObject:entry];
+      if (kept.count != history.count && ![s _apxPrune:kept replacing:history error:error]) return nil;
+    }
+    // Only a status is documented to come of a deletion.
+    return [[NSPersistentHistoryResult alloc] initApxResult:@YES type:NSPersistentHistoryResultTypeStatusOnly];
+  }
+  NSFetchRequest *fetch = request.fetchRequest;
+  NSString *name = fetch.entityName ?: fetch.entity.name;
+  BOOL byChange = [name isEqual:@"Change"];
+  if ((fetch && !byChange && ![name isEqual:@"Transaction"]) || type < 0 || type > NSPersistentHistoryResultTypeTransactionsAndChanges) {
+    ApxDataError(error, NSCoreDataError, @"A history request fetches transactions or changes.");
     return nil;
   }
-  NSMutableArray *items = [NSMutableArray array];
-  for (NSDictionary *entry in history) {
-    NSComparisonResult order = NSOrderedDescending;
-    if (request.token) order = [entry[@"number"] compare:@(request.token._apxNumber)];
-    else if (request._apxDate) order = [entry[@"time"] compare:request._apxDate];
-    if (deleting) {
-      if ((request.token || request._apxDate) && order != NSOrderedAscending) [items addObject:entry];
-      continue;
+  BOOL whole = type != NSPersistentHistoryResultTypeTransactionsOnly || byChange;
+  NSMutableArray<NSPersistentHistoryTransaction *> *transactions = [NSMutableArray array];
+  for (NSPersistentStore *s in stores)
+    for (NSDictionary *entry in s._apxHistory)
+      if (against(entry, request, s) == NSOrderedDescending)
+        [transactions addObject:[[NSPersistentHistoryTransaction alloc] initApxRecord:entry store:s model:context._apxModel includeChanges:whole]];
+  if (stores.count > 1) {
+    // In the order they were made. The token of each says how far every store was by then, so that reading on from the last
+    // one misses none.
+    [transactions sortWithOptions:NSSortStable usingComparator:^(NSPersistentHistoryTransaction *a, NSPersistentHistoryTransaction *b) {
+      return [a.timestamp compare:b.timestamp];
+    }];
+    NSMutableDictionary *reached = [NSMutableDictionary dictionary];
+    for (NSPersistentStore *s in stores) reached[s.identifier] = request.token._apxNumbers[s.identifier] ?: @0;
+    for (NSPersistentHistoryTransaction *t in transactions) {
+      reached[t.storeID] = @(t.transactionNumber);
+      [t _apxReached:reached];
     }
-    if (order != NSOrderedDescending) continue;
-    NSPersistentHistoryTransaction *transaction = [[NSPersistentHistoryTransaction alloc]
-        initApxRecord:entry store:store model:context._apxModel includeChanges:type != NSPersistentHistoryResultTypeTransactionsOnly];
-    if (byChange) [items addObjectsFromArray:[transaction _apxDetachChanges]];
-    else [items addObject:transaction];
   }
-  if (deleting && items.count != history.count && ![store _apxPrune:items replacing:history error:error]) return nil;
+  NSMutableArray *items = transactions;
+  BOOL loose = byChange || type == NSPersistentHistoryResultTypeChangesOnly;
+  if (byChange) {
+    items = [NSMutableArray array];
+    for (NSPersistentHistoryTransaction *t in transactions) [items addObjectsFromArray:[t _apxDetachChanges]];
+  }
   if (fetch.predicate) [items filterUsingPredicate:fetch.predicate];
   if (fetch.sortDescriptors.count) [items sortUsingDescriptors:fetch.sortDescriptors];
-  NSUInteger start = MIN(fetch.fetchOffset, items.count);
-  NSUInteger count = items.count - start;
+  NSUInteger start = MIN(fetch.fetchOffset, items.count), count = items.count - start;
   if (fetch.fetchLimit) count = MIN(count, fetch.fetchLimit);
   NSArray *selected = [items subarrayWithRange:NSMakeRange(start, count)];
+  NSMutableArray *changes = [NSMutableArray array];
+  if (byChange) [changes addObjectsFromArray:selected];
+  else for (NSPersistentHistoryTransaction *t in selected) [changes addObjectsFromArray:loose ? [t _apxDetachChanges] : t.changes ?: @[]];
   id result = selected;
-  if (type == NSPersistentHistoryResultTypeStatusOnly) result = @YES;
-  else if (type == NSPersistentHistoryResultTypeCount) result = @(selected.count);
-  else if (type == NSPersistentHistoryResultTypeChangesOnly && !byChange) {
-    NSMutableArray *changes = [NSMutableArray array];
-    for (NSPersistentHistoryTransaction *tx in selected) [changes addObjectsFromArray:[tx _apxDetachChanges]];
-    result = [changes copy];
-  } else if (type == NSPersistentHistoryResultTypeObjectIDs) {
-    NSMutableDictionary *ids = [NSMutableDictionary dictionary];
-    for (NSPersistentHistoryTransaction *tx in selected) addIDs(ids, tx.changes);
-    result = [ids copy];
+  switch (type) {
+    case NSPersistentHistoryResultTypeStatusOnly: result = @YES; break;
+    case NSPersistentHistoryResultTypeCount: result = @(selected.count); break;
+    case NSPersistentHistoryResultTypeChangesOnly: result = [changes copy]; break;
+    case NSPersistentHistoryResultTypeObjectIDs: {
+      NSMutableDictionary *ids = [NSMutableDictionary dictionary];
+      addIDs(ids, changes);
+      result = [ids copy];
+      break;
+    }
+    default:
+      // UNDOCUMENTED: changes were asked for and transactions wanted. Those that made them.
+      if (byChange) result = [NSOrderedSet orderedSetWithArray:[changes valueForKey:@"transaction"]].array;
+      if (byChange && type == NSPersistentHistoryResultTypeTransactionsAndChanges)
+        for (NSPersistentHistoryTransaction *t in result) [t _apxKeep:changes];
   }
   return [[NSPersistentHistoryResult alloc] initApxResult:result type:type];
 }

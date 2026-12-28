@@ -6,7 +6,8 @@
 
 // ---- Samples in memory ----
 enum { APX_MOST_CHANNELS = 64 };
-bool ApxPCMKnown(const AudioStreamBasicDescription *a);  // packed integers of 8 to 32 bits and floats, in either order of bytes
+bool ApxPCMKnown(const AudioStreamBasicDescription *a);  // integers of 1 to 32 bits and floats, in either order of bytes, also in more bytes than they need
+UInt32 ApxPCMBytes(const AudioStreamBasicDescription *a);  // from one channel's sample to the next one's, of PCM that is known
 double ApxPCMLoad(const uint8_t *p, const AudioStreamBasicDescription *a);
 void ApxPCMStore(uint8_t *p, const AudioStreamBasicDescription *a, double v);
 UInt32 ApxPCMFrames(const AudioStreamBasicDescription *a, const AudioBufferList *list);  // for how many there is room, or data; 0 also for a list that does not fit the format
@@ -30,6 +31,7 @@ typedef struct {
 // How many of the frames before and behind a point are in the sound: kAudioConverterPrimeMethod.
 enum { APX_MIX_PRE, APX_MIX_NORMAL, APX_MIX_NONE };
 bool ApxMixBegin(ApxMix *m, int in, double from, int out, double to, int zeros, int prime);  // false: it cannot be done, or there is no memory
+bool ApxMixTurn(ApxMix *m, double from);                  // what follows comes in at another rate, without a seam; false as above
 void ApxMixEnd(ApxMix *m);                                // frees what it holds; any number of times
 double *ApxMixRoom(ApxMix *m, int64_t frames);            // for so many frames more, channel by channel; NULL: no memory
 void ApxMixAdd(ApxMix *m, int64_t frames);                // so many were written there

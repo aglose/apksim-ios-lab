@@ -235,6 +235,9 @@ NSString *ApxTextureFault(MTLTextureDescriptor *d) {
   if (f->block_w > 1 && d.usage & (MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget)) return @"MTLTextureDescriptor: a compressed texture cannot be written by the device";
   return nil;
 }
+static BOOL isPVRTC(const GxFormat *f) { return f->number >= 160 && f->number <= 167; }
+static BOOL isASTC(const GxFormat *f) { return f->number >= 186 && f->number <= 236; }
+size_t ApxBlocks(const GxFormat *f, size_t n, BOOL high) { size_t each = high ? f->block_h : f->block_w, k = (n + each - 1) / each; return isPVRTC(f) && k < 2 ? 2 : k; }
 static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each level begins; the size of all
   BOOL cube = d.textureType == MTLTextureTypeCube || d.textureType == MTLTextureTypeCubeArray;
   t->format = apxg_format((int)d.pixelFormat);
@@ -245,7 +248,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   t->swizzled = t->swizzle[0] != 2 || t->swizzle[1] != 3 || t->swizzle[2] != 4 || t->swizzle[3] != 5;
   NSUInteger at = 0;
   for (unsigned l = 0; l < t->levels; l++) {
-    size_t w = (apxg_mip(t->width, l) + t->format->block_w - 1) / t->format->block_w, h = (apxg_mip(t->height, l) + t->format->block_h - 1) / t->format->block_h;
+    size_t w = ApxBlocks(t->format, apxg_mip(t->width, l), NO), h = ApxBlocks(t->format, apxg_mip(t->height, l), YES);
     t->level[l].row = (w * t->format->bytes * t->samples + 15) & ~15ul;
     t->level[l].image = t->level[l].row * h;
     t->level[l].data = (uint8_t *)at;
@@ -262,7 +265,14 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   if (!memory) memory = _memory = calloc(1, size);
   if (!memory) return nil;
   for (int l = 0; l < _gx.levels; l++) _gx.level[l].data += (uintptr_t)memory;
-  _handle = apxg_handle(&_gx);
+  if (isPVRTC(_gx.format) || isASTC(_gx.format)) {
+    MTLTextureDescriptor *plain = [d copy];
+    plain.pixelFormat = [self _apxPlainFormat];
+    _plainMemory = calloc(1, lay(&_plain, plain));
+    if (!_plainMemory) return nil;
+    for (int l = 0; l < _plain.levels; l++) _plain.level[l].data += (uintptr_t)_plainMemory;
+  }
+  _handle = _plainMemory ? apxg_handle(&_plain) : apxg_handle(&_gx);
   [self _apxOptions:d.resourceOptions size:size heap:heap offset:offset];
   return self;
 }
@@ -276,7 +286,27 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   [self _apxOptions:[owner isKindOfClass:ApxResource.class] ? ((ApxResource *)owner)->_options : d.resourceOptions size:0 heap:nil offset:0];
   return self;
 }
-- (void)dealloc { apxg_handle_free(_handle); free(_memory); }
+- (void)dealloc { apxg_handle_free(_handle); free(_memory); free(_plainMemory); }
+- (MTLPixelFormat)_apxPlainFormat {
+  int n = _gx.format->number;
+  return (isPVRTC(_gx.format) ? n & 1 : n <= 200) ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
+}
+- (void)_apxDecode:(MTLRegion)r level:(NSUInteger)l slice:(NSUInteger)slice {
+  const GxFormat *f = _gx.format;
+  if (!_plain.format || !r.size.width || !r.size.height) return;
+  unsigned level = (unsigned)l;
+  NSUInteger w = apxg_mip(_gx.width, level), h = apxg_mip(_gx.height, level), x = r.origin.x / f->block_w * f->block_w, y = r.origin.y / f->block_h * f->block_h;
+  for (NSUInteger z = 0; z < r.size.depth; z++) {
+    MTLOrigin o = MTLOriginMake(x, y / f->block_h, r.origin.z + z);
+    if (isPVRTC(f)) {  // a word has a say in the pixels around it
+      apx_pvrtc_decode([self _apxAt:MTLOriginMake(0, 0, o.z) level:l slice:slice], (int)w, (int)h, f->block_w == 8, f->number < 164, apxg_texel(&_plain, level, 0, 0, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row);
+    } else {
+      int wide = (int)(MIN(w, r.origin.x + r.size.width) - x), high = (int)(MIN(h, r.origin.y + r.size.height) - y);
+      if (apx_astc_decode([self _apxAt:o level:l slice:slice], _gx.level[l].row, f->block_w, f->block_h, wide, high, f->number <= 200,
+                          apxg_texel(&_plain, level, (uint32_t)x, (uint32_t)y, (uint32_t)(_gx.type == GX_3D ? o.z : slice), 0), _plain.level[l].row)) apx_gap("Metal: ASTC textures in HDR");
+    }
+  }
+}
 - (MTLTextureType)textureType { return _shape.textureType; }
 - (MTLPixelFormat)pixelFormat { return _shape.pixelFormat; }
 - (NSUInteger)width { return _shape.width; }
@@ -330,6 +360,17 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
     t->_gx.level[l] = _gx.level[l + levels.location];
     t->_gx.level[l].data += t->_gx.level[l].image * slices.location;
   }
+  if (_plain.format) {
+    GxTexture plain = t->_gx;
+    plain.format = apxg_format((int)[t _apxPlainFormat]);
+    for (NSUInteger l = 0; l < levels.length; l++) {
+      plain.level[l] = _plain.level[l + levels.location];
+      plain.level[l].data += plain.level[l].image * slices.location;
+    }
+    t->_plain = plain;
+    apxg_handle_free(t->_handle);
+    t->_handle = apxg_handle(&t->_plain);
+  }
   t->_parentLevel = levels.location, t->_parentSlice = slices.location;
   t->_row = 0;
   t->_drawable = _drawable, t->_surface = _surface, t->_plane = _plane;
@@ -347,12 +388,17 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
 - (void)_apxCopy:(uint8_t *)bytes row:(NSUInteger)row image:(NSUInteger)image region:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice in:(BOOL)in {
   [self _apxCheck:r level:level slice:slice];
   const GxFormat *f = _gx.format;
-  size_t wide = (r.size.width + f->block_w - 1) / f->block_w * f->bytes * _gx.samples, high = (r.size.height + f->block_h - 1) / f->block_h;
+  size_t wide = ApxBlocks(f, r.size.width, NO) * f->bytes * _gx.samples, high = ApxBlocks(f, r.size.height, YES);
+  if (isPVRTC(f)) {  // its words have an order of their own: only a whole level can be copied, whatever is said of rows
+    if (r.origin.x || r.origin.y || r.size.width != apxg_mip(_gx.width, (unsigned)level) || r.size.height != apxg_mip(_gx.height, (unsigned)level)) ApxMetalMisuse(@"a part of a texture in PVRTC cannot be copied");
+    row = wide;
+  }
   for (NSUInteger z = 0; z < r.size.depth; z++) for (size_t y = 0; y < high; y++) {
     uint8_t *own = [self _apxAt:MTLOriginMake(r.origin.x, r.origin.y / f->block_h + y, r.origin.z + z) level:level slice:slice];
     uint8_t *other = bytes + image * z + row * y;
     if (in) memcpy(own, other, wide); else memcpy(other, own, wide);
   }
+  if (in) [self _apxDecode:r level:level slice:slice];
 }
 - (void)replaceRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes bytesPerRow:(NSUInteger)row bytesPerImage:(NSUInteger)image {
   [self _apxCopy:(uint8_t *)bytes row:row image:image region:r level:level slice:slice in:YES];

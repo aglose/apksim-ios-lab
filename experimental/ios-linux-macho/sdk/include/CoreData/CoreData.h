@@ -9,7 +9,8 @@ FOUNDATION_EXPORT NSNotificationName const NSManagedObjectContextDidSaveNotifica
     NSManagedObjectContextWillSaveNotification, NSManagedObjectContextObjectsDidChangeNotification,
     NSPersistentStoreRemoteChangeNotification;
 FOUNDATION_EXPORT NSString *const NSPersistentStoreURLKey, *const NSPersistentHistoryTokenKey;
-FOUNDATION_EXPORT NSString *const NSStoreTypeKey, *const NSStoreUUIDKey, *const NSReadOnlyPersistentStoreOption,
+FOUNDATION_EXPORT NSString *const NSStoreTypeKey, *const NSStoreUUIDKey, *const NSStoreModelVersionHashesKey,
+    *const NSReadOnlyPersistentStoreOption,
     *const NSPersistentStoreFileProtectionKey, *const NSPersistentStoreTimeoutOption,
     *const NSPersistentStoreForceDestroyOption, *const NSSQLiteAnalyzeOption, *const NSSQLiteManualVacuumOption;
 FOUNDATION_EXPORT NSString *const NSInsertedObjectsKey, *const NSUpdatedObjectsKey, *const NSDeletedObjectsKey,
@@ -69,6 +70,7 @@ typedef NS_ENUM(NSUInteger, NSAttributeType) {
   NSURIAttributeType NS_SWIFT_NAME(URIAttributeType) = 1200,
   NSTransformableAttributeType NS_SWIFT_NAME(transformableAttributeType) = 1800,
   NSObjectIDAttributeType NS_SWIFT_NAME(objectIDAttributeType) = 2000,
+  NSCompositeAttributeType NS_SWIFT_NAME(compositeAttributeType) = 2100,
 };
 typedef NS_ENUM(NSUInteger, NSDeleteRule) {
   NSNoActionDeleteRule, NSNullifyDeleteRule, NSCascadeDeleteRule, NSDenyDeleteRule
@@ -80,6 +82,7 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property (getter=isTransient) BOOL transient;
 @property (copy, nullable) NSString *renamingIdentifier;
 @property (nullable, copy) NSDictionary *userInfo;
+@property (getter=isIndexedBySpotlight) BOOL indexedBySpotlight;
 @property (readonly, copy) NSArray<NSPredicate *> *validationPredicates;
 @property (readonly, copy) NSArray *validationWarnings;
 - (void)setValidationPredicates:(nullable NSArray<NSPredicate *> *)validationPredicates
@@ -92,6 +95,29 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property BOOL allowsExternalBinaryDataStorage;
 @property (nullable, strong) id defaultValue;
 @end
+@interface NSCompositeAttributeDescription : NSAttributeDescription
+@property (copy) NSArray<NSAttributeDescription *> *elements;
+@end
+@interface NSDerivedAttributeDescription : NSAttributeDescription  // its value is made at each save
+@property (strong, nullable) NSExpression *derivationExpression;
+@end
+typedef NS_ENUM(NSUInteger, NSFetchIndexElementType) { NSFetchIndexElementTypeBinary, NSFetchIndexElementTypeRTree };
+@class NSFetchIndexDescription;
+@interface NSFetchIndexElementDescription : NSObject <NSCopying>
+- (instancetype)initWithProperty:(NSPropertyDescription *)property collationType:(NSFetchIndexElementType)collationType;
+@property (readonly, nullable) NSPropertyDescription *property;
+@property (readonly, nullable) NSString *propertyName;
+@property NSFetchIndexElementType collationType;
+@property (getter=isAscending) BOOL ascending;
+@property (nonatomic, readonly, weak, nullable) NSFetchIndexDescription *indexDescription;
+@end
+@interface NSFetchIndexDescription : NSObject <NSCopying>  // an index makes a store faster, not different: here it is only kept
+- (instancetype)initWithName:(NSString *)name elements:(nullable NSArray<NSFetchIndexElementDescription *> *)elements;
+@property (copy) NSString *name;
+@property (copy) NSArray<NSFetchIndexElementDescription *> *elements;
+@property (nonatomic, readonly, weak, nullable) NSEntityDescription *entity;
+@property (copy, nullable) NSPredicate *partialIndexPredicate;
+@end
 @interface NSRelationshipDescription : NSPropertyDescription
 @property (nullable, weak) NSEntityDescription *destinationEntity;
 @property (nullable, weak) NSRelationshipDescription *inverseRelationship;
@@ -101,6 +127,7 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property NSDeleteRule deleteRule;
 @end
 @interface NSEntityDescription : NSObject
+@property (readonly, copy) NSData *versionHash;
 @property (copy, nullable) NSString *managedObjectClassName;
 @property (nonatomic, copy) NSArray<__kindof NSPropertyDescription *> *properties;
 @property (readonly, copy) NSDictionary<NSString *, __kindof NSPropertyDescription *> *propertiesByName;
@@ -118,6 +145,8 @@ typedef NS_ENUM(NSUInteger, NSDeleteRule) {
 @property (nullable, copy) NSDictionary *userInfo;
 @property (nullable, copy) NSString *renamingIdentifier;
 @property (copy) NSArray<NSArray<id> *> *uniquenessConstraints;
+@property (nonatomic, copy) NSArray<NSFetchIndexDescription *> *indexes;
+@property (nonatomic, strong, nullable) NSExpression *coreSpotlightDisplayNameExpression;
 - (BOOL)isKindOfEntity:(NSEntityDescription *)entity;
 - (NSArray<NSRelationshipDescription *> *)relationshipsWithDestinationEntity:(NSEntityDescription *)entity;
 @end
@@ -262,8 +291,12 @@ typedef NS_ENUM(NSUInteger, NSBatchDeleteRequestResultType) {
 @interface NSManagedObjectModel : NSObject <NSCopying>
 @property (nonatomic, copy) NSArray<NSEntityDescription *> *entities;
 + (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles;
++ (nullable NSManagedObjectModel *)mergedModelFromBundles:(nullable NSArray<NSBundle *> *)bundles
+                                         forStoreMetadata:(NSDictionary<NSString *, id> *)metadata;
 - (nullable instancetype)initWithContentsOfURL:(NSURL *)url;
 @property (readonly, copy) NSDictionary<NSString *, NSEntityDescription *> *entitiesByName;
+@property (readonly, copy) NSDictionary<NSString *, NSData *> *entityVersionHashesByName;
+@property (readonly, copy) NSString *versionChecksum;
 + (nullable NSManagedObjectModel *)modelByMergingModels:(nullable NSArray<NSManagedObjectModel *> *)models;
 @property (readonly, strong) NSArray<NSString *> *configurations;
 - (nullable NSArray<NSEntityDescription *> *)entitiesForConfiguration:(nullable NSString *)configuration;
@@ -352,23 +385,67 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
 @property (readonly, nullable) id result;
 @property (readonly) NSPersistentHistoryResultType resultType;
 @end
+typedef NS_ENUM(NSUInteger, NSEntityMappingType) {
+  NSUndefinedEntityMappingType, NSCustomEntityMappingType, NSAddEntityMappingType, NSRemoveEntityMappingType,
+  NSCopyEntityMappingType, NSTransformEntityMappingType
+};
+@interface NSPropertyMapping : NSObject
+@property (nullable, copy) NSString *name;
+@property (nullable, strong) NSExpression *valueExpression;
+@property (nullable, strong) NSDictionary *userInfo;
+@end
+@interface NSEntityMapping : NSObject
+@property (null_resettable, copy) NSString *name;
+@property NSEntityMappingType mappingType;
+@property (nullable, copy) NSString *sourceEntityName, *destinationEntityName, *entityMigrationPolicyClassName;
+@property (nullable, copy) NSData *sourceEntityVersionHash, *destinationEntityVersionHash;
+@property (nullable, strong) NSArray<NSPropertyMapping *> *attributeMappings, *relationshipMappings;
+@property (nullable, strong) NSExpression *sourceExpression;
+@property (nullable, strong) NSDictionary *userInfo;
+@end
 @interface NSMappingModel : NSObject
++ (nullable NSMappingModel *)mappingModelFromBundles:(nullable NSArray<NSBundle *> *)bundles
+                                      forSourceModel:(nullable NSManagedObjectModel *)sourceModel
+                                    destinationModel:(nullable NSManagedObjectModel *)destinationModel;
 + (nullable instancetype)inferredMappingModelForSourceModel:(NSManagedObjectModel *)source
     destinationModel:(NSManagedObjectModel *)destination error:(NSError **)error;
+- (nullable instancetype)initWithContentsOfURL:(nullable NSURL *)url;
+@property (null_resettable, strong) NSArray<NSEntityMapping *> *entityMappings;
+@property (readonly, copy) NSDictionary<NSString *, NSEntityMapping *> *entityMappingsByName;
 @end
 @interface NSMigrationManager : NSObject
 - (instancetype)initWithSourceModel:(NSManagedObjectModel *)sourceModel destinationModel:(NSManagedObjectModel *)destinationModel;
 @property (readonly) NSManagedObjectModel *sourceModel, *destinationModel;
+@property (readonly) NSManagedObjectContext *sourceContext, *destinationContext;
 @property (readonly) NSMappingModel *mappingModel;
+@property (readonly) NSEntityMapping *currentEntityMapping;
 @property (readonly) float migrationProgress;
+@property BOOL usesStoreSpecificMigrationManager;
 @property (nullable, copy) NSDictionary *userInfo;
 - (void)reset;
 - (void)cancelMigrationWithError:(NSError *)error;
+- (nullable NSEntityDescription *)sourceEntityForEntityMapping:(NSEntityMapping *)mapping;
+- (nullable NSEntityDescription *)destinationEntityForEntityMapping:(NSEntityMapping *)mapping;
+- (void)associateSourceInstance:(NSManagedObject *)source withDestinationInstance:(NSManagedObject *)destination
+               forEntityMapping:(NSEntityMapping *)mapping;
+- (NSArray<__kindof NSManagedObject *> *)destinationInstancesForEntityMappingNamed:(NSString *)name
+    sourceInstances:(nullable NSArray<__kindof NSManagedObject *> *)sources
+    NS_SWIFT_NAME(destinationInstances(forEntityMappingName:sourceInstances:));
+- (NSArray<__kindof NSManagedObject *> *)sourceInstancesForEntityMappingNamed:(NSString *)name
+    destinationInstances:(nullable NSArray<__kindof NSManagedObject *> *)destinations
+    NS_SWIFT_NAME(sourceInstances(forEntityMappingName:destinationInstances:));
 - (BOOL)migrateStoreFromURL:(NSURL *)sourceURL type:(NSString *)sourceType options:(nullable NSDictionary *)sourceOptions
-           withMappingModel:(NSMappingModel *)mappingModel toDestinationURL:(NSURL *)destinationURL
+           withMappingModel:(nullable NSMappingModel *)mappingModel toDestinationURL:(NSURL *)destinationURL
             destinationType:(NSString *)destinationType destinationOptions:(nullable NSDictionary *)destinationOptions error:(NSError **)error;
 @end
-@class NSEntityMapping;
+FOUNDATION_EXPORT NSString *const NSMigrationManagerKey, *const NSMigrationSourceObjectKey, *const NSMigrationDestinationObjectKey,
+    *const NSMigrationEntityMappingKey, *const NSMigrationPropertyMappingKey, *const NSMigrationEntityPolicyKey;
+static const NSExpressionType NSFetchRequestExpressionType = (NSExpressionType)21;
+@interface NSFetchRequestExpression : NSExpression
++ (NSExpression *)expressionForFetch:(NSExpression *)fetch context:(NSExpression *)context countOnly:(BOOL)countFlag;
+@property (readonly) NSExpression *requestExpression, *contextExpression;
+@property (readonly, getter=isCountOnlyRequest) BOOL countOnlyRequest;
+@end
 @interface NSEntityMigrationPolicy : NSObject
 - (BOOL)beginEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
 - (BOOL)createDestinationInstancesForSourceInstance:(NSManagedObject *)object entityMapping:(NSEntityMapping *)mapping
@@ -403,6 +480,7 @@ typedef NS_ENUM(NSInteger, NSPersistentHistoryChangeType) {
                         completionHandler:(void (^)(NSPersistentStoreDescription *, NSError *_Nullable))block;
 - (BOOL)removePersistentStore:(NSPersistentStore *)store error:(NSError **)error;
 - (nullable NSPersistentStore *)persistentStoreForURL:(NSURL *)URL;
+- (nullable NSPersistentHistoryToken *)currentPersistentHistoryTokenFromStores:(nullable NSArray *)stores;
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store;
 - (void)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStore:(NSPersistentStore *)store;
 - (NSDictionary<NSString *, id> *)metadataForPersistentStore:(NSPersistentStore *)store;
@@ -473,6 +551,8 @@ typedef NS_ENUM(NSUInteger, NSMergePolicyType) {
     __attribute__((swift_error(nonnull_error)));
 - (void)insertObject:(NSManagedObject *)object;
 - (void)deleteObject:(NSManagedObject *)object;
+- (void)undo;
+- (void)redo;
 - (void)reset;
 - (void)rollback;
 - (BOOL)save:(NSError **)error;
@@ -505,6 +585,142 @@ FOUNDATION_EXPORT id NSErrorMergePolicy, NSMergeByPropertyObjectTrumpMergePolicy
 - (void)loadPersistentStoresWithCompletionHandler:(void (^)(NSPersistentStoreDescription *, NSError *_Nullable))block;
 - (NSManagedObjectContext *)newBackgroundContext NS_RETURNS_RETAINED;
 - (void)performBackgroundTask:(void (^)(NSManagedObjectContext *))block;
+@end
+// ---- Fetches that come later ----
+@interface NSPersistentStoreAsynchronousResult : NSPersistentStoreResult
+@property (strong, readonly) NSManagedObjectContext *managedObjectContext;
+@property (strong, readonly, nullable) NSError *operationError;
+@property (strong, readonly, nullable) NSProgress *progress;
+- (void)cancel;
+@end
+@class NSAsynchronousFetchResult<ResultType : id<NSFetchRequestResult>>;
+typedef void (^NSPersistentStoreAsynchronousFetchResultCompletionBlock)(NSAsynchronousFetchResult *result);
+@interface NSAsynchronousFetchRequest<ResultType : id<NSFetchRequestResult>> : NSPersistentStoreRequest
+- (instancetype)initWithFetchRequest:(NSFetchRequest<ResultType> *)request
+                     completionBlock:(nullable void (^)(NSAsynchronousFetchResult<ResultType> *))blk;
+@property (strong, readonly) NSFetchRequest<ResultType> *fetchRequest;
+@property (strong, readonly, nullable) NSPersistentStoreAsynchronousFetchResultCompletionBlock completionBlock;
+@property (nonatomic) NSInteger estimatedResultCount;
+@end
+@interface NSAsynchronousFetchResult<ResultType : id<NSFetchRequestResult>> : NSPersistentStoreAsynchronousResult
+@property (strong, readonly) NSAsynchronousFetchRequest<ResultType> *fetchRequest;
+@property (strong, readonly, nullable) NSArray<ResultType> *finalResult;
+@end
+@interface NSSaveChangesRequest : NSPersistentStoreRequest
+- (instancetype)initWithInsertedObjects:(nullable NSSet<NSManagedObject *> *)insertedObjects
+                         updatedObjects:(nullable NSSet<NSManagedObject *> *)updatedObjects
+                         deletedObjects:(nullable NSSet<NSManagedObject *> *)deletedObjects
+                          lockedObjects:(nullable NSSet<NSManagedObject *> *)lockedObjects;
+@property (strong, readonly, nullable) NSSet<__kindof NSManagedObject *> *insertedObjects, *updatedObjects, *deletedObjects, *lockedObjects;
+@end
+
+// ---- Migration in stages ----
+FOUNDATION_EXPORT NSString *const NSPersistentStoreStagedMigrationManagerOptionKey, *const NSPersistentStoreDeferredLightweightMigrationOptionKey,
+    *const NSPersistentStoreModelVersionChecksumKey;
+@interface NSManagedObjectModelReference : NSObject
+- (instancetype)initWithModel:(NSManagedObjectModel *)model versionChecksum:(NSString *)versionChecksum;
+- (instancetype)initWithFileURL:(NSURL *)fileURL versionChecksum:(NSString *)versionChecksum;
+- (instancetype)initWithEntityVersionHashes:(NSDictionary *)versionHash inBundle:(nullable NSBundle *)bundle
+                            versionChecksum:(NSString *)versionChecksum;
+- (instancetype)initWithName:(NSString *)modelName inBundle:(nullable NSBundle *)bundle versionChecksum:(NSString *)versionChecksum;
+@property (strong, readonly) NSManagedObjectModel *resolvedModel;
+@property (strong, readonly) NSString *versionChecksum;
+@end
+@interface NSMigrationStage : NSObject
+@property (nonatomic, copy, null_resettable) NSString *label;
+@end
+@interface NSLightweightMigrationStage : NSMigrationStage
+- (instancetype)initWithVersionChecksums:(NSArray<NSString *> *)versionChecksums;
+@property (strong, readonly) NSArray<NSString *> *versionChecksums;
+@end
+@class NSStagedMigrationManager;
+@interface NSCustomMigrationStage : NSMigrationStage
+- (instancetype)initWithCurrentModelReference:(NSManagedObjectModelReference *)currentModel
+                           nextModelReference:(NSManagedObjectModelReference *)nextModel;
+@property (strong, readonly) NSManagedObjectModelReference *currentModel, *nextModel;
+@property (copy, nullable) BOOL (^willMigrateHandler)(NSStagedMigrationManager *manager, NSCustomMigrationStage *stage, NSError **error);
+@property (copy, nullable) BOOL (^didMigrateHandler)(NSStagedMigrationManager *manager, NSCustomMigrationStage *stage, NSError **error);
+@end
+@interface NSStagedMigrationManager : NSObject
+- (instancetype)initWithMigrationStages:(NSArray<__kindof NSMigrationStage *> *)stages;
+@property (strong, readonly) NSArray<__kindof NSMigrationStage *> *stages;
+@property (strong, readonly, nullable) NSPersistentContainer *container;  // in a handler: with the store as it is then
+@end
+
+// ---- Core Spotlight ----
+FOUNDATION_EXPORT NSString *const NSCoreDataCoreSpotlightExporter;
+FOUNDATION_EXPORT NSNotificationName const NSCoreDataCoreSpotlightDelegateIndexDidUpdateNotification;
+@class CSSearchableItemAttributeSet, CSSearchableIndex;
+@interface NSCoreDataCoreSpotlightDelegate : NSObject
+- (instancetype)initForStoreWithDescription:(NSPersistentStoreDescription *)description coordinator:(NSPersistentStoreCoordinator *)psc;
+- (instancetype)initForStoreWithDescription:(NSPersistentStoreDescription *)description model:(NSManagedObjectModel *)model;
+@property (readonly, getter=isIndexingEnabled) BOOL indexingEnabled;
+- (NSString *)domainIdentifier;
+- (nullable NSString *)indexName;
+- (void)startSpotlightIndexing;
+- (void)stopSpotlightIndexing;
+- (void)deleteSpotlightIndexWithCompletionHandler:(void (^)(NSError *_Nullable error))completionHandler;
+- (nullable CSSearchableItemAttributeSet *)attributeSetForObject:(NSManagedObject *)object;
+- (void)searchableIndex:(CSSearchableIndex *)searchableIndex
+    reindexAllSearchableItemsWithAcknowledgementHandler:(void (^)(void))acknowledgementHandler;
+- (void)searchableIndex:(CSSearchableIndex *)searchableIndex
+    reindexSearchableItemsWithIdentifiers:(NSArray<NSString *> *)identifiers
+                   acknowledgementHandler:(void (^)(void))acknowledgementHandler;
+@end
+
+// ---- A container that would be in iCloud ---- As on a device without an account: the stores are there and nothing is sent.
+typedef NS_ENUM(NSInteger, NSPersistentCloudKitContainerEventType) {
+  NSPersistentCloudKitContainerEventTypeSetup, NSPersistentCloudKitContainerEventTypeImport, NSPersistentCloudKitContainerEventTypeExport
+};
+typedef NS_ENUM(NSInteger, NSPersistentCloudKitContainerEventResultType) {
+  NSPersistentCloudKitContainerEventResultTypeEvents, NSPersistentCloudKitContainerEventResultTypeCountEvents
+};
+typedef NS_OPTIONS(NSUInteger, NSPersistentCloudKitContainerSchemaInitializationOptions) {
+  NSPersistentCloudKitContainerSchemaInitializationOptionsNone = 0,
+  NSPersistentCloudKitContainerSchemaInitializationOptionsDryRun = 1 << 1,
+  NSPersistentCloudKitContainerSchemaInitializationOptionsPrintSchema = 1 << 2,
+};
+FOUNDATION_EXPORT NSNotificationName const NSPersistentCloudKitContainerEventChangedNotification;
+FOUNDATION_EXPORT NSString *const NSPersistentCloudKitContainerEventUserInfoKey;
+@interface NSPersistentCloudKitContainerOptions : NSObject
+- (instancetype)initWithContainerIdentifier:(NSString *)containerIdentifier;
+@property (copy, readonly) NSString *containerIdentifier;
+@property (nonatomic) NSInteger databaseScope;
+@end
+@interface NSPersistentStoreDescription (NSPersistentCloudKitContainerAdditions)
+@property (strong, nullable) NSPersistentCloudKitContainerOptions *cloudKitContainerOptions;
+@end
+@interface NSPersistentCloudKitContainer : NSPersistentContainer
+- (BOOL)initializeCloudKitSchemaWithOptions:(NSPersistentCloudKitContainerSchemaInitializationOptions)options error:(NSError **)error;
+- (nullable id)recordForManagedObjectID:(NSManagedObjectID *)managedObjectID;
+- (NSDictionary *)recordsForManagedObjectIDs:(NSArray<NSManagedObjectID *> *)managedObjectIDs;
+- (nullable id)recordIDForManagedObjectID:(NSManagedObjectID *)managedObjectID;
+- (NSDictionary *)recordIDsForManagedObjectIDs:(NSArray<NSManagedObjectID *> *)managedObjectIDs;
+- (BOOL)canUpdateRecordForManagedObjectWithID:(NSManagedObjectID *)objectID;
+- (BOOL)canDeleteRecordForManagedObjectWithID:(NSManagedObjectID *)objectID;
+- (BOOL)canModifyManagedObjectsInStore:(NSPersistentStore *)store;
+- (nullable NSArray *)fetchSharesInPersistentStore:(nullable NSPersistentStore *)persistentStore error:(NSError **)error;
+- (nullable NSDictionary *)fetchSharesMatchingObjectIDs:(NSArray<NSManagedObjectID *> *)objectIDs error:(NSError **)error;
+@end
+@interface NSPersistentCloudKitContainerEvent : NSObject <NSCopying>  // none is made here
+@property (nonatomic, readonly) NSUUID *identifier;
+@property (nonatomic, readonly) NSString *storeIdentifier;
+@property (nonatomic, readonly) NSPersistentCloudKitContainerEventType type;
+@property (nonatomic, readonly) NSDate *startDate;
+@property (nonatomic, readonly, nullable) NSDate *endDate;
+@property (nonatomic, readonly) BOOL succeeded;
+@property (nonatomic, readonly, nullable) NSError *error;
+@end
+@interface NSPersistentCloudKitContainerEventResult : NSPersistentStoreResult
+@property (strong, readonly, nullable) id result;
+@property (readonly) NSPersistentCloudKitContainerEventResultType resultType;
+@end
+@interface NSPersistentCloudKitContainerEventRequest : NSPersistentStoreRequest
+@property NSPersistentCloudKitContainerEventResultType resultType;
++ (instancetype)fetchEventsAfterDate:(NSDate *)date;
++ (instancetype)fetchEventsAfterEvent:(nullable NSPersistentCloudKitContainerEvent *)event;
++ (instancetype)fetchEventsMatchingFetchRequest:(NSFetchRequest *)fetchRequest;
++ (NSFetchRequest *)fetchRequestForEvents;
 @end
 @protocol NSFetchedResultsSectionInfo
 @property (nonatomic, readonly) NSString *name;

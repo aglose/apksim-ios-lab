@@ -15,7 +15,7 @@ typedef struct {
   uint8_t bytes;          // of a pixel, or of a block
   uint8_t comps, kind;    // GxKind in gpu_format.c
   uint8_t cls;            // GxClass
-  uint8_t block_w, block_h;  // more than 1: compressed, which can be stored and copied but not read by a shader
+  uint8_t block_w, block_h;  // more than 1: compressed, which can be stored and copied; shaders read ASTC and PVRTC from a copy as RGBA8 (MTLDevice.m)
   bool srgb, bgra, depth, stencil;
 } GxFormat;
 bool apxg_fixed(const GxFormat *f);  // holds 0...1
@@ -283,6 +283,7 @@ typedef struct {
   GxTable table;
   uint32_t threadgroup_lengths[31];
   uint32_t groups[3], group[3], grid[3];  // grid: threads, when it is not groups times group
+  uint32_t stage_in[3];                   // what a thread's place is added to for its [[stage_in]]
   GxAttribute attributes[31];
   GxLayout layouts[31];
 } GxDispatch;

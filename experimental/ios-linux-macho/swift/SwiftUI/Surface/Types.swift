@@ -48,14 +48,14 @@ func _apxStop(_ what: String) -> Never {
 
 // MARK: Builders
 
-@resultBuilder @frozen public struct ToolbarContentBuilder {
+@resultBuilder public struct ToolbarContentBuilder {
     @inlinable public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
 }
-@resultBuilder @frozen public struct CommandsBuilder {
+@resultBuilder public struct CommandsBuilder {
     @inlinable public static func buildExpression<Content: Commands>(_ content: Content) -> Content { content }
     @inlinable public static func buildBlock<Content: Commands>(_ content: Content) -> Content { content }
 }
-@resultBuilder @frozen public struct WidgetBundleBuilder {
+@resultBuilder public struct WidgetBundleBuilder {
     public static func buildBlock() -> some Widget { _ApxNoWidget() }
     @inlinable public static func buildExpression<Content: Widget>(_ content: Content) -> Content { content }
 }
@@ -71,20 +71,6 @@ public class AnyLocationBase { init() {} }
 /// The class that apps name for what a binding refers to.
 public class AnyLocation<Value>: AnyLocationBase {}
 extension State where Value: ExpressibleByNilLiteral {  }
-/// Not @frozen: what LayoutProbe from Xcode calls to make one is given the place to put it, which only a type without a fixed layout is.
-@propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
-    @propertyWrapper public struct Binding {
-        var _binding: SwiftUI.Binding<Value>
-        public var wrappedValue: Value { get { _binding.wrappedValue } nonmutating set { _binding.wrappedValue = newValue } }
-        public var projectedValue: AccessibilityFocusState<Value>.Binding { self }
-    }
-    var _value: Value
-    var _location: AnyLocation<Value>?
-    public var wrappedValue: Value { get { _value } nonmutating set { _apxGap("AccessibilityFocusState.wrappedValue =") } }
-    public var projectedValue: AccessibilityFocusState<Value>.Binding { _apxGap("AccessibilityFocusState.projectedValue"); return AccessibilityFocusState<Value>.Binding(_binding: .constant(_value)) }
-    public init() where Value == Bool { _value = false }
-    public init<T: Hashable>() where Value == T? { _value = nil }
-}
 @usableFromInline final class _ApxTransaction { var animation: Animation?, disablesAnimations = false, isContinuous = false; init() {} }
 
 // MARK: Modifiers
@@ -94,8 +80,6 @@ extension State where Value: ExpressibleByNilLiteral {  }
 public struct _SizeFittingRoot: _VariadicView_ViewRoot { public typealias Body = Never; var axes: Axis.Set = [] }
 /// Asked by a `GeometryProxy`: who makes one knows where it is.
 open class _ApxGeometry { public init() {}; open var size: CGSize { .zero }; open var safeAreaInsets: EdgeInsets { EdgeInsets() }; open func frame(in space: CoordinateSpace) -> CGRect { CGRect(origin: .zero, size: size) } }
-public struct ArrangementView<Primary: View, Secondary: View>: View { public typealias Body = Never; var primary: Primary, secondary: Secondary }
-public struct SplitArrangementViewStyle: ArrangementViewStyle { public init() {} }
 public struct ReservedRegion {
     public let id: ID, kind: Kind, frame: CGRect, margins: EdgeInsets, isActive: Bool
     public struct Kind: _ApxTokened, Hashable { public var _apx: _ApxToken; public init(_apx: _ApxToken) { self._apx = _apx } }

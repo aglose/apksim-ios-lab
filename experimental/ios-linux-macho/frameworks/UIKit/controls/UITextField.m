@@ -1,3 +1,4 @@
+#import "../drag/TextDrag_Private.h"
 #import "TextEditing_Private.h"
 #import "UIKit/gfx/UIFont_Private.h"
 
@@ -32,7 +33,10 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   double _scroll;  // the text is shifted left by this to keep the caret in sight
   ApxTextLayout *_layout;
   UIButton *_clearButton;
-  BOOL _forced, _willClear;
+  BOOL _forced, _willClear, _marking;
+  NSRange _marked, _markedSel;
+  NSDictionary *_markedStyle;
+  NSWritingDirection _direction;
 }
 @synthesize inputView = _inputView, inputAccessoryView = _inputAccessoryView, inputDelegate = _inputDelegate;
 - (BOOL)_apxActsOnTap { return YES; }
@@ -43,6 +47,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   _attributes[NSFontAttributeName] = [UIFont systemFontOfSize:17];
   _attributes[NSForegroundColorAttributeName] = UIColor.labelColor;
   _textAlignment = NSTextAlignmentNatural;
+  _direction = NSWritingDirectionNatural;
   _autocapitalizationType = UITextAutocapitalizationTypeSentences;
   self.contentMode = UIViewContentModeRedraw;
   self.opaque = NO;
@@ -88,7 +93,18 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
     p.lineBreakMode = NSLineBreakByClipping;
     a[NSParagraphStyleAttributeName] = p;
   }
+  if (_direction != NSWritingDirectionNatural) {
+    NSMutableParagraphStyle *p = [a[NSParagraphStyleAttributeName] mutableCopy];
+    p.baseWritingDirection = _direction;
+    if (_textAlignment == NSTextAlignmentNatural) p.alignment = NSTextAlignmentNatural;
+    a[NSParagraphStyleAttributeName] = p;
+  }
   return a;
+}
+- (NSWritingDirection)_apxDirectionAt:(NSUInteger)index { return _direction; }
+- (void)_apxSetDirection:(NSWritingDirection)direction range:(NSRange)range {  // of the one paragraph there is
+  _direction = direction;
+  [self _apxTextChanged];
 }
 - (NSString *)text { return [_storage.string copy]; }
 - (void)setText:(NSString *)text {
@@ -96,6 +112,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
   if ([text isEqualToString:_storage.string]) return;
   _storage = [[NSMutableAttributedString alloc] initWithString:text attributes:_attributes];
   _sel = NSMakeRange(text.length, 0);
+  _marked = NSMakeRange(0, 0);
   _scroll = 0;
   _willClear = NO;
   [self _apxTextChanged];
@@ -109,6 +126,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldDidEndEditingRe
       if (!a[key]) [self->_storage addAttribute:key value:self->_attributes[key] range:range];
   }];
   _sel = NSMakeRange(_storage.length, 0);
+  _marked = NSMakeRange(0, 0);
   [self _apxTextChanged];
 }
 - (void)_apxSet:(NSAttributedStringKey)key value:(id)value {
@@ -241,20 +259,28 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   if (NSEqualRanges(range, _sel)) return;
   [_inputDelegate selectionWillChange:self];
   _sel = range;
+  if (range.location < _marked.location || NSMaxRange(range) > NSMaxRange(_marked)) [self unmarkText];
   [self setNeedsDisplay];
+  if (range.length) (void)self.textDragInteraction;  // there is something to drag now
   [_inputDelegate selectionDidChange:self];
   [self _apxTellSelection];
 }
+- (void)_apxShowMark { [self _apxTextChanged]; }
 - (void)_apxReplace:(NSRange)range with:(NSString *)text {
   range = [self _apxClamp:range];
   [_inputDelegate textWillChange:self];
   [_storage replaceCharactersInRange:range
                 withAttributedString:[[NSAttributedString alloc] initWithString:text attributes:self.typingAttributes]];
-  _sel = NSMakeRange(range.location + text.length, 0);
+  [self _apxPlaced:range length:text.length];
   _willClear = NO;
   [self _apxTextChanged];
   [_inputDelegate textDidChange:self];
   [self _apxTellSelection];
+  [self _apxTellChanged];
+}
+- (void)_apxRestyle:(NSRange)range as:(NSAttributedString *)new {
+  [_storage replaceCharactersInRange:range withAttributedString:new];
+  [self _apxTextChanged];
   [self _apxTellChanged];
 }
 - (void)_apxTellChanged {
@@ -263,6 +289,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 }
 - (void)_apxKey:(NSString *)key {
   id<UITextFieldDelegate> d = _delegate;
+  if ([self _apxKeyEndsMark:key]) return;
   if ([key isEqualToString:@"\n"]) {
     if (_enablesReturnKeyAutomatically && !_storage.length) return;
     if ([d respondsToSelector:@selector(textFieldShouldReturn:)] && ![d textFieldShouldReturn:self]) return;
@@ -273,7 +300,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
     return;
   }
   NSRange all = NSMakeRange(0, _storage.length);
-  if (_willClear || (_clearsOnInsertion && _sel.length == all.length)) _sel = all;  // secure fields start over
+  if (_willClear || (_clearsOnInsertion && _sel.length == all.length)) _sel = all, _marked = NSMakeRange(0, 0);  // secure fields start over
   if ([key isEqualToString:@"\b"]) {
     NSRange r = [self _apxRangeToDelete];
     if (!r.length || [self _apxMayReplace:r with:@""]) [self deleteBackward];
@@ -322,6 +349,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
 - (void)_apxEndedEditing {
   if (!_editing) return;
   _editing = NO;
+  _marked = NSMakeRange(0, 0);
   _scroll = 0;
   [self _apxTextChanged];
   id<UITextFieldDelegate> d = _delegate;
@@ -356,13 +384,13 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   if (!_editing) return;
   CGPoint p = [touch locationInView:self];
   BOOL held = touch.timestamp - _touchedAt >= 0.5;
-  NSRange caret = NSMakeRange(((ApxTextPosition *)[self closestPositionToPoint:p]).index, 0);
+  NSRange caret = NSMakeRange([self _apxIndexOf:[self closestPositionToPoint:p]], 0);
   if (touch.tapCount == 2) {
     [self select:nil];
     [self _apxShowMenu];
   } else if (was || held) {
     BOOL again = NSEqualRanges(caret, _sel);
-    [self setSelectedTextRange:[ApxTextRange range:caret]];
+    [self setSelectedTextRange:[self _apxRange:caret]];
     if (held || again) [self _apxShowMenu];
   }
 }
@@ -467,6 +495,7 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
   if (!self.enabled && all.length)
     [s addAttribute:NSForegroundColorAttributeName value:UIColor.tertiaryLabelColor range:all];
   if (!all.length) return [[NSAttributedString alloc] initWithString:@"" attributes:style];
+  if (_marked.length) [s addAttributes:_markedStyle ?: apx_marked_style() range:_marked];
   return s;
 }
 - (CGRect)_apxCurrentRect {
@@ -593,9 +622,9 @@ SET(UITextFieldViewMode, setRightViewMode, _rightViewMode)
       for (UITextSelectionRect *s in [self selectionRectsForRange:self.selectedTextRange]) UIRectFill(s.rect);
     }
     if (_storage.length) [self drawTextInRect:r];
-    if (_editing && !_sel.length) {
+    if (_editing && !_sel.length && (![self _apxLead] || self.selectedTextRange.empty)) {
       [_traits.insertionPointColor ?: self.tintColor setFill];
-      UIRectFill([self caretRectForPosition:[ApxTextPosition at:_sel.location]]);
+      UIRectFill([self caretRectForPosition:[self _apxAt:_sel.location]]);
     }
     CGContextRestoreGState(c);
   }

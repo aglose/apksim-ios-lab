@@ -96,6 +96,64 @@ OSStatus CMSampleBufferCreateCopy(CFAllocatorRef a, CMSampleBufferRef from, CMSa
   return e;
 }
 
+OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef a, CMSampleBufferRef from, CFRange range, CMSampleBufferRef *out) {
+  if (!out || !from) return kCMSampleBufferError_RequiredParameterMissing;
+  *out = NULL;
+  ApxSampleBuffer *f = sb(from);
+  if (f->_invalid) return kCMSampleBufferError_Invalidated;
+  CFIndex first = range.location, n = range.length;
+  if (first < 0 || n < 1 || first > f->_count || n > f->_count - first) return kCMSampleBufferError_SampleIndexOutOfRange;
+  if (n == f->_count) return CMSampleBufferCreateCopy(a, from, out);
+  if (f->_image || !f->_sizes) return kCMSampleBufferError_CannotSubdivide;
+  if (CMFormatDescriptionGetMediaType((__bridge CMFormatDescriptionRef)f->_format) == kCMMediaType_Audio) {
+    const AudioStreamBasicDescription *s = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMFormatDescriptionRef)f->_format);
+    if (s && s->mFormatID == kAudioFormatLinearPCM && s->mFormatFlags & kAudioFormatFlagIsNonInterleaved) return kCMSampleBufferError_CannotSubdivide;
+  }
+  if (!f->_ready) return kCMSampleBufferError_BufferNotReady;
+  size_t start = 0, length = 0;
+  const size_t *sizes = f->_size.bytes;
+  if (f->_sizes == 1) {
+    if (sizes[0] && (size_t)f->_count > SIZE_MAX / sizes[0]) return kCMSampleBufferError_CannotSubdivide;
+    start = (size_t)first * sizes[0], length = (size_t)n * sizes[0];
+  } else {
+    for (CFIndex i = 0; i < first + n; i++) if (__builtin_add_overflow(i < first ? start : length, sizes[i], i < first ? &start : &length)) return kCMSampleBufferError_CannotSubdivide;
+  }
+  CMBlockBufferRef part = NULL, all = (__bridge CMBlockBufferRef)f->_data;
+  size_t there = all ? CMBlockBufferGetDataLength(all) : 0;
+  if (start > there || length > there - start) return kCMSampleBufferError_CannotSubdivide;
+  if (length) {
+    OSStatus e = CMBlockBufferCreateWithBufferReference(a, all, start, length, 0, &part);
+    if (e) return e;
+  }
+  CMSampleTimingInfo time;
+  const CMSampleTimingInfo *times = f->_timings > 1 ? (const CMSampleTimingInfo *)f->_timing.bytes + first : &time;
+  CMItemCount timings = f->_timings > 1 ? n : f->_timings;
+  if (f->_timings == 1) CMSampleBufferGetSampleTimingInfo(from, first, &time);
+  ApxSampleBuffer *s = make((__bridge CMFormatDescriptionRef)f->_format, n, timings, times, f->_sizes == 1 ? 1 : n, f->_sizes == 1 ? sizes : sizes + first);
+  s->_data = CFBridgingRelease(part);
+  s->_ready = YES;
+  if (f->_samples) {
+    s->_samples = [NSMutableArray array];
+    for (CFIndex i = first; i < first + n; i++) [s->_samples addObject:[f->_samples[(NSUInteger)i] mutableCopy]];
+  }
+  *out = (CMSampleBufferRef)CFBridgingRetain(s);
+  if (CMTIME_IS_VALID(f->_shown)) s->_shown = CMTimeAdd(f->_shown, CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(*out), CMSampleBufferGetPresentationTimeStamp(from)));
+  return 0;
+}
+OSStatus CMSampleBufferCallBlockForEachSample(CMSampleBufferRef b, OSStatus (^handler)(CMSampleBufferRef, CMItemCount)) {
+  if (!b || !handler) return kCMSampleBufferError_RequiredParameterMissing;
+  for (CMItemIndex i = 0; i < sb(b)->_count; i++) {
+    CMSampleBufferRef one = NULL;
+    OSStatus e = CMSampleBufferCopySampleBufferForRange(NULL, b, CFRangeMake(i, 1), &one) ?: handler(one, i);
+    if (one) CFRelease(one);
+    if (e) return e;
+  }
+  return 0;
+}
+OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef b, OSStatus (*callback)(CMSampleBufferRef, CMItemCount, void *), void *context) {
+  return callback ? CMSampleBufferCallBlockForEachSample(b, ^OSStatus(CMSampleBufferRef one, CMItemCount i) { return callback(one, i, context); }) : kCMSampleBufferError_RequiredParameterMissing;
+}
+
 OSStatus CMSampleBufferSetDataBuffer(CMSampleBufferRef b, CMBlockBufferRef data) {
   if (!b || !data) return kCMSampleBufferError_RequiredParameterMissing;
   if (sb(b)->_data) return kCMSampleBufferError_AlreadyHasDataBuffer;
@@ -240,3 +298,7 @@ OSStatus CMSampleBufferCopyPCMDataIntoAudioBufferList(CMSampleBufferRef b, int32
   }
   return 0;
 }
+
+const CFStringRef kCMTextMarkupAttribute_BoldStyle = CFSTR("kCMTextMarkupAttribute_BoldStyle"), kCMTextMarkupAttribute_ItalicStyle = CFSTR("kCMTextMarkupAttribute_ItalicStyle"),
+                  kCMTextMarkupAttribute_UnderlineStyle = CFSTR("kCMTextMarkupAttribute_UnderlineStyle"),
+                  kCMTextMarkupAttribute_ForegroundColorARGB = CFSTR("kCMTextMarkupAttribute_ForegroundColorARGB");

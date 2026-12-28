@@ -12,15 +12,27 @@ private func range<V: BinaryFloatingPoint>(_ r: ClosedRange<V>) -> ClosedRange<D
 
 public struct Slider<Label: View, ValueLabel: View>: View {
   let value: Binding<Double>, bounds: ClosedRange<Double>, step: Double?, label: Label?, minimum: ValueLabel?, maximum: ValueLabel?, onEditingChanged: (Bool) -> Void
-  nonisolated init(_ v: Binding<Double>, _ b: ClosedRange<Double>, _ s: Double?, _ l: Label?, _ min: ValueLabel?, _ max: ValueLabel?, _ e: @escaping (Bool) -> Void) {
+  let details: _ApxSliderDetails?
+  nonisolated init(_ v: Binding<Double>, _ b: ClosedRange<Double>, _ s: Double?, _ l: Label?, _ min: ValueLabel?, _ max: ValueLabel?, _ e: @escaping (Bool) -> Void, _ details: _ApxSliderDetails? = nil) {
     value = v; bounds = b; step = s; label = l; minimum = min; maximum = max; onEditingChanged = e
+    self.details = details
+  }
+  nonisolated init<V: BinaryFloatingPoint>(_ v: Binding<V>, _ b: ClosedRange<V>, _ s: Double?, _ l: Label, _ min: ValueLabel, _ max: ValueLabel, _ e: @escaping (Bool) -> Void, details: _ApxSliderDetails) {
+    self.init(number(v), range(b), s, l, min, max, e, details)
   }
   /// The label names the slider and is not shown. UNDOCUMENTED: the room between the slider and the labels of its ends.
   public var body: some View {
     HStack(spacing: 8) {
       if let label { _ApxControlLabel(label: label, isHidden: true) }
       if let minimum { minimum }
-      _ApxSlider(value: value, bounds: bounds, step: step, editing: onEditingChanged)
+      let track = _ApxSlider(value: value, bounds: bounds, step: step, neutral: details?.neutral, editing: onEditingChanged)
+      if let details {
+        VStack(spacing: 0) {
+          if let current = details.current { current.font(.caption) }
+          track
+          if !details.marks.isEmpty { details.ticks }
+        }
+      } else { track }
       if let maximum { maximum }
     }.modifier(_ApxNamedControl())
   }
@@ -65,22 +77,22 @@ extension Slider where Label == EmptyView, ValueLabel == EmptyView {
 
 struct _ApxSlider: View {
   typealias Body = Never
-  let value: Binding<Double>, bounds: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void
+  let value: Binding<Double>, bounds: ClosedRange<Double>, step: Double?, neutral: Double?, editing: (Bool) -> Void
   static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxSliderNode ?? _ApxSliderNode(v, cx), e = cx.environment
     n.context = cx; n.value = v
-    n.ui.isEnabled = e.isEnabled; n.ui.minimumTrackTintColor = e.tintColorNow
+    n.ui.isEnabled = e.isEnabled; n.ui.track(v.neutral, tint: e.tintColorNow)
     n.setThumb(e.sliderThumbVisibility != .hidden)
     if v.bounds.upperBound <= v.bounds.lowerBound { _apxGap("a Slider whose bounds are the same") }
     n.sync(); return n
   }
 }
 /// UISlider counts in Float: here it only goes from 0 to 1, and the value is counted in Double.
-final class _ApxSliderNode: _ApxValueNode<UISlider> {
+final class _ApxSliderNode: _ApxValueNode<_ApxSliderControl> {
   var value: _ApxSlider
   private var isHeld = false
   init(_ v: _ApxSlider, _ cx: _ApxContext) {
-    value = v; super.init(UISlider(), cx)
+    value = v; super.init(_ApxSliderControl(frame: .zero), cx)
     on(ui, .touchDown, -10) { [weak self] in self?.hold(true) }
     on(ui, .valueChanged, -11) { [weak self] in self?.moved() }
     on(ui, [.touchUpInside, .touchUpOutside, .touchCancel], -12) { [weak self] in self?.hold(false) }
@@ -106,6 +118,62 @@ final class _ApxSliderNode: _ApxValueNode<UISlider> {
   override func measure(_ p: ProposedViewSize) -> CGSize {
     let s = ui.intrinsicContentSize
     return CGSize(width: p.width.map { $0 == .infinity ? $0 : max($0, 0) } ?? 100, height: s.height > 0 ? s.height : 34)
+  }
+}
+
+/// A neutral value starts the fill at a second thumb position. Keep the kit's
+/// own thumb and tracking, including its mirroring and hidden-thumb geometry.
+final class _ApxSliderControl: UISlider {
+  private var neutral: Float?
+  private var savedMaximumTint: UIColor?
+  private var maximumHidden = false
+  private var strip: UIView?, fill: UIView?
+
+  // Setting even a clear tint before the first window would suppress UIAppearance.
+  // Mask the built-in track only after the window has supplied its tint.
+  private func updateMaximumTrack() {
+    let hide = neutral != nil && window != nil
+    guard hide != maximumHidden else { return }
+    maximumHidden = hide
+    if hide {
+      savedMaximumTint = maximumTrackTintColor
+      maximumTrackTintColor = .clear
+    } else {
+      maximumTrackTintColor = savedMaximumTint
+      savedMaximumTint = nil
+    }
+  }
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    updateMaximumTrack()
+  }
+  func track(_ start: Double?, tint: UIColor) {
+    defer { updateMaximumTrack() }
+    guard let start else {
+      if let strip {
+        neutral = nil; strip.removeFromSuperview(); self.strip = nil; fill = nil
+      }
+      minimumTrackTintColor = tint
+      return
+    }
+    if strip == nil {
+      let line = UIView(), part = UIView()
+      line.isUserInteractionEnabled = false; line.backgroundColor = .systemFill
+      line.layer.cornerRadius = 2; part.layer.cornerRadius = 2
+      line.addSubview(part); insertSubview(line, at: 0)
+      strip = line; fill = part
+    }
+    minimumTrackTintColor = .clear
+    neutral = Float(start); fill?.backgroundColor = tint; setNeedsLayout()
+  }
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let neutral, let strip, let fill else { return }
+    let line = trackRect(forBounds: bounds)
+    let from = thumbRect(forBounds: bounds, trackRect: line, value: neutral).midX
+    let to = thumbRect(forBounds: bounds, trackRect: line, value: value).midX
+    strip.frame = line
+    fill.frame = CGRect(x: min(from, to) - line.minX, y: 0, width: abs(from - to), height: line.height)
   }
 }
 
@@ -337,8 +405,12 @@ extension Gauge {
   nonisolated public init<V: BinaryFloatingPoint>(value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel, @ViewBuilder minimumValueLabel: () -> BoundsLabel, @ViewBuilder maximumValueLabel: () -> BoundsLabel) where MarkedValueLabels == EmptyView {
     self.init(value, bounds, label(), currentValueLabel(), minimumValueLabel(), maximumValueLabel())
   }
+  /// The marks are shown nowhere: a GaugeStyleConfiguration has none, so no style can.
+  nonisolated public init<V: BinaryFloatingPoint>(value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel, @ViewBuilder markedValueLabels: () -> MarkedValueLabels) where BoundsLabel == EmptyView {
+    self.init(value, bounds, label(), currentValueLabel(), nil, nil)
+  }
   nonisolated public init<V: BinaryFloatingPoint>(value: V, in bounds: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel, @ViewBuilder minimumValueLabel: () -> BoundsLabel, @ViewBuilder maximumValueLabel: () -> BoundsLabel, @ViewBuilder markedValueLabels: () -> MarkedValueLabels) {
-    self.init(value, bounds, label(), currentValueLabel(), minimumValueLabel(), maximumValueLabel()); _apxGap("Gauge.init(markedValueLabels:): the marks are not shown")
+    self.init(value, bounds, label(), currentValueLabel(), minimumValueLabel(), maximumValueLabel())
   }
 }
 /// The gauges of iOS, whose bar fills.

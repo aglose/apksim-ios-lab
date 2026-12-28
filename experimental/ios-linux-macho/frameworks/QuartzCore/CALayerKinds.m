@@ -528,7 +528,8 @@ CATextLayerAlignmentMode const kCAAlignmentNatural = @"natural", kCAAlignmentLef
     _instanceDelay = o->_instanceDelay;
     _instanceTransform = o->_instanceTransform;
     _instanceColor = CGColorRetain(o->_instanceColor);
-    _instanceAlphaOffset = o->_instanceAlphaOffset;
+    _instanceRedOffset = o->_instanceRedOffset, _instanceGreenOffset = o->_instanceGreenOffset;
+    _instanceBlueOffset = o->_instanceBlueOffset, _instanceAlphaOffset = o->_instanceAlphaOffset;
   }
   return self;
 }
@@ -547,26 +548,14 @@ NUMBER(float, instanceAlphaOffset, InstanceAlphaOffset)
 - (CGColorRef)instanceColor {
   return _instanceColor;
 }
-static void tintGap(void) { apx_gap("CAReplicatorLayer: instance colours (only alpha is drawn)"); }
 - (void)setInstanceColor:(CGColorRef)c {
-  CGFloat v[4] = {1, 1, 1, 1};
-  if (c) ApxCGColorGetRGBA(c, v);
-  if (v[0] < 1 || v[1] < 1 || v[2] < 1) tintGap();
   CGColorRef old = _instanceColor;
   CHANGE(self, @"instanceColor", _instanceColor = CGColorRetain(c));
   CGColorRelease(old);
 }
-#define TINT(name, Name)            \
-  -(float)name {                    \
-    return _##name;                 \
-  }                                 \
-  -(void)set##Name : (float)value { \
-    _##name = value;                \
-    if (value != 0) tintGap();      \
-  }
-TINT(instanceRedOffset, InstanceRedOffset)
-TINT(instanceGreenOffset, InstanceGreenOffset)
-TINT(instanceBlueOffset, InstanceBlueOffset)
+NUMBER(float, instanceRedOffset, InstanceRedOffset)
+NUMBER(float, instanceGreenOffset, InstanceGreenOffset)
+NUMBER(float, instanceBlueOffset, InstanceBlueOffset)
 @end
 
 // ---- CAScrollLayer ----

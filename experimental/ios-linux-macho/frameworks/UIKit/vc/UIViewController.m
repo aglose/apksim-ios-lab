@@ -50,6 +50,7 @@ void apx_vc_end(UIViewController *vc) {
     vc->_appearance = ApxDisappeared;
     [vc viewDidDisappear:vc->_appearAnimated];
   }
+  ApxAccessibilityScreenIsAnother();
 }
 
 void apx_vc_arrive(UIViewController *vc) {
@@ -238,6 +239,7 @@ void apx_vc_status_bar_changed(void) {}
   __weak UIViewController *_traitsParent;  // who set them; they count while it is the parent
   BOOL _viewRespectsSystemMinimumLayoutMargins, _hidesBottomBarWhenPushed;
   NSArray<UIBarButtonItem *> *_toolbarItems;
+  NSExtensionContext *_extensionContext;
   __weak id<UIViewControllerTransitioningDelegate> _transitioningDelegate;
 }
 @synthesize preferredContentSize = _preferredContentSize;
@@ -273,10 +275,32 @@ void apx_vc_status_bar_changed(void) {}
     _hidesBottomBarWhenPushed = [c decodeBoolForKey:@"UIHidesBottomBarWhenPushed"];
     UIView *view = [c decodeObjectForKey:@"UIView"];
     if (view) self.view = view;
+    for (UIViewController *child in [c decodeObjectForKey:@"apx.children"])
+      if ([child isKindOfClass:[UIViewController class]] && child != self && !child->_parent) [self addChildViewController:child];
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UIViewController encodeWithCoder:]"); }
+// UNDOCUMENTED: a view that is loaded is in the archive with what it shows, and is not loaded again after reading; that of a container of the
+// kit is not, as the container makes it.
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_nib) [c encodeObject:_nib forKey:@"UINibName"];
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_navigationItem) [c encodeObject:_navigationItem forKey:@"UINavigationItem"];
+  if (_tabBarItem) [c encodeObject:_tabBarItem forKey:@"UITabBarItem"];
+  [c encodeInteger:_modalPresentationStyle forKey:@"UIModalPresentationStyle"];
+  [c encodeInteger:_modalTransitionStyle forKey:@"UIModalTransitionStyle"];
+  [c encodeBool:_hidesBottomBarWhenPushed forKey:@"UIHidesBottomBarWhenPushed"];
+  [c encodeInteger:self.edgesForExtendedLayout forKey:@"UIKeyEdgesForExtendedLayout"];
+  [c encodeBool:self.extendedLayoutIncludesOpaqueBars forKey:@"UIKeyExtendedLayoutIncludesOpaqueBars"];
+  [c encodeBool:self.definesPresentationContext forKey:@"UIDefinesPresentationContext"];
+  [c encodeBool:self.providesPresentationContextTransitionStyle forKey:@"UIProvidesPresentationContextTransitionStyle"];
+  if (!CGSizeEqualToSize(_preferredContentSize, CGSizeZero)) [c encodeCGSize:_preferredContentSize forKey:@"UIPreferredContentSize"];
+  if (self.restorationIdentifier) [c encodeObject:self.restorationIdentifier forKey:@"UIRestorationIdentifier"];
+  if ([self isKindOfClass:[UINavigationController class]] || [self isKindOfClass:[UITabBarController class]])
+    return [c encodeObject:[_children copy] ?: @[] forKey:@"UIViewControllers"];
+  if (_view && ![_view isKindOfClass:[ApxContainerView class]]) [c encodeObject:_view forKey:@"UIView"];
+  if (_children.count) [c encodeObject:[_children copy] forKey:@"apx.children"];
+}
 - (void)dealloc {
   for (UIViewController *child in _children) child->_parent = nil;
   if (_presented) _presented->_presenting = nil;
@@ -333,6 +357,12 @@ void apx_vc_status_bar_changed(void) {}
 - (NSString *)nibName { return _nib; }
 - (NSBundle *)nibBundle { return _bundle; }
 - (UIStoryboard *)storyboard { return _storyboard; }
+- (NSExtensionContext *)extensionContext {
+  for (UIViewController *vc = self; vc; vc = vc->_parent)
+    if (vc->_extensionContext) return vc->_extensionContext;
+  return nil;
+}
+- (void)_apxSetExtensionContext:(NSExtensionContext *)context { _extensionContext = context; }
 - (void)viewDidLoad {}
 - (void)viewWillAppear:(BOOL)animated {}
 - (void)viewIsAppearing:(BOOL)animated {}
@@ -388,6 +418,13 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
   if (traits) apx_vc_overrides_traits = YES;
   child->_traitsForParent = traits;
   child->_traitsParent = self;
+  if (child.viewIfLoaded.window) [child->_view _apxTraitsChanged:child->_view.traitCollection];
+}
+- (void)_apxSetOwnTraits:(UITraitCollection *)traits forChild:(UIViewController *)child {
+  if (!child) return;
+  if (traits) apx_vc_overrides_traits = YES;
+  child->_containerTraits = traits;
+  child->_containerOfTraits = self;
   if (child.viewIfLoaded.window) [child->_view _apxTraitsChanged:child->_view.traitCollection];
 }
 - (UITraitCollection *)overrideTraitCollectionForChildViewController:(UIViewController *)child {
@@ -780,12 +817,20 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
 - (UIViewController *)childViewControllerForStatusBarHidden { return nil; }
 - (UIViewController *)childViewControllerForHomeIndicatorAutoHidden { return nil; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
+- (BOOL)prefersPointerLocked { return NO; }  // there is no pointer: nobody asks
+- (UIViewController *)childViewControllerForPointerLock { return nil; }
+- (void)setNeedsUpdateOfPrefersPointerLocked {}
 - (void)setNeedsUpdateOfHomeIndicatorAutoHidden {}
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeNone; }
 - (void)setNeedsUpdateOfScreenEdgesDeferringSystemGestures {}
 + (void)attemptRotationToDeviceOrientation { ApxFollowDevice(); }
 - (void)setNeedsUpdateOfSupportedInterfaceOrientations {
   dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowDevice(); });
+}
+- (BOOL)prefersInterfaceOrientationLocked { return NO; }
+- (UIViewController *)childViewControllerForInterfaceOrientationLock { return nil; }
+- (void)setNeedsUpdateOfPrefersInterfaceOrientationLocked {
+  dispatch_async(dispatch_get_main_queue(), ^{ ApxFollowTop(); });
 }
 - (BOOL)shouldAutorotate { return YES; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAllButUpsideDown; }
@@ -807,6 +852,7 @@ BOOL apx_vc_tell_traits(UIViewController *vc, UITraitCollection *before) {
 BOOL apx_vc_overrides_traits;
 UITraitCollection *apx_vc_override_traits(UIViewController *vc) {
   UITraitCollection *t = vc->_parent ? [vc->_parent overrideTraitCollectionForChildViewController:vc] : nil;
+  if (vc->_parent && vc->_containerOfTraits == vc->_parent) t = ApxMergedTraits(vc->_containerTraits, t);  // the app has the last word
   UIPresentationController *p = apx_vc_shown_by(vc);
   if (p) t = ApxMergedTraits(ApxMergedTraits(p.overrideTraitCollection, ApxOverridesOf(p)), t);
   return ApxMergedTraits(t, ApxOverridesOf(vc));

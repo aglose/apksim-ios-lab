@@ -16,6 +16,8 @@ typedef NS_OPTIONS(NSUInteger, NSFileWrapperWritingOptions) {
 - (instancetype)initDirectoryWithFileWrappers:(NSDictionary<NSString *, NSFileWrapper *> *)childrenByPreferredName NS_DESIGNATED_INITIALIZER;
 - (instancetype)initRegularFileWithContents:(NSData *)contents NS_DESIGNATED_INITIALIZER;
 - (instancetype)initSymbolicLinkWithDestinationURL:(NSURL *)url NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithSerializedRepresentation:(NSData *)serializeRepresentation NS_DESIGNATED_INITIALIZER;
+@property (nullable, readonly, copy) NSData *serializedRepresentation;
 - (nullable instancetype)initWithCoder:(NSCoder *)inCoder NS_DESIGNATED_INITIALIZER;
 @property (readonly, getter=isDirectory) BOOL directory;
 @property (readonly, getter=isRegularFile) BOOL regularFile;

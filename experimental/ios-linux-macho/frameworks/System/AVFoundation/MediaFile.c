@@ -170,19 +170,25 @@ static void edits(ApxMediaTrack *t, Bytes trak, uint32_t scale) {
   int wide = b.p[0] == 1;
   size_t one = wide ? 20 : 12, n = be32(b.p + 4);
   if (n > (b.n - 8) / one) n = (b.n - 8) / one;
-  double empty = 0;
+  double empty = 0, all = 0, last = 0;
+  int open = 0;  // a part has no length: it goes to the end
+  t->edits = b.p, t->editsSize = b.n;
   for (size_t i = 0; i < n; i++) {
     const uint8_t *e = b.p + 8 + i * one;
     double length = wide ? (double)be64(e) : be32(e);
     if (wide ? be64(e + 8) != UINT64_MAX : be32(e + 4) != UINT32_MAX) {
       uint64_t from = wide ? be64(e + 8) : be32(e + 4);
-      if (from < (uint64_t)MOST_TICKS) t->from = (int64_t)from;
-      t->parts = (int)(n - i > 1000 ? 1000 : n - i);
-      if (t->parts == 1 && length > 0) t->ends = (empty + length) / scale;
-      break;
+      if (!t->parts++ && from < (uint64_t)MOST_TICKS) t->from = (int64_t)from;
+      open |= length <= 0;
+      last = all + length;
+      uint32_t speed = be32(e + (wide ? 16 : 8));
+      t->speeds |= speed != 0x10000 && speed;  // 0: the picture stands
+    } else if (!t->parts) {
+      empty += length;
     }
-    empty += length;
+    all += length;
   }
+  if (t->parts && !open) t->ends = last / scale;
   t->start = empty / scale;
 }
 static void track(ApxMedia *m, Bytes trak) {

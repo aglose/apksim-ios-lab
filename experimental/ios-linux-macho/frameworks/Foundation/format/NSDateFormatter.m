@@ -182,6 +182,8 @@ SYMBOLS(shortStandaloneQuarterSymbols, setShortStandaloneQuarterSymbols, nShortA
 
 // ---- Formatting ----
 static void put_number(APXBuf *b, int loc, long v, int width) {
+  NSString *letters = loc >> 16 ? APXLetterNumber(loc, v) : nil;
+  if (letters) { APXBufStr(b, letters); return; }
   char s[32];
   int n = snprintf(s, sizeof s, "%0*ld", width, v);
   unichar zero = APXZeroDigit(loc);

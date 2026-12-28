@@ -1,5 +1,5 @@
-// HTTP Live Streaming (RFC 8216): a playlist with its segments, and their pictures. A phone goes from one variant to another as the network
-// allows; here the first one that can be read is played to its end.
+// HTTP Live Streaming (RFC 8216): a playlist with its segments, their pictures and their sound. A phone goes from one variant to another as the network
+// allows; here the first one that can be read is played to its end, or the first one within the limits that an app has set.
 #ifndef APX_STREAM_H
 #define APX_STREAM_H
 #import "Film.h"
@@ -16,6 +16,18 @@
 }
 @end
 
+@class ApxStream;
+// EXT-X-MEDIA: another sound, or a text, for the same time.
+@interface ApxRendition : NSObject {
+ @package
+  uint32_t _kind;  // 'soun', 'sbtl', 'clcp'
+  NSString *_group, *_name, *_language;
+  NSArray<NSString *> *_characteristics;
+  BOOL _preferred, _automatic, _forced;
+  ApxStream *_stream;  // of its own; nil: it is in the variant, or cannot be read
+}
+@end
+
 static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is no playlist
 @interface ApxStream : NSObject {
  @package
@@ -24,9 +36,15 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
   double _peak, _average;  // bits a second, negative: unknown
   NSArray<AVAssetVariant *> *_variants;
   BOOL _locked;     // by keys that only an app or FairPlay has
+  CGSize _size;     // of the variant's pictures, as the playlist has it; zero: it does not say it
+  double _zero;     // what the clock of its segments shows where the film begins; NAN: not known so far
 }
 - (instancetype)initWithURL:(NSURL *)url source:(ApxMediaSource *(^)(NSURL *))source;  // of the first playlist; source: where the bytes of a place come from
 - (NSError *)open:(NSData *)playlist;    // nil: fine
+- (BOOL)within:(double)peak size:(CGSize)size;  // the variant to play from now on: 0 is no limit. After `open` it waits for the other playlist; YES: it is another one
+- (NSArray<ApxRendition *> *)renditionsOf:(uint32_t)kind;  // that go with the variant
+- (BOOL)ready;                           // of a rendition: opens it when that was not done. NO: it cannot be read
+- (void)renew;                           // of a rendition: `refresh`, when it is time for it
 - (BOOL)refresh;                         // looks whether there are more segments; NO: it could not be read
 - (BOOL)ended;                           // no more will come
 - (double)from;                          // the times that there are segments for
@@ -53,13 +71,24 @@ static const int64_t ApxStreamMostText = 64 << 20;  // bytes: what is longer is 
   double _wraps;           // after so many seconds its clock begins anew; 0: never
   NSData *_bytes;
   BOOL _startCodes;        // and the decoder's config is in the stream
+  ApxSamples *_sound;      // the packets of the first sound, or NULL; they lie in _soundBytes
+  NSData *_soundBytes;
+  AVAssetTrack *_soundTrack;  // of _tracks
+  double _soundFirst;      // when the first packet is heard, by the stream's clock; NAN: it does not say it
 }
 @end
 @interface ApxStreamLoader : NSObject
 - (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset;
 - (ApxStreamPart *)part:(ApxStreamSegment *)segment error:(NSError **)error;  // waits for it
+- (NSData *)raw:(ApxStreamSegment *)segment error:(NSError **)error;  // its bytes, in the open. Only for who asks nothing else of it
 - (void)ahead:(ApxStreamSegment *)segment;  // it will be wanted soon
 - (void)cancel;
+@end
+// The sound of a stream from a time of the film on, as --audio on sends it out: stereo S16 at 48 kHz. It loads segments of its own.
+@interface ApxStreamSound : NSObject
+- (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset from:(double)from until:(double)until speed:(double)speed;
+- (UInt32)give:(int16_t *)out most:(UInt32)most failed:(BOOL *)failed;  // waits for segments; 0: the end. One thread at a time
+- (void)cancel;                                                          // any thread
 @end
 @interface ApxStreamFilm : NSObject <ApxPictures>
 - (instancetype)initWithStream:(ApxStream *)stream asset:(AVAsset *)asset track:(AVAssetTrack *)track;  // as ApxFilm's

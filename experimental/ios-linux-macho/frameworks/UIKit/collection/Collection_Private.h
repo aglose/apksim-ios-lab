@@ -86,6 +86,9 @@
 - (UICollectionLayoutListConfiguration *)_apxListOf:(NSInteger)section;
 @end
 
+@interface UICollectionView (ApxChosen)
+- (void)_apxTapped:(NSIndexPath *)path;  // as by the user
+@end
 @interface UICollectionReusableView () {
  @package
   __weak UICollectionView *_collection;

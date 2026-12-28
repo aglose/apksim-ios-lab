@@ -7,7 +7,7 @@ import UIKit
 // MARK: The selection
 
 public struct AttributedTextSelection: Equatable, Sendable {
-  public enum Indices: Equatable, Sendable {
+  @frozen public enum Indices: Equatable, Sendable {
     case insertionPoint(AttributedString.Index)
     case ranges(RangeSet<AttributedString.Index>)
   }
@@ -209,6 +209,18 @@ extension View {
 
 // MARK: The editor
 
+final class _ApxFormatBar: UIToolbar {}
+extension EnvironmentValues {
+  private enum Hidden {}
+  var formatControlsHidden: TextInputFormattingControlPlacement.Set { get { self[_ApxKey(Hidden.self, [])] } set { self[_ApxKey(Hidden.self, [])] = newValue } }
+}
+extension View {
+  /// Documented: an editor has them in both places by itself, if its text is an AttributedString. UNDOCUMENTED: which they are; here bold, italic and underlined.
+  nonisolated public func textInputFormattingControlVisibility(_ visibility: Visibility, for placement: TextInputFormattingControlPlacement.Set) -> some View {
+    transformEnvironment(\.formatControlsHidden) { if visibility == .hidden { $0.formUnion(placement) } else { $0.subtract(placement) } }
+  }
+}
+
 struct _ApxRich { let text: Binding<AttributedString>, selection: Binding<AttributedTextSelection>? }
 extension TextEditor {
   nonisolated public init(text: Binding<AttributedString>, selection: Binding<AttributedTextSelection>? = nil) {
@@ -217,7 +229,7 @@ extension TextEditor {
   }
 }
 /// The kit's text view shows the text as `Text` would. What is typed is found by comparing, and gets the attributes that the selection says.
-/// A paste is plain text, and there is no menu for bold and italic.
+/// A paste is plain text.
 final class _ApxRichEditorNode: _ApxEditorNode {
   private var own = AttributedTextSelection(), isWriting = false
   init(_ r: _ApxRich, _ cx: _ApxContext) { now = r; super.init(cx) }
@@ -238,7 +250,45 @@ final class _ApxRichEditorNode: _ApxEditorNode {
     }
     return all
   }
+  // MARK: What the user does to the look of what is selected, or of what is typed next
+  private func change(_ f: (inout AttributeContainer, [NSAttributedString.Key: Any]) -> Void) {
+    var s = now.text.wrappedValue, at = selection
+    s.transformAttributes(in: &at) { a in f(&a, pictured(AttributedString("x", attributes: a)).attributes(at: 0, effectiveRange: nil)) }
+    now.text.wrappedValue = allowed(s); selection = at
+    after(.change) { [weak self] in if let self, self.isAlive { self.sync() } }
+  }
+  /// Whether all of it is so: then it goes, and else every part gets it.
+  private func isAll(_ f: @escaping ([NSAttributedString.Key: Any]) -> Bool) -> Bool {
+    var s = now.text.wrappedValue, at = selection, all = true
+    s.transformAttributes(in: &at) { a in if !f(pictured(AttributedString("x", attributes: a)).attributes(at: 0, effectiveRange: nil)) { all = false } }
+    return all
+  }
+  private func base(_ a: AttributeContainer) -> Font { a.swiftUI.font ?? context.environment.font ?? .body }
+  func toggle(_ t: UIFontDescriptor.SymbolicTraits) {
+    let on = isAll { ($0[.font] as? UIFont)?.fontDescriptor.symbolicTraits.contains(t) == true }
+    change { a, _ in a.swiftUI.font = t == .traitBold ? base(a).bold(!on) : base(a).italic(!on) }
+  }
+  func toggleUnderline() {
+    let on = isAll { ($0[.underlineStyle] as? Int ?? 0) != 0 }
+    change { a, _ in a.swiftUI.underlineStyle = on ? nil : .single }
+  }
+  func grow(_ by: CGFloat) { change { a, now in if let f = now[.font] as? UIFont { a.swiftUI.font = base(a).pointSize(max(1, f.pointSize + by)) } } }
+  /// The buttons over the keyboard, unless the app has said that they are not to be there, or has its own bar.
+  private lazy var tools: _ApxFormatBar = {
+    let b = _ApxFormatBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+    func item(_ image: String, _ title: String, _ f: @escaping () -> Void) -> UIBarButtonItem {
+      let i = UIBarButtonItem(title: nil, image: UIImage(systemName: image), primaryAction: UIAction { _ in f() }, menu: nil)
+      i.accessibilityLabel = title; return i
+    }
+    b.items = [item("bold", "Bold") { [weak self] in self?.toggle(.traitBold) }, .flexibleSpace(), item("italic", "Italic") { [weak self] in self?.toggle(.traitItalic) }, .flexibleSpace(),
+               item("underline", "Underline") { [weak self] in self?.toggleUnderline() }]
+    return b
+  }()
+
   override func setUp() {
+    let hidden = context.environment.formatControlsHidden
+    ui.allowsEditingTextAttributes = true; ui.hidesStyles = hidden.contains(.contextMenu)
+    if hidden.contains(.inputAssistant) { if ui.inputAccessoryView is _ApxFormatBar { ui.inputAccessoryView = nil } } else if ui.inputAccessoryView == nil { ui.inputAccessoryView = tools }
     editor.selection = Binding(get: { nil }, set: { [weak self] in if let self, !self.isWriting, let r = $0?.range(in: self.ui.text) { self.went(r) } })
     isWriting = true                                          // the kit gives the font and colour that it is told to all letters
     super.setUp()

@@ -9,6 +9,7 @@ SecCertificateRef _Nullable SecCertificateCreateWithData(CFAllocatorRef _Nullabl
 CFDataRef SecCertificateCopyData(SecCertificateRef certificate);
 CFStringRef _Nullable SecCertificateCopySubjectSummary(SecCertificateRef certificate);
 OSStatus SecCertificateCopyCommonName(SecCertificateRef certificate, CFStringRef _Nullable *_Nullable CF_RETURNS_RETAINED commonName);
+OSStatus SecCertificateCopyEmailAddresses(SecCertificateRef certificate, CFArrayRef _Nullable *_Nonnull CF_RETURNS_RETAINED emailAddresses);
 CFDataRef _Nullable SecCertificateCopySerialNumberData(SecCertificateRef certificate, CFErrorRef *error);
 CFDataRef _Nullable SecCertificateCopySerialNumber(SecCertificateRef certificate);
 SecKeyRef _Nullable SecCertificateCopyKey(SecCertificateRef certificate);

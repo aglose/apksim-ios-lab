@@ -4,8 +4,15 @@
 #import "ApxSystem_Private.h"
 #include "UIKitCore_Private.h"
 
+@interface CLVisit ()
++ (instancetype)_apxAt:(CLLocationCoordinate2D)c from:(NSDate *)arrival to:(NSDate *)departure;
+@end
+
 static NSString *const kService = @"location";  // answers: 1 while the app is used, 2 always, ApxPermissionThisTime
 static NSHashTable<CLLocationManager *> *gManagers;
+// Regions belong to the app, not to a manager: every manager's delegate hears of them. By identifier, and where the phone was last: in it or not.
+static NSMutableDictionary<NSString *, CLCircularRegion *> *gRegions;
+static NSMutableDictionary<NSString *, NSNumber *> *gInside;
 static BOOL gAskedMore;  // the question about "always" comes once
 
 static CLLocation *place(void) {
@@ -31,14 +38,37 @@ static BOOL allowed(void) { return authorization() >= kCLAuthorizationStatusAuth
 static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLErrorDomain code:code userInfo:nil]; }
 
 @implementation CLLocationManager {
-  BOOL _updating, _significant, _once, _told;
+  BOOL _updating, _significant, _once, _told, _missed;
   CLAuthorizationStatus _lastStatus;
   CLLocation *_last;
+  BOOL _visits;
+  CLVisit *_stay;
 }
 + (void)_apxChanged:(BOOL)moved {
   for (CLLocationManager *m in gManagers.allObjects) {
     [m _apxTellAuthorization];
-    if (moved) [m _apxDeliver:NO];
+    if (moved) [m _apxDeliver:NO], [m _apxVisit];
+  }
+  [self _apxCrossed];
+  // For UserNotifications, whose requests at a place begin to look with the permission, however that was given.
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"_ApxLocationChanged" object:nil];
+}
++ (void)_apxCrossed {
+  CLLocation *here = allowed() ? place() : nil;
+  if (!here) return;
+  for (CLCircularRegion *r in gRegions.allValues) {
+    NSNumber *was = gInside[r.identifier];
+    BOOL in = [r containsCoordinate:here.coordinate];
+    gInside[r.identifier] = @(in);
+    // Documented: only a crossing is told, and `requestStateForRegion:` says where the phone is to begin with.
+    if (!was || was.boolValue == in || !(in ? r.notifyOnEntry : r.notifyOnExit)) continue;
+    for (CLLocationManager *m in gManagers.allObjects) {
+      id<CLLocationManagerDelegate> d = m.delegate;
+      if (in && [d respondsToSelector:@selector(locationManager:didEnterRegion:)])
+        [d locationManager:m didEnterRegion:r];
+      if (!in && [d respondsToSelector:@selector(locationManager:didExitRegion:)])
+        [d locationManager:m didExitRegion:r];
+    }
   }
 }
 - (instancetype)init {
@@ -55,6 +85,12 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
         gManagers = [NSHashTable weakObjectsHashTable];
         ApxParameterObserve(@"location", ^{ [CLLocationManager _apxChanged:YES]; });
         ApxParameterObserve(@"permissions", ^{ [CLLocationManager _apxChanged:NO]; });
+        // Documented: what an app was not told in the background it hears when it runs again.
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil
+                                                      usingBlock:^(NSNotification *n) {
+          for (CLLocationManager *m in gManagers.allObjects)
+            if (m->_missed) [m _apxDeliverSoon];
+        }];
       }
       [gManagers addObject:self];
     }
@@ -149,7 +185,8 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)_apxDeliver:(BOOL)first {  // on the main thread
   if (!_updating && !_once && !_significant) return;
   if (authorization() == kCLAuthorizationStatusNotDetermined) return;  // waits for the answer
-  if (ApxAppState() == UIApplicationStateBackground && !_allowsBackgroundLocationUpdates && !_significant) return;
+  _missed = ApxAppState() == UIApplicationStateBackground && !_allowsBackgroundLocationUpdates && !_significant;
+  if (_missed) return;
   id<CLLocationManagerDelegate> d = _delegate;
   CLLocation *here = allowed() ? place() : nil;
   if (!here) {
@@ -201,7 +238,44 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 }
 - (void)stopMonitoringSignificantLocationChanges { _significant = NO; }
 
-// ---- What this phone does not have: a compass, beacons, regions that wake the app ----
+// ---- Visits ----
+- (void)startMonitoringVisits {
+  if (_visits) return;
+  _visits = YES;
+  ApxOnMain(^{ [self _apxVisit]; });
+}
+- (void)stopMonitoringVisits { _visits = NO, _stay = nil; }
+// The place at the start has been arrived at before anybody looked, for which the documentation gives distantPast.
+- (void)_apxVisit {
+  CLLocation *here = _visits && allowed() ? place() : nil;
+  if (!here) return;
+  id<CLLocationManagerDelegate> d = _delegate;
+  BOOL tells = [d respondsToSelector:@selector(locationManager:didVisit:)];
+  CLVisit *before = _stay;
+  if (before && [here distanceFromLocation:[[CLLocation alloc] initWithLatitude:before.coordinate.latitude longitude:before.coordinate.longitude]] < 100) return;
+  if (before && tells) [d locationManager:self didVisit:[CLVisit _apxAt:before.coordinate from:before.arrivalDate to:NSDate.date]];
+  _stay = [CLVisit _apxAt:here.coordinate from:before ? NSDate.date : NSDate.distantPast to:NSDate.distantFuture];
+  if (tells) [d locationManager:self didVisit:_stay];
+}
+// ---- Beacons: ranging fails, as is told where there is no Bluetooth ----
+- (NSSet *)rangedBeaconConstraints { return NSSet.set; }
+- (NSSet *)rangedRegions { return NSSet.set; }
+- (void)startRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)c {
+  ApxOnMain(^{
+    id<CLLocationManagerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(locationManager:didFailRangingBeaconsForConstraint:error:)]) [d locationManager:self didFailRangingBeaconsForConstraint:c error:failure(kCLErrorRangingUnavailable)];
+  });
+}
+- (void)stopRangingBeaconsSatisfyingConstraint:(CLBeaconIdentityConstraint *)c {}
+- (void)startRangingBeaconsInRegion:(CLBeaconRegion *)r {
+  ApxOnMain(^{
+    id<CLLocationManagerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(locationManager:rangingBeaconsDidFailForRegion:withError:)]) [d locationManager:self rangingBeaconsDidFailForRegion:r withError:failure(kCLErrorRangingUnavailable)];
+  });
+}
+- (void)stopRangingBeaconsInRegion:(CLBeaconRegion *)r {}
+
+// ---- What this phone does not have: a compass and beacons. Regions are watched while the app runs, and do not start it. ----
 + (BOOL)headingAvailable { return NO; }
 - (CLHeading *)heading { return nil; }
 - (void)startUpdatingHeading { apx_gap("CLLocationManager: the compass (headingAvailable is NO)"); }
@@ -209,18 +283,43 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 - (void)dismissHeadingCalibrationDisplay {}
 + (BOOL)isRangingAvailable { return NO; }
 + (BOOL)deferredLocationUpdatesAvailable { return NO; }
-+ (BOOL)isMonitoringAvailableForClass:(Class)regionClass { return NO; }
-- (CLLocationDistance)maximumRegionMonitoringDistance { return -1; }
-- (NSSet<CLRegion *> *)monitoredRegions { return [NSSet set]; }
++ (BOOL)isMonitoringAvailableForClass:(Class)regionClass { return [regionClass isSubclassOfClass:[CLCircularRegion class]]; }
+- (CLLocationDistance)maximumRegionMonitoringDistance { return 1000000; }  // UNDOCUMENTED: a phone says some such number
+- (NSSet<CLRegion *> *)monitoredRegions { return [NSSet setWithArray:gRegions.allValues ?: @[]]; }
 - (void)startMonitoringForRegion:(CLRegion *)region {
-  apx_gap("CLLocationManager: region monitoring (isMonitoringAvailableForClass: is NO)");
+  BOOL circle = [region isKindOfClass:[CLCircularRegion class]];
+  if (!circle) apx_gap("CLLocationManager: monitoring regions that are no circles (isMonitoringAvailableForClass: is NO)");
+  CLRegion *r = [region copy];
   ApxOnMain(^{
-    if ([self.delegate respondsToSelector:@selector(locationManager:monitoringDidFailForRegion:withError:)])
-      [self.delegate locationManager:self monitoringDidFailForRegion:region
-                           withError:failure(kCLErrorRegionMonitoringFailure)];
+    id<CLLocationManagerDelegate> d = self.delegate;
+    CLAuthorizationStatus status = authorization();
+    // Documented: an app can have twenty at once.
+    BOOL full = !gRegions[r.identifier] && gRegions.count >= 20;
+    if (!circle || !r.identifier || full || status == kCLAuthorizationStatusDenied) {
+      if ([d respondsToSelector:@selector(locationManager:monitoringDidFailForRegion:withError:)])
+        [d locationManager:self monitoringDidFailForRegion:r
+                 withError:failure(circle && r.identifier && !full ? kCLErrorRegionMonitoringDenied : kCLErrorRegionMonitoringFailure)];
+      return;
+    }
+    if (!gRegions) {
+      gRegions = [NSMutableDictionary dictionary];
+      gInside = [NSMutableDictionary dictionary];
+    }
+    gRegions[r.identifier] = (CLCircularRegion *)r;
+    gInside[r.identifier] = nil;
+    if ([d respondsToSelector:@selector(locationManager:didStartMonitoringForRegion:)])
+      [d locationManager:self didStartMonitoringForRegion:r];
+    [CLLocationManager _apxCrossed];
   });
 }
-- (void)stopMonitoringForRegion:(CLRegion *)region {}
+- (void)stopMonitoringForRegion:(CLRegion *)region {
+  NSString *name = region.identifier;
+  ApxOnMain(^{
+    if (!name) return;
+    gRegions[name] = nil;
+    gInside[name] = nil;
+  });
+}
 - (void)requestStateForRegion:(CLRegion *)region {
   ApxOnMain(^{
     CLRegionState state = CLRegionStateUnknown;

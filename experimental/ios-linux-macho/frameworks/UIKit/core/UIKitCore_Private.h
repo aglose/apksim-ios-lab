@@ -46,10 +46,14 @@
 @end
 BOOL ApxViewClassDraws(Class c);
 UIView *ApxViewOfLayer(CALayer *layer);
+void ApxCornersApply(UIView *view);                // UICornerConfiguration.m: its radii for its size and place
+void ApxCornersMoved(UIView *view, BOOL resized);  // the same for what is in it too, also after it scrolled or went to another view
+void ApxCornersOfLayer(UIView *view);              // its layer's cornerRadius is another
 void ApxAutoresize(UIView *view, CGSize before, CGSize after);  // its superview changed from one size to the other
 
 // ---- Animations (UIView+Animation.m) ----
 typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpring;  // mass > 0: explicit parameters
+@class ApxKeyPath;
 @interface ApxAnimState : NSObject {
  @package
   double _duration, _delay, _repeatCount;
@@ -68,6 +72,7 @@ typedef struct { double damping, velocity, mass, stiffness, c; BOOL on; } ApxSpr
   BOOL _keyframes;
   double _frameStart, _frameLength;
   NSMutableSet *_touched;
+  NSMutableDictionary<NSString *, ApxKeyPath *> *_paths;  // cubic and paced ones: a change is one animation through all keyframes
   // UIViewPropertyAnimator
   ApxClock *_clock;
   NSMutableArray *_changes;  // ApxChange
@@ -84,6 +89,10 @@ ApxAnimState *ApxAnimCurrent(void);
 void ApxAnimPush(ApxAnimState *s);
 void ApxAnimPop(void);  // completes at once (next turn) when nothing was animated
 CAAnimation *ApxAnimTimed(ApxAnimState *s, CABasicAnimation *a, CALayer *layer);
+// A page that turns: the view goes from the picture to what it has now.
+CGImageRef ApxViewPicture(UIView *view) CF_RETURNS_RETAINED;
+void ApxViewCurl(UIView *view, id from, ApxCurl curl, id back, double start, double end, double duration, CAMediaTimingFunction *timing,
+                 void (^done)(BOOL));
 
 // ---- Traits and screen ----
 UITraitCollection *ApxMainTraits(void);
@@ -95,6 +104,7 @@ int ApxScreenSetSize(const char *spec);  // a device's name or WxH[@SCALE] in pi
 void ApxScreenRotate(UIInterfaceOrientation to);
 void ApxDeviceHeld(UIInterfaceOrientation how);  // the user turned it: it stays so over a `restart`
 extern UIInterfaceOrientation ApxDeviceTurned;  // how the device is held, which the interface follows when it may
+BOOL ApxOrientationLocked(void);  // the controller on top wants it to stay as it is
 BOOL ApxOrientationAllowed(UIInterfaceOrientation to);  // by the app and the controller on top
 void ApxFollowDevice(void);  // turns the interface as the device is held, or to what is allowed now
 void ApxFollowTop(void);     // another controller fills the screen: the interface turns if that one needs it, and back after it
@@ -121,6 +131,11 @@ void ApxViewPassSafeArea(UIView *view);
 // Makes t the current one until what this returns is put back: nil for the app's own, which may change meanwhile.
 UITraitCollection *ApxSwapTraits(UITraitCollection *t);
 
+// ---- View controllers (UIKit/vc/UIViewController.m) ----
+@interface UIViewController ()
+- (void)_apxSetExtensionContext:(NSExtensionContext *)context;  // of the root controller of an app extension
+@end
+
 // ---- Windows and the application (UIWindow.m, UIApplication.m) ----
 @interface UIWindow () {
  @package
@@ -140,6 +155,10 @@ extern NSMutableArray<UIWindow *> *ApxWindows;  // visible ones, bottom to top
 extern __weak UIWindow *ApxKeyWindow;
 UIResponder *ApxFirstResponder(void);
 BOOL ApxGoTogether(UIGestureRecognizer *a, UIGestureRecognizer *b);  // what their delegates say
+BOOL ApxFocusKey(UIKeyboardHIDUsage code, UIKeyModifierFlags flags, UIResponder *first);  // UIFocusSystem.m: YES when the focus used it
+char *ApxPencilCommand(int argc, char **argv);  // UIPencilInteraction.m
+char *ApxHingeCommand(int argc, char **argv);
+char *ApxBandCommand(int argc, char **argv);    // UIBandSelectionInteraction.m
 UIWindow *ApxMainWindow(void);  // the key window, else the topmost ordinary one
 void ApxAppBackground(void);
 void ApxAppForeground(void);
@@ -158,6 +177,7 @@ BOOL ApxSceneHasDelegate(void);  // the app uses the scene life cycle
 BOOL ApxSceneStep(NSNotificationName step);  // tells the delegate and posts; NO when the application is to be told
 int ApxSceneOpen(NSURL *url, NSUserActivity *activity, NSString *source);
 void ApxSceneDisconnect(void);
+void ApxSceneGeometryChanged(void);  // tells the scene's delegate, if it did change
 void ApxSceneChanged(UIInterfaceOrientation orientation, UITraitCollection *traits);  // what they were before
 BOOL ApxSceneShows(UIWindow *window);  // gives a window its scene; NO for one that belongs to none
 void ApxUIRegister(void);
@@ -265,6 +285,13 @@ int ApxKeyPress(const char *name, UIKeyModifierFlags flags);
 
 // ---- Accessibility and nodes ----
 NSArray *ApxAccessibilityElementsOf(id container);  // nil when it has none of its own
+void ApxAccessibilityFocus(id element);              // VoiceOver's cursor; nil: nowhere
+BOOL ApxAccessibilityIsFocused(id element);
+void ApxAccessibilityScreenIsAnother(void);  // a controller came or went
+void ApxAccessibilityMoved(UIAccessibilityNotifications notification, id argument);  // the app says that the screen or the layout is another
+void ApxVoiceOver(BOOL on);
+char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap);  // NULL: tap there, in points of the screen
+BOOL ApxReveal(UIView *view, CGRect rect);          // scrolls all around the view until it shows
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
 char *ApxViewTree(void);

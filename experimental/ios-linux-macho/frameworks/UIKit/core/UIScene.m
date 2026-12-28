@@ -1,12 +1,14 @@
 #import "UIKitCore_Private.h"
 #import "UITraits_Private.h"
+#include <dlfcn.h>
 
 NSNotificationName const UISceneWillConnectNotification = @"UISceneWillConnectNotification",
                          UISceneDidDisconnectNotification = @"UISceneDidDisconnectNotification",
                          UISceneDidActivateNotification = @"UISceneDidActivateNotification",
                          UISceneWillDeactivateNotification = @"UISceneWillDeactivateNotification",
                          UISceneWillEnterForegroundNotification = @"UISceneWillEnterForegroundNotification",
-                         UISceneDidEnterBackgroundNotification = @"UISceneDidEnterBackgroundNotification";
+                         UISceneDidEnterBackgroundNotification = @"UISceneDidEnterBackgroundNotification",
+                         UISceneSystemProtectionDidChangeNotification = @"UISceneSystemProtectionDidChangeNotification";
 UISceneSessionRole const UIWindowSceneSessionRoleApplication = @"UIWindowSceneSessionRoleApplication",
                          UIWindowSceneSessionRoleExternalDisplay = @"UIWindowSceneSessionRoleExternalDisplay";
 
@@ -81,6 +83,24 @@ void ApxKeep(id object) {
 @end
 @implementation UISceneActivationRequestOptions
 @synthesize requestingScene = _scene;
+- (id)copyWithZone:(NSZone *)zone {
+  UISceneActivationRequestOptions *o = [[self class] new];
+  o->_scene = _scene;
+  return o;
+}
+@end
+@implementation UISceneDestructionCondition
++ (instancetype)systemDisconnection {
+  static UISceneDestructionCondition *one;
+  return one ?: (one = [[super alloc] init]);
+}
++ (instancetype)userInitiatedDismissal {
+  static UISceneDestructionCondition *one;
+  return one ?: (one = [[super alloc] init]);
+}
+@end
+@implementation UISceneSystemProtectionManager
+- (BOOL)isUserAuthenticationEnabled { return NO; }
 @end
 
 @implementation UISceneConfiguration
@@ -148,8 +168,15 @@ void ApxKeep(id object) {
   UISceneActivationState _state;
 }
 @end
-@implementation UIScene
-@synthesize title = _title, subtitle = _subtitle, activationConditions = _conditions;
+@implementation UIScene {
+  UISceneSystemProtectionManager *_protection;
+}
+@synthesize title = _title, subtitle = _subtitle, activationConditions = _conditions,
+            destructionConditions = _destroyed;
+- (UISceneSystemProtectionManager *)systemProtectionManager {
+  if (!_protection) _protection = [(id)[UISceneSystemProtectionManager alloc] init];
+  return _protection;
+}
 - (void)setTitle:(NSString *)title { _title = [title copy] ?: @""; }
 - (instancetype)initWithSession:(UISceneSession *)session connectionOptions:(UISceneConnectionOptions *)options {
   if ((self = [super init])) {
@@ -158,6 +185,7 @@ void ApxKeep(id object) {
     _state = UISceneActivationStateUnattached;
     _title = @"";
     _conditions = [UISceneActivationConditions new];
+    _destroyed = [NSSet setWithObject:[UISceneDestructionCondition systemDisconnection]];  // UNDOCUMENTED
   }
   return self;
 }
@@ -208,8 +236,109 @@ void ApxKeep(id object) {
 }
 @end
 
+@implementation UIWindowSceneGeometryPreferencesMac
+@synthesize systemFrame = _frame;
+- (instancetype)init {
+  return [self initWithSystemFrame:CGRectNull];
+}
+- (instancetype)initWithSystemFrame:(CGRect)frame {
+  if ((self = [super init])) _frame = frame;
+  return self;
+}
+@end
+@implementation UIWindowSceneGeometryPreferencesVision
+@synthesize size = _size, minimumSize = _least, maximumSize = _most, resizingRestrictions = _restrictions;
+- (instancetype)init {
+  return [self initWithSize:CGSizeZero];
+}
+- (instancetype)initWithSize:(CGSize)size {
+  if ((self = [super init])) _size = size;
+  return self;
+}
+@end
+@implementation UIWindowSceneGeometry {
+  UIInterfaceOrientation _orientation;
+  BOOL _locked;
+}
+@synthesize systemFrame = _frame, interfaceOrientation = _orientation, interfaceOrientationLocked = _locked;
+- (id)copyWithZone:(NSZone *)zone {
+  return self;  // it does not change
+}
+- (id<UICoordinateSpace>)coordinateSpace { return [UIScreen mainScreen].coordinateSpace; }
+- (BOOL)isInteractivelyResizing { return NO; }
+- (CGSize)minimumSize { return CGSizeZero; }
+- (CGSize)maximumSize { return CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX); }
+- (UIWindowSceneResizingRestrictions)resizingRestrictions { return UIWindowSceneResizingRestrictionsUnspecified; }
+- (BOOL)isEqual:(id)other {
+  UIWindowSceneGeometry *o = other;
+  return [o isKindOfClass:[UIWindowSceneGeometry class]] && CGRectEqualToRect(o->_frame, _frame) &&
+         o->_orientation == _orientation && o->_locked == _locked;
+}
+- (NSUInteger)hash { return (NSUInteger)_orientation; }
+static UIWindowSceneGeometry *geometry(void) {
+  UIWindowSceneGeometry *g = [UIWindowSceneGeometry new];
+  g->_frame = [UIScreen mainScreen].bounds;
+  g->_orientation = ApxOrientation;
+  g->_locked = ApxOrientationLocked();
+  return g;
+}
+@end
+@implementation UISceneWindowingBehaviors
+@synthesize closable = _closable, miniaturizable = _miniaturizable;
+- (instancetype)init {
+  if ((self = [super init])) _closable = _miniaturizable = YES;
+  return self;
+}
+@end
+@implementation UISceneWindowingControlStyle
++ (UISceneWindowingControlStyle *)automaticStyle {
+  static UISceneWindowingControlStyle *one;
+  return one ?: (one = [[super alloc] init]);
+}
++ (UISceneWindowingControlStyle *)minimalStyle {
+  static UISceneWindowingControlStyle *one;
+  return one ?: (one = [[super alloc] init]);
+}
++ (UISceneWindowingControlStyle *)unifiedStyle {
+  static UISceneWindowingControlStyle *one;
+  return one ?: (one = [[super alloc] init]);
+}
+@end
+@implementation UISceneClosureConfirmation {
+  NSString *_title, *_message;
+  NSArray<UIAlertAction *> *_actions;
+}
++ (instancetype)confirmationWithTitle:(NSString *)title message:(NSString *)message
+                              actions:(NSArray<UIAlertAction *> *)actions {
+  UISceneClosureConfirmation *c = [[super alloc] init];
+  c->_title = [title copy];
+  c->_message = [message copy];
+  c->_actions = [actions copy];
+  return c;
+}
+- (id)copyWithZone:(NSZone *)zone {
+  return self;  // it does not change
+}
+@end
+
 @implementation UIWindowScene {
   UIStatusBarManager *_bar;
+  UIWindowSceneGeometry *_told;
+}
+@synthesize closureConfirmation = _closure;
+- (UIWindowSceneGeometry *)effectiveGeometry {
+  return geometry();
+}
+- (UISceneWindowingBehaviors *)windowingBehaviors {
+  return nil;
+}
+- (void)_apxGeometryMayHaveChanged {
+  UIWindowSceneGeometry *now = geometry(), *was = _told;
+  if ([now isEqual:was]) return;
+  _told = now;
+  id<UIWindowSceneDelegate> d = (id)self.delegate;
+  if (was && [d respondsToSelector:@selector(windowScene:didUpdateEffectiveGeometry:)])
+    [d windowScene:self didUpdateEffectiveGeometry:was];
 }
 - (UIScreen *)screen {
   return [UIScreen mainScreen];
@@ -245,7 +374,10 @@ void ApxKeep(id object) {
 }
 - (void)requestGeometryUpdateWithPreferences:(UIWindowSceneGeometryPreferences *)preferences
                                 errorHandler:(void (^)(NSError *error))handler {
-  if (![preferences isKindOfClass:[UIWindowSceneGeometryPreferencesIOS class]]) return;
+  if (![preferences isKindOfClass:[UIWindowSceneGeometryPreferencesIOS class]]) {
+    if (handler) handler([NSError errorWithDomain:UISceneErrorDomain code:UISceneErrorCodeGeometryRequestUnsupported userInfo:nil]);
+    return;
+  }
   UIInterfaceOrientationMask mask = ((UIWindowSceneGeometryPreferencesIOS *)preferences).interfaceOrientations;
   if (mask & (1 << ApxOrientation)) return;
   mask &= [[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:self.keyWindow];
@@ -257,7 +389,7 @@ void ApxKeep(id object) {
     dispatch_async(dispatch_get_main_queue(), ^{ ApxScreenRotate(to); });
     return;
   }
-  if (handler) handler([NSError errorWithDomain:@"UISceneErrorDomain" code:101 userInfo:nil]);
+  if (handler) handler([NSError errorWithDomain:UISceneErrorDomain code:UISceneErrorCodeGeometryRequestDenied userInfo:nil]);
 }
 @end
 
@@ -309,7 +441,10 @@ void ApxSceneConnect(NSDictionary *manifest, NSURL *url, NSUserActivity *activit
   Class k = c.sceneClass ?: [UIWindowScene class];
   UIWindowScene *scene = [[k alloc] initWithSession:session connectionOptions:options];
   ApxScene = scene;
-  id<UIWindowSceneDelegate> delegate = c.delegateClass ? [[c.delegateClass alloc] init] : nil;
+  Class made = c.delegateClass;
+  Class (*hosting)(Class) = (Class (*)(Class))dlsym(RTLD_DEFAULT, "apx_hosting_scene_delegate");
+  if (made && hosting) made = hosting(made);
+  id<UIWindowSceneDelegate> delegate = made ? [[made alloc] init] : nil;
   scene.delegate = delegate;
   if (c.storyboard) {
     ApxDelegateWindow(delegate, scene).rootViewController = [c.storyboard instantiateInitialViewController];
@@ -376,6 +511,7 @@ void ApxSceneDisconnect(void) {
   if ([s->_delegate respondsToSelector:@selector(sceneDidDisconnect:)]) [s->_delegate sceneDidDisconnect:s];
   [[NSNotificationCenter defaultCenter] postNotificationName:UISceneDidDisconnectNotification object:s];
 }
+void ApxSceneGeometryChanged(void) { [ApxScene _apxGeometryMayHaveChanged]; }
 void ApxSceneChanged(UIInterfaceOrientation orientation, UITraitCollection *traits) {
   UIWindowScene *s = ApxScene;
   id<UIWindowSceneDelegate> d = (id)(s ? s->_delegate : nil);

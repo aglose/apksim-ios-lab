@@ -86,6 +86,7 @@ CHECKS = [
     # iOS support without a Mac: scripts/ios_mock_runner.py stands in for the native runners.
     ("iOS serve, beam, mcp and crawl", [sys.executable, "scripts/ios-full-e2e-check.py"]),
     ("iOS launcher and control channel", [sys.executable, "scripts/ios-e2e-check.py", "--require-serve"]),
+    ("iOS XCTest routing and reports", [sys.executable, "scripts/ios-xctest-check.py"]),
     ("iOS archives and launcher options", [sys.executable, "scripts/ios-compat-check.py"]),
     ("iOS archives and serve (Java)", ["bash", "-c", "ROOT=$PWD && source scripts/jdk.sh && for c in ios.IosArchiveCheck "
                                        "serve.ServeIosCheck; do \"$JDK/bin/java\" -cp work/apksim.jar dev.apksim.$c || exit 1; done"]),

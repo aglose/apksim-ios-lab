@@ -64,6 +64,9 @@ void apx_view_did_move_in_window(UIView *view);
 void *apx_track_constraints_begin(UIView *view);
 void apx_track_constraints_end(void *token);
 
+void ApxFocusShown(UIScrollView *list, NSIndexPath *path);  // the row has a cell: it has the focus if the row had it
+void ApxFocusReused(UIView *cell);  // UIFocusSystem.m: the list has taken the cell from its row: the focus stays with the row
+
 // ---- View controllers (called by core) ------------------------------------------------------------------------------
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
 // controller's additionalSafeAreaInsets and what its container's bars cover.

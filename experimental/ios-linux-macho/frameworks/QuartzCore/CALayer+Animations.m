@@ -118,8 +118,12 @@ static BOOL within(CAAnimation *a, double s, double dur, double *out, int *run) 
   *run = (int)k;
   return YES;
 }
+_Thread_local BOOL ApxDrawingFilm;
 static double ownTime(ApxAnimRecord *r, double layerTime) {
   CAAnimation *a = r->_anim;
+  // In a film an animation begins when its beginTime says, whether the layer is on a screen or not. Without one it begins at the media time of now, which
+  // is long after the film.
+  if (ApxDrawingFilm) return a->_beginTime == 0 ? -1 : (layerTime - a->_beginTime) * a->_speed + a->_timeOffset;
   if (a->_apxClock) return [a->_apxClock now] - a->_beginTime;
   if (!r->_started) return a->_beginTime == 0 ? a->_timeOffset : -1;
   if (r->_scale <= 0) return HUGE_VAL;
@@ -291,7 +295,9 @@ static id keyframeValue(CAKeyframeAnimation *a, double p, double *angle) {
   if (![mode isEqualToString:kCAAnimationCubic] && ![mode isEqualToString:kCAAnimationCubicPaced]) {
     return ApxInterpolate(v[i], v[i + 1], f);
   }
-  // Catmull-Rom, as a Bezier built by repeated interpolation.
+  id plain = ApxCurveThrough(i > 0 ? v[i - 1] : v[i], v[i], v[i + 1], i + 2 < n ? v[i + 2] : v[i + 1], f);
+  if (plain) return plain;
+  // The same curve as a Bezier built by repeated interpolation.
   id a0 = v[i], b0 = v[i + 1], zero = ApxValueSubtract(a0, a0);
   id ta = ApxValueSubtract(b0, i > 0 ? v[i - 1] : a0), tb = ApxValueSubtract(i + 2 < n ? v[i + 2] : b0, a0);
   id c1 = ApxValueAdd(a0, ApxInterpolate(zero, ta, 1.0 / 6)),
@@ -346,6 +352,9 @@ static void apply(CALayer *__strong *p, CALayer *l, CAAnimation *a, double s, do
   for (int i = 0; step && i < run && i < 10000; i++) value = ApxValueAdd(value, step);
   value = viaFunction(prop.valueFunction, value);
   if (prop.additive) value = ApxValueAdd(value, base);
+  // UNDOCUMENTED: what is drawn on the way to or from CGRectNull, whose origin is infinite, as CGRectInset has it for a view that is too small.
+  // There is no way there, so the layer is where it belongs.
+  if (!ApxValueIsFinite(value)) return;
   ApxLayerSetPresentationValue(*p, path, value);
   if (!*redraw) {
     NSRange dot = [path rangeOfString:@"."];

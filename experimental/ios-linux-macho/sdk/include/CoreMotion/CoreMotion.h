@@ -1,7 +1,8 @@
 #ifndef APX_COREMOTION_H
 #define APX_COREMOTION_H
+#import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
-// No sensors: everything that can be asked for is not available, and updates never come.
+// No sensors, unless `--motion` or the command `motion` says what they tell.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const CMErrorDomain;
 typedef enum {
@@ -28,13 +29,21 @@ typedef struct { double x, y, z; } CMAcceleration;
 typedef struct { double x, y, z; } CMRotationRate;
 typedef struct { double x, y, z; } CMMagneticField;
 typedef struct { double x, y, z, w; } CMQuaternion;
+typedef struct { double m11, m12, m13, m21, m22, m23, m31, m32, m33; } CMRotationMatrix;
+typedef NS_ENUM(int, CMMagneticFieldCalibrationAccuracy) {
+  CMMagneticFieldCalibrationAccuracyUncalibrated = -1,
+  CMMagneticFieldCalibrationAccuracyLow,
+  CMMagneticFieldCalibrationAccuracyMedium,
+  CMMagneticFieldCalibrationAccuracyHigh
+};
+typedef struct { CMMagneticField field; CMMagneticFieldCalibrationAccuracy accuracy; } CMCalibratedMagneticField;
 typedef NS_OPTIONS(NSUInteger, CMAttitudeReferenceFrame) {
   CMAttitudeReferenceFrameXArbitraryZVertical = 1 << 0,
   CMAttitudeReferenceFrameXArbitraryCorrectedZVertical = 1 << 1,
   CMAttitudeReferenceFrameXMagneticNorthZVertical = 1 << 2,
   CMAttitudeReferenceFrameXTrueNorthZVertical = 1 << 3,
 };
-@interface CMLogItem : NSObject
+@interface CMLogItem : NSObject <NSSecureCoding, NSCopying>
 @property (nonatomic, readonly) NSTimeInterval timestamp;
 @end
 @interface CMAccelerometerData : CMLogItem
@@ -46,15 +55,24 @@ typedef NS_OPTIONS(NSUInteger, CMAttitudeReferenceFrame) {
 @interface CMMagnetometerData : CMLogItem
 @property (nonatomic, readonly) CMMagneticField magneticField;
 @end
-@interface CMAttitude : NSObject
+@interface CMAttitude : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly) double roll, pitch, yaw;
+@property (nonatomic, readonly) CMRotationMatrix rotationMatrix;
 @property (nonatomic, readonly) CMQuaternion quaternion;
+- (void)multiplyByInverseOfAttitude:(CMAttitude *)attitude;
 @end
+typedef NS_ENUM(NSInteger, CMDeviceMotionSensorLocation) {
+  CMDeviceMotionSensorLocationDefault,
+  CMDeviceMotionSensorLocationHeadphoneLeft,
+  CMDeviceMotionSensorLocationHeadphoneRight
+};
 @interface CMDeviceMotion : CMLogItem
 @property (nonatomic, readonly) CMAttitude *attitude;
 @property (nonatomic, readonly) CMRotationRate rotationRate;
 @property (nonatomic, readonly) CMAcceleration gravity, userAcceleration;
+@property (nonatomic, readonly) CMCalibratedMagneticField magneticField;
 @property (nonatomic, readonly) double heading;
+@property (nonatomic, readonly) CMDeviceMotionSensorLocation sensorLocation;
 @end
 typedef void (^CMAccelerometerHandler)(CMAccelerometerData *_Nullable data, NSError *_Nullable error);
 typedef void (^CMGyroHandler)(CMGyroData *_Nullable data, NSError *_Nullable error);
@@ -99,11 +117,23 @@ typedef void (^CMDeviceMotionHandler)(CMDeviceMotion *_Nullable motion, NSError 
 @property (nonatomic, readonly) NSDate *endDate;
 @property (nonatomic, readonly) NSNumber *numberOfSteps;
 @property (nonatomic, readonly, nullable) NSNumber *distance;
+@property (nonatomic, readonly, nullable) NSNumber *currentPace;
+@property (nonatomic, readonly, nullable) NSNumber *currentCadence;
+@property (nonatomic, readonly, nullable) NSNumber *averageActivePace;
 @property (nonatomic, readonly, nullable) NSNumber *floorsAscended;
 @property (nonatomic, readonly, nullable) NSNumber *floorsDescended;
 @end
 typedef void (^CMPedometerHandler)(CMPedometerData *_Nullable pedometerData, NSError *_Nullable error);
+typedef NS_ENUM(NSInteger, CMPedometerEventType) { CMPedometerEventTypePause, CMPedometerEventTypeResume };
+@interface CMPedometerEvent : NSObject <NSSecureCoding, NSCopying>
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) CMPedometerEventType type;
+@end
+typedef void (^CMPedometerEventHandler)(CMPedometerEvent *_Nullable pedometerEvent, NSError *_Nullable error);
 @interface CMPedometer : NSObject
++ (BOOL)isPedometerEventTrackingAvailable;
+- (void)startPedometerEventUpdatesWithHandler:(CMPedometerEventHandler)handler;
+- (void)stopPedometerEventUpdates;
 + (BOOL)isStepCountingAvailable;
 + (BOOL)isDistanceAvailable;
 + (BOOL)isFloorCountingAvailable;
@@ -114,7 +144,9 @@ typedef void (^CMPedometerHandler)(CMPedometerData *_Nullable pedometerData, NSE
 - (void)startPedometerUpdatesFromDate:(NSDate *)start withHandler:(CMPedometerHandler)handler;
 - (void)stopPedometerUpdates;
 @end
+typedef NS_ENUM(NSInteger, CMMotionActivityConfidence) { CMMotionActivityConfidenceLow = 0, CMMotionActivityConfidenceMedium, CMMotionActivityConfidenceHigh };
 @interface CMMotionActivity : CMLogItem
+@property (nonatomic, readonly) CMMotionActivityConfidence confidence;
 @property (nonatomic, readonly) NSDate *startDate;
 @property (nonatomic, readonly) BOOL unknown, stationary, walking, running, automotive, cycling;
 @end
@@ -133,12 +165,60 @@ typedef void (^CMPedometerHandler)(CMPedometerData *_Nullable pedometerData, NSE
 @property (nonatomic, readonly) NSNumber *relativeAltitude;
 @property (nonatomic, readonly) NSNumber *pressure;
 @end
+@interface CMAbsoluteAltitudeData : CMLogItem
+@property (nonatomic, readonly) double altitude, accuracy, precision;
+@end
+typedef void (^CMAbsoluteAltitudeHandler)(CMAbsoluteAltitudeData *_Nullable altitudeData, NSError *_Nullable error);
 @interface CMAltimeter : NSObject
++ (BOOL)isAbsoluteAltitudeAvailable;
+- (void)startAbsoluteAltitudeUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMAbsoluteAltitudeHandler)handler;
+- (void)stopAbsoluteAltitudeUpdates;
 + (BOOL)isRelativeAltitudeAvailable;
 + (CMAuthorizationStatus)authorizationStatus;
 - (void)startRelativeAltitudeUpdatesToQueue:(NSOperationQueue *)queue
                                 withHandler:(void (^)(CMAltitudeData *_Nullable, NSError *_Nullable))handler;
 - (void)stopRelativeAltitudeUpdates;
+@end
+@interface CMRotationRateData : CMLogItem
+@property (nonatomic, readonly) CMRotationRate rotationRate;
+@end
+@interface CMAmbientPressureData : CMLogItem
+@property (nonatomic, strong, readonly) NSMeasurement<NSUnitPressure *> *pressure;
+@property (nonatomic, strong, readonly) NSMeasurement<NSUnitTemperature *> *temperature;
+@end
+// ---- What a phone alone does not have: nothing is available ----
+@interface CMRecordedAccelerometerData : CMAccelerometerData
+@property (nonatomic, readonly) uint64_t identifier;
+@property (nonatomic, readonly) NSDate *startDate;
+@end
+@interface CMSensorDataList : NSObject <NSFastEnumeration>
+@end
+@interface CMSensorRecorder : NSObject
++ (BOOL)isAccelerometerRecordingAvailable;
++ (CMAuthorizationStatus)authorizationStatus;
++ (BOOL)isAuthorizedForRecording;
+- (nullable CMSensorDataList *)accelerometerDataFromDate:(NSDate *)fromDate toDate:(NSDate *)toDate;
+- (void)recordAccelerometerForDuration:(NSTimeInterval)duration;
+@end
+@class CMHeadphoneMotionManager;
+@protocol CMHeadphoneMotionManagerDelegate <NSObject>
+@optional
+- (void)headphoneMotionManagerDidConnect:(CMHeadphoneMotionManager *)manager;
+- (void)headphoneMotionManagerDidDisconnect:(CMHeadphoneMotionManager *)manager;
+@end
+typedef void (^CMHeadphoneDeviceMotionHandler)(CMDeviceMotion *_Nullable motion, NSError *_Nullable error);
+@interface CMHeadphoneMotionManager : NSObject
++ (CMAuthorizationStatus)authorizationStatus;
+@property (nonatomic, weak, nullable) id<CMHeadphoneMotionManagerDelegate> delegate;
+@property (nonatomic, readonly, getter=isDeviceMotionAvailable) BOOL deviceMotionAvailable;
+@property (nonatomic, readonly, getter=isDeviceMotionActive) BOOL deviceMotionActive;
+@property (nonatomic, readonly, getter=isConnectionStatusActive) BOOL connectionStatusActive;
+@property (readonly, nullable) CMDeviceMotion *deviceMotion;
+- (void)startDeviceMotionUpdates;
+- (void)startDeviceMotionUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneDeviceMotionHandler)handler;
+- (void)stopDeviceMotionUpdates;
+- (void)startConnectionStatusUpdates;
+- (void)stopConnectionStatusUpdates;
 @end
 NS_ASSUME_NONNULL_END
 #endif

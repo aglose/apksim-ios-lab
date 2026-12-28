@@ -339,7 +339,7 @@ static Stretch *stretch(NSUInteger from, NSUInteger to) { Stretch *s = [Stretch 
   ti.textInput = selView;
   ti.delegate = selView;
   [selView addInteraction:ti];
-  CHECK(ti.view == selView && ti.gesturesForFailureRequirements.count == 3);
+  CHECK(ti.view == selView && ti.gesturesForFailureRequirements.count == 4);
   [root addSubview:selView];
   [root addSubview:selLabel];
   [self.window makeKeyAndVisible];

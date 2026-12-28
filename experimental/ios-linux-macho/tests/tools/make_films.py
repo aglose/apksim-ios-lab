@@ -96,13 +96,13 @@ def replace(data, way, content):
 
 
 def edited(name, to, edits, kind=b"vide"):
-    """The same film with another edit list: (how long in thousandths, from where in the track's timescale, or -1 for nothing)."""
+    """The same film with another edit list: (how long in thousandths, from where in the track's timescale, or -1 for nothing, and 0 if it stands)."""
     data = bytearray((OUT / name).read_bytes())
-    replace(data, table(data, [b"edts", b"elst"], kind), struct.pack(">II", 0, len(edits)) + b"".join(struct.pack(">Iii", n, at, 1 << 16) for n, at in edits))
+    replace(data, table(data, [b"edts", b"elst"], kind), struct.pack(">II", 0, len(edits)) + b"".join(struct.pack(">Iii", n, at, (speed or [1])[0] << 16) for n, at, *speed in edits))
     a = table(data, [b"tkhd"], kind)[-1][0]
-    data[a + 28 : a + 32] = struct.pack(">I", sum(n for n, _ in edits))
+    data[a + 28 : a + 32] = struct.pack(">I", sum(e[0] for e in edits))
     a = inside(data, [b"moov", b"mvhd"])[-1][0]
-    data[a + 24 : a + 28] = struct.pack(">I", sum(n for n, _ in edits))
+    data[a + 24 : a + 28] = struct.pack(">I", sum(e[0] for e in edits))
     (OUT / to).write_bytes(data)
 
 
@@ -140,6 +140,14 @@ def streams():
         "#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n"
         '#EXT-X-STREAM-INF:BANDWIDTH=90000,AVERAGE-BANDWIDTH=80000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=160x96,FRAME-RATE=25.000\nts.m3u8\n'
         '#EXT-X-STREAM-INF:BANDWIDTH=190000,CODECS="avc1.64000a,mp4a.40.2",RESOLUTION=160x96\nparts.m3u8\n')
+
+
+def several():  # made of other clips, without ffmpeg
+    first = 1024
+    # Nothing, numbers 30 to 39, 5 to 9, nothing, and 60 that stands.
+    edited("numbers.mp4", "parts.mp4", [(200, -1), (400, first + 30 * 512), (200, first + 5 * 512), (200, -1), (200, first + 60 * 512, 0)])
+    edited("tone.m4a", "parts.m4a", [(300, first), (200, -1), (250, first + 22050)], b"soun")
+    edited("tone.m4a", "within.m4a", [(300, first + 1064), (200, -1), (250, first + 22050)], b"soun")  # it begins within a packet
 
 
 def main():
@@ -215,6 +223,7 @@ def main():
     for box, content in {b"stts": bytes(8), b"stsc": bytes(8), b"stsz": bytes(12), b"stco": bytes(8)}.items():
         replace(data, table(data, [*STBL, box], b"soun"), content)
     (OUT / "silent.mp4").write_bytes(data)
+    several()
     out = OUT / "vp9.mp4"
     film("vp9.mp4", 4, "-deadline", "good", "-crf", "20", "-b:v", "0", *colours("bt601", True), codec="libvpx-vp9")
     out.rename(MORE / "vp9.mp4")

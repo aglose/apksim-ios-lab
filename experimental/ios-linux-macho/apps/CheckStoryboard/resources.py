@@ -1,4 +1,13 @@
-"""What Interface Builder would hold for this app: Main.storyboard, More.storyboard, two xibs."""
+"""What Interface Builder would hold for this app: Main.storyboard, More.storyboard, three xibs."""
+import struct
+import zlib
+
+
+def png(side, colour):
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes(colour) * side) * side
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 def build(app, n, car):
@@ -141,7 +150,7 @@ def build(app, n, car):
     def fixed(title):
         return n.cell(None, [n.label(title, (20, 12, 200, 20))])
     settings = sb.scene("settings", n.controller("SettingsViewController", "UITableViewController", UITitle="Settings",
-        UITabBarItem=n.tab_item("Settings", n.image(symbol="gearshape")),
+        UITabBarItem=n.tab_item("Settings", n.image(symbol="gearshape"), UISelectedImage=n.image(symbol="gearshape.fill")),
         UIStaticDataSource=n.fixed_rows(("General", [fixed("Language"), fixed("Units")], None),
                                         ("About", [fixed("Licences")], "Version 1.0"))), n.table(screen, 1))
     settings.outlet("dataSource", n.OWNER, settings.root).outlet("delegate", n.OWNER, settings.root)
@@ -176,3 +185,17 @@ def build(app, n, car):
         "UIButtonConfigurationButtonStyle": 0, "UIButtonConfigurationBackground": behind}))
     root = n.view(screen, [text, close, cross, star], background=white)
     n.Nib([root]).outlet("view", root).outlet("text", text).action(close, "done:").write(app, "HelpView")
+
+    # Tab items as Interface Builder writes them: pictures by name and by symbol, both keys of the selected one, an item
+    # of the system's own (which has no title or picture), and what only some items set.
+    for name, side, colour in ("tab", 50, (255, 0, 0, 255)), ("tab-selected", 60, (0, 200, 0, 255)), \
+            ("tab-wide", 40, (0, 0, 255, 255)):
+        (app / f"{name}@2x.png").write_bytes(png(side, colour))
+    named = n.tab_item("Named", n.image("tab", template=True), UISelectedImage=n.image("tab-selected"), UITag=1,
+                       UILandscapeImagePhone=n.image("tab-wide"), UIImageInsets=n.insets(6.0, 0.0, -6.0, 0.0),
+                       UILandscapeImagePhoneInsets=n.insets(1.0, 2.0, 3.0, 4.0), UILargeContentSizeImage=n.image("tab-wide"),
+                       UITitlePositionAdjustment=n.size(2.0, -3.0), UIBadgeValue="7",
+                       UIBadgeColor=n.color("systemGreenColor"))
+    symbol = n.tab_item("Symbol", n.image(symbol="house"), selected=n.image(symbol="house.fill"), UITag=2)
+    system = n.tab_item(None, UIIsSystemItem=True, UISystemItem=8, UITag=3)
+    n.Nib([named, symbol, system]).write(app, "TabItems")

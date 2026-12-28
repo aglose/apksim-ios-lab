@@ -11,7 +11,7 @@ written from the published standards (ISO/IEC 18004 for QR, 24778 for Aztec, 160
   orientations and regions of interest; `VNDetectBarcodesRequest`, `VNDetectRectanglesRequest`; the observations and the functions that turn
   their coordinates. In Swift the API of iOS 18 as well: `ImageRequestHandler`, `DetectBarcodesRequest`, `DetectRectanglesRequest`,
   `NormalizedPoint` and `NormalizedRect`.
-- **Core Image:** `CIDetector` for QR codes and rectangles, and the generator for QR codes.
+- **Core Image:** `CIDetector` for QR codes and rectangles, and the generators for QR, Aztec, Code 128 and PDF417 codes (`Barcodes.c`), also from the descriptors that Vision gives; not for Data Matrix.
 - **VisionKit:** `DataScannerViewController.isSupported`, `VNDocumentCameraViewController.isSupported` and `ImageAnalyzer.isSupported` are false, as on a
   device without them. An app that goes on regardless gets their documented errors, with a gap.
 

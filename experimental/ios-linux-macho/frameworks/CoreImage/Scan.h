@@ -94,4 +94,9 @@ void apx_scan_bars(ApxScan *s);
 // Codes after Reed and Solomon over a field of 2^bits elements modulo `poly`. words: the message first, then `checks` of them, whose
 // polynomial is 0 at the powers of 2 from `first` on. Corrects it in place; -1 when there are too many errors, or how many there were.
 int apx_rs_correct(uint16_t *words, int count, int checks, int bits, int poly, int first);
+// The other way: puts the last `checks` of the `count` words behind the message, for a `first` of 1.
+void apx_rs_append(uint16_t *words, int count, int checks, int bits, int poly);
+
+extern const char *const apx_code128_widths[107];  // bars and gaps by turns, in modules; the last one, the end, has another bar of 2
+int apx_stacked_bars(int row, int word);           // the 15 modules between the first and the last one of a codeword, the left one is the highest bit
 #endif

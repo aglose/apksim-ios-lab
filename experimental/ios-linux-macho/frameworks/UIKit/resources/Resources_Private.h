@@ -12,6 +12,9 @@ UIImage *apx_image_for_traits(UIImage *image, UITraitCollection *traits);
 // ---- Nibs ----
 // Fills in a view made by -[UIView initWithCoder:].
 void apx_nib_decode_view(UIView *view, NSCoder *coder);
+void apx_encode_view(UIView *view, NSCoder *coder);  // Archiving.m, with the same keys
+// The guide of the view that UIKit makes, by the name it has in nibs; nil: it is none of those.
+UILayoutGuide *apx_system_guide(UIView *owner, NSString *name);
 void apx_nib_decode_control(UIControl *control, NSCoder *coder);
 void apx_nib_decode_scroll_view(UIScrollView *view, NSCoder *coder);
 void apx_nib_decode_gesture(UIGestureRecognizer *gesture, NSCoder *coder);

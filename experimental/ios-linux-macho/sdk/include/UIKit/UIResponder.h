@@ -28,9 +28,14 @@ NS_SWIFT_UI_ACTOR
     (NSDictionary<NSString *, id> *(^)(NSDictionary<NSString *, id> *))conversionHandler;
 - (void)find:(nullable id)sender;
 - (void)findAndReplace:(nullable id)sender;
+- (void)useSelectionForFind:(nullable id)sender;
 - (void)findNext:(nullable id)sender;
 - (void)findPrevious:(nullable id)sender;
 - (void)print:(nullable id)sender NS_SWIFT_NAME(printContent(_:));
+- (void)rename:(nullable id)sender;
+- (void)duplicate:(nullable id)sender;
+- (void)move:(nullable id)sender;
+- (void)export:(nullable id)sender;
 - (void)increaseSize:(nullable id)sender;
 - (void)decreaseSize:(nullable id)sender;
 @end

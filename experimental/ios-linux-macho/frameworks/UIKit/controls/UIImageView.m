@@ -1,5 +1,6 @@
 #import "Controls_Private.h"
 #import "UIKit/gfx/UIImage_Private.h"
+#import "../../QuartzCore/QuartzCore_Private.h"
 
 @implementation UIImageView {
   NSTimer *_timer;
@@ -42,6 +43,7 @@
     if (image.images.count && self.window) [self startAnimating];
   }
   if (!CGSizeEqualToSize(old, [self intrinsicContentSize])) [self invalidateIntrinsicContentSize];
+  if (__apxImageChanged) __apxImageChanged();
   [self _apxShow];
 }
 - (void)setHighlightedImage:(UIImage *)image {
@@ -88,7 +90,7 @@
   UIImageRenderingMode mode = image.renderingMode;
   BOOL tinted =
       mode == UIImageRenderingModeAlwaysTemplate || (mode == UIImageRenderingModeAutomatic && image.isSymbolImage);
-  if (tinted) image = [image imageWithTintColor:self.tintColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+  if (tinted) image = [image _apxTinted:self.tintColor];
   UIEdgeInsets caps = image.capInsets;
   CGSize size = self.bounds.size;
   BOOL stretched =
@@ -158,7 +160,10 @@
       return [view stopAnimating];
     for (UIView *v = view; v; v = v.superview)
       if (v.hidden) return;  // `settle` does not wait for pictures that nobody sees
+    BOOL endless = view->_animationRepeatCount <= 0;  // nor for those that never stop
+    if (endless) ApxCAEndless(1);
     [view _apxShow];
+    if (endless) ApxCAEndless(-1);
   }];
   [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];  // it goes on while something scrolls
   [self _apxShow];
@@ -175,6 +180,7 @@
   [super didMoveToWindow];
   if (!self.window) [_timer invalidate], _timer = nil;
   else if (_image.images.count && !_timer) [self startAnimating];  // an animated image runs by itself
+  if (self.window && __apxImageChanged) __apxImageChanged();
 }
 - (UIAccessibilityTraits)accessibilityTraits { return [super accessibilityTraits] | UIAccessibilityTraitImage; }
 @end

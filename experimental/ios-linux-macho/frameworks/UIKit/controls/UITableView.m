@@ -3,6 +3,7 @@
 // Heights that are not known yet (self-sizing cells, estimates of the delegate) are estimated, and become known when a
 // row is shown for the first time.
 #import "Table_Private.h"
+#import "../drag/Placeholders_Private.h"
 #import "VC_Private.h"
 #include <stdlib.h>
 
@@ -95,6 +96,8 @@ static const double kTopPadding = 22;  // above plain section headers since iOS 
   _dataSource = source;
   [self _apxHeightsChanged];
 }
+- (void)_apxHold:(ApxHolders *)holders source:(id)source { _holding = holders, _dataSource = source; }
+- (id)_apxSource { return _dataSource; }
 - (id<UITableViewDelegate>)delegate { return (id<UITableViewDelegate>)super.delegate; }
 - (void)setDelegate:(id<UITableViewDelegate>)delegate {
   if (delegate == self.delegate) return;
@@ -407,6 +410,7 @@ static id from_nib(id nib) {
 }
 // Out of sight: the delegate is told, and the cell can be used again.
 - (void)_apxRecycle:(UITableViewCell *)c from:(NSIndexPath *)path shown:(BOOL)shown {
+  ApxFocusReused(c);
   id<UITableViewDelegate> d = self.delegate;
   c->_path = nil;
   if (c->_actions) [c->_actions removeFromSuperview], c->_actions = nil;
@@ -624,6 +628,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       }
       if (new) {
         if (tells) [d tableView:self willDisplayCell:c forRowAtIndexPath:p];
+        ApxFocusShown(self, p);
         if (above) [self insertSubview:c aboveSubview:above];
         else [self insertSubview:c atIndex:[self _apxLowest]];
       }
@@ -1019,6 +1024,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
 }
 - (void)setAllowsMultipleSelectionDuringEditing:(BOOL)allows {
   _allowsMultipleSelectionDuringEditing = allows;
+  if (allows && !_many) [self addGestureRecognizer:_many = [[ApxManyPan alloc] initWithList:self]];
   [self _apxRestyle];
 }
 // By the user: the delegate is asked and told.
@@ -1121,6 +1127,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
 // ---- Updates ----
 
 - (void)reloadData {
+  [_holding forget];
   [self _apxCloseSwipe];
   [self _apxStopDrag];
   _indexLoaded = NO;
@@ -1134,7 +1141,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   }
   [self setNeedsLayout];
 }
-- (BOOL)hasUncommittedUpdates { return _updateDepth > 0 && !_updates.empty; }
+- (BOOL)hasUncommittedUpdates { return _holding || (_updateDepth > 0 && !_updates.empty); }
 - (void)beginUpdates {
   if (_updateDepth++) return;
   [self _apxLoadIfNeeded];
@@ -1228,6 +1235,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
   for (ApxTableSection *s in _sections) [before addObject:@(s->rows)];
   NSArray<NSNumber *> *after = counts(self);
   [u resolveFrom:before to:after];
+  [_holding changed:u];
 
   _prefetched = nil;
   [self _apxEmptyReady];

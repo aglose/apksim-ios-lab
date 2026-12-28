@@ -36,3 +36,9 @@ extension UIButton.Configuration {
     set { storage.own().subtitleTextAttributesTransformer = newValue?.object }
   }
 }
+
+extension UINavigationItem {
+  public var attributedTitle: AttributedString? { get { __attributedTitle.map { AttributedString($0) } } set { __attributedTitle = newValue.map { NSAttributedString($0) } } }
+  public var attributedSubtitle: AttributedString? { get { __attributedSubtitle.map { AttributedString($0) } } set { __attributedSubtitle = newValue.map { NSAttributedString($0) } } }
+  public var largeAttributedSubtitle: AttributedString? { get { __largeAttributedSubtitle.map { AttributedString($0) } } set { __largeAttributedSubtitle = newValue.map { NSAttributedString($0) } } }
+}

@@ -4,10 +4,8 @@ import time
 GAPS = {
     "SwiftUI onPencilSqueeze: there is no Apple Pencil",
     "SwiftUI onPencilDoubleTap: there is no Apple Pencil",
-    "SwiftUI the ticks of a Slider",
     "SwiftUI writingToolsBehavior(.complete): there are no Writing Tools",
     "SwiftUI View.textInputSuggestions",
-    "SwiftUI the glass of a button: a flat plate",
     "SwiftUI Image(systemName:variableValue:): all of the symbol is drawn",
     "SwiftUI Image.symbolVariableValueMode(.draw): the layers appear one by one",
 }
@@ -153,6 +151,29 @@ def search(app):
 def controls(app):
     page(app, "Controls")
     app.shot("controls")
+    app.wait_text("now")
+    app.wait_text("middle")
+    left, right = (app.wait_text(t).rect for t in ("left", "right"))
+    app.expect(left[2] < right[0], f"step labels out of order: {left}, {right}")
+
+    def green_tail(identifier):
+        _, y1, x2, y2 = rect(app, identifier)
+        tail = app.region(x2 - 25 * app.scale, y1, x2 - 10 * app.scale, y2)
+        return any(g > 200 and r < 100 and b < 100 for r, g, b in tail)
+
+    app.expect(not green_tail("stepped"), "neutral track should hide the appearance tint")
+    start, _, end, _ = rect(app, "stepped")
+    inset = 15 * app.scale
+    for label, f in ((left, 0.25), (right, 0.75)):
+        expected = start + inset + f * (end - start - 2 * inset)
+        app.expect(abs((label[0] + label[2]) / 2 - expected) < 2 * app.scale, f"tick should line up with thumb at {expected}: {label}")
+    a, b, c, d = rect(app, "bare")
+
+    def red_at(fraction):
+        x = a + fraction * (c - a)
+        return any(r > 200 and g < 100 and blue < 100 for r, g, blue in app.region(x - 2, b, x + 2, d))
+
+    app.expect(not red_at(0.1) and red_at(0.4) and not red_at(0.6), "track should fill from 0.25 to 0.5")
     x1, y1, x2, y2 = rect(app, "bounded")
     app.tap(x2 - 3, (y1 + y2) // 2)
     y = (y1 + y2) // 2
@@ -161,10 +182,15 @@ def controls(app):
         app.cmd(f"touch move {(x1 + x2) // 2 + (x2 - x1) // 2 * k // 8} {y}")
     app.cmd(f"touch up {x2} {y}")
     app.wait_text("value 0.75")
+    app.settle()
+    app.expect(red_at(0.6), "track did not follow the new value")
+    app.expect(green_tail("bounded"), "slider lost its appearance tint after changing value")
+    app.expect(green_tail("stepped"), "removing the neutral value should restore the appearance tint")
     app.wait_text("pencil")
     app.tap_text("press")
     app.settle()
-    for line in ("onPencilSqueeze: there is no Apple Pencil", "the ticks of a Slider", "there are no Writing Tools"):
+    app.expect(not green_tail("stepped"), "restoring the neutral value should hide the appearance tint again")
+    for line in ("onPencilSqueeze: there is no Apple Pencil", "there are no Writing Tools"):
         app.expect(sum(line in s for s in app.log) == 1, f"said once: {line}")
 
 

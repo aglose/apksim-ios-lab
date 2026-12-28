@@ -12,7 +12,7 @@ public protocol VisualEffect: Sendable, Animatable {
 #endif
 }
 public enum _ApxVisualStep: Sendable {
-  case opacity(Double), offset(CGSize), scale(CGSize, UnitPoint), rotation(Double, UnitPoint), turn(Double, SIMD3<Double>, UnitPoint, CGFloat, CGFloat), blur(CGFloat), matrix([Double])
+  case opacity(Double), offset(CGSize), scale(CGSize, UnitPoint), rotation(Double, UnitPoint), turn(Double, SIMD3<Double>, UnitPoint, CGFloat, CGFloat), blur(CGFloat, Bool), matrix([Double])
   case shader(Shader, Shader.UsageType, CGSize, Bool)
 }
 extension VisualEffect { public static func _apxPart(_ e: Self) -> [_ApxVisualStep] { _apxGap("the visual effect \(Self.self)"); return [] } }
@@ -35,7 +35,7 @@ extension VisualEffect {
   public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some VisualEffect {
     _ApxVisual(base: self, step: .turn(angle.radians, SIMD3(Double(axis.x), Double(axis.y), Double(axis.z)), anchor, anchorZ, perspective))
   }
-  public func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { _ApxVisual(base: self, step: .blur(radius)) }
+  public func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { _ApxVisual(base: self, step: .blur(radius, opaque)) }
   public func brightness(_ amount: Double) -> some VisualEffect { _ApxVisual(base: self, step: .matrix(_ApxColorMatrix.brightness(amount).m)) }
   public func contrast(_ amount: Double) -> some VisualEffect { _ApxVisual(base: self, step: .matrix(_ApxColorMatrix.contrast(amount).m)) }
   public func grayscale(_ amount: Double) -> some VisualEffect { _ApxVisual(base: self, step: .matrix(_ApxColorMatrix.saturation(1 - amount).m)) }
@@ -66,7 +66,7 @@ extension _ApxEffect {
         eye.m34 = -p / max(1, max(size.width, size.height))
         let m = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(0, 0, -z), CATransform3DMakeRotation(CGFloat(r), CGFloat(x.x), CGFloat(x.y), CGFloat(x.z))), CATransform3DMakeTranslation(0, 0, z))
         t = CATransform3DConcat(t, around(a, CATransform3DConcat(m, eye)))
-      case .blur(let r): if r > 0 { filters.append([1, Double(r)]) }
+      case .blur(let r, let isOpaque): if r > 0 { filters.append(_apxBlur(Double(r), isOpaque)) }
       case .matrix(let m): filters.append(_ApxColorMatrix(m: m).filter)
       case .shader(let s, let use, let reach, let isEnabled): if isEnabled, let f = s.effect(e, use, reach: reach) { filters.append(f) }
       }

@@ -331,10 +331,15 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("appearance")) return cmdAppearance(argc, argv);
   if (IS("voiceover")) {  // apps such as Flutter's say what is on their screen only while someone listens
     if (argc < 2) return strdup(UIAccessibilityIsVoiceOverRunning() ? "on" : "off");
-    if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) return errorOf(@"voiceover [on|off]");
-    apx_set_param("voiceOver", strcmp(argv[1], "on") ? NULL : "1");
-    [[NSNotificationCenter defaultCenter] postNotificationName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
-    ApxTraitsUpdate(^{});
+    if (!strcmp(argv[1], "on") || !strcmp(argv[1], "off")) {
+      ApxVoiceOver(!strcmp(argv[1], "on"));
+      return ok();
+    }
+    if (!strcmp(argv[1], "activate") && gPlaying) return errorOf(@"another gesture is running");
+    CGPoint p = CGPointZero;
+    char *answer = ApxVoiceOverCommand(argc, argv, argc > 2 ? [NSString stringWithUTF8String:rest(raw, 2)] : nil, &p);
+    if (answer) return answer;
+    tapAt(CGPointMake(round(p.x * gScale()), round(p.y * gScale())), 0.035);
     return ok();
   }
   if (IS("fontscale"))
@@ -385,6 +390,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   // Read by the frameworks that need them.
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
+  if (IS("motion")) return ApxMotionCommand(rest(raw, 1));
   if (IS("media")) return ApxMediaCommand(argc, argv);
   if (IS("health")) {
     char *(*command)(const char *) = apx_kit_part_symbol("HealthKit", "_ApxHealthCommand", true);
@@ -406,10 +412,35 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     ApxBiometricsEnrolled();  // --biometrics comes first, also if nobody has asked yet
     return setParameter("biometrics", rest(raw, 1));
   }
+  if (IS("pencil")) return ApxPencilCommand(argc, argv);
+  if (IS("hinge")) return ApxHingeCommand(argc, argv);
+  if (IS("band")) return ApxBandCommand(argc, argv);
   if (IS("network")) return cmdNetwork(argc, argv);
+  if (IS("nfc")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreNFC", "_ApxNFCCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreNFC");
+  }
+  if (IS("gamepad")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameController", "_ApxGamepadCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameController");
+  }
+  if (IS("bluetooth") || IS("ble")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreBluetooth", "_ApxBluetoothCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreBluetooth");
+  }
+  if (IS("watch")) return ApxWatchCommand(argc, argv, argc > 2 ? rest(raw, 2) : "");
+  if (IS("call")) return ApxCallCommand(argc, argv);
+  if (IS("push"))
+    return argc >= 2 && !strcasecmp(argv[1], "voip") ? ApxVoIPPush(rest(raw, 2)) : errorOf(@"push voip JSON");
   if (IS("intent") || IS("control")) {  // in overlays/AppIntents and overlays/WidgetKit, which only apps that use them load
     char *(*run)(const char *) = (char *(*)(const char *))dlsym(RTLD_DEFAULT, IS("intent") ? "apx_command_intent" : "apx_command_control");
     return run ? run(rest(raw, 1)) : errorOf(IS("intent") ? @"the app has no App Intents" : @"the app has no WidgetKit");
+  }
+  if (IS("background")) {
+    char *answer = ApxBackgroundCommand(argc, argv);
+    if (answer) return answer;
+    char *(*run)(const char *) = (char *(*)(const char *))dlsym(RTLD_DEFAULT, "apx_command_background");
+    return run ? run(rest(raw, 1)) : errorOf(@"the app has no SwiftUI");
   }
   if (IS("window") || IS("vsync")) return ok();  // there is no window and no display to keep pace with
 #undef IS

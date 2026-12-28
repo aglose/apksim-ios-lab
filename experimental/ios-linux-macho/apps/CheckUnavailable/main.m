@@ -24,7 +24,7 @@ int main(void) {
     assert([task.identifier isEqual:@"refresh"] && task.requiresNetworkConnectivity);
     NSError *error = nil;
     assert(![scheduler submitTaskRequest:task error:&error]);
-    assert([error.domain isEqual:BGTaskSchedulerErrorDomain] && error.code == BGTaskSchedulerErrorCodeUnavailable);
+    assert([error.domain isEqual:BGTaskSchedulerErrorDomain] && error.code == BGTaskSchedulerErrorCodeNotPermitted);
     [scheduler getPendingTaskRequestsWithCompletionHandler:^(NSArray *requests) {
       assert(requests && !requests.count);
       receiver.callbacks++;
@@ -33,13 +33,13 @@ int main(void) {
     error = nil;
     assert(![OSLogStore storeWithScope:OSLogStoreCurrentProcessIdentifier error:&error]);
     assert(error.code == NSFeatureUnsupportedError);
-    assert(![CSSearchableIndex isIndexingAvailable]);
+    assert([CSSearchableIndex isIndexingAvailable]);
     CSSearchableItemAttributeSet *attributes = [[CSSearchableItemAttributeSet alloc] initWithItemContentType:@"public.text"];
     attributes.title = @"example";
     CSSearchableItem *item = [[CSSearchableItem alloc] initWithUniqueIdentifier:nil domainIdentifier:nil attributeSet:attributes];
     assert(item.uniqueIdentifier.length && [item.attributeSet.title isEqual:@"example"]);
     [CSSearchableIndex.defaultSearchableIndex indexSearchableItems:@[item] completionHandler:^(NSError *failure) {
-      assert(failure);
+      assert(!failure);
       receiver.callbacks++;
     }];
 

@@ -98,7 +98,7 @@ public struct Spring: Hashable, Sendable {
 }
 
 public struct UnitCurve: Hashable, Sendable {
-  enum Kind: Hashable, Sendable { case bezier(Double, Double, Double, Double), circularIn, circularOut, circularInOut }
+  enum Kind: Hashable, Sendable { case bezier(Double, Double, Double, Double), circularIn, circularOut, circularInOut, circularOutIn }
   let kind: Kind
   init(_ k: Kind) { kind = k }
   public static func bezier(startControlPoint a: UnitPoint, endControlPoint b: UnitPoint) -> UnitCurve { UnitCurve(.bezier(a.x, a.y, b.x, b.y)) }
@@ -137,6 +137,7 @@ public struct UnitCurve: Hashable, Sendable {
     case .circularIn: return Self.circle(x)
     case .circularOut: return 1 - Self.circle(1 - x)
     case .circularInOut: return x < 0.5 ? Self.circle(2 * x) / 2 : 1 - Self.circle(2 - 2 * x) / 2
+    case .circularOutIn: return x < 0.5 ? (1 - Self.circle(1 - 2 * x)) / 2 : (1 + Self.circle(2 * x - 1)) / 2
     }
   }
   public func velocity(at progress: Double) -> Double {
@@ -154,7 +155,8 @@ public struct UnitCurve: Hashable, Sendable {
     case .bezier(let ax, let ay, let bx, let by): return UnitCurve(.bezier(ay, ax, by, bx))
     case .circularIn: return UnitCurve(.circularOut)
     case .circularOut: return UnitCurve(.circularIn)
-    case .circularInOut: _apxGap("UnitCurve.circularEaseInOut.inverse"); return self
+    case .circularInOut: return UnitCurve(.circularOutIn)
+    case .circularOutIn: return UnitCurve(.circularInOut)
     }
   }
 }

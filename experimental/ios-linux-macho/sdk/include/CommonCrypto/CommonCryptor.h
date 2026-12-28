@@ -49,6 +49,7 @@ enum {
   kCCModeCFB = 3,
   kCCModeCTR = 4,
   kCCModeOFB = 7,
+  kCCModeXTS = 8,
   kCCModeRC4 = 9,
   kCCModeCFB8 = 10
 };

@@ -19,6 +19,8 @@ BOOL ApxSoundCanDecode(const ApxMediaTrack *t);  // or it is PCM; NO leaves a ga
 - (instancetype)initWithSamples:(ApxTrackSamples *)file from:(double)start;  // opened
 - (NSData *)next;  // nil: the end, or _error
 @end
+@interface ApxComposedSound : ApxSoundReader  // of a composition's track, part by part; holes are left out. What initWithSamples:from: gives for one
+@end
 
 // ---- The same as one line: its first frame is what is heard at `start`, holes and damaged packets are silence, and it ends where the track does ----
 @interface ApxSoundLine : NSObject {

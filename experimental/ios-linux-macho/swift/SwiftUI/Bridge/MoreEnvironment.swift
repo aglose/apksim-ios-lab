@@ -28,13 +28,13 @@ extension EnvironmentValues {
   public var navigationLinkIndicatorVisibility: Visibility { navigationIndicatorVisibility }
 }
 extension View {
-  /// No drag here opens what it rests on.
-  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View { if behavior == .enabled { _apxGap("View.springLoadingBehavior") }; return environment(\.springLoadingBehavior, behavior) }
+  /// The drag does it when it rests on a button or a tab (Motion/Drops.swift).
+  nonisolated public func springLoadingBehavior(_ behavior: SpringLoadingBehavior) -> some View { environment(\.springLoadingBehavior, behavior) }
   /// Hidden where they are shown here, there are none.
   nonisolated public func searchSuggestions(_ visibility: Visibility, for placements: SearchSuggestionsPlacement.Set) -> some View { _apxHidingSuggestions(visibility == .hidden && placements.contains(.content)) }
   /// Documented for a widget whose button was pressed and that is not drawn again yet. An app's views are never in that state.
   public func invalidatableContent(_ invalidatable: Bool = true) -> some View { self }
   /// For a drag that the list or the view offers.
-  nonisolated public func itemProvider(_ action: (() -> NSItemProvider?)?) -> some View { modifier(_ApxDragModifier { action?().map { _ApxDragged(provider: $0, value: nil) } }) }
+  nonisolated public func itemProvider(_ action: (() -> NSItemProvider?)?) -> some View { modifier(_ApxDragModifier { action?().map { _ApxDragged(provider: $0) } }) }
 }
 #endif

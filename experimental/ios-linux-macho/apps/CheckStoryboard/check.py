@@ -11,6 +11,7 @@ ARGS = ["--locale", "en_US"]
 def check(app):
     app.wait_text("Lisbon")
     app.wait_text("4 days")  # and not "(asleep)": the cell's outlets were connected when it woke
+    app.expect(any("tab items: ok" in s for s in app.log), "the tab items of a nib")
     app.shot("trips")
 
     # A cell's segue, with an embedded controller, and one that is refused.

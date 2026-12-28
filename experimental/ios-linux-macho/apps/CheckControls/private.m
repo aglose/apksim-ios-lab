@@ -2,6 +2,7 @@
 // class names that they look for, and the old menus and controllers.
 #import "check.h"
 #import <WebKit/WebKit.h>
+#import <UIKit/UIShape.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 
@@ -11,6 +12,37 @@ static void category_properties(void) {
     CHECK(class_getProperty(UIView.class, name.UTF8String), "class_getProperty", "no %s", name.UTF8String);
   objc_property_t center = class_getProperty(UIView.class, "center");
   CHECK(center && strstr(property_getAttributes(center), "T{CGPoint=dd}") == property_getAttributes(center), "attributes of center", "%s", center ? property_getAttributes(center) : "none");
+}
+
+// Shapes in a rectangle of 100 x 40 at (10, 20): only a pointer would ask for them, so the private context is made here.
+@interface UIShapeResolutionContext (Private)
++ (UIShapeResolutionContext *)_apxContextOfRect:(CGRect)rect;
+@end
+@interface LeftHalf : NSObject <UIShapeProvider>
+@end
+@implementation LeftHalf
+- (UIResolvedShape *)resolvedShapeInContext:(UIShapeResolutionContext *)c {
+  return [c.contentShape shapeByApplyingInsets:UIEdgeInsetsMake(0, 0, 0, c.contentShape.boundingRect.size.width / 2)];
+}
+@end
+static void shapes(void) {
+  UIShapeResolutionContext *c = [UIShapeResolutionContext _apxContextOfRect:CGRectMake(10, 20, 100, 40)];
+#define BOUNDS(s, X, Y, W, H, name) \
+  do { \
+    CGRect b_ = [(s) resolvedShapeInContext:c].boundingRect, p_ = [(s) resolvedShapeInContext:c].path.bounds; \
+    CHECK(CGRectEqualToRect(b_, CGRectMake(X, Y, W, H)), name, "%s", NSStringFromCGRect(b_).UTF8String); \
+    CHECK(fabs(p_.origin.x - b_.origin.x) < 0.01 && fabs(p_.size.width - b_.size.width) < 0.01, name " path", "%s", NSStringFromCGRect(p_).UTF8String); \
+  } while (0)
+  BOUNDS(UIShape.rectShape, 10, 20, 100, 40, "a rectangle");
+  BOUNDS(UIShape.circleShape, 40, 20, 40, 40, "a circle");
+  BOUNDS([UIShape.capsuleShape shapeByApplyingInset:5], 15, 25, 90, 30, "a capsule with insets");
+  BOUNDS([UIShape fixedRectShapeWithRect:CGRectMake(1, 2, 3, 4)], 1, 2, 3, 4, "a fixed rectangle");
+  BOUNDS([UIShape shapeWithProvider:[LeftHalf new]], 10, 20, 50, 40, "a provider");
+  BOUNDS([[UIShape shapeWithBezierPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 20, 10)]] shapeByApplyingInset:2], 2, 2, 16, 6, "a path with insets");
+  UIBezierPath *capsule = [UIShape.capsuleShape resolvedShapeInContext:c].path;
+  CHECK(![capsule containsPoint:CGPointMake(12, 22)] && [capsule containsPoint:CGPointMake(12, 40)], "the corners of a capsule", "not round");
+  UIBezierPath *one = [[UIShape rectShapeWithCornerRadius:15 cornerCurve:UICornerCurveCircular maskedCorners:UIRectCornerTopLeft] resolvedShapeInContext:c].path;
+  CHECK(![one containsPoint:CGPointMake(11, 21)] && [one containsPoint:CGPointMake(109, 59)], "one round corner", "wrong corners");
 }
 
 // The views below this one of a class, itself first.
@@ -307,6 +339,7 @@ static void old_controllers(void) {
 }
 
 void private_names(UIWindow *window) {
+  shapes();
   category_properties();
   bars();
   fields();

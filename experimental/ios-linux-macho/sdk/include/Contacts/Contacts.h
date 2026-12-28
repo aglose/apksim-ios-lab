@@ -1,7 +1,7 @@
 #ifndef APX_CONTACTS_H
 #define APX_CONTACTS_H
 #import <Foundation/Foundation.h>
-// The permission is asked for as on a phone; the address book is empty and keeps nothing.
+// The permission is asked for as on a phone. The address book is the app's own: it has the contacts that the app saved.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const CNErrorDomain;
 typedef NS_ENUM(NSInteger, CNErrorCode) {
@@ -9,6 +9,8 @@ typedef NS_ENUM(NSInteger, CNErrorCode) {
   CNErrorCodeDataAccessError = 2,
   CNErrorCodeAuthorizationDenied = 100,
   CNErrorCodeRecordDoesNotExist = 200,
+  CNErrorCodeInsertedRecordAlreadyExists = 201,
+  CNErrorCodeContainmentCycle = 202,  // UNDOCUMENTED: this number
   CNErrorCodePolicyViolation = 500,
 };
 typedef NS_ENUM(NSInteger, CNEntityType) { CNEntityTypeContacts };
@@ -17,6 +19,12 @@ typedef NS_ENUM(NSInteger, CNAuthorizationStatus) {
   CNAuthorizationStatusRestricted,
   CNAuthorizationStatusDenied,
   CNAuthorizationStatusAuthorized,
+};
+typedef NS_ENUM(NSInteger, CNContactSortOrder) {
+  CNContactSortOrderNone,
+  CNContactSortOrderUserDefault,
+  CNContactSortOrderGivenName,
+  CNContactSortOrderFamilyName,
 };
 typedef NS_ENUM(NSInteger, CNContactType) { CNContactTypePerson, CNContactTypeOrganization };
 @protocol CNKeyDescriptor <NSObject, NSSecureCoding, NSCopying>
@@ -102,6 +110,23 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @interface CNMutablePostalAddress : CNPostalAddress
 @property (copy, nonatomic) NSString *street, *city, *state, *postalCode, *country, *ISOCountryCode;
 @end
+@interface CNSocialProfile : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithUrlString:(nullable NSString *)urlString username:(nullable NSString *)username userIdentifier:(nullable NSString *)userIdentifier service:(nullable NSString *)service;
+@property (copy, nonatomic, readonly) NSString *urlString, *username, *userIdentifier, *service;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
+@end
+@interface CNInstantMessageAddress : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithUsername:(NSString *)username service:(NSString *)service;
+@property (copy, nonatomic, readonly) NSString *username, *service;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
+@end
+@interface CNContactRelation : NSObject <NSCopying, NSSecureCoding>
++ (instancetype)contactRelationWithName:(NSString *)name;
+- (instancetype)initWithName:(NSString *)name;
+@property (copy, nonatomic, readonly) NSString *name;
+@end
 @interface CNContact : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
  @protected
   NSMutableDictionary<NSString *, id> *_values;
@@ -118,13 +143,24 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic, readonly) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles,
-    *instantMessageAddresses, *dates;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNContactRelation *> *> *contactRelations;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNSocialProfile *> *> *socialProfiles;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNInstantMessageAddress *> *> *instantMessageAddresses;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSDateComponents *> *> *dates;
 @property (copy, nonatomic, readonly, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 - (BOOL)isKeyAvailable:(NSString *)key;
 - (BOOL)areKeysAvailable:(NSArray<id<CNKeyDescriptor>> *)keyDescriptors;
 + (NSPredicate *)predicateForContactsMatchingName:(NSString *)name;
 + (NSPredicate *)predicateForContactsWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForContactsMatchingEmailAddress:(NSString *)emailAddress;
++ (NSPredicate *)predicateForContactsMatchingPhoneNumber:(CNPhoneNumber *)phoneNumber
+    NS_SWIFT_NAME(predicateForContacts(matching:));
++ (NSPredicate *)predicateForContactsInContainerWithIdentifier:(NSString *)containerIdentifier;
++ (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)groupIdentifier;
+- (BOOL)isUnifiedWithContactWithIdentifier:(NSString *)contactIdentifier;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (id<CNKeyDescriptor>)descriptorForAllComparatorKeys;
++ (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)sortOrder;
 @end
 @interface CNMutableContact : CNContact
 @property (nonatomic) CNContactType contactType;
@@ -136,8 +172,10 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles, *instantMessageAddresses,
-    *dates;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNContactRelation *> *> *contactRelations;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNSocialProfile *> *> *socialProfiles;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNInstantMessageAddress *> *> *instantMessageAddresses;
+@property (copy, nonatomic) NSArray<CNLabeledValue<NSDateComponents *> *> *dates;
 @property (copy, nonatomic, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 @end
 typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
@@ -150,23 +188,142 @@ typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
 @property (nonatomic) CNContactFormatterStyle style;
 - (nullable NSString *)stringFromContact:(CNContact *)contact;
 @end
-typedef NS_ENUM(NSInteger, CNContactSortOrder) {
-  CNContactSortOrderNone,
-  CNContactSortOrderUserDefault,
-  CNContactSortOrderGivenName,
-  CNContactSortOrderFamilyName,
-};
-@interface CNContactFetchRequest : NSObject
+@interface CNFetchRequest : NSObject
+@end
+@interface CNFetchResult<ValueType> : NSObject
+@property (nonatomic, strong, readonly) ValueType value;
+@property (nonatomic, copy, readonly) NSData *currentHistoryToken;
+@end
+@interface CNContactFetchRequest : CNFetchRequest <NSSecureCoding>
 - (instancetype)initWithKeysToFetch:(NSArray<id<CNKeyDescriptor>> *)keysToFetch;
 @property (copy, nonatomic, nullable) NSPredicate *predicate;
 @property (copy, nonatomic) NSArray<id<CNKeyDescriptor>> *keysToFetch;
 @property (nonatomic) BOOL unifyResults;
+@property (nonatomic) BOOL mutableObjects;
 @property (nonatomic) CNContactSortOrder sortOrder;
+@end
+typedef NS_ENUM(NSInteger, CNContainerType) {
+  CNContainerTypeUnassigned = 0,
+  CNContainerTypeLocal,
+  CNContainerTypeExchange,
+  CNContainerTypeCardDAV,
+};
+@interface CNContainer : NSObject <NSCopying>  // there is one, the phone's own
+@property (copy, nonatomic, readonly) NSString *identifier, *name;
+@property (nonatomic, readonly) CNContainerType type;
++ (NSPredicate *)predicateForContainersWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForContainerOfContactWithIdentifier:(NSString *)contactIdentifier;
++ (NSPredicate *)predicateForContainerOfGroupWithIdentifier:(NSString *)groupIdentifier;
+@end
+@interface CNGroup : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
+ @protected
+  NSString *_identifier, *_name;
+}
+@property (copy, nonatomic, readonly) NSString *identifier, *name;
++ (NSPredicate *)predicateForGroupsWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForSubgroupsInGroupWithIdentifier:(NSString *)parentGroupIdentifier;
++ (NSPredicate *)predicateForGroupsInContainerWithIdentifier:(NSString *)containerIdentifier;
+@end
+@interface CNMutableGroup : CNGroup
+@property (copy, nonatomic) NSString *name;
+@end
+typedef NS_ENUM(NSInteger, CNPostalAddressFormatterStyle) { CNPostalAddressFormatterStyleMailingAddress };
+@interface CNPostalAddressFormatter : NSFormatter
++ (NSString *)stringFromPostalAddress:(CNPostalAddress *)postalAddress style:(CNPostalAddressFormatterStyle)style;
++ (NSAttributedString *)attributedStringFromPostalAddress:(CNPostalAddress *)postalAddress
+                                                    style:(CNPostalAddressFormatterStyle)style
+                                    withDefaultAttributes:(NSDictionary *)attributes;
+@property (nonatomic) CNPostalAddressFormatterStyle style;
+- (NSString *)stringFromPostalAddress:(CNPostalAddress *)postalAddress;
+- (NSAttributedString *)attributedStringFromPostalAddress:(CNPostalAddress *)postalAddress
+                                    withDefaultAttributes:(NSDictionary *)attributes;
+@end
+@interface CNContactVCardSerialization : NSObject
++ (id<CNKeyDescriptor>)descriptorForRequiredKeys;
++ (nullable NSData *)dataWithContacts:(NSArray<CNContact *> *)contacts error:(NSError *_Nullable *_Nullable)error;
++ (nullable NSArray<CNContact *> *)contactsWithData:(NSData *)data error:(NSError *_Nullable *_Nullable)error;
+@end
+@interface CNContactsUserDefaults : NSObject
++ (instancetype)sharedDefaults;
+@property (nonatomic, readonly) CNContactSortOrder sortOrder;
+@property (nonatomic, copy, readonly) NSString *countryCode;
+@end
+// What changed in the address book since a token that was kept.
+@interface CNChangeHistoryFetchRequest : CNFetchRequest <NSSecureCoding>
+@property (nonatomic, copy, nullable) NSData *startingToken;
+@property (nonatomic, copy, nullable) NSArray<id<CNKeyDescriptor>> *additionalContactKeyDescriptors;
+@property (nonatomic) BOOL shouldUnifyResults, mutableObjects, includeGroupChanges;
+@property (nonatomic, copy, nullable) NSArray<NSString *> *excludedTransactionAuthors;
+@end
+@protocol CNChangeHistoryEventVisitor;
+@interface CNChangeHistoryEvent : NSObject <NSCopying, NSSecureCoding>
+- (void)acceptEventVisitor:(id<CNChangeHistoryEventVisitor>)visitor;
+@end
+@interface CNChangeHistoryAddContactEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNContact *contact;
+@property (nonatomic, strong, readonly, nullable) NSString *containerIdentifier;
+@end
+@interface CNChangeHistoryUpdateContactEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNContact *contact;
+@end
+@interface CNChangeHistoryDeleteContactEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) NSString *contactIdentifier;
+@end
+@interface CNChangeHistoryAddGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNGroup *group;
+@property (nonatomic, strong, readonly) NSString *containerIdentifier;
+@end
+@interface CNChangeHistoryUpdateGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNGroup *group;
+@end
+@interface CNChangeHistoryDeleteGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) NSString *groupIdentifier;
+@end
+@interface CNChangeHistoryAddMemberToGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNContact *member;
+@property (nonatomic, strong, readonly) CNGroup *group;
+@end
+@interface CNChangeHistoryRemoveMemberFromGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNContact *member;
+@property (nonatomic, strong, readonly) CNGroup *group;
+@end
+@interface CNChangeHistoryAddSubgroupToGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNGroup *subgroup;
+@property (nonatomic, strong, readonly) CNGroup *group;
+@end
+@interface CNChangeHistoryRemoveSubgroupFromGroupEvent : CNChangeHistoryEvent
+@property (nonatomic, strong, readonly) CNGroup *subgroup;
+@property (nonatomic, strong, readonly) CNGroup *group;
+@end
+@interface CNChangeHistoryDropEverythingEvent : CNChangeHistoryEvent
+@end
+@protocol CNChangeHistoryEventVisitor <NSObject>
+- (void)visitDropEverythingEvent:(CNChangeHistoryDropEverythingEvent *)event;
+- (void)visitAddContactEvent:(CNChangeHistoryAddContactEvent *)event;
+- (void)visitUpdateContactEvent:(CNChangeHistoryUpdateContactEvent *)event;
+- (void)visitDeleteContactEvent:(CNChangeHistoryDeleteContactEvent *)event;
+@optional
+- (void)visitAddGroupEvent:(CNChangeHistoryAddGroupEvent *)event;
+- (void)visitUpdateGroupEvent:(CNChangeHistoryUpdateGroupEvent *)event;
+- (void)visitDeleteGroupEvent:(CNChangeHistoryDeleteGroupEvent *)event;
+- (void)visitAddMemberToGroupEvent:(CNChangeHistoryAddMemberToGroupEvent *)event;
+- (void)visitRemoveMemberFromGroupEvent:(CNChangeHistoryRemoveMemberFromGroupEvent *)event;
+- (void)visitAddSubgroupToGroupEvent:(CNChangeHistoryAddSubgroupToGroupEvent *)event;
+- (void)visitRemoveSubgroupFromGroupEvent:(CNChangeHistoryRemoveSubgroupFromGroupEvent *)event;
 @end
 @interface CNSaveRequest : NSObject
 - (void)addContact:(CNMutableContact *)contact toContainerWithIdentifier:(nullable NSString *)identifier;
 - (void)updateContact:(CNMutableContact *)contact;
 - (void)deleteContact:(CNMutableContact *)contact;
+- (void)addGroup:(CNMutableGroup *)group toContainerWithIdentifier:(nullable NSString *)identifier;
+- (void)updateGroup:(CNMutableGroup *)group;
+- (void)deleteGroup:(CNMutableGroup *)group;
+- (void)addSubgroup:(CNGroup *)subgroup toGroup:(CNGroup *)group;
+- (void)removeSubgroup:(CNGroup *)subgroup fromGroup:(CNGroup *)group;
+- (void)addMember:(CNContact *)contact toGroup:(CNGroup *)group;
+- (void)removeMember:(CNContact *)contact fromGroup:(CNGroup *)group;
+@property (nonatomic, copy, nullable) NSString *transactionAuthor;
+@property (nonatomic) BOOL shouldRefetchContacts;
 @end
 FOUNDATION_EXPORT NSString *const CNContactStoreDidChangeNotification;
 @interface CNContactStore : NSObject
@@ -184,6 +341,16 @@ FOUNDATION_EXPORT NSString *const CNContactStoreDidChangeNotification;
                                usingBlock:(void (^)(CNContact *contact, BOOL *stop))block;
 - (BOOL)executeSaveRequest:(CNSaveRequest *)saveRequest error:(NSError *_Nullable *_Nullable)error;
 - (NSString *)defaultContainerIdentifier;
+- (nullable NSArray<CNGroup *> *)groupsMatchingPredicate:(nullable NSPredicate *)predicate error:(NSError *_Nullable *_Nullable)error;
+- (nullable NSArray<CNContainer *> *)containersMatchingPredicate:(nullable NSPredicate *)predicate
+                                                          error:(NSError *_Nullable *_Nullable)error;
+@end
+@interface CNContactStore (History)
+@property (nonatomic, copy, readonly, nullable) NSData *currentHistoryToken;
+- (nullable CNFetchResult<NSEnumerator<CNContact *> *> *)enumeratorForContactFetchRequest:(CNContactFetchRequest *)request
+                                                                                   error:(NSError *_Nullable *_Nullable)error;
+- (nullable CNFetchResult<NSEnumerator<CNChangeHistoryEvent *> *> *)enumeratorForChangeHistoryFetchRequest:(CNChangeHistoryFetchRequest *)request
+                                                                                                     error:(NSError *_Nullable *_Nullable)error;
 @end
 NS_ASSUME_NONNULL_END
 #endif

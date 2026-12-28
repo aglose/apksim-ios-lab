@@ -205,6 +205,19 @@ static id lerpPath(id a, id b, double p) {
   return (__bridge_transfer id)(CGPathRef)out;
 }
 
+// Between `b` and `c`, on the curve through all four (Catmull-Rom); nil for what is not a row of plain numbers.
+id ApxCurveThrough(id a, id b, id c, id d, double p) {
+  Vec v[4] = {toVec(a), toVec(b), toVec(c), toVec(d)}, r = v[1];
+  if (r.type == VNone || r.type == VTransform) return nil;
+  for (int k = 0; k < 4; k++) {
+    if (v[k].type != r.type) return nil;
+    if (r.type == VColor) for (int i = 0; i < 3; i++) v[k].v[i] *= v[k].v[3];
+  }
+  double q = p * p, s = q * p, w[4] = {(-s + 2 * q - p) / 2, (3 * s - 5 * q + 2) / 2, (-3 * s + 4 * q + p) / 2, (s - q) / 2};
+  for (int i = 0; i < r.n; i++) r.v[i] = v[0].v[i] * w[0] + v[1].v[i] * w[1] + v[2].v[i] * w[2] + v[3].v[i] * w[3];
+  if (r.type == VColor && r.v[3] > 0) for (int i = 0; i < 3; i++) r.v[i] /= r.v[3];
+  return fromVec(r);
+}
 id ApxInterpolate(id from, id to, double p) {
   if (!from || !to) return p < 0.5 ? (from ?: to) : (to ?: from);
   if ([from isKindOfClass:[NSArray class]] && [to isKindOfClass:[NSArray class]]) {
@@ -258,6 +271,11 @@ static id combine(id a, id b, double sign) {
   }
   for (int i = 0; i < x.n; i++) x.v[i] += sign * y.v[i];
   return fromVec(x);
+}
+BOOL ApxValueIsFinite(id value) {
+  Vec v = toVec(value);
+  for (int i = 0; i < v.n; i++) if (!isfinite(v.v[i])) return NO;
+  return YES;
 }
 id ApxValueAdd(id a, id b) { return combine(a, b, 1); }
 id ApxValueSubtract(id a, id b) { return combine(a, b, -1); }

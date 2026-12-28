@@ -3,6 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Contacts/Contacts.h>
 #import <CoreTelephony/CoreTelephony.h>
+#import <GameController/GameController.h>
 #import <MapKit/MapKit.h>
 #import <MessageUI/MessageUI.h>
 #import <MobileCoreServices/MobileCoreServices.h>
@@ -12,9 +13,6 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebKit/WebKit.h>
 
-// GameController has no header in this SDK.
-extern NSString *const GCInputDirectionPad, *const GCInputDirectionalDpad, *const GCInputXboxPaddleOne,
-    *const GCHapticsLocalityDefault, *const GCProductCategoryDualSense;
 // Nothing defines these (LDFLAGS lets them pass), so the loader answers for them: as for a name of a later iOS.
 extern AVCaptureDeviceType const AVCaptureDeviceTypeOfTomorrow;
 extern NSString *const CNLabelOfTomorrow;

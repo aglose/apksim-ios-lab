@@ -28,5 +28,10 @@ NS_SWIFT_UI_ACTOR
 @interface UINotificationFeedbackGenerator : UIFeedbackGenerator
 - (void)notificationOccurred:(UINotificationFeedbackType)notificationType;
 @end
+NS_SWIFT_UI_ACTOR
+@interface UICanvasFeedbackGenerator : UIFeedbackGenerator
+- (void)alignmentOccurredAtLocation:(CGPoint)location NS_SWIFT_NAME(alignmentOccurred(at:));
+- (void)pathCompletedAtLocation:(CGPoint)location NS_SWIFT_NAME(pathCompleted(at:));
+@end
 NS_ASSUME_NONNULL_END
 #endif

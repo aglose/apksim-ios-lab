@@ -48,6 +48,15 @@ def check(app):
     app.tap_text("Next")
     app.wait_text("data.json")
     app.wait_text("{}")
+    app.tap_text("Next")
+    app.wait_text("leaflet.pdf")
+    x, y, right, _ = app.find("Page 1 of 4").rect
+    side = right - x
+    app.expect(app.pixel(x + side / 2, y + side / 4) == (255, 0, 0) and app.pixel(x + side / 2, y + side * .75) == (255, 255, 255), "a PDF's first page")
+    app.expect(not app.find("Page 4 of 4"), "a page that is not on the screen has a view")
+    app.cmd(f"swipe {int(x + side / 2)} {int(y + side * 1.5)} {int(x + side / 2)} {int(y)} 300")
+    app.settle()
+    app.expect(app.find("Page 4 of 4"), "the last page after a swipe")
     app.tap_text("Done")
     app.wait_text("preview closed")
 

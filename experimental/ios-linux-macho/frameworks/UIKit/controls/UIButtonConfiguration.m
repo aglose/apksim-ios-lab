@@ -1,4 +1,5 @@
 #import "Controls_Private.h"
+#import <UIKit/UISymbolContentTransition.h>
 
 @implementation UIBackgroundConfiguration {
   UIColor *_cellFill;  // of a list's cell that is neither chosen nor touched
@@ -113,6 +114,36 @@ typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFi
 + (instancetype)borderedTintedButtonConfiguration { return [self _apxLook:LookTinted]; }
 + (instancetype)borderedProminentButtonConfiguration { return [self _apxLook:LookFilled]; }
 
+// The keys of nibs, and the look by its name: what the numbers of the looks in nibs are, is not known.
+static NSString *const lookNames[] = {@"plain", @"tinted", @"gray", @"filled"};
++ (instancetype)_apxLookNamed:(NSString *)name {
+  for (int i = 0; i < 4; i++) if ([name isEqual:lookNames[i]]) return [self _apxLook:i];
+  return [self _apxLook:LookPlain];
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+#define OBJECT(v, key) \
+  if (v) [c encodeObject:v forKey:@"UIButtonConfiguration" key]
+  [c encodeObject:lookNames[_look] forKey:@"apx.look"];
+  OBJECT(_attributedTitle ?: (id)_title, "Title");
+  OBJECT(_attributedSubtitle ?: (id)_subtitle, "Subtitle");
+  OBJECT(_image, "Image");
+  OBJECT(_baseForegroundColor, "BaseForegroundColor");
+  OBJECT(_baseBackgroundColor, "BaseBackgroundColor");
+  OBJECT(_background, "Background");
+  OBJECT(_preferredSymbolConfigurationForImage, "PreferredSymbolConfigurationForImage");
+#undef OBJECT
+  [c encodeInteger:_cornerStyle forKey:@"UIButtonConfigurationCornerStyle"];
+  [c encodeInteger:_buttonSize forKey:@"UIButtonConfigurationButtonSize"];
+  [c encodeInteger:_imagePlacement forKey:@"UIButtonConfigurationImagePlacement"];
+  [c encodeDouble:_imagePadding forKey:@"UIButtonConfigurationImagePadding"];
+  [c encodeDouble:_titlePadding forKey:@"UIButtonConfigurationTitlePadding"];
+  [c encodeInteger:_titleAlignment forKey:@"UIButtonConfigurationTitleAlignment"];
+  [c encodeBool:_showsActivityIndicator forKey:@"UIButtonConfigurationShowsActivityIndicator"];
+  if (_ownInsets)
+    [c encodeUIEdgeInsets:UIEdgeInsetsMake(_contentInsets.top, _contentInsets.leading, _contentInsets.bottom, _contentInsets.trailing)
+                   forKey:@"UIButtonConfigurationContentInsets"];
+}
+
 - (id)copyWithZone:(NSZone *)zone {
   UIButtonConfiguration *c = [[[self class] alloc] init];
   c->_look = _look, c->_ownInsets = _ownInsets, c->_background = [_background copy], c->_cornerStyle = _cornerStyle;
@@ -128,6 +159,7 @@ typedef NS_ENUM(NSInteger, ButtonLook) { LookPlain, LookTinted, LookGray, LookFi
   c->_contentInsets = _contentInsets, c->_imagePlacement = _imagePlacement, c->_imagePadding = _imagePadding;
   c->_titlePadding = _titlePadding, c->_titleAlignment = _titleAlignment;
   c->_automaticallyUpdateForSelection = _automaticallyUpdateForSelection;
+  c->_symbolContentTransition = _symbolContentTransition;
   return c;
 }
 

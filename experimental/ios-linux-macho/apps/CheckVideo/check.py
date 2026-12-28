@@ -1,5 +1,6 @@
 """Films with the plugin "video": assertions at launch, then layers on the screen. Without the plugin only the refusals are checked, and
 APKSIM_TEST_VIDEO=1 insists on it. It is named by APKSIM_IOS_PLUGINS, or is what plugins/video/build.py has made here."""
+import contextlib
 import hashlib
 import http.server
 import os
@@ -25,7 +26,7 @@ GAPS.add("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)")
 if THERE:
     GAPS.add("AVFoundation: protected media (no FairPlay and no other keys)")
     GAPS.add("AVFoundation: a file of the device that a playlist from elsewhere names (it is not read)")
-    GAPS.add("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)")
+    GAPS.add("VideoToolbox: B-frames without kVTDecodeFrame_EnableTemporalProcessing (their pictures come later than their data, as with it)")
 RED, GREEN, BLUE, GREY = (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)
 
 
@@ -83,6 +84,8 @@ def check(app):
     app.keep("films")
 
     sound(app)
+    stream_sound(app)
+    sample_sound(app)
     streamed(app)
 
 
@@ -131,6 +134,93 @@ def sound(app):
             one.expect(not one.gaps(), str(one.gaps()))
         finally:
             one.close()
+
+
+@contextlib.contextmanager
+def device(app, audio="on", **env):
+    """A page under --audio whose ALSA device is a file: the runner and the file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        raw, config = (pathlib.Path(tmp) / n for n in ("samples.raw", "asound.conf"))
+        config.write_text('pcm.null { type null }\n'
+                          f'pcm.!default {{ type file slave.pcm "null" file "{raw}" format "raw" }}\n')
+        one = App(app.ipa, "CheckVideo-sound", [*app.args, "--audio", audio], env={"ALSA_CONFIG_PATH": str(config), **env})
+        try:
+            one.wait_for("the page", lambda: "PAGE" in one.log, 60)
+            one.settle()
+            yield one, raw
+            one.expect(not any(line.startswith("FAIL") for line in one.log), one.tail())
+            one.quit()
+        finally:
+            one.close()
+
+
+def stereo(raw):
+    """Left and right of what the device was given."""
+    data = raw.read_bytes() if raw.exists() else b""
+    data = struct.unpack(f"<{len(data) // 4 * 2}h", data[: len(data) // 4 * 4])
+    return data[::2], data[1::2]
+
+
+def pitch(samples):
+    return sum(a <= 0 < b for a, b in zip(samples, samples[1:])) * 48000 / len(samples)
+
+
+def stream_sound(app):
+    """The sound of a stream, in transport stream segments and in fragments of MPEG-4: three seconds of a tone, once."""
+    for name in ("ts", "parts"):
+        with device(app, CHECKVIDEO_PAGE=f"hls/{name}.m3u8") as (one, raw):
+            one.expect(not stereo(raw)[0], f"{name}: sound before it plays")
+            one.cmd("media play")
+            one.wait_for("the end", lambda: "paused" in one.cmd("media"), 30)
+            time.sleep(0.3)
+            left, right = stereo(raw)
+            one.expect(left == right, f"{name}: mono track was not copied to both channels")
+            one.expect(2.6 < len(left) / 48000 < 3.2, f"{name}: {len(left) / 48000} s of a film of 3 s")
+            middle = left[48000:96000]
+            one.expect(420 < pitch(middle) < 460, f"{name}: expected 440 Hz, got {pitch(middle)}")
+            # From a place in the middle on: the rest of it, and nothing while it stands.
+            one.cmd("media seek 2")
+            one.settle()
+            raw.unlink()
+            one.cmd("media play")
+            one.wait_for("the end", lambda: "paused" in one.cmd("media"), 30)
+            time.sleep(0.3)
+            n = len(stereo(raw)[0])
+            one.expect(0.6 < n / 48000 < 1.2, f"{name}: {n / 48000} s from 2 s on")
+            time.sleep(0.3)
+            one.expect(len(stereo(raw)[0]) == n, f"{name}: sound after the end")
+            one.expect(not one.gaps(), str(one.gaps()))
+
+
+def sample_sound(app):
+    """An app's own sample buffers in an AVSampleBufferAudioRenderer at a quarter of the volume: PCM, AAC packets, a flush, mute and a time that stands."""
+    def heard(what, audio="on"):
+        with device(app, audio, CHECKVIDEO_PAGE="heard", CHECKVIDEO_HEARD=what) as (one, raw):
+            time.sleep(0.3)
+            return stereo(raw), raw.exists(), one.gaps()
+
+    for what, hertz, seconds in (("pcm", 440, 1), ("flushed", 880, 0.5)):
+        (left, right), _, gaps = heard(what)
+        app.expect(left == right, f"{what}: mono sound was not copied to both channels")
+        app.expect(seconds - 0.15 < len(left) / 48000 < seconds + 0.1, f"{what}: {len(left) / 48000} s of {seconds}")
+        middle = left[4800:19200]
+        app.expect(abs(pitch(middle) - hertz) < 20, f"{what}: expected {hertz} Hz, got {pitch(middle)}")
+        app.expect(3600 < max(middle) < 4400, f"{what}: a quarter of 16000 gave {max(middle)}")
+        app.expect(not gaps, str(gaps))
+    (left, right), _, gaps = heard("packets")
+    app.expect(0.85 < len(left) / 48000 < 1.1, f"AAC packets: {len(left) / 48000} s of 1")
+    loud, soft = (sum(map(abs, side[9600:38400])) for side in (left, right))
+    app.expect(soft and 1.8 < loud / soft < 2.2, f"AAC packets: left {loud}, right {soft}, not twice as loud on the left")
+    app.expect(420 < pitch(left[9600:38400]) < 460, f"AAC packets: expected 440 Hz, got {pitch(left[9600:38400])}")
+    app.expect(not gaps, str(gaps))
+    (left, _), _, gaps = heard("muted")
+    app.expect(len(left) > 40000 and not any(left), "a muted renderer is heard")
+    (left, _), _, gaps = heard("stands")
+    app.expect(not left, "sound while the time stands")
+    for audio in ("off", "mute"):
+        (left, _), there, gaps = heard("pcm", audio)
+        app.expect(not there, f"--audio {audio} opened the device")
+        app.expect(gaps == {"AVSampleBufferAudioRenderer: sound is not heard (its time goes by)"}, str(gaps))
 
 
 def film(app):

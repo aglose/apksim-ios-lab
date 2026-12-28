@@ -1,4 +1,4 @@
-#import "Controls_Private.h"
+#import "Bars_Private.h"
 #import <objc/message.h>
 
 @interface UIButtonConfiguration (ApxButton)
@@ -10,7 +10,7 @@
 @interface UIButton (ApxMenu)
 - (void)_apxShowMenu;
 @end
-void apx_show_menu(UIMenu *menu, UIView *source, void (^chosen)(UIAction *action));
+void apx_show_menu_ordered(UIMenu *menu, UIView *source, NSInteger order, void (^chosen)(UIAction *action));
 
 typedef NS_ENUM(NSInteger, Slot) {
   SlotTitle,
@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, Slot) {
   UIView *_fill;  // a configuration's background
   UIActivityIndicatorView *_spinner;
   UIFont *_font;
+  UIImage *_symbol;  // the one that the configuration showed last
   BOOL _configured, _staleConfiguration, _placing;
 }
 @dynamic tintColor, showsMenuAsPrimaryAction;
@@ -119,6 +120,8 @@ typedef NS_ENUM(NSInteger, Slot) {
       if (title) [self setTitle:title forState:s];
       UIColor *color = [content valueForKey:@"titleColor"];
       if (color) [self setTitleColor:color forState:s];
+      UIColor *shadow = [content valueForKey:@"shadowColor"];
+      if (shadow) [self setTitleShadowColor:shadow forState:s];
       UIImage *image = [content valueForKey:@"image"], *background = [content valueForKey:@"backgroundImage"];
       if (image) [self setImage:image forState:s];
       if (background) [self setBackgroundImage:background forState:s];
@@ -139,6 +142,26 @@ typedef NS_ENUM(NSInteger, Slot) {
     if (configuration) self.configuration = configuration;
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  static NSString *const names[SlotCount] = {@"title", @"attributedTitle", @"titleColor", @"shadowColor", @"image", @"backgroundImage", @"symbolConfiguration"};
+  [super encodeWithCoder:c];
+  [c encodeInteger:_buttonType forKey:@"UIButtonType"];
+  UIFont *font = _titleLabel ? _titleLabel.font : _font;
+  if (font) [c encodeObject:font forKey:@"UIFont"];
+  NSMutableDictionary<NSNumber *, id> *contents = [NSMutableDictionary dictionary];
+  for (int slot = 0; slot < SlotCount; slot++) {
+    for (NSNumber *state in _slots[slot]) {
+      if (!contents[state]) contents[state] = [NSClassFromString(@"UIButtonContent") new];
+      [contents[state] setValue:_slots[slot][state] forKey:names[slot]];
+    }
+  }
+  if (contents.count) [c encodeObject:contents forKey:@"UIButtonStatefulContent"];
+  [c encodeUIEdgeInsets:self.contentEdgeInsets forKey:@"UIContentEdgeInsets"];
+  [c encodeUIEdgeInsets:self.imageEdgeInsets forKey:@"UIImageEdgeInsets"];
+  [c encodeUIEdgeInsets:self.titleEdgeInsets forKey:@"UITitleEdgeInsets"];
+  if (_titleLabel) [c encodeInteger:_titleLabel.lineBreakMode forKey:@"UILineBreakMode"];
+  if (_configuration) [c encodeObject:_configuration forKey:@"UIButtonConfiguration"];
 }
 
 - (BOOL)_apxIsSystem { return _buttonType != UIButtonTypeCustom; }
@@ -513,6 +536,7 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   UIImage *image = c.showsActivityIndicator ? nil : c.image ?: [self imageForState:self.state];
   if (image || _imageView) {
     UIImageView *view = self.imageView;
+    UIImage *given = image;
     if (image.renderingMode == UIImageRenderingModeAutomatic && image.isSymbolImage)
       image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     view.preferredSymbolConfiguration =
@@ -521,6 +545,8 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
     view.image = image;
     view.hidden = !image;
     view.alpha = 1;
+    if (_symbol && given && ![given isEqual:_symbol]) [c.symbolContentTransition _apxPlayOn:view];
+    _symbol = given;
     [self _apxShow:view below:_titleLabel];
   }
   if (c.showsActivityIndicator && !_spinner) {
@@ -652,7 +678,7 @@ INSETS(setImageEdgeInsets, _imageEdgeInsets)
   __weak UIButton *weak = self;
   UIMenu *menu = _menu;
   BOOL single = _changesSelectionAsPrimaryAction || menu.options & UIMenuOptionsSingleSelection;
-  apx_show_menu(menu, self, ^(UIAction *action) {
+  apx_show_menu_ordered(menu, self, _preferredMenuElementOrder, ^(UIAction *action) {
     UIButton *button = weak;
     if (!button || !single) return;
     for (UIMenuElement *e in menu.children)

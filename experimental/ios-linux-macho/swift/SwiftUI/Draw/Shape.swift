@@ -23,7 +23,7 @@ public protocol InsettableShape: Shape {
   func inset(by amount: CGFloat) -> InsetShape
 }
 public enum RoundedCornerStyle: Hashable, Sendable { case circular, continuous }
-@frozen public enum ShapeRole: Hashable, Sendable { case fill, stroke, separator }
+public enum ShapeRole: Hashable, Sendable { case fill, stroke, separator }
 
 extension CGRect {
   /// Never inside out: a shape that is inset by more than it has is empty.

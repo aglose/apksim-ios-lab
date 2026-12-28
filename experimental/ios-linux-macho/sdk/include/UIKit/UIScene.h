@@ -36,6 +36,20 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy) NSPredicate *prefersToActivateForTargetContentIdentifierPredicate;
 @end
 NS_SWIFT_UI_ACTOR
+@interface UISceneDestructionCondition : NSObject
++ (instancetype)systemDisconnection;
++ (instancetype)userInitiatedDismissal;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
+// Whether the system asks who the user is before it shows the app: it never does here.
+NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(UIScene.SystemProtectionManager)
+@interface UISceneSystemProtectionManager : NSObject
+@property(nonatomic, readonly, getter=isUserAuthenticationEnabled) BOOL userAuthenticationEnabled;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+@end
+NS_SWIFT_UI_ACTOR
 @interface UIScene : UIResponder
 - (instancetype)initWithSession:(UISceneSession *)session
               connectionOptions:(UISceneConnectionOptions *)connectionOptions;
@@ -48,6 +62,8 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, copy, null_resettable) NSString *title;
 @property(nonatomic, copy) NSString *subtitle;
 @property(nonatomic, strong) UISceneActivationConditions *activationConditions;
+@property(nonatomic, copy) NSSet<UISceneDestructionCondition *> *destructionConditions;
+@property(nonatomic, readonly, nullable) UISceneSystemProtectionManager *systemProtectionManager;
 @end
 NS_SWIFT_UI_ACTOR
 @protocol UISceneDelegate <NSObject>
@@ -76,5 +92,7 @@ UIKIT_EXTERN NSNotificationName const UISceneDidActivateNotification NS_SWIFT_NA
 UIKIT_EXTERN NSNotificationName const UISceneWillDeactivateNotification NS_SWIFT_NAME(UIScene.willDeactivateNotification);
 UIKIT_EXTERN NSNotificationName const UISceneWillEnterForegroundNotification NS_SWIFT_NAME(UIScene.willEnterForegroundNotification);
 UIKIT_EXTERN NSNotificationName const UISceneDidEnterBackgroundNotification NS_SWIFT_NAME(UIScene.didEnterBackgroundNotification);
+UIKIT_EXTERN NSNotificationName const UISceneSystemProtectionDidChangeNotification
+    NS_SWIFT_NAME(UIScene.systemProtectionDidChangeNotification);
 NS_ASSUME_NONNULL_END
 #endif

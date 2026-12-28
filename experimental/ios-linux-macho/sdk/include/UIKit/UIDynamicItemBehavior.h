@@ -13,6 +13,7 @@ NS_SWIFT_UI_ACTOR
 @property(readwrite, nonatomic) CGFloat density;
 @property(readwrite, nonatomic) CGFloat resistance;
 @property(readwrite, nonatomic) CGFloat angularResistance;
+@property(readwrite, nonatomic) CGFloat charge;
 @property(readwrite, nonatomic, getter=isAnchored) BOOL anchored;
 @property(readwrite, nonatomic) BOOL allowsRotation;
 - (void)addLinearVelocity:(CGPoint)velocity forItem:(id<UIDynamicItem>)item;

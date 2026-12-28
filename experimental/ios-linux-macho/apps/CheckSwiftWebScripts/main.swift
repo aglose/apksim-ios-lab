@@ -58,6 +58,10 @@ func code(_ work: () async throws -> Any?) async -> WKError.Code? {
   do {
     check(try await web.evaluateJavaScript("document.title + 1") as? String == "/first1")
     check(try await web.evaluateJavaScript("undefined") == nil)
+    let page = WKPDFConfiguration()
+    check(page.rect == nil)
+    page.rect = CGRect(x: 0, y: 0, width: 40, height: 30)
+    check(try await web.pdf(configuration: page).starts(with: Data("%PDF".utf8)))
     check(try await web.evaluateJavaScript("var a = 2; a", contentWorld: .page) as? Int == 2)
     check(try await web.evaluateJavaScript("typeof a", in: nil, contentWorld: own) as? String == "undefined")
     check(try await web.evaluateJavaScript("null", contentWorld: own) is NSNull)

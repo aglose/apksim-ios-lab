@@ -45,9 +45,8 @@ extension Scene {
   nonisolated public func persistentSystemOverlays(_ preferredVisibility: Visibility) -> some Scene { if preferredVisibility == .hidden { _apxGap("Scene.persistentSystemOverlays(.hidden)") }; return self }
 }
 extension PresentationSizing {
-  /// Of a sheet that does not fill the width: not on a phone.
-  public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { self }
-  public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { self }
+  public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { _ApxFittedSizing(base: self, horizontal: horizontal, vertical: vertical) }
+  public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { _ApxStickySizing(base: self, horizontal: horizontal, vertical: vertical) }
 }
 
 // MARK: Pointers: nothing hovers
@@ -64,18 +63,6 @@ public struct EmptyHoverEffect: CustomHoverEffect { public typealias Body = Neve
   public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) { base.updateTarget(&target, context: context) }
   public func properties(context: PropertiesContext) -> Properties { base.properties(context: context) }
 }
-public struct ScrollContentOffsetAdjustmentBehavior: Sendable {
-  let n: Int
-  public static var automatic: ScrollContentOffsetAdjustmentBehavior { .init(n: 0) }
-  public static var disabled: ScrollContentOffsetAdjustmentBehavior { .init(n: 1) }
-}
-private struct Adjusting: TransactionKey { static let defaultValue = ScrollContentOffsetAdjustmentBehavior.automatic }
-private struct Keeping: TransactionKey { static let defaultValue = false }
-extension Transaction {
-  public var scrollContentOffsetAdjustmentBehavior: ScrollContentOffsetAdjustmentBehavior { get { self[Adjusting.self] } set { if newValue.n != 0 { _apxGap("Transaction.scrollContentOffsetAdjustmentBehavior") }; self[Adjusting.self] = newValue } }
-  public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Keeping.self] } set { if newValue { _apxGap("Transaction.scrollPositionUpdatePreservesVelocity") }; self[Keeping.self] = newValue } }
-}
-
 // MARK: Texts
 
 public protocol TextVariantPreference {}
@@ -83,8 +70,13 @@ public struct FixedTextVariant: TextVariantPreference, Sendable {}
 public struct SizeDependentTextVariant: TextVariantPreference, Sendable {}
 extension TextVariantPreference where Self == FixedTextVariant { public static var fixed: FixedTextVariant { .init() } }
 extension TextVariantPreference where Self == SizeDependentTextVariant { public static var sizeDependent: SizeDependentTextVariant { .init() } }
-/// The longest variant is the only one that a format has here.
-extension Text { public func textVariant<V: TextVariantPreference>(_ preference: V) -> some View { if V.self == SizeDependentTextVariant.self { _apxGap("Text.textVariant(.sizeDependent): the text has one length") }; return self } }
+extension Text {
+  /// The widest that fits. UNDOCUMENTED: which formats can be shorter, and how; here those of `_ApxNarrows`.
+  @ViewBuilder public func textVariant<V: TextVariantPreference>(_ preference: V) -> some View {
+    let all = V.self == SizeDependentTextVariant.self ? narrower : []
+    if all.isEmpty { self } else { ViewThatFits(in: .horizontal) { ForEach(0...all.count, id: \.self) { $0 == 0 ? self : all[$0 - 1] } } }
+  }
+}
 
 // MARK: Colors brighter than white: the screen has none
 
@@ -142,7 +134,7 @@ public struct AccessibilityActionCategory: Equatable, Sendable {
 extension View {
   /// UIKit here has one list of actions, whatever their category.
   nonisolated public func accessibilityActions<Content: View>(category: AccessibilityActionCategory, @ViewBuilder _ content: () -> Content) -> some View { accessibilityActions(content) }
-  /// Nobody reads the screen aloud here, so nothing asks for these.
+  /// Nobody reads the screen aloud here, so nothing asks for these: the words after a scroll, and where a reader drags from and to.
   @_disfavoredOverload nonisolated public func accessibilityScrollStatus(_ status: LocalizedStringResource, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
   nonisolated public func accessibilityScrollStatus(_ status: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
   nonisolated public func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(status) }
@@ -155,7 +147,7 @@ extension View {
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   nonisolated public func accessibilityDropPoint(_ point: UnitPoint, description: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
   @_disfavoredOverload nonisolated public func accessibilityDropPoint<S: StringProtocol>(_ point: UnitPoint, description: S, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibility(point) }
-  nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { self }
+  @available(iOS 26, *) nonisolated public func accessibilityDefaultFocus<Value: Hashable>(_ binding: AccessibilityFocusState<Value>.Binding, _ value: Value) -> some View { modifier(_ApxReaderDefault(binding: binding, value: value)) }
   /// As it is: an attachment with nothing in it.
   nonisolated private func accessibility(_ unread: Any) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { modifier(AccessibilityAttachmentModifier()) }
 }

@@ -426,7 +426,18 @@ static void language(void) {
     apxm_release(library);
   }
   static const char *const wrong[][2] = {{"kernel void a(device float *x) { x[0] = y; }", "undeclared identifier 'y'"}, {"kernel void a() { float x = 1 }", "expected ';'"}, {"fragment float4 a() { return float3(1) * float4(1); }", "invalid operands"},
-      {"template <typename T> T f(T x) { return x; }", "templates"}, {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
+      {"template <typename T, typename U> T f(U x) { return T(x); }", "one type parameter"},
+      {"template <typename T> struct A { T x; };", "class templates"},
+      {"template <typename T> kernel void a(device T* x) {}", "helper function"},
+      {"template <class T> void f(device T* a, constant T* b) {} kernel void a(device ushort* x, constant uint* y) { f(x, y); }", "no matching function"},
+      {"template <class T> T f(T v) { return f(v); } kernel void a() { f(3); }", "calls itself"},
+      {"template <class T> T f(T v) { return v; } kernel void a() { f(1); T leaked; }", "undeclared identifier 'T'"},
+      {"struct alignas(3) S { int x; };", "alignment"}, {"struct alignas(2) S { int x; };", "weaken"},
+      {"kernel void a(device uint *p) { constant auto& v = p[0]; }", "address space"},
+      {"kernel void a(device uint *p) { const device auto& v = p[0]; v = 3; }", "not assignable"},
+      {"static __attribute__((unknown)) float f() { return 1; }", "unsupported function attribute 'unknown'"},
+      {"__attribute__((always_inline) float f() { return 1; }", "expected ')'"},
+      {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
       {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"}};
   for (size_t k = 0; k < sizeof wrong / sizeof *wrong; k++) {
     char *why = NULL;
@@ -441,7 +452,9 @@ static void more_of_the_language(MtLibrary *l) {
   const MtFunction *all;
   int n = apxm_functions(l, &all);
   for (int k = 0; k < n; k++) if (all[k].stage == 3) {
-    float *out = shared(4 * 4 * 128);
+    // More groups than workers so at least one machine reuses its buffer bindings.
+    int threads = !strcmp(all[k].name, "indirectIndices") ? 9 * 4 : 4;
+    float *out = shared(sizeof(float) * threads * 128);
     bool packed = !strcmp(all[k].name, "packedRecords");
     uint32_t *in = shared(packed ? 4 * 7 : 16);
     uint8_t *bytes = (uint8_t *)in;
@@ -451,12 +464,12 @@ static void more_of_the_language(MtLibrary *l) {
       in[0] = 7, in[1] = 3, in[2] = 0xfffffff0;
     }
     GxProgram *p = program(l, all[k].name);
-    run_kernel(p, (void *[]){out, in}, 2, 4, 4);
+    run_kernel(p, (void *[]){out, in}, 2, threads, 4);
     if (packed) {
       for (int i = 0; i < 4 * 7; i++)
         check(bytes[i] == ((100 + i) ^ (1 << (i % 7))), "packed record byte %d: got %u", i, (unsigned)bytes[i]);
     }
-    for (int t = 0; t < 4; t++) for (int q = 0; q < 64; q++) { float got = out[t * 128 + q * 2], want = out[t * 128 + q * 2 + 1]; check(near_(got, want, 1e-3 + fabs(want) * 1e-5), "%s, thread %d, number %d: %g, not %g", all[k].name, t, q, got, want); }
+    for (int t = 0; t < threads; t++) for (int q = 0; q < 64; q++) { float got = out[t * 128 + q * 2], want = out[t * 128 + q * 2 + 1]; check(near_(got, want, 1e-3 + fabs(want) * 1e-5), "%s, thread %d, number %d: %g, not %g", all[k].name, t, q, got, want); }
     apxg_forget(p); apxg_program_free(p);
     unshared(out); unshared(in);
   }

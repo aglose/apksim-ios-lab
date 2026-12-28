@@ -439,6 +439,18 @@ final class _ApxTextArea: UITextView, UITextViewDelegate {
   func textViewDidEndEditing(_ v: UITextView) { node?.finished() }
   func textViewDidChangeSelection(_ v: UITextView) { if isFirstResponder { node?.moved(text, selectedRange) } }
   func textViewDidChange(_ v: UITextView) { node?.typed() }
+  // What an editor of an AttributedString does to its app's text, and not to the picture of it.
+  private func styled(_ f: (_ApxRichEditorNode) -> Void) -> Bool { guard let n = node as? _ApxRichEditorNode, allowsEditingTextAttributes else { return false }; f(n); return true }
+  var hidesStyles = false
+  override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool {
+    if hidesStyles, s is UIMenuController, [#selector(toggleBoldface(_:)), #selector(toggleItalics(_:)), #selector(toggleUnderline(_:))].contains(a) { return false }
+    return super.canPerformAction(a, withSender: s)
+  }
+  override func toggleBoldface(_ sender: Any?) { if !styled({ $0.toggle(.traitBold) }) { super.toggleBoldface(sender) } }
+  override func toggleItalics(_ sender: Any?) { if !styled({ $0.toggle(.traitItalic) }) { super.toggleItalics(sender) } }
+  override func toggleUnderline(_ sender: Any?) { if !styled({ $0.toggleUnderline() }) { super.toggleUnderline(sender) } }
+  override func increaseSize(_ sender: Any?) { if !styled({ $0.grow(1) }) { super.increaseSize(sender) } }
+  override func decreaseSize(_ sender: Any?) { if !styled({ $0.grow(-1) }) { super.decreaseSize(sender) } }
   /// The kit's panel to find text came or went, by whomever.
   @objc(_apxFindShown:) func findShown(_ isShown: Bool) { (node as? _ApxEditorNode)?.findShown(isShown) }
 }

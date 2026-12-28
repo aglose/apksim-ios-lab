@@ -6,7 +6,8 @@
 #include <Foundation/NSItemProvider.h>
 #include <Foundation/NSURL.h>
 NS_ASSUME_NONNULL_BEGIN
-// What an app gives to and gets from an extension. The runner starts no extensions.
+// What an app gives to and gets from an extension. Of the extensions the runner starts only those
+// for the content of notifications, in the app's own process (UserNotificationsUI).
 @interface NSExtensionItem : NSObject <NSCopying>
 @property (nullable, copy) NSAttributedString *attributedTitle, *attributedContentText;
 @property (nullable, copy) NSArray<NSItemProvider *> *attachments;

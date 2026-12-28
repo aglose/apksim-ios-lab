@@ -238,14 +238,19 @@ static void post(NSUndoManager *self, NSNotificationName name, NSDictionary *inf
   APXUndoGroup *outer = _open;
   NSInteger level = _level;
   _open = nil, _level = 0;
-  [self apx_begin];
-  _open->_name = group->_name;
-  _open->_discardable = group->_discardable;
-  [group run];
-  while (_level > 1) [self endUndoGrouping];
-  if (_level) [self endUndoGrouping];
-  _undoing = _redoing = NO;
-  _open = outer, _level = level;
+  @try {
+    [self apx_begin];
+    _open->_name = group->_name;
+    _open->_discardable = group->_discardable;
+    [group run];
+    while (_level > 1) [self endUndoGrouping];
+    if (_level) [self endUndoGrouping];
+  } @finally {
+    // If a handler throws, discard its unfinished inverse group. The next
+    // undo or redo must still be able to run in the caller's original group.
+    _undoing = _redoing = NO;
+    _open = outer, _level = level;
+  }
   post(self, redo ? NSUndoManagerDidRedoChangeNotification : NSUndoManagerDidUndoChangeNotification, nil);
 }
 - (void)undo {

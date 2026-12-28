@@ -21,6 +21,10 @@ typedef NS_ENUM(NSUInteger, NSURLCredentialPersistence) {
                  persistence:(NSURLCredentialPersistence)persistence;
 + (NSURLCredential *)credentialForTrust:(SecTrustRef)trust;
 - (instancetype)initWithTrust:(SecTrustRef)trust;
++ (NSURLCredential *)credentialWithIdentity:(SecIdentityRef)identity certificates:(nullable NSArray *)certArray persistence:(NSURLCredentialPersistence)persistence;
+- (instancetype)initWithIdentity:(SecIdentityRef)identity certificates:(nullable NSArray *)certArray persistence:(NSURLCredentialPersistence)persistence;
+@property(nullable, readonly) SecIdentityRef identity;
+@property(readonly, copy) NSArray *certificates;
 @property(readonly) NSURLCredentialPersistence persistence;
 @property(nullable, readonly, copy) NSString *user;
 @property(nullable, readonly, copy) NSString *password;

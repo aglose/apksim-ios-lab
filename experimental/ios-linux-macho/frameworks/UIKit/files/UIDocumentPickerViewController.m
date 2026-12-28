@@ -1,5 +1,6 @@
 // The system's file browser, on the folder Files of the app's container.
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "Files_Private.h"
 #import "VC_Private.h"
 
 @interface UIDocumentPickerViewController ()
@@ -16,13 +17,24 @@
 @implementation ApxFileList {
   NSArray<NSURL *> *_items;
 }
-static BOOL isFolder(NSURL *url) {
+BOOL apx_is_folder(NSURL *url) {
   BOOL folder = NO;
   [NSFileManager.defaultManager fileExistsAtPath:url.path isDirectory:&folder];
   return folder;
 }
+NSURL *apx_files_folder(void) {
+  NSURL *place = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Files"] isDirectory:YES];
+  [NSFileManager.defaultManager createDirectoryAtURL:place withIntermediateDirectories:YES attributes:nil error:NULL];
+  return place;
+}
+BOOL apx_url_has_type(NSURL *url, NSArray<UTType *> *types) {
+  UTType *type = apx_is_folder(url) ? [UTType typeWithFilenameExtension:url.pathExtension conformingToType:UTTypeDirectory] ?: UTTypeFolder
+                                    : [UTType typeWithFilenameExtension:url.pathExtension] ?: UTTypeData;
+  for (UTType *wanted in types) if ([type isEqual:wanted] || [type conformsToType:wanted]) return YES;
+  return NO;
+}
 static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
-  return picker.shouldShowFileExtensions || isFolder(url) ? url.lastPathComponent : url.lastPathComponent.stringByDeletingPathExtension;
+  return picker.shouldShowFileExtensions || apx_is_folder(url) ? url.lastPathComponent : url.lastPathComponent.stringByDeletingPathExtension;
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
@@ -68,7 +80,7 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
   UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"file"] ?:
       [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"file"];
   NSURL *url = _items[(NSUInteger)path.row];
-  BOOL opens = isFolder(url) && !([_picker _apxAllows:url] && !_picker._apxFolders), can = opens || [_picker _apxAllows:url];
+  BOOL opens = apx_is_folder(url) && !([_picker _apxAllows:url] && !_picker._apxFolders), can = opens || [_picker _apxAllows:url];
   cell.textLabel.text = shownName(_picker, url);
   cell.textLabel.textColor = can ? UIColor.labelColor : UIColor.tertiaryLabelColor;
   cell.imageView.image = [UIImage systemImageNamed:opens ? @"folder" : @"doc"];
@@ -81,12 +93,12 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
 }
 - (NSIndexPath *)tableView:(UITableView *)table willSelectRowAtIndexPath:(NSIndexPath *)path {
   NSURL *url = _items[(NSUInteger)path.row];
-  return isFolder(url) || [_picker _apxAllows:url] ? path : nil;
+  return apx_is_folder(url) || [_picker _apxAllows:url] ? path : nil;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
   UIDocumentPickerViewController *picker = _picker;
   NSURL *url = _items[(NSUInteger)path.row];
-  if (isFolder(url) && (picker._apxFolders || ![picker _apxAllows:url])) {
+  if (apx_is_folder(url) && (picker._apxFolders || ![picker _apxAllows:url])) {
     [table deselectRowAtIndexPath:path animated:NO];
     ApxFileList *next = [[ApxFileList alloc] initWithStyle:UITableViewStylePlain];
     next.picker = picker;
@@ -146,22 +158,17 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
 
 - (BOOL)_apxFolders { return [_types containsObject:UTTypeFolder] || [_types containsObject:UTTypeDirectory]; }
 - (BOOL)_apxAllows:(NSURL *)url {
-  if (__apxExported) return NO;
-  UTType *type = isFolder(url) ? [UTType typeWithFilenameExtension:url.pathExtension conformingToType:UTTypeDirectory] ?: UTTypeFolder
-                               : [UTType typeWithFilenameExtension:url.pathExtension] ?: UTTypeData;
-  for (UTType *wanted in _types) if ([type isEqual:wanted] || [type conformsToType:wanted]) return YES;
-  return NO;
+  return !__apxExported && apx_url_has_type(url, _types);
 }
 - (void)viewDidLoad {
   [super viewDidLoad];
-  NSURL *place = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Files"] isDirectory:YES];
-  [NSFileManager.defaultManager createDirectoryAtURL:place withIntermediateDirectories:YES attributes:nil error:NULL];
+  NSURL *place = apx_files_folder();
   char line[1200];
   snprintf(line, sizeof line, "UIDocumentPickerViewController: shows the files in %s", place.fileSystemRepresentation);
   apx_log(line);
   UINavigationController *nav = [[UINavigationController alloc] init];
   NSMutableArray *lists = [NSMutableArray array];
-  for (NSURL *folder in _directoryURL && isFolder(_directoryURL) ? @[ place, _directoryURL ] : @[ place ]) {
+  for (NSURL *folder in _directoryURL && apx_is_folder(_directoryURL) ? @[ place, _directoryURL ] : @[ place ]) {
     ApxFileList *list = [[ApxFileList alloc] initWithStyle:UITableViewStylePlain];
     list.picker = self;
     list.folder = folder;
@@ -175,7 +182,7 @@ static NSString *shownName(UIDocumentPickerViewController *picker, NSURL *url) {
   [self.view addSubview:nav.view];
   [nav didMoveToParentViewController:self];
 }
-static NSURL *freeName(NSURL *url) {
+NSURL *apx_free_name(NSURL *url) {
   NSURL *folder = url.URLByDeletingLastPathComponent;
   NSString *name = url.lastPathComponent, *ext = name.pathExtension, *base = name.stringByDeletingPathExtension;
   for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:url.path]; i++) {
@@ -193,7 +200,7 @@ static NSURL *freeName(NSURL *url) {
   NSMutableArray *result = [NSMutableArray array];
   if (__apxExported && urls) {
     for (NSURL *from in __apxExported) {
-      NSURL *to = freeName([urls.firstObject URLByAppendingPathComponent:from.lastPathComponent]);
+      NSURL *to = apx_free_name([urls.firstObject URLByAppendingPathComponent:from.lastPathComponent]);
       BOOL ok = _documentPickerMode == UIDocumentPickerModeMoveToService ? [files moveItemAtURL:from toURL:to error:&error] : [files copyItemAtURL:from toURL:to error:&error];
       if (ok) [result addObject:to];
     }
@@ -202,7 +209,7 @@ static NSURL *freeName(NSURL *url) {
         [NSBundle.mainBundle.bundleIdentifier ?: @"app" stringByAppendingString:@"-Inbox"]] isDirectory:YES];
     [files createDirectoryAtURL:inbox withIntermediateDirectories:YES attributes:nil error:NULL];
     for (NSURL *from in urls) {
-      NSURL *to = freeName([inbox URLByAppendingPathComponent:from.lastPathComponent]);
+      NSURL *to = apx_free_name([inbox URLByAppendingPathComponent:from.lastPathComponent]);
       if ([files copyItemAtURL:from toURL:to error:&error]) [result addObject:to];
     }
   } else if (urls) [result addObjectsFromArray:urls];

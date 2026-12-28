@@ -1,6 +1,7 @@
 // What Foundation asks of the file system beyond the libc shims.
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <sys/xattr.h>
@@ -29,6 +30,20 @@ int apx_set_file_flags(const char *path, unsigned flags) { return flags ? setxat
 unsigned apx_file_flags(const char *path) {
   unsigned flags;
   return lgetxattr(path, FLAGS, &flags, sizeof flags) == sizeof flags ? flags : 0;
+}
+bool apx_locked(int dir, const char *path, bool grows) {
+  char at[PATH_MAX];
+  if (!path) return false;
+  if (dir >= 0 && *path != '/') {
+    if (snprintf(at, sizeof at, "/proc/self/fd/%d/%s", dir, path) >= (int)sizeof at) return false;
+    path = at;
+  }
+  int before = errno;
+  unsigned flags = apx_file_flags(path);
+  errno = before;
+  if (!(flags & 1) && (grows || !(flags & 2))) return false;
+  errno = EPERM;
+  return true;
 }
 int apx_disk_space(const char *path, uint64_t out[4]) {
   struct statvfs s;

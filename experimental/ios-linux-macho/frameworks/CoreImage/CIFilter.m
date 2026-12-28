@@ -2,6 +2,7 @@
 // Any other name gives nil, as it does for a name Core Image does not know, and a gap.
 #import "CoreImage_Private.h"
 #import <CoreImage/CIFilterBuiltins.h>
+#include "Barcodes.h"
 #include "QRCode.h"
 #include <math.h>
 
@@ -23,6 +24,9 @@ NAME(kCICategoryCompositeOperation, "CICategoryCompositeOperation") NAME(kCICate
 NAME(kCICategoryGeometryAdjustment, "CICategoryGeometryAdjustment") NAME(kCICategoryBuiltIn, "CICategoryBuiltIn")
 NAME(kCICategoryStillImage, "CICategoryStillImage")
 
+// The level of these is a number, and that of a QR code a letter: the same names, so they need a class of their own.
+@interface ApxNumberedCodeFilter : CIFilter
+@end
 typedef CIImage *(^Make)(CIFilter *f, CIImage *image);
 @interface ApxFilterKind : NSObject {
  @public
@@ -62,16 +66,56 @@ static F4 with_spread(F4 c, float want) {
   return have > 0 ? (c - low) * (want / have) : (F4)0;
 }
 
-// One pixel for each module, and one of white around them all.
-static CIImage *modules(NSData *dark, int side) {
-  return [[CIImage _apxWithExtent:CGRectMake(0, 0, side + 2, side + 2) fill:^(F4 *out, Tile t) {
+// One pixel for each module, `tall` of them for each row, and white around them all.
+static CIImage *modules_of(NSData *dark, int w, int h, int tall, int quiet) {
+  return [[CIImage _apxWithExtent:CGRectMake(0, 0, w + 2 * quiet, (CGFloat)h * tall + 2 * quiet) fill:^(F4 *out, Tile t) {
     const uint8_t *modules = dark.bytes;
     for (long i = 0; i < t.w * t.h; i++) {
-      long x = t.x + i % t.w - 1, y = side - (t.y + i / t.w);  // the first row is the uppermost
-      bool on = x >= 0 && y >= 0 && x < side && y < side && modules[y * side + x];
+      long x = t.x + i % t.w - quiet, y = (long)h * tall + quiet - 1 - (t.y + i / t.w);  // the first row is the uppermost
+      bool on = x >= 0 && y >= 0 && x < w && y / tall < h && modules[y / tall * w + x];
       out[i] = on ? (F4){0, 0, 0, 1} : (F4){1, 1, 1, 1};
     }
   }] _apxSharp];
+}
+static CIImage *modules(NSData *dark, int side) { return modules_of(dark, side, side, 1, 1); }
+static NSData *taken(uint8_t *dark, int count) { return [NSData dataWithBytesNoCopy:dark length:(NSUInteger)count freeWhenDone:YES]; }
+static double told(CIFilter *f, NSString *key, double usual) {
+  id v = [f valueForKey:key];
+  double d = [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : usual;
+  return d > -1e6 && d < 1e6 ? d : usual;
+}
+static NSData *message_of(CIFilter *f) {
+  id m = [f valueForKey:@"inputMessage"];
+  return [m isKindOfClass:[NSData class]] ? m : nil;
+}
+// UNDOCUMENTED: that a message with other characters than those of ASCII gives no picture, and that the quiet space is above and below, too.
+static CIImage *bars(CIFilter *f) {
+  NSData *m = message_of(f);
+  int width, quiet = (int)MAX(0, MIN(told(f, @"inputQuietSpace", 7), 100)), height = (int)MAX(1, MIN(told(f, @"inputBarcodeHeight", 32), 10000));
+  uint8_t *dark = apx_code128_make(m.bytes, m.length, &width);
+  return dark ? modules_of(taken(dark, width), width, 1, height, quiet) : nil;
+}
+static CIImage *aztec(CIFilter *f) {
+  NSData *m = message_of(f);
+  int side, compact = [f valueForKey:@"inputCompactStyle"] ? told(f, @"inputCompactStyle", 0) != 0 : -1;
+  uint8_t *dark = apx_aztec_make(m.bytes, m.length, (int)told(f, @"inputCorrectionLevel", 23), (int)told(f, @"inputLayers", 0), compact, &side);
+  return dark ? modules(taken(dark, side * side), side) : nil;
+}
+// UNDOCUMENTED: that a row is three modules high, which is the least that the standard advises, and the white of two modules around it. The modes
+// are 1 for the shortest, 2 for digits, 3 for text and 4 for bytes.
+enum { ROW = 3, AROUND = 2 };
+static CIImage *stacked(CIFilter *f) {
+  NSData *m = message_of(f);
+  int (^whole)(NSString *) = ^(NSString *key) { return (int)MAX(0, told(f, key, 0)); };
+  ApxStackedRules r = {.level = (int)told(f, @"inputCorrectionLevel", -1), .rows = whole(@"inputRows"), .columns = whole(@"inputDataColumns"),
+                       .ratio = told(f, @"inputPreferredAspectRatio", 3), .least_width = whole(@"inputMinWidth"), .most_width = whole(@"inputMaxWidth"),
+                       .least_height = whole(@"inputMinHeight"), .most_height = whole(@"inputMaxHeight"), .tall = ROW, .mode = MAX(0, whole(@"inputCompactionMode") - 1),
+                       .compact = whole(@"inputCompactStyle") != 0, .tell = whole(@"inputAlwaysSpecifyCompaction") != 0};
+  if (!(r.ratio > 0)) r.ratio = 3;
+  if (r.rows > 90 || r.columns > 30 || r.mode > 3) return nil;
+  int width, rows;
+  uint8_t *dark = apx_stacked_make(m.bytes, m.length, &r, &width, &rows);
+  return dark ? modules_of(taken(dark, width * rows), width, rows, ROW, AROUND) : nil;
 }
 static CIImage *qr_code(NSData *message, NSString *level) {
   NSUInteger which = [@"LMQH" rangeOfString:level ?: @"M"].location;
@@ -82,8 +126,23 @@ static CIImage *qr_code(NSData *message, NSString *level) {
   return modules(dark, side);
 }
 static CIImage *code_of(CIBarcodeDescriptor *d) {
+  if ([d isKindOfClass:[CIAztecCodeDescriptor class]]) {
+    CIAztecCodeDescriptor *a = (CIAztecCodeDescriptor *)d;
+    int side;
+    uint8_t *dark = apx_aztec_words(a.errorCorrectedPayload.bytes, a.errorCorrectedPayload.length, (int)a.dataCodewordCount, (int)a.layerCount, a.isCompact, &side);
+    return dark ? modules(taken(dark, side * side), side) : nil;
+  }
+  if ([d isKindOfClass:[CIPDF417CodeDescriptor class]]) {  // its words have two bytes each, and the first one says how many there are
+    CIPDF417CodeDescriptor *p = (CIPDF417CodeDescriptor *)d;
+    const uint8_t *b = p.errorCorrectedPayload.bytes;
+    int words[928], count = (int)MIN(p.errorCorrectedPayload.length / 2, 928), width;
+    for (int i = 0; i < count; i++) words[i] = b[2 * i] << 8 | b[2 * i + 1];
+    if (!count || words[0] > count) return nil;
+    uint8_t *dark = apx_stacked_words(words, words[0], (int)p.rowCount, (int)p.columnCount, p.isCompact, &width);
+    return dark ? modules_of(taken(dark, width * (int)p.rowCount), width, (int)p.rowCount, ROW, AROUND) : nil;
+  }
   if (![d isKindOfClass:[CIQRCodeDescriptor class]]) {
-    if (d) apx_gap("CIBarcodeGenerator: codes that are not QR codes");
+    if (d) apx_gap("CIBarcodeGenerator: Data Matrix codes");
     return nil;
   }
   CIQRCodeDescriptor *q = (CIQRCodeDescriptor *)d;
@@ -138,6 +197,14 @@ static float dodge(float s, float b) { return b <= 0 ? 0 : s >= 1 ? 1 : fminf(1,
 static float burn(float s, float b) { return b >= 1 ? 1 : s <= 0 ? 0 : 1 - fminf(1, (1 - b) / s); }
 static float difference(float s, float b) { return fabsf(s - b); }
 static float exclusion(float s, float b) { return s + b - 2 * s * b; }
+static float linear_burn(float s, float b) { return fmaxf(s + b - 1, 0); }
+static float linear_dodge(float s, float b) { return fminf(s + b, 1); }
+static float linear_light(float s, float b) { return fminf(fmaxf(b + 2 * s - 1, 0), 1); }
+static float pin_light(float s, float b) { return s <= 0.5f ? fminf(b, 2 * s) : fmaxf(b, 2 * s - 1); }
+static float vivid_light(float s, float b) { return s <= 0.5f ? burn(2 * s, b) : dodge(2 * s - 1, b); }
+static float hard_mix(float s, float b) { return s + b >= 1 ? 1 : 0; }
+static float subtract(float s, float b) { return fmaxf(b - s, 0); }
+static float divide(float s, float b) { return s <= 0 ? (b <= 0 ? 0 : 1) : fminf(b / s, 1); }
 
 static CIImage *turned(CIImage *i, double angle) {
   // Turned about the middle, enlarged until the turned picture covers the old frame, and cut to it.
@@ -158,6 +225,11 @@ static void add_all(void) {
   add_over(@"CIMultiplyCompositing", ^F4(F4 s, F4 b) { return s * b; });
   add_over(@"CIMaximumCompositing", ^F4(F4 s, F4 b) { return (F4){fmaxf(s.x, b.x), fmaxf(s.y, b.y), fmaxf(s.z, b.z), fmaxf(s.w, b.w)}; });
   add_over(@"CIMinimumCompositing", ^F4(F4 s, F4 b) { return (F4){fminf(s.x, b.x), fminf(s.y, b.y), fminf(s.z, b.z), fminf(s.w, b.w)}; });
+  // From one image to another, as far as the time says; the documentation gives it the category "transition".
+  add(@"CICategoryTransition", @"CIDissolveTransition", @[ kCIInputImageKey, kCIInputTargetImageKey, kCIInputTimeKey ], @{kCIInputTimeKey : @0}, ^(CIFilter *o, CIImage *i) {
+    float t = fminf(1, fmaxf(0, [[o valueForKey:kCIInputTimeKey] floatValue]));
+    return apx_ci_combine([o valueForKey:kCIInputTargetImageKey], i, ^F4(F4 to, F4 from) { return from * (1 - t) + to * t; });
+  });
   add_each(@"CIMultiplyBlendMode", multiply);
   add_each(@"CIScreenBlendMode", screen);
   add_each(@"CIOverlayBlendMode", overlay);
@@ -169,6 +241,14 @@ static void add_all(void) {
   add_each(@"CIColorBurnBlendMode", burn);
   add_each(@"CIDifferenceBlendMode", difference);
   add_each(@"CIExclusionBlendMode", exclusion);
+  add_each(@"CILinearBurnBlendMode", linear_burn);
+  add_each(@"CILinearDodgeBlendMode", linear_dodge);
+  add_each(@"CILinearLightBlendMode", linear_light);
+  add_each(@"CIPinLightBlendMode", pin_light);
+  add_each(@"CIVividLightBlendMode", vivid_light);
+  add_each(@"CIHardMixBlendMode", hard_mix);
+  add_each(@"CISubtractBlendMode", subtract);
+  add_each(@"CIDivideBlendMode", divide);
   add_blend(@"CIHueBlendMode", ^F4(F4 s, F4 b) { return with_light(with_spread(s, spread(b)), light(b)); });
   add_blend(@"CISaturationBlendMode", ^F4(F4 s, F4 b) { return with_light(with_spread(b, spread(s)), light(b)); });
   add_blend(@"CIColorBlendMode", ^F4(F4 s, F4 b) { return with_light(s, light(b)); });
@@ -228,6 +308,14 @@ static void add_all(void) {
       @{@"inputCorrectionLevel" : @"M"}, ^(CIFilter *f, CIImage *i) {
     return qr_code([f valueForKey:@"inputMessage"], [f valueForKey:@"inputCorrectionLevel"]);
   });
+  add(kCICategoryGenerator, @"CICode128BarcodeGenerator", @[ @"inputMessage", @"inputQuietSpace", @"inputBarcodeHeight" ],
+      @{@"inputQuietSpace" : @7, @"inputBarcodeHeight" : @32}, ^(CIFilter *f, CIImage *i) { return bars(f); });
+  add(kCICategoryGenerator, @"CIAztecCodeGenerator", @[ @"inputMessage", @"inputCorrectionLevel", @"inputLayers", @"inputCompactStyle" ],
+      @{@"inputCorrectionLevel" : @23}, ^(CIFilter *f, CIImage *i) { return aztec(f); });
+  add(kCICategoryGenerator, @"CIPDF417BarcodeGenerator",
+      @[ @"inputMessage", @"inputMinWidth", @"inputMaxWidth", @"inputMinHeight", @"inputMaxHeight", @"inputDataColumns", @"inputRows", @"inputPreferredAspectRatio",
+         @"inputCompactionMode", @"inputCompactStyle", @"inputCorrectionLevel", @"inputAlwaysSpecifyCompaction" ],
+      @{}, ^(CIFilter *f, CIImage *i) { return stacked(f); });
   add(kCICategoryGenerator, @"CIBarcodeGenerator", @[ @"inputBarcodeDescriptor" ], @{},
       ^(CIFilter *f, CIImage *i) { return code_of([f valueForKey:@"inputBarcodeDescriptor"]); });
   add(kCICategoryGeometryAdjustment, @"CIAffineTransform", @[ kCIInputImageKey, kCIInputTransformKey ],
@@ -256,6 +344,13 @@ static ApxFilterKind *kind(NSString *name) {
   return name ? kinds[name] : nil;
 }
 
+CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back) {
+  CIFilter *f = [CIFilter filterWithName:mode];
+  [f setValue:front forKey:kCIInputImageKey];
+  [f setValue:back forKey:kCIInputBackgroundImageKey];
+  return f.outputImage;
+}
+
 @implementation CIFilter {
   NSMutableDictionary<NSString *, id> *_inputs;
 }
@@ -275,7 +370,7 @@ static ApxFilterKind *kind(NSString *name) {
     if (name) apx_gap([@"CIFilter " stringByAppendingString:name].UTF8String);
     return nil;
   }
-  CIFilter *f = [CIFilter new];
+  CIFilter *f = [[name isEqual:@"CIAztecCodeGenerator"] || [name isEqual:@"CIPDF417BarcodeGenerator"] ? ApxNumberedCodeFilter.class : CIFilter.class new];
   f->_name = [name copy];
   [f setDefaults];  // on iOS a filter has them from the start
   return f;
@@ -368,11 +463,14 @@ static ApxFilterKind *kind(NSString *name) {
 - (NSString *)description { return [NSString stringWithFormat:@"<CIFilter: %p %@ %@>", self, _name, _inputs]; }
 @end
 
-@interface CIFilter (ApxBuiltins) <CIQRCodeGenerator, CIBarcodeGenerator>
+@interface CIFilter (ApxBuiltins) <CIQRCodeGenerator, CIBarcodeGenerator, CICode128BarcodeGenerator>
 @end
 @implementation CIFilter (Builtins)
 + (CIFilter<CIQRCodeGenerator> *)QRCodeGenerator { return [self filterWithName:@"CIQRCodeGenerator"]; }
 + (CIFilter<CIBarcodeGenerator> *)barcodeGeneratorFilter { return [self filterWithName:@"CIBarcodeGenerator"]; }
++ (CIFilter<CICode128BarcodeGenerator> *)code128BarcodeGeneratorFilter { return [self filterWithName:@"CICode128BarcodeGenerator"]; }
++ (CIFilter<CIAztecCodeGenerator> *)aztecCodeGeneratorFilter { return (id)[self filterWithName:@"CIAztecCodeGenerator"]; }
++ (CIFilter<CIPDF417BarcodeGenerator> *)PDF417BarcodeGenerator { return (id)[self filterWithName:@"CIPDF417BarcodeGenerator"]; }
 @end
 @implementation CIFilter (ApxBuiltins)
 #define INPUT(type, get, set, key) \
@@ -381,4 +479,27 @@ static ApxFilterKind *kind(NSString *name) {
 INPUT(NSData *, message, setMessage, @"inputMessage")
 INPUT(NSString *, correctionLevel, setCorrectionLevel, @"inputCorrectionLevel")
 INPUT(CIBarcodeDescriptor *, barcodeDescriptor, setBarcodeDescriptor, @"inputBarcodeDescriptor")
+#define NUMBER(get, set, key) \
+  -(float)get { return [[self valueForKey:key] floatValue]; } \
+  -(void)set : (float)v { [self setValue:@(v) forKey:key]; }
+NUMBER(quietSpace, setQuietSpace, @"inputQuietSpace")
+NUMBER(barcodeHeight, setBarcodeHeight, @"inputBarcodeHeight")
+@end
+@implementation ApxNumberedCodeFilter
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmismatched-return-types"
+#pragma clang diagnostic ignored "-Wmismatched-parameter-types"
+NUMBER(correctionLevel, setCorrectionLevel, @"inputCorrectionLevel")
+#pragma clang diagnostic pop
+NUMBER(layers, setLayers, @"inputLayers")
+NUMBER(compactStyle, setCompactStyle, @"inputCompactStyle")
+NUMBER(minWidth, setMinWidth, @"inputMinWidth")
+NUMBER(maxWidth, setMaxWidth, @"inputMaxWidth")
+NUMBER(minHeight, setMinHeight, @"inputMinHeight")
+NUMBER(maxHeight, setMaxHeight, @"inputMaxHeight")
+NUMBER(dataColumns, setDataColumns, @"inputDataColumns")
+NUMBER(rows, setRows, @"inputRows")
+NUMBER(preferredAspectRatio, setPreferredAspectRatio, @"inputPreferredAspectRatio")
+NUMBER(compactionMode, setCompactionMode, @"inputCompactionMode")
+NUMBER(alwaysSpecifyCompaction, setAlwaysSpecifyCompaction, @"inputAlwaysSpecifyCompaction")
 @end

@@ -79,6 +79,7 @@ final class _ApxFormatStorage<F: FormatStyle>: _ApxTextStorage where F.FormatInp
   let input: F.FormatInput, format: F
   init(_ i: F.FormatInput, _ f: F) { input = i; format = f }
   override func isSame(_ o: _ApxTextStorage) -> Bool { (o as? _ApxFormatStorage<F>).map { _apxSame($0.input, input) && _apxSame($0.format, format) } ?? false }
+  override var narrower: [_ApxTextStorage] { format.allNarrower.map { _ApxFormatStorage(input, $0) } }
   /// The format's own locale counts unless the environment has another than the program.
   override func runs(_ e: EnvironmentValues, _ l: _ApxTextLook) -> [_ApxTextRun] {
     [_ApxTextRun(string: (e.locale == .autoupdatingCurrent || e.locale == .current ? format : format.locale(e.locale)).format(input), look: l)]

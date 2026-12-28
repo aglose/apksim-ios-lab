@@ -1,15 +1,19 @@
 #import "../controls/SearchBar_Private.h"
-#import "VC_Private.h"
+#import "Tabs_Private.h"
 
-@interface UISearchController () <ApxSearchBarOwner>
+@interface UISearchController () <ApxSearchBarOwner, UITableViewDataSource, UITableViewDelegate>
 @end
 // The search bar works where it is (a navigation bar, a table's header); results lie over the controller that searches.
 @implementation UISearchController {
   UISearchBar *_bar;
   UIViewController *_results;
   UIView *_shade;
+  UITableView *_suggested;
   __weak UIViewController *_host;
+  void (^_left)(void);
 }
+- (void (^)(void))_apxLeft { return _left; }
+- (void)set_apxLeft:(void (^)(void))left { _left = [left copy]; }
 - (instancetype)initWithSearchResultsController:(UIViewController *)results {
   if ((self = [super initWithNibName:nil bundle:nil])) {
     _results = results;
@@ -69,6 +73,8 @@
   dispatch_async(dispatch_get_main_queue(), ^{
     if (!self->_active && [d respondsToSelector:@selector(didDismissSearchController:)])
       [d didDismissSearchController:self];
+    void (^left)(void) = self->_active ? nil : self->_left;
+    if (left) self->_left = nil, left();
   });
 }
 - (void)setShowsSearchResultsController:(BOOL)shows {
@@ -76,7 +82,52 @@
   _automaticallyShowsSearchResultsController = NO;
   [self _apxShowResults];
 }
+// Suggestions are the search field's, whoever sets them. They lie over the results as long as there are any.
+- (NSArray<id<UISearchSuggestion>> *)searchSuggestions { return _bar.searchTextField.searchSuggestions; }
+- (void)setSearchSuggestions:(NSArray<id<UISearchSuggestion>> *)all { _bar.searchTextField.searchSuggestions = all; }
+- (void)_apxSuggestionsChanged {
+  [self _apxShowResults];
+  [_suggested reloadData];
+}
+- (void)_apxShowSuggestions {
+  UIView *over = _host.viewIfLoaded;
+  if (!_active || !over || !self.searchSuggestions.count) {
+    [_suggested removeFromSuperview], _suggested = nil;
+    return;
+  }
+  if (_suggested) return [over bringSubviewToFront:_suggested];
+  _suggested = [[UITableView alloc] initWithFrame:over.bounds style:UITableViewStylePlain];
+  _suggested.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  _suggested.dataSource = self, _suggested.delegate = self;
+  [over addSubview:_suggested];
+}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return (NSInteger)self.searchSuggestions.count; }
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"s"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"s"];
+  id<UISearchSuggestion> s = self.searchSuggestions[(NSUInteger)path.row];
+  if (s.localizedAttributedSuggestion) cell.textLabel.attributedText = s.localizedAttributedSuggestion;
+  else cell.textLabel.text = s.localizedSuggestion;
+  cell.imageView.image = s.iconImage;
+  cell.accessibilityLabel = s.localizedDescription ?: s.localizedSuggestion;  // the description is for those who hear it
+  return cell;
+}
+// UNDOCUMENTED: without the method that takes a suggestion, its words are searched for.
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+  [table deselectRowAtIndexPath:path animated:NO];
+  id<UISearchSuggestion> s = self.searchSuggestions[(NSUInteger)path.row];
+  id<UISearchResultsUpdating> updater = _searchResultsUpdater;
+  if ([updater respondsToSelector:@selector(updateSearchResultsForSearchController:selectingSearchSuggestion:)]) {
+    [updater updateSearchResultsForSearchController:self selectingSearchSuggestion:s];
+  } else {
+    _bar.text = s.localizedSuggestion;
+    [self _apxUpdate];
+  }
+}
 - (void)_apxShowResults {
+  [self _apxPlaceResults];
+  [self _apxShowSuggestions];
+}
+- (void)_apxPlaceResults {
   UIViewController *host = _host;
   BOOL wanted = _active && _results &&
                 (_automaticallyShowsSearchResultsController ? _bar.text.length > 0 : _showsSearchResultsController);

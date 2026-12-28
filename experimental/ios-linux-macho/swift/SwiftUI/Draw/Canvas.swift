@@ -7,7 +7,7 @@ import Observation
 import QuartzCore
 import UIKit
 
-@frozen public struct Canvas<Symbols: View>: View {                              // LAYOUT: probed
+public struct Canvas<Symbols: View>: View {
   public typealias Body = Never
   public var symbols: Symbols
   public var renderer: (inout GraphicsContext, CGSize) -> Void
@@ -85,10 +85,12 @@ final class _ApxCanvasWorld {
   var transform = CGAffineTransform.identity, opacity = 1.0, blendMode = GraphicsContext.BlendMode.normal
   /// In the coordinates of the canvas.
   var clips: [(path: CGPath?, eo: Bool, mask: CGImage?)] = [], filters: [GraphicsContext.Filter] = [], environment: EnvironmentValues
+  /// Of a layer: what it is drawn into.
+  var below: _ApxGraphics?
   init(_ c: CGContext, _ w: _ApxCanvasWorld, _ b: CGRect) { target = c; world = w; bounds = b; environment = w.environment }
   init(_ o: _ApxGraphics) {
     target = o.target; world = o.world; bounds = o.bounds; transform = o.transform; opacity = o.opacity; blendMode = o.blendMode
-    clips = o.clips; filters = o.filters; environment = o.environment
+    clips = o.clips; filters = o.filters; environment = o.environment; below = o.below
   }
 }
 
@@ -164,8 +166,8 @@ final class _ApxCanvasWorld {
 
   public struct Filter {
     enum Kind {
-      case project(ProjectionTransform), shadow(Color, CGFloat, CGFloat, CGFloat, BlendMode, ShadowOptions), blur(CGFloat), matrix((EnvironmentValues) -> _ApxColorMatrix)
-      case threshold(Double, Double, Color)
+      case project(ProjectionTransform), shadow(Color, CGFloat, CGFloat, CGFloat, BlendMode, ShadowOptions), blur(CGFloat, Bool), matrix((EnvironmentValues) -> _ApxColorMatrix)
+      case threshold(Double, Double, Color), alphaMultiply(Color)
     }
     var kind: Kind
     public static func projectionTransform(_ matrix: ProjectionTransform) -> Filter { Filter(kind: .project(matrix)) }
@@ -181,14 +183,15 @@ final class _ApxCanvasWorld {
     }
     public static func grayscale(_ amount: Double) -> Filter { saturation(1 - amount) }
     public static var luminanceToAlpha: Filter { Filter(kind: .matrix { _ in .luminance }) }
-    public static func blur(radius: CGFloat, options: BlurOptions = BlurOptions()) -> Filter { Filter(kind: .blur(radius)) }
+    public static func blur(radius: CGFloat, options: BlurOptions = BlurOptions()) -> Filter { Filter(kind: .blur(radius, options.contains(.opaque))) }
     public static func alphaThreshold(min: Double, max: Double = 1, color: Color = Color.black) -> Filter { Filter(kind: .threshold(min, max, color)) }
+    public static func alphaMultiply(_ color: Color) -> Filter { Filter(kind: .alphaMultiply(color)) }
   }
 
   public struct Shading {
     /// With the places of the canvas in the fill, not parts of what is filled.
-    var isAbsolute = false, fill: (EnvironmentValues) -> _ApxFill
-    public static var backdrop: Shading { _apxGap("GraphicsContext.Shading.backdrop"); return Shading { _ in .color(red: 0, green: 0, blue: 0, alpha: 0) } }
+    var isAbsolute = false, isBackdrop = false, fill: (EnvironmentValues) -> _ApxFill
+    public static var backdrop: Shading { Shading(isBackdrop: true) { _ in .color(red: 0, green: 0, blue: 0, alpha: 0) } }
     public static var foreground: Shading { style(ForegroundStyle()) }
     public static func palette(_ array: [Shading]) -> Shading { array.first ?? foreground }
     public static func color(_ color: Color) -> Shading { style(color) }
@@ -209,8 +212,12 @@ final class _ApxCanvasWorld {
       Shading(isAbsolute: true) { gradient.fill($0, .angular(center: UnitPoint(x: center.x, y: center.y), from: angle.radians, to: angle.radians + 2 * .pi), 0) }
     }
     public static func tiledImage(_ image: Image, origin: CGPoint = .zero, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Shading {
-      if origin != .zero { _apxGap("GraphicsContext.Shading.tiledImage with an origin") }
-      return Shading(isAbsolute: true) { ImagePaint._apxFill(ImagePaint(image: image, sourceRect: sourceRect, scale: scale), $0, level: 0) }
+      Shading(isAbsolute: true) {
+        let f = ImagePaint._apxFill(ImagePaint(image: image, sourceRect: sourceRect, scale: scale), $0, level: 0)
+        guard case .image(var i) = f else { return f }
+        i.origin = origin
+        return .image(i)
+      }
     }
     /// The stops again and again, so far that the ends are out of sight.
     private static func again(_ g: Gradient, _ o: GradientOptions, before: Int, after: Int) -> Gradient {
@@ -278,7 +285,7 @@ final class _ApxCanvasWorld {
 
   // MARK: Drawing
 
-  public func resolve(_ shading: Shading) -> Shading { let f = shading.fill(_apx.environment); return Shading(isAbsolute: shading.isAbsolute) { _ in f } }
+  public func resolve(_ shading: Shading) -> Shading { let f = shading.fill(_apx.environment); return Shading(isAbsolute: shading.isAbsolute, isBackdrop: shading.isBackdrop) { _ in f } }
   public func resolve(_ image: Image) -> ResolvedImage {
     let i = image.picture(_apx.environment) ?? UIImage()
     let isTemplate = i.renderingMode == .alwaysTemplate || (i.isSymbolImage && i.renderingMode != .alwaysOriginal)
@@ -306,7 +313,7 @@ final class _ApxCanvasWorld {
     return nil
   }
   public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows {
-    let image = try _apx.picture { g in g.transform = _apx.transform; g.own().environment = _apx.environment; try content(&g) }
+    let image = try _apx.picture { g in g.transform = _apx.transform; g.own().environment = _apx.environment; g.own().below = _apx; try content(&g) }
     _apx.draw(plain: true) { c in _apx.put(image, in: _apx.bounds, c) }
   }
   public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) { paint(path, shading, nil, style) }
@@ -315,6 +322,14 @@ final class _ApxCanvasWorld {
   private func paint(_ p: Path, _ s: Shading, _ line: StrokeStyle?, _ how: FillStyle) {
     let f = s.fill(_apx.environment), path = p.cg
     if path.isEmpty { return }
+    if s.isBackdrop {
+      guard let behind = _apx.behind() else { return }
+      _apx.draw { c in
+        c.addPath(line.map { p.strokedPath($0).cg } ?? path); c.clip(using: line == nil && how.isEOFilled ? .evenOdd : .winding)
+        c.concatenate(_apx.transform.inverted()); _apx.put(behind, in: _apx.bounds, c)
+      }
+      return
+    }
     _apx.draw { c in f.paint(path, line, how, in: c, box: s.isAbsolute ? CGRect(x: 0, y: 0, width: 1, height: 1) : path.boundingBoxOfPath, _apx.world.traits) }
   }
 
@@ -357,12 +372,23 @@ final class _ApxCanvasWorld {
     try go()
   }
 }
+@_silgen_name("ApxCGContextCreatePicture") private func contextPicture(_ c: CGContext) -> Unmanaged<CGImage>?
 extension _ApxGraphics {
-  /// All of the canvas as `content` draws it, in its own resolution.
-  func picture(_ content: (inout GraphicsContext) throws -> Void) rethrows -> CGImage {
-    let m = target.ctm, scale = max(1, sqrt(abs(m.a * m.d - m.b * m.c))), w = max(1, Int(ceil(bounds.width * scale))), h = max(1, Int(ceil(bounds.height * scale)))
+  /// What is there already. UNDOCUMENTED: in a layer, what is under that, and over it what the layer has so far.
+  func behind() -> CGImage? {
+    let under = below?.behind(), m = target.ctm
+    guard let own = contextPicture(target)?.takeRetainedValue(), m.a * m.d - m.b * m.c != 0 else { return under }
+    return picture { g in
+      let c = g._apx.target
+      if let under { put(under, in: bounds, c) }
+      c.concatenate(m.inverted()); c.draw(own, in: CGRect(x: 0, y: 0, width: own.width, height: own.height))
+    }
+  }
+  /// All of the canvas as `content` draws it, in its own resolution; or another part of the plane.
+  func picture(_ part: CGRect? = nil, _ content: (inout GraphicsContext) throws -> Void) rethrows -> CGImage {
+    let bounds = part ?? self.bounds, m = target.ctm, scale = max(1, sqrt(abs(m.a * m.d - m.b * m.c))), w = max(1, Int(ceil(bounds.width * scale))), h = max(1, Int(ceil(bounds.height * scale)))
     let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale)
+    c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale); c.translateBy(x: -bounds.minX, y: -bounds.minY)
     var g = GraphicsContext(c, world, bounds)
     try content(&g)
     return c.makeImage()!
@@ -386,34 +412,75 @@ extension _ApxGraphics {
     } else {
       // What is drawn, then each filter's picture of it.
       var i = picture { g in g._apx.target.concatenate(plain ? .identity : transform); f(g._apx.target) }
-      for x in filters { i = filtered(i, x) }
-      put(i, in: bounds, c)
+      for x in filters.dropLast() { i = filtered(i, x) }
+      if case .shadow(let color, let r, let x, let y, let mode, let o) = filters.last!.kind, o.contains(.disablesGroup) {
+        // Each by itself into what is there.
+        let shade = shadow(of: i, color, r, x, y, o)
+        func cast() { c.saveGState(); if mode != .normal { c.setBlendMode(CGBlendMode(rawValue: mode.rawValue)!) }; put(shade, in: bounds, c); c.restoreGState() }
+        if !o.contains(.shadowAbove) { cast() }
+        if !o.contains(.shadowOnly) { put(i, in: bounds, c) }
+        if o.contains(.shadowAbove) { cast() }
+      } else { put(filtered(i, filters.last!), in: bounds, c) }
     }
     c.restoreGState()
   }
-  /// By way of a layer, whose filters the renderer knows.
+  /// Each source alpha selects one premultiplied RGBA pixel. Work at the image's
+  /// resolution so a filter following a blur sees the intermediate alpha values.
+  private func tinted(_ image: CGImage, _ color: Color, coverage: (Double) -> Double) -> CGImage {
+    let rgba = color.box.kind.fill(environment).uiColor.resolvedColor(with: world.traits).rgba
+    func unit(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : 0 }
+    var table = [UInt32]()
+    for i in 0...255 {
+      let alpha = coverage(Double(i) / 255) * unit(rgba[3]) * 255
+      func channel(_ index: Int) -> UInt32 { UInt32((unit(rgba[index]) * alpha).rounded()) }
+      let pixel = channel(0) | (channel(1) << 8) | (channel(2) << 16) | (UInt32(alpha.rounded()) << 24)
+      table.append(pixel.littleEndian)
+    }
+    let w = image.width, h = image.height
+    var pixels = [UInt32](repeating: 0, count: w * h)
+    return pixels.withUnsafeMutableBufferPointer { buffer in
+      let c = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+      for p in buffer.indices { buffer[p] = table[Int(UInt32(littleEndian: buffer[p]) >> 24)] }
+      return c.makeImage()!
+    }
+  }
+  /// The alpha of a picture in a color, blurred and moved. With `invertsAlpha` it is cast by all around the picture, which goes on out of the canvas.
+  private func shadow(of i: CGImage, _ color: Color, _ r: CGFloat, _ x: CGFloat, _ y: CGFloat, _ o: GraphicsContext.ShadowOptions) -> CGImage {
+    let isInverted = o.contains(.invertsAlpha), more = 3 * max(0, r) + 1
+    // Moved first: what an offset takes far away needs no room.
+    let box = bounds.insetBy(dx: -more, dy: -more)
+    let wide = picture(box) { g in put(i, in: bounds.offsetBy(dx: x, dy: y), g._apx.target) }
+    let l = CALayer(), all = CALayer()
+    all.frame = bounds; l.frame = box; l.contents = tinted(wide, color) { isInverted ? 1 - $0 : $0 }
+    if r > 0 { l.filters = [_apxBlur(Double(r), false)] }
+    all.addSublayer(l)
+    // Blurred in all of the box, whose edge would be seen else.
+    let cast = picture(box) { g in all.render(in: g._apx.target) }
+    return picture { g in put(cast, in: box, g._apx.target) }
+  }
+  /// By way of a layer, whose filters the renderer knows, or the source alpha alone.
   private func filtered(_ i: CGImage, _ f: GraphicsContext.Filter) -> CGImage {
     let l = CALayer(), all = CALayer()
     all.frame = bounds; l.frame = bounds; l.contents = i; all.addSublayer(l)
-    var under = false, only = false
     switch f.kind {
-    case .blur(let r): if r > 0 { l.filters = [[1, Double(r)]] }
+    case .blur(let r, let isOpaque): if r > 0 { l.filters = [_apxBlur(Double(r), isOpaque)] }
     case .matrix(let m): l.filters = [m(environment).filter]
     case .project(let t):
       l.anchorPoint = .zero; l.position = .zero
       l.transform = CATransform3D(m11: t.m11, m12: t.m12, m13: 0, m14: t.m13, m21: t.m21, m22: t.m22, m23: 0, m24: t.m23, m31: 0, m32: 0, m33: 1, m34: 0, m41: t.m31, m42: t.m32, m43: 0, m44: t.m33)
     case .shadow(let color, let r, let x, let y, let mode, let o):
-      if mode != .normal || !o.subtracting([.shadowOnly, .disablesGroup, .shadowAbove]).isEmpty { _apxGap("GraphicsContext.Filter.shadow with a blend mode or inverted") }
-      let k = color.box.kind.fill(environment).uiColor.resolvedColor(with: world.traits).rgba
-      l.filters = [_ApxColorMatrix(m: [0, 0, 0, 0, k[0], 0, 0, 0, 0, k[1], 0, 0, 0, 0, k[2], 0, 0, 0, k[3], 0]).filter, [1, Double(r)] as [NSNumber]]
-      l.frame = bounds.offsetBy(dx: x, dy: y)
-      under = !o.contains(.shadowAbove); only = o.contains(.shadowOnly)
-    case .threshold: _apxGap("GraphicsContext.Filter.alphaThreshold")
-    }
-    if case .shadow = f.kind, !only {
-      let own = CALayer()
-      own.frame = bounds; own.contents = i
-      if under { all.addSublayer(own) } else { all.insertSublayer(own, at: 0) }
+      let shade = shadow(of: i, color, r, x, y, o), above = o.contains(.shadowAbove)
+      // Under what casts it a mode has nothing to work on but that, as both are drawn by themselves first.
+      return picture { g in
+        let c = g._apx.target
+        if above && !o.contains(.shadowOnly) { put(i, in: bounds, c) }
+        c.saveGState(); c.setBlendMode(CGBlendMode(rawValue: mode.rawValue)!); put(shade, in: bounds, c); c.restoreGState()
+        if !above && !o.contains(.shadowOnly) { put(i, in: bounds, c) }
+      }
+    case .threshold(let low, let high, let color): return tinted(i, color) { $0 >= low && $0 <= high ? 1 : 0 }
+    case .alphaMultiply(let color): return tinted(i, color) { $0 }
     }
     return picture { g in all.render(in: g._apx.target) }
   }

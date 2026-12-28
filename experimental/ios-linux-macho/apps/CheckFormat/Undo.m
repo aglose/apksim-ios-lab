@@ -118,6 +118,23 @@ void CheckUndo(void) {
   EQ(raised, NSInternalInconsistencyException);
   [u undo];  // the target is not kept
   [NSNotificationCenter.defaultCenter removeObserver:token];
+
+  [u removeAllActions];
+  [u beginUndoGrouping];
+  [c add:@5];
+  [u endUndoGrouping];
+  [u beginUndoGrouping];
+  [u registerUndoWithTarget:c handler:^(Counter *target) {
+    [target.undo beginUndoGrouping];
+    [NSException raise:NSInvalidArgumentException format:@"failed undo"];
+  }];
+  [u endUndoGrouping];
+  EQ(Raises(^{ [u undo]; }), NSInvalidArgumentException);
+  OK(!u.undoing && !u.redoing && !u.canRedo && u.groupingLevel == 0);
+  [u undo];
+  EQN(c.value, 102);
+  [u redo];
+  EQN(c.value, 107);
 }
 
 void CheckProgress(void) {

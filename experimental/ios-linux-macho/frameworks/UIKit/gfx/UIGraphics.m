@@ -151,6 +151,10 @@ void UIGraphicsBeginPDFPageWithInfo(CGRect bounds, NSDictionary *info) {
 }
 void UIGraphicsBeginPDFPage(void) { UIGraphicsBeginPDFPageWithInfo(CGRectZero, nil); }
 CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
+// Of a context that is none for a PDF these do nothing.
+void UIGraphicsSetPDFContextURLForRect(NSURL *url, CGRect rect) { CGPDFContextSetURLForRect(UIGraphicsGetCurrentContext(), (__bridge CFURLRef)url, rect); }
+void UIGraphicsAddPDFContextDestinationAtPoint(NSString *name, CGPoint point) { CGPDFContextAddDestinationAtPoint(UIGraphicsGetCurrentContext(), (__bridge CFStringRef)name, point); }
+void UIGraphicsSetPDFContextDestinationForRect(NSString *name, CGRect rect) { CGPDFContextSetDestinationForRect(UIGraphicsGetCurrentContext(), (__bridge CFStringRef)name, rect); }
 
 // ---- Renderers ----
 
@@ -303,13 +307,13 @@ CGRect UIGraphicsGetPDFContextBounds(void) { return gPage; }
   UIGraphicsBeginPDFPageWithInfo(bounds, info);
 }
 - (void)setURL:(NSURL *)url forRect:(CGRect)rect {
-  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+  CGPDFContextSetURLForRect(_context, (__bridge CFURLRef)url, rect);
 }
 - (void)addDestinationWithName:(NSString *)name atPoint:(CGPoint)point {
-  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+  CGPDFContextAddDestinationAtPoint(_context, (__bridge CFStringRef)name, point);
 }
 - (void)setDestinationWithName:(NSString *)name forRect:(CGRect)rect {
-  apx_gap("UIGraphicsPDFRendererContext: links in a PDF are not written");
+  CGPDFContextSetDestinationForRect(_context, (__bridge CFStringRef)name, rect);
 }
 @end
 @implementation UIGraphicsPDFRenderer

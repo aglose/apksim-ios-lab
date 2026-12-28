@@ -12,12 +12,26 @@
   if ((self = [self init])) {
     _title = [[c decodeObjectForKey:@"UITitle"] copy];
     _image = [c decodeObjectForKey:@"UIImage"];
+    _landscapeImagePhone = [c decodeObjectForKey:@"UILandscapeImagePhone"];
+    _largeContentSizeImage = [c decodeObjectForKey:@"UILargeContentSizeImage"];
+    if ([c containsValueForKey:@"UIImageInsets"]) _imageInsets = [c decodeUIEdgeInsetsForKey:@"UIImageInsets"];
+    if ([c containsValueForKey:@"UILandscapeImagePhoneInsets"])
+      _landscapeImagePhoneInsets = [c decodeUIEdgeInsetsForKey:@"UILandscapeImagePhoneInsets"];
     _tag = [c decodeIntegerForKey:@"UITag"];
     if ([c containsValueForKey:@"UIEnabled"]) _enabled = [c decodeBoolForKey:@"UIEnabled"];
   }
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)c { apx_gap("-[UIBarItem encodeWithCoder:]"); }
+- (void)encodeWithCoder:(NSCoder *)c {
+  if (_title) [c encodeObject:_title forKey:@"UITitle"];
+  if (_image) [c encodeObject:_image forKey:@"UIImage"];
+  if (_landscapeImagePhone) [c encodeObject:_landscapeImagePhone forKey:@"UILandscapeImagePhone"];
+  if (_largeContentSizeImage) [c encodeObject:_largeContentSizeImage forKey:@"UILargeContentSizeImage"];
+  [c encodeUIEdgeInsets:_imageInsets forKey:@"UIImageInsets"];
+  [c encodeUIEdgeInsets:_landscapeImagePhoneInsets forKey:@"UILandscapeImagePhoneInsets"];
+  [c encodeInteger:_tag forKey:@"UITag"];
+  [c encodeBool:_enabled forKey:@"UIEnabled"];
+}
 - (void)_apxChanged {
   UIView *owner = _owner;
   if (owner) [(id<ApxBar>)owner _apxItemsChanged];
@@ -80,11 +94,59 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
   return (SystemItem){apx_kit_string(all[i].title), all[i].symbol, apx_kit_string(all[i].label)};
 }
 
+@interface UIBarButtonItemBadge ()
+- (instancetype)_apxInit __attribute__((objc_method_family(init)));
+@end
+@implementation UIBarButtonItemBadge
+- (instancetype)_apxInit { return [super init]; }
++ (instancetype)badgeWithString:(NSString *)string {
+  UIBarButtonItemBadge *b = [[self alloc] _apxInit];
+  b->_stringValue = [string copy];
+  return b;
+}
++ (instancetype)badgeWithCount:(NSUInteger)count { return [self badgeWithString:apx_number((NSInteger)MIN(count, (NSUInteger)NSIntegerMax), 1, NSLocale.currentLocale)]; }
++ (instancetype)indicatorBadge { return [[self alloc] _apxInit]; }
+- (id)copyWithZone:(NSZone *)zone {
+  UIBarButtonItemBadge *b = [[self.class alloc] _apxInit];
+  b->_stringValue = _stringValue, b->_foregroundColor = _foregroundColor, b->_backgroundColor = _backgroundColor, b->_font = _font;
+  return b;
+}
+@end
+
 // The button of an item. The item is what its action gets as sender.
 @interface ApxBarButton : UIButton
 @property(nonatomic, weak) UIBarButtonItem *item;
 @end
-@implementation ApxBarButton
+@implementation ApxBarButton {
+  UILabel *_badge;
+}
+// UNDOCUMENTED: over the upper trailing corner of what the button shows, 18 points high, or a dot of 10.
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  UIBarButtonItemBadge *b = _item.badge;
+  if (!b) {
+    [_badge removeFromSuperview], _badge = nil;
+    return;
+  }
+  if (!_badge) {
+    _badge = [[UILabel alloc] initWithFrame:CGRectZero];
+    _badge.textAlignment = NSTextAlignmentCenter;
+    _badge.clipsToBounds = YES;
+    [self addSubview:_badge];
+  }
+  _badge.text = b.stringValue;
+  _badge.font = b.font ?: [UIFont systemFontOfSize:13];
+  _badge.textColor = b.foregroundColor ?: UIColor.whiteColor;
+  _badge.backgroundColor = b.backgroundColor ?: UIColor.systemRedColor;
+  CGSize t = _badge.intrinsicContentSize;
+  double h = b.stringValue ? MAX(18, ceil(t.height) + 2) : 10, w = b.stringValue ? MAX(h, ceil(t.width) + 10) : 10;
+  UIView *on = self.currentImage ? self.imageView : self.titleLabel;
+  BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+  double x = rtl ? CGRectGetMinX(on.frame) - w / 2 : CGRectGetMaxX(on.frame) - w / 2;
+  _badge.frame = CGRectMake(x, MAX(CGRectGetMinY(on.frame) - h / 2, -4), w, h);
+  _badge.layer.cornerRadius = h / 2;
+  [self bringSubviewToFront:_badge];
+}
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
   return CGRectContainsPoint(CGRectInset(self.bounds, -8, -8), p);
 }
@@ -96,7 +158,10 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
 
 @implementation UIBarButtonItem
 @synthesize selected = _selected;
-- (instancetype)init { return [super init]; }
+- (instancetype)init {
+  if ((self = [super init])) _sharesBackground = YES;
+  return self;
+}
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _style = [c decodeIntegerForKey:@"UIStyle"];
@@ -110,6 +175,16 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
     if ([c containsValueForKey:@"UISystemItem"]) [self _apxBecome:[c decodeIntegerForKey:@"UISystemItem"]];
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  [c encodeInteger:_style forKey:@"UIStyle"];
+  [c encodeDouble:_width forKey:@"UIWidth"];
+  [c encodeConditionalObject:_target forKey:@"UITarget"];
+  if (_action) [c encodeObject:NSStringFromSelector(_action) forKey:@"UIAction"];
+  if (_customView) [c encodeObject:_customView forKey:@"UICustomView"];
+  if (self.tintColor) [c encodeObject:self.tintColor forKey:@"UITintColor"];
+  if (_isSystem) [c encodeInteger:_system forKey:@"UISystemItem"];
 }
 - (void)_apxBecome:(UIBarButtonSystemItem)system {
   _isSystem = YES;
@@ -182,7 +257,9 @@ static SystemItem system_item(UIBarButtonSystemItem i) {
 CHANGE(UIBarButtonItemStyle, setStyle, _style)
 CHANGE(CGFloat, setWidth, _width)
 CHANGE(UIMenu *, setMenu, _menu)
+- (void)_apxSetMenuQuietly:(UIMenu *)menu { _menu = menu; }
 CHANGE(BOOL, setSelected, _selected)
+CHANGE(UIBarButtonItemBadge *, setBadge, _badge)
 CHANGE(BOOL, setHidden, _hidden)
 CHANGE(UIColor *, setTintColor, _tintColor)
 - (void)setCustomView:(UIView *)view {
@@ -256,6 +333,10 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
   return metrics == UIBarMetricsDefault ? _backFills[@(state)] : nil;
 }
 
+- (void)_apxSetSymbolImage:(UIImage *)image transition:(UISymbolContentTransition *)transition {
+  _symbolMove = self.image && image != self.image ? transition : nil;
+  self.image = image;
+}
 - (UIView *)view { return _customView ?: _view; }
 - (void)_setWidth:(CGFloat)width { self.width = width; }  // private on iOS too
 - (NSString *)_apxShownTitle { return self.title ?: _isSystem ? system_item(_system).title : nil; }
@@ -297,6 +378,7 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
     [b setTitleColor:a[NSForegroundColorAttributeName] forState:state];
   }
   [b setImage:image forState:UIControlStateNormal];
+  if (_symbolMove) [_symbolMove _apxPlayOn:b.imageView], _symbolMove = nil;
   for (NSNumber *state in _fills) [b setBackgroundImage:_fills[state] forState:state.unsignedIntegerValue];
   NSDictionary<NSNumber *, UIImage *> *styled = _styleFills[@(_style)];
   for (NSNumber *state in styled) [b setBackgroundImage:styled[state] forState:state.unsignedIntegerValue];
@@ -309,9 +391,29 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
   b.showsMenuAsPrimaryAction = _menu && !_action && !_primaryAction;
   b.accessibilityLabel = self.accessibilityLabel ?: self.title ?: s.label ?: image.accessibilityLabel;
   b.accessibilityHint = self.accessibilityHint;
-  b.accessibilityValue = self.accessibilityValue;
+  b.accessibilityValue = self.accessibilityValue ?: _badge.stringValue;
+  [b setNeedsLayout];
   b.accessibilityIdentifier = self.accessibilityIdentifier;
   return b;
+}
+- (UIBarButtonItemGroup *)creatingFixedGroup { return [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[ self ]]; }
+- (UIBarButtonItemGroup *)creatingMovableGroupWithCustomizationIdentifier:(NSString *)identifier {
+  return [UIBarButtonItemGroup movableGroupWithCustomizationIdentifier:identifier representativeItem:nil items:@[ self ]];
+}
+- (UIBarButtonItemGroup *)creatingOptionalGroupWithCustomizationIdentifier:(NSString *)identifier inDefaultCustomization:(BOOL)shown {
+  return [UIBarButtonItemGroup optionalGroupWithCustomizationIdentifier:identifier inDefaultCustomization:shown representativeItem:nil items:@[ self ]];
+}
+// In a menu: what the app says, its own menu, or a line that does what a tap on the button does.
+- (UIMenuElement *)_apxElement {
+  if (_menuRepresentation) return _menuRepresentation;
+  NSString *title = self.title.length ? self.title : [self _apxShownTitle] ?: self.accessibilityLabel ?: _primaryAction.title ?: @"";
+  UIImage *image = self.image ?: _primaryAction.image;
+  if (_menu && !_action && !_primaryAction) return [UIMenu menuWithTitle:title image:image identifier:nil options:0 children:_menu.children];
+  __weak UIBarButtonItem *weak = self;
+  UIAction *a = [UIAction actionWithTitle:title image:image identifier:nil handler:^(UIAction *action) { [weak _apxTapped:nil event:nil]; }];
+  if (!self.enabled) a.attributes |= UIMenuElementAttributesDisabled;
+  if (_selected) a.state = UIMenuElementStateOn;
+  return a;
 }
 - (void)_apxTapped:(UIView *)button event:(UIEvent *)event {
   if (_primaryAction) [_primaryAction _apxPerformWithSender:self];
@@ -326,6 +428,44 @@ SHIFT(CGFloat, setBackButtonBackgroundVerticalPositionAdjustment, backButtonBack
 - (instancetype)initWithBarButtonItems:(NSArray<UIBarButtonItem *> *)items representativeItem:(UIBarButtonItem *)item {
   if ((self = [super init])) _barButtonItems = [items copy], _representativeItem = item;
   return self;
+}
++ (UIBarButtonItemGroup *)fixedGroupWithRepresentativeItem:(UIBarButtonItem *)item items:(NSArray<UIBarButtonItem *> *)items {
+  return [[self alloc] initWithBarButtonItems:items representativeItem:item];
+}
++ (UIBarButtonItemGroup *)movableGroupWithCustomizationIdentifier:(NSString *)identifier representativeItem:(UIBarButtonItem *)item
+                                                            items:(NSArray<UIBarButtonItem *> *)items {
+  UIBarButtonItemGroup *g = [[self alloc] initWithBarButtonItems:items representativeItem:item];
+  g->_identifier = [identifier copy];
+  return g;
+}
++ (UIBarButtonItemGroup *)optionalGroupWithCustomizationIdentifier:(NSString *)identifier inDefaultCustomization:(BOOL)shown
+                                                representativeItem:(UIBarButtonItem *)item items:(NSArray<UIBarButtonItem *> *)items {
+  UIBarButtonItemGroup *g = [[self alloc] initWithBarButtonItems:items representativeItem:item];
+  g->_identifier = [identifier copy];
+  g->_isOptional = YES;
+  g->_isExtra = g->_isLeftOut = !shown;
+  return g;
+}
+- (NSString *)_apxIdentifier { return _identifier; }
+// UNDOCUMENTED: when the items give way to the one that stands for them. Here they always have the room that they need.
+- (BOOL)isDisplayingRepresentativeItem { return NO; }
+- (void)setBarButtonItems:(NSArray<UIBarButtonItem *> *)items {
+  _barButtonItems = [items copy];
+  [_bar _apxChanged];
+}
+- (void)setHidden:(BOOL)hidden {
+  if (hidden == _hidden) return;
+  _hidden = hidden;
+  [_bar _apxChanged];
+}
+- (UIMenuElement *)_apxElement {
+  if (_menuRepresentation) return _menuRepresentation;
+  NSMutableArray *all = [NSMutableArray array];
+  for (UIBarButtonItem *i in _barButtonItems)
+    if (!i.hidden && !i->_isSpace) [all addObject:[i _apxElement]];
+  if (all.count == 1) return all[0];
+  NSString *title = _representativeItem.title ?: @"";
+  return [UIMenu menuWithTitle:title image:_representativeItem.image identifier:nil options:title.length || _representativeItem.image ? 0 : UIMenuOptionsDisplayInline children:all];
 }
 @end
 
@@ -372,6 +512,20 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
 
 // ---- Tab bar items ----
 
+// What iOS shows for the items of its own, by UITabBarSystemItem; nil for a value it does not have.
+static NSString *tab_title(NSInteger system) {
+  static NSString *const titles[] = {@"More",    @"Favorites", @"Featured",    @"Top Rated",
+                                     @"Recents", @"Contacts",  @"History",     @"Bookmarks",
+                                     @"Search",  @"Downloads", @"Most Recent", @"Most Viewed"};
+  return system >= 0 && system < 12 ? apx_kit_string(titles[system]) : nil;
+}
+static UIImage *tab_picture(NSInteger system) {
+  static NSString *const symbols[] = {@"ellipsis", @"star.fill", @"star.fill", @"star.fill", @"clock.fill",
+                                      @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
+                                      @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
+  return system >= 0 && system < 12 ? [UIImage systemImageNamed:symbols[system]] : nil;
+}
+
 @implementation UITabBarItem
 - (instancetype)initWithTitle:(NSString *)title image:(UIImage *)image tag:(NSInteger)tag {
   if ((self = [self init])) self.title = title, self.image = image, self.tag = tag;
@@ -382,23 +536,33 @@ double apx_place_items(UIView *bar, UIView *into, NSArray<UIBarButtonItem *> *it
   return self;
 }
 - (instancetype)initWithTabBarSystemItem:(UITabBarSystemItem)system tag:(NSInteger)tag {
-  static NSString *const titles[] = {@"More",    @"Favorites", @"Featured",    @"Top Rated",
-                                     @"Recents", @"Contacts",  @"History",     @"Bookmarks",
-                                     @"Search",  @"Downloads", @"Most Recent", @"Most Viewed"};
-  static NSString *const symbols[] = {@"ellipsis", @"star.fill", @"star.fill", @"star.fill", @"clock.fill",
-                                      @"person.crop.circle.fill", @"clock.fill", @"book.fill", @"magnifyingglass",
-                                      @"arrow.down.circle.fill", @"clock.fill", @"list.number"};
-  BOOL known = system >= 0 && system < 12;
-  return [self initWithTitle:known ? apx_kit_string(titles[system]) : nil
-                       image:known ? [UIImage systemImageNamed:symbols[system]] : nil
-                         tag:tag];
+  return [self initWithTitle:tab_title(system) image:tab_picture(system) tag:tag];
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   if ((self = [super initWithCoder:c])) {
     _selectedImage = [c decodeObjectForKey:@"UISelectedTemplateImage"] ?: [c decodeObjectForKey:@"UISelectedImage"];
     _badgeValue = [[c decodeObjectForKey:@"UIBadgeValue"] copy];
+    _badgeColor = [c decodeObjectForKey:@"UIBadgeColor"];
+    if ([c containsValueForKey:@"UITitlePositionAdjustment"]) {
+      CGPoint shift = [c decodeCGPointForKey:@"UITitlePositionAdjustment"];
+      _titlePositionAdjustment = UIOffsetMake(shift.x, shift.y);
+    }
+    // An item of the system's own has no title or picture in the nib, only which one it is.
+    if ([c containsValueForKey:@"UISystemItem"] &&
+        (![c containsValueForKey:@"UIIsSystemItem"] || [c decodeBoolForKey:@"UIIsSystemItem"])) {
+      NSInteger system = [c decodeIntegerForKey:@"UISystemItem"];
+      if (!self.title) self.title = tab_title(system);
+      if (!self.image) self.image = tab_picture(system);
+    }
   }
   return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [super encodeWithCoder:c];
+  if (_selectedImage) [c encodeObject:_selectedImage forKey:@"UISelectedImage"];
+  if (_badgeValue) [c encodeObject:_badgeValue forKey:@"UIBadgeValue"];
+  if (_badgeColor) [c encodeObject:_badgeColor forKey:@"UIBadgeColor"];
+  [c encodeCGPoint:CGPointMake(_titlePositionAdjustment.horizontal, _titlePositionAdjustment.vertical) forKey:@"UITitlePositionAdjustment"];
 }
 CHANGE(UIImage *, setSelectedImage, _selectedImage)
 // How iOS 5 and 6 took a tab's images. They are shown as they are, not tinted; iOS 7 has said so with rendering modes since.

@@ -21,6 +21,7 @@ typedef AudioStreamBasicDescription Format;
   NSArray<NSNumber *> *_map;
   BOOL _mean, _ended;
   UInt32 _prime, _quality, _complexity, _depth;
+  NSNumber *_leading, *_trailing;  // what the app set for them, else nil
 }
 @end
 @implementation ApxConverter
@@ -33,6 +34,7 @@ typedef AudioStreamBasicDescription Format;
   _ended = NO;
   int zeros = _complexity == kAudioConverterSampleRateConverterComplexity_Mastering || _quality >= kAudioConverterQuality_Max ? 32 : _quality >= kAudioConverterQuality_Medium ? 16 : 8;
   if (!ApxMixBegin(&_mix, _channels, _rate, (int)_to.mChannelsPerFrame, _to.mSampleRate, zeros, (int)_prime)) return kAudioConverterErr_FormatNotSupported;
+  if (_leading && _mix.half) _mix.begins = _leading.doubleValue;
   [self mapTo:&_mix];
   return 0;
 }
@@ -60,7 +62,7 @@ OSStatus AudioConverterNew(const Format *from, const Format *to, AudioConverterR
     return kAudioConverterErr_FormatNotSupported;
   }
   if (!ApxPCMKnown(to) || (from->mFormatID == kAudioFormatLinearPCM && !ApxPCMKnown(from))) {
-    apx_gap("AudioToolbox: PCM that is not packed, of more than 64 channels, or of other than 8, 16, 24 or 32 bits");
+    apx_gap("AudioToolbox: PCM of more than 64 channels, of integers above 32 bits or with fractions, or whose bytes do not fit its bits");
     return kAudioConverterErr_FormatNotSupported;
   }
   ApxConverter *c = [ApxConverter new];
@@ -100,7 +102,7 @@ OSStatus AudioConverterReset(AudioConverterRef ref) {
 // ---- What comes in ----
 static OSStatus takePCM(ApxConverter *c, UInt32 frames, const AudioBufferList *list) {
   const Format *a = &c->_from;
-  UInt32 there = ApxPCMFrames(a, list), bytes = a->mBitsPerChannel / 8;
+  UInt32 there = ApxPCMFrames(a, list), bytes = ApxPCMBytes(a);
   frames = MIN(frames, there);
   if (!frames) return kAudioConverterErr_InvalidInputSize;
   double *to = ApxMixRoom(&c->_mix, frames);
@@ -243,7 +245,9 @@ static UInt32 sizeOf(ApxConverter *c, AudioConverterPropertyID id, BOOL *writabl
     case kAudioConverterSampleRateConverterComplexity: case kAudioConverterSampleRateConverterQuality: case kAudioConverterPrimeMethod: case kAudioConverterPropertyBitDepthHint:
       *writable = YES;
       return 4;
-    case kAudioConverterPrimeInfo: return sizeof(AudioConverterPrimeInfo);
+    case kAudioConverterPrimeInfo:
+      *writable = YES;
+      return sizeof(AudioConverterPrimeInfo);
     case kAudioConverterChannelMap:
       *writable = YES;
       return c->_to.mChannelsPerFrame * 4;
@@ -304,6 +308,7 @@ OSStatus AudioConverterGetProperty(AudioConverterRef ref, AudioConverterProperty
     case kAudioConverterPrimeInfo:
       if (c->_prime == kConverterPrimeMethod_Pre) prime.leadingFrames = (UInt32)c->_mix.half;
       if (c->_prime != kConverterPrimeMethod_None) prime.trailingFrames = (UInt32)c->_mix.half;
+      if (c->_leading) prime = (AudioConverterPrimeInfo){c->_leading.unsignedIntValue, c->_trailing.unsignedIntValue};
       from = &prime;
       break;
     case kAudioConverterChannelMap: from = c->_mix.map; break;
@@ -346,9 +351,17 @@ OSStatus AudioConverterSetProperty(AudioConverterRef ref, AudioConverterProperty
     c->_depth = one;
     return 0;
   }
-  if (id == kAudioConverterPrimeMethod) {
+  if (id == kAudioConverterPrimeInfo) {
+    // So many of the first frames go before the first one that comes out. The frames behind the end are silence, however many are named.
+    AudioConverterPrimeInfo info;
+    memcpy(&info, data, sizeof info);
+    if (info.leadingFrames > 1 << 24) return kAudio_ParamError;
+    c->_leading = @(info.leadingFrames);
+    c->_trailing = @(info.trailingFrames);
+  } else if (id == kAudioConverterPrimeMethod) {
     if (one > kConverterPrimeMethod_None) return kAudio_ParamError;
     c->_prime = one;
+    c->_leading = c->_trailing = nil;
   } else if (id == kAudioConverterSampleRateConverterComplexity) {
     c->_complexity = one;
   } else {

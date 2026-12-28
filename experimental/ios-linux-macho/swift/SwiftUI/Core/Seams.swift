@@ -12,9 +12,17 @@ enum _ApxCounted: Int32 { case bodies, measured, placed, turns, preferences }
 // MARK: Controls/ gives; alerts, menus, bars, swipe actions read it
 /// A button, toggle, picker row, submenu or divider as data, read from the nodes that its view made. Such nodes override `action`.
 public struct _ApxAction {
-  public var title: String, image: AnyObject? = nil, isDestructive = false, isCancel = false, isOn: Bool? = nil, isEnabled = true, children: [_ApxAction] = [], run: () -> Void = {}
+  public var title: String, image: AnyObject? = nil, isDestructive = false, isCancel = false, isOn: Bool? = nil, isEnabled = true, stays: Bool? = nil, children: [_ApxAction] = [], run: () -> Void = {}
   /// The children stand in the menu itself: a section, or a picker in a menu.
   public var isInline = false
+#if canImport(UIKit)
+  /// The children side by side: pictures that one chooses from.
+  var isPalette = false
+  /// What stands for the image while it is on, where the app says how a chosen one looks.
+  var chosenImage: AnyObject? = nil
+  /// A submenu's own elements, with the groups that `children` does not tell of.
+  var elements: (() -> [AnyObject])? = nil
+#endif
 }
 public protocol _ApxActionNode: _ApxNode { var action: _ApxAction { get } }
 public func _apxActions(_ n: _ApxNode) -> [_ApxAction] { if let a = n as? _ApxActionNode { return [a.action] }; return n.children.flatMap(_apxActions) }

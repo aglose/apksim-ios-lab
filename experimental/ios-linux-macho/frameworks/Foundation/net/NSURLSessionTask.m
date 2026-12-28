@@ -3,6 +3,7 @@
 // redirections, challenges, didSendBodyData, didReceiveResponse, didReceiveData..., willCacheResponse, metrics,
 // didCompleteWithError.
 #import "URLSession_Private.h"
+#import "../../System/Security/Keys_Private.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -259,6 +260,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   BOOL _retry, _discard, _dropBody;
   int64_t _discarded;
   NSInteger _failures, _loadError;
+  NSData *_identity;  // the bytes of the one that this request showed
   int _untrusted;  // the error of a certificate that did not pass, while the delegate is asked about it
   BOOL _guessed;  // _credential was sent unasked, because this server took it before
   NSURLCredential *_credential, *_digest;
@@ -922,6 +924,13 @@ static int on_sent(void *ctx, int64_t sent, int64_t total) {
 static int on_trust(void *ctx, const char *const *pem, int count) {
   @autoreleasepool { return [(__bridge NSURLSessionTask *)ctx _apxGotCertificates:pem count:count]; }
 }
+static int on_identity(void *ctx, const uint8_t *const *names, const size_t *lengths, int count, ApxIdentity *own) {
+  @autoreleasepool {
+    NSMutableArray *all = [NSMutableArray array];
+    for (int i = 0; i < count; i++) [all addObject:[NSData dataWithBytes:names[i] length:lengths[i]]];
+    return [(__bridge NSURLSessionTask *)ctx _apxIdentityFor:all into:own];
+  }
+}
 static int on_response(void *ctx, int status, const char *headers) {
   @autoreleasepool { return [(__bridge NSURLSessionTask *)ctx _apxGotStatus:status headers:headers]; }
 }
@@ -1082,6 +1091,7 @@ static NSString *originOf(NSURL *u) {
     id asked = secure ? [self _apxTrustDelegate] : nil;
     if (asked && (s.connections = [_session _apxConnections])) {
       s.trust = on_trust;
+      s.identity = on_identity;
       if (asked != _session.delegate) s.connections = [_session _apxConnectionsOf:asked];
     }
     NSString *user = _digest.user, *password = _digest.password, *proxy = nil;
@@ -1234,7 +1244,8 @@ static NSString *originOf(NSURL *u) {
 // NO when the task was cancelled. Without a delegate, the default handling.
 - (BOOL)_apxAnswer:(NSURLAuthenticationChallenge *)c into:(NSURLSessionAuthChallengeDisposition *)answer credential:(NSURLCredential **)credential {
   SEL ofTask = @selector(URLSession:task:didReceiveChallenge:completionHandler:);
-  BOOL trust = [c.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust];
+  // Of the connection rather than of a request, so of the session's.
+  BOOL trust = [@[ NSURLAuthenticationMethodServerTrust, NSURLAuthenticationMethodClientCertificate ] containsObject:c.protectionSpace.authenticationMethod];
   id d = trust ? [self _apxTrustDelegate] : [self _apxDelegateFor:ofTask];
   if (!d) return YES;
   // The session's own method hears of the trust, unless this task has a delegate for it.
@@ -1276,6 +1287,23 @@ static NSString *originOf(NSURL *u) {
     _loadError = NSURLErrorCancelled;
   }
   return 1;
+}
+// Without an identity from the delegate the server is told that there is none, and decides.
+- (int)_apxIdentityFor:(NSArray<NSData *> *)names into:(ApxIdentity *)own {
+  NSURL *url = _current.URL;
+  NSURLProtectionSpace *space = [[NSURLProtectionSpace alloc] _initApxWithNames:names host:url.host port:[self _apxPortOf:url]];
+  NSURLAuthenticationChallenge *c = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:space proposedCredential:nil
+      previousFailureCount:0 failureResponse:nil error:nil sender:nil];
+  NSURLSessionAuthChallengeDisposition answer = NSURLSessionAuthChallengePerformDefaultHandling;
+  NSURLCredential *credential = nil;
+  if (![self _apxAnswer:c into:&answer credential:&credential]) return 1;
+  if (answer == NSURLSessionAuthChallengeCancelAuthenticationChallenge) {
+    _loadError = NSURLErrorCancelled;
+    return 1;
+  }
+  if (answer == NSURLSessionAuthChallengeUseCredential && credential.identity)
+    _identity = ApxIdentityBytes([@[ (__bridge id)credential.identity ] arrayByAddingObjectsFromArray:credential.certificates], own);
+  return 0;
 }
 // 1: send the request again. 0: the 401 is the answer. -1: the delegate cancelled.
 - (int)_apxAuthenticate:(NSHTTPURLResponse *)r {

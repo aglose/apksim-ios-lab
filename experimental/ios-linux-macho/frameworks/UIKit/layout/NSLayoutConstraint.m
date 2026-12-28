@@ -1,3 +1,4 @@
+#import "../resources/Resources_Private.h"
 #import "Layout_Private.h"
 #import "apx.h"
 
@@ -284,8 +285,24 @@ static UIView *common_ancestor(UIView *a, UIView *b) {
   return a;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (void)encodeWithCoder:(NSCoder *)coder { apx_gap("-[NSLayoutAnchor encodeWithCoder:]: anchors are not archived"); }
-- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+// UNDOCUMENTED: the keys. The view or guide is a part of the same archive, as with a constraint.
+- (void)encodeWithCoder:(NSCoder *)c {
+  id item = _item;
+  if (item) [c encodeObject:item forKey:@"item"];
+  [c encodeInteger:_attribute forKey:@"attribute"];
+  if (_minus) [c encodeObject:_minus forKey:@"minus"];
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  if (!(self = [super init])) return nil;
+  id item = [c decodeObjectForKey:@"item"];
+  NSInteger attribute = [c decodeIntegerForKey:@"attribute"];
+  if (![item isKindOfClass:[UIView class]] && ![item isKindOfClass:[UILayoutGuide class]]) item = nil;
+  _item = item;
+  _attribute = attribute > 0 && attribute <= NSLayoutAttributeCenterYWithinMargins ? attribute : NSLayoutAttributeNotAnAttribute;
+  NSLayoutAnchor *minus = [c decodeObjectForKey:@"minus"];  // a distance is of two places, not of distances
+  if ([minus isKindOfClass:[NSLayoutAnchor class]] && !minus->_minus && minus != self) _minus = minus;
+  return self;
+}
 - (BOOL)isEqual:(id)other {
   if (self == other) return YES;
   if (![other isKindOfClass:[NSLayoutAnchor class]]) return NO;
@@ -444,10 +461,21 @@ static const CGFloat kSystemSpacing = 8;
   return g;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
+  // The guides that a view has by itself are written as whose and which they are.
+  UIView *owner = [coder decodeObjectForKey:@"UILayoutGuideOwningView"];
+  if (owner) return (id)apx_system_guide(owner, [coder decodeObjectForKey:@"UILayoutGuideIdentifier"]);
   if ((self = [super init])) self.identifier = [coder decodeObjectForKey:@"UIViewLayoutGuideIdentifier"];
   return self;
 }
-- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_identifier forKey:@"UIViewLayoutGuideIdentifier"]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+  static NSString *const names[] = {
+      [ApxGuideMargins] = @"UIViewLayoutMarginsGuide", [ApxGuideReadable] = @"UIViewReadableContentGuide",
+      [ApxGuideSafeArea] = @"UIViewSafeAreaLayoutGuide", [ApxGuideContent] = @"UIScrollView-contentLayoutGuide",
+      [ApxGuideFrame] = @"UIScrollView-frameLayoutGuide", [ApxGuideKeyboard] = @"UIViewKeyboardLayoutGuide"};
+  if (_kind == ApxGuideUser) return [coder encodeObject:_identifier forKey:@"UIViewLayoutGuideIdentifier"];
+  [coder encodeObject:_owner forKey:@"UILayoutGuideOwningView"];
+  [coder encodeObject:names[_kind] forKey:@"UILayoutGuideIdentifier"];
+}
 - (UIView *)owningView { return _owner; }
 - (void)setOwningView:(UIView *)view {
   if (view == _owner) return;

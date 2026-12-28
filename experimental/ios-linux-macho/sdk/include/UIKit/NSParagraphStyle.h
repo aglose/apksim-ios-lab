@@ -1,6 +1,7 @@
 #ifndef NSPARAGRAPHSTYLE_H
 #define NSPARAGRAPHSTYLE_H
 #import <UIKit/NSText.h>
+#import <UIKit/NSTextList.h>
 NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, NSLineBreakMode) {
   NSLineBreakByWordWrapping = 0,
@@ -50,6 +51,7 @@ UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName NS_SWI
 @property(readonly, nonatomic) CGFloat defaultTabInterval;
 @property(readonly, nonatomic) BOOL allowsDefaultTighteningForTruncation;
 @property(readonly, nonatomic) NSLineBreakStrategy lineBreakStrategy;
+@property(readonly, copy, nonatomic) NSArray<NSTextList *> *textLists;  // from the outermost to the innermost
 @end
 
 @interface NSMutableParagraphStyle : NSParagraphStyle
@@ -71,6 +73,7 @@ UIKIT_EXTERN NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName NS_SWI
 @property(nonatomic) CGFloat defaultTabInterval;
 @property(nonatomic) BOOL allowsDefaultTighteningForTruncation;
 @property(nonatomic) NSLineBreakStrategy lineBreakStrategy;
+@property(copy, nonatomic) NSArray<NSTextList *> *textLists;
 - (void)addTabStop:(NSTextTab *)anObject;
 - (void)removeTabStop:(NSTextTab *)anObject;
 - (void)setParagraphStyle:(NSParagraphStyle *)obj;

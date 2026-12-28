@@ -10,15 +10,22 @@ static UInt32 together(const AudioStreamBasicDescription *a) { return a->mFormat
 bool ApxPCMKnown(const AudioStreamBasicDescription *a) {
   if (!a || a->mFormatID != kAudioFormatLinearPCM || !(a->mSampleRate >= 1 && a->mSampleRate <= 1e7) || !a->mChannelsPerFrame || a->mChannelsPerFrame > APX_MOST_CHANNELS) return false;
   UInt32 bits = a->mBitsPerChannel;
-  if (a->mFormatFlags & kAudioFormatFlagIsFloat ? bits != 32 && bits != 64 : bits != 8 && bits != 16 && bits != 24 && bits != 32) return false;
-  return a->mBytesPerFrame == bits / 8 * together(a);
+  if (a->mFormatFlags & kAudioFormatFlagIsFloat ? bits != 32 && bits != 64 : bits < 1 || bits > 32) return false;
+  if (a->mBytesPerFrame % together(a)) return false;
+  UInt32 bytes = a->mBytesPerFrame / together(a);
+  if (bytes < (bits + 7) / 8 || bytes > 8) return false;
+  return !(a->mFormatFlags & kAudioFormatFlagIsPacked) || bytes * 8 == bits;  // "packed" says that the bits fill all of the bytes
 }
+UInt32 ApxPCMBytes(const AudioStreamBasicDescription *a) { return a->mBytesPerFrame / together(a); }
+// How far the lowest bit of a sample is from that of its bytes.
+static UInt32 above(const AudioStreamBasicDescription *a, int bytes) { return a->mFormatFlags & kAudioFormatFlagIsAlignedHigh ? (UInt32)bytes * 8 - a->mBitsPerChannel : 0; }
 double ApxPCMLoad(const uint8_t *p, const AudioStreamBasicDescription *a) {
-  int bytes = (int)a->mBitsPerChannel / 8;
+  int bytes = (int)ApxPCMBytes(a);
   uint64_t v = 0;
   for (int i = 0; i < bytes; i++) v = v << 8 | p[a->mFormatFlags & kAudioFormatFlagIsBigEndian ? i : bytes - 1 - i];
+  v >>= above(a, bytes);
   if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
-    if (bytes == 8) {
+    if (a->mBitsPerChannel == 64) {
       double d;
       memcpy(&d, &v, 8);
       return d;
@@ -33,10 +40,10 @@ double ApxPCMLoad(const uint8_t *p, const AudioStreamBasicDescription *a) {
   return (int32_t)w / 2147483648.0;
 }
 void ApxPCMStore(uint8_t *p, const AudioStreamBasicDescription *a, double v) {
-  int bytes = (int)a->mBitsPerChannel / 8;
+  int bytes = (int)ApxPCMBytes(a);
   uint64_t bits = 0;
   if (a->mFormatFlags & kAudioFormatFlagIsFloat) {
-    if (bytes == 8) {
+    if (a->mBitsPerChannel == 64) {
       memcpy(&bits, &v, 8);
     } else {
       float f = (float)v;
@@ -50,6 +57,7 @@ void ApxPCMStore(uint8_t *p, const AudioStreamBasicDescription *a, double v) {
     if (!(a->mFormatFlags & kAudioFormatFlagIsSignedInteger)) n += most;
     bits = (uint64_t)(int64_t)n;
   }
+  bits <<= above(a, bytes);
   for (int i = 0; i < bytes; i++) p[i] = (uint8_t)(bits >> 8 * (a->mFormatFlags & kAudioFormatFlagIsBigEndian ? bytes - 1 - i : i));
 }
 UInt32 ApxPCMFrames(const AudioStreamBasicDescription *a, const AudioBufferList *list) {
@@ -64,6 +72,19 @@ UInt32 ApxPCMFrames(const AudioStreamBasicDescription *a, const AudioBufferList 
 
 // ---- The stream ----
 enum { STEPS = 256 };  // of the table between two zeros of the filter; a straight line goes from one to the next
+static bool filter(ApxMix *m) {
+  if (m->from / m->to > 4096) return false;  // it would be longer than any sound
+  m->half = (int64_t)ceil(m->zeros * fmax(1, m->from / m->to / 0.95)) + 1;
+  if (m->table) return true;
+  int size = m->zeros * STEPS + 2;
+  m->table = malloc((size_t)size * sizeof(float));
+  if (!m->table) return false;
+  for (int i = 0; i < size; i++) {
+    double x = i / (double)STEPS, turn = M_PI * x;
+    m->table[i] = x >= m->zeros ? 0 : (float)((i ? sin(turn) / turn : 1) * (0.5 + 0.5 * cos(turn / m->zeros)));
+  }
+  return true;
+}
 bool ApxMixBegin(ApxMix *m, int in, double from, int out, double to, int zeros, int prime) {
   memset(m, 0, sizeof *m);
   if (in < 1 || in > APX_MOST_CHANNELS || out < 1 || out > APX_MOST_CHANNELS || !(from >= 1 && from <= 1e7) || !(to >= 1 && to <= 1e7)) return false;
@@ -75,17 +96,18 @@ bool ApxMixBegin(ApxMix *m, int in, double from, int out, double to, int zeros, 
   for (int c = 0; c < out; c++) m->map[c] = in == 1 ? 0 : c < in ? c : -1;
   m->zeros = zeros < 4 ? 4 : zeros > 64 ? 64 : zeros;
   if (from == to) return true;
-  if (from / to > 4096) return false;  // the filter would be longer than any sound
-  m->half = (int64_t)ceil(m->zeros * fmax(1, from / to / 0.95)) + 1;
+  if (!filter(m)) return false;
   m->begins = prime == APX_MIX_PRE ? (double)m->half : prime == APX_MIX_NONE ? -(double)m->half : 0;
-  int size = m->zeros * STEPS + 2;
-  m->table = malloc((size_t)size * sizeof(float));
-  if (!m->table) return false;
-  for (int i = 0; i < size; i++) {
-    double x = i / (double)STEPS, turn = M_PI * x;
-    m->table[i] = x >= m->zeros ? 0 : (float)((i ? sin(turn) / turn : 1) * (0.5 + 0.5 * cos(turn / m->zeros)));
-  }
   return true;
+}
+static double place(const ApxMix *m, int64_t number);
+bool ApxMixTurn(ApxMix *m, double from) {
+  if (!(from >= 1 && from <= 1e7)) return false;
+  double begins = place(m, m->given) + (double)m->dropped;
+  m->from = from;
+  m->begins = begins;
+  m->given = 0;
+  return filter(m);
 }
 void ApxMixEnd(ApxMix *m) {
   free(m->held);
@@ -135,7 +157,7 @@ static double sum(const ApxMix *m, double at, int channel) {  // at a point betw
   return total / weights;
 }
 UInt32 ApxMixGive(ApxMix *m, const AudioStreamBasicDescription *a, AudioBufferList *list, UInt32 at, UInt32 most) {
-  UInt32 n = 0, bytes = a->mBitsPerChannel / 8;
+  UInt32 n = 0, bytes = ApxPCMBytes(a);
   bool apart = (a->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
   for (; n < most; n++, m->given++) {
     double p = place(m, m->given);

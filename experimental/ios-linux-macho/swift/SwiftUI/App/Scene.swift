@@ -64,17 +64,21 @@ public struct WindowGroup<Content: View>: Scene {
   @_disfavoredOverload @inlinable nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) { self.init(id: nil, title: Text(title), lazyContent: content) }
   public static func _apxPart(_ s: Self, _ old: _ApxPartNode?, _ cx: _ApxContext) -> _ApxPartNode {
     let n = old as? _ApxWindowPart ?? _ApxWindowPart(cx)
-    n.context = cx; n.content = { AnyView(_ApxWindowRoot(content: s.content)) }
+    n.context = cx; n.id = s.id; n.value = (Content.self as? any _ApxPresents.Type)?.shownType
+    n.content = { AnyView(_ApxWindowRoot(content: s.content)) }
     return n
   }
 }
 /// A window that shows a value. The first one of an app has none, or the one that the app gives for it.
-public struct PresentedWindowContent<Data: Codable & Hashable, Content: View>: View {
+public struct PresentedWindowContent<Data: Codable & Hashable, Content: View>: View, _ApxPresents {
   @State private var data: Data?
   let first: (() -> Data)?, content: (Binding<Data?>) -> Content
   init(_ f: (() -> Data)?, _ c: @escaping (Binding<Data?>) -> Content) { first = f; content = c; _data = State(initialValue: f?()) }
   public var body: some View { content($data) }
 }
+/// The type of the value that a window of this content shows.
+protocol _ApxPresents { static var shownType: Any.Type { get } }
+extension PresentedWindowContent { nonisolated static var shownType: Any.Type { Data.self } }
 extension WindowGroup {
   nonisolated private init<D: Codable & Hashable, C: View>(_ id: String?, _ title: Text?, _ first: (() -> D)?, _ c: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id: id, title: title, lazyContent: { PresentedWindowContent(first, c) }) }
   nonisolated public init<D: Codable & Hashable, C: View>(id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D?>) -> C) where Content == PresentedWindowContent<D, C> { self.init(id, nil, nil, content) }
@@ -94,7 +98,8 @@ struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var bod
 #else
 struct _ApxWindowRoot<Content: View>: View { let content: () -> Content; var body: some View { content() } }
 #endif
-final class _ApxWindowPart: _ApxPartNode { var content: () -> AnyView = { AnyView(EmptyView()) } }
+final class _ApxWindowPart: _ApxPartNode { var content: () -> AnyView = { AnyView(EmptyView()) }, id: String?, value: Any.Type? }
+func _apxWindows(_ n: _ApxPartNode) -> [_ApxWindowPart] { if let w = n as? _ApxWindowPart { return [w] }; return n.children.flatMap(_apxWindows) }
 
 public enum ScenePhase: Comparable, Sendable { case background, inactive, active }
 /// The phase of the running app: an object, so that its change concerns the bodies that have read it and not every view.

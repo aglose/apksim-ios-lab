@@ -1,10 +1,14 @@
-// CIImage as a chain of blocks that fill tiles of floats, and CIContext, which runs them.
+// CIImage as a chain of blocks that fill tiles of floats, which CIContext runs.
 #import "CoreImage_Private.h"
 #import <ImageIO/ImageIO.h>
 #import "ImageIO/ImageIO_Private.h"
 #include <math.h>
 
-CIFormat kCIFormatARGB8 = 265, kCIFormatBGRA8 = 266, kCIFormatRGBA8 = 264, kCIFormatABGR8 = 267;
+CIFormat kCIFormatARGB8 = 265, kCIFormatBGRA8 = 266, kCIFormatRGBA8 = 264, kCIFormatABGR8 = 267, kCIFormatRGBX8 = 268, kCIFormatA8 = 269,
+         kCIFormatA16 = 270, kCIFormatAh = 271, kCIFormatAf = 272, kCIFormatR8 = 273, kCIFormatR16 = 274, kCIFormatRh = 275, kCIFormatRf = 276,
+         kCIFormatRG8 = 277, kCIFormatRG16 = 278, kCIFormatRGh = 279, kCIFormatRGf = 280, kCIFormatL8 = 281, kCIFormatL16 = 282, kCIFormatLh = 283,
+         kCIFormatLf = 284, kCIFormatLA8 = 285, kCIFormatLA16 = 286, kCIFormatLAh = 287, kCIFormatLAf = 288, kCIFormatRGBA16 = 289, kCIFormatRGBAh = 290,
+         kCIFormatRGBAf = 291, kCIFormatRGBX16 = 292, kCIFormatRGBXh = 293, kCIFormatRGBXf = 294;
 CIImageOption const kCIImageColorSpace = @"CIImageColorSpace", kCIImageProperties = @"CIImageProperties",
                     kCIImageApplyOrientationProperty = @"CIImageApplyOrientationProperty";
 CIContextOption const kCIContextOutputColorSpace = @"output_color_space", kCIContextWorkingColorSpace = @"working_color_space",
@@ -23,6 +27,7 @@ static void tables(void) {
     for (int i = 0; i < 65536; i++) to_byte[i] = (uint8_t)(apx_ci_encoded(i / 65535.0f) * 255 + 0.5f);
   });
 }
+const uint8_t *apx_ci_bytes(void) { return tables(), to_byte; }
 F4 apx_ci_color(CIColor *c) {
   float a = (float)c.alpha;
   return (F4){apx_ci_linear((float)c.red) * a, apx_ci_linear((float)c.green) * a, apx_ci_linear((float)c.blue) * a, a};
@@ -33,7 +38,7 @@ static Tile meet(Tile a, Tile b) {
   return r > x && t > y ? (Tile){x, y, r - x, t - y} : (Tile){x, y, 0, 0};
 }
 static BOOL endless(CGRect r) { return r.size.width > 1e8 || r.size.height > 1e8; }
-static Tile tile(CGRect r) {
+Tile apx_ci_tile(CGRect r) {
   if (endless(r)) return (Tile){-(1L << 40), -(1L << 40), 1L << 41, 1L << 41};
   long x = (long)floor(r.origin.x + 1e-6), y = (long)floor(r.origin.y + 1e-6);
   return (Tile){x, y, (long)ceil(CGRectGetMaxX(r) - 1e-6) - x, (long)ceil(CGRectGetMaxY(r) - 1e-6) - y};
@@ -55,7 +60,7 @@ static Tile tile(CGRect r) {
   return i;
 }
 - (void)_apxFill:(F4 *)out tile:(Tile)t {
-  Tile in = meet(t, tile(_extent));
+  Tile in = meet(t, apx_ci_tile(_extent));
   if (!_fill) in.w = 0;
   if (in.w != t.w || in.h != t.h) memset(out, 0, (size_t)(t.w * t.h) * sizeof *out);
   if (!in.w || !in.h) return;
@@ -180,8 +185,8 @@ static Tile tile(CGRect r) {
       [self _apxFill:out tile:(Tile){t.x - (long)m.tx, t.y - (long)m.ty, t.w, t.h}];
       return;
     }
-    Tile from = tile(CGRectInset(CGRectApplyAffineTransform(CGRectMake(t.x, t.y, t.w, t.h), back), -1, -1));
-    if (!endless(self->_extent)) from = meet(from, tile(CGRectInset(self->_extent, -1, -1)));
+    Tile from = apx_ci_tile(CGRectInset(CGRectApplyAffineTransform(CGRectMake(t.x, t.y, t.w, t.h), back), -1, -1));
+    if (!endless(self->_extent)) from = meet(from, apx_ci_tile(CGRectInset(self->_extent, -1, -1)));
     if (from.w <= 0 || from.h <= 0 || endless(self->_extent)) {
       if (endless(self->_extent)) [self _apxFill:out tile:t];  // one color, or edges that go on
       else memset(out, 0, (size_t)(t.w * t.h) * sizeof *out);
@@ -226,7 +231,7 @@ static Tile tile(CGRect r) {
 - (CIImage *)imageByClampingToRect:(CGRect)rect { return [[self imageByCroppingToRect:rect] imageByClampingToExtent]; }
 - (CIImage *)imageByClampingToExtent {
   if (CGRectIsEmpty(_extent) || endless(_extent)) return self;
-  Tile all = tile(_extent);
+  Tile all = apx_ci_tile(_extent);
   return [CIImage _apxWithExtent:CGRectInfinite fill:^(F4 *out, Tile t) {
     long x0 = MIN(MAX(t.x, all.x), all.x + all.w - 1), x1 = MIN(MAX(t.x + t.w - 1, all.x), all.x + all.w - 1);
     long y0 = MIN(MAX(t.y, all.y), all.y + all.h - 1), y1 = MIN(MAX(t.y + t.h - 1, all.y), all.y + all.h - 1);
@@ -347,81 +352,3 @@ CIImage *apx_ci_blur(CIImage *image, double sigma, BOOL box) {
   }];
 }
 
-@implementation CIContext {
-  CGContextRef _target;
-}
-+ (CIContext *)context { return [self new]; }
-+ (CIContext *)contextWithOptions:(NSDictionary *)options { return [[self alloc] initWithOptions:options]; }
-+ (CIContext *)contextWithCGContext:(CGContextRef)context options:(NSDictionary *)options {
-  CIContext *c = [[self alloc] initWithOptions:options];
-  c->_target = CGContextRetain(context);
-  return c;
-}
-- (instancetype)init { return [self initWithOptions:nil]; }
-- (instancetype)initWithOptions:(NSDictionary *)options {
-  self = [super init];
-  if (options[kCIContextWorkingColorSpace]) apx_gap("CIContext: kCIContextWorkingColorSpace (linear sRGB is used)");
-  return self;
-}
-- (void)dealloc { CGContextRelease(_target); }
-- (CGColorSpaceRef)workingColorSpace {
-  static CGColorSpaceRef linear;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ linear = CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB); });
-  return linear;
-}
-- (CIFormat)workingFormat { return kCIFormatRGBA8; }
-- (CGSize)inputImageMaximumSize { return CGSizeMake(16384, 16384); }
-- (CGSize)outputImageMaximumSize { return CGSizeMake(16384, 16384); }
-- (void)clearCaches {}
-- (void)render:(CIImage *)image toBitmap:(void *)data rowBytes:(ptrdiff_t)rowBytes bounds:(CGRect)bounds format:(CIFormat)format
-    colorSpace:(CGColorSpaceRef)space {
-  tables();
-  Tile all = tile(bounds);
-  int r = 0, g = 1, b = 2, a = 3;
-  if (format == kCIFormatBGRA8) r = 2, b = 0;
-  else if (format == kCIFormatARGB8) a = 0, r = 1, g = 2, b = 3;
-  else if (format == kCIFormatABGR8) a = 0, b = 1, g = 2, r = 3;
-  else if (format != kCIFormatRGBA8) { apx_gap("CIContext: this pixel format"); return; }
-  F4 *out = malloc((size_t)(all.w * all.h) * sizeof *out);
-  [image _apxFill:out tile:all];
-  for (long y = 0; y < all.h; y++) {
-    const F4 *p = out + (all.h - 1 - y) * all.w;
-    uint8_t *q = (uint8_t *)data + y * rowBytes;
-    for (long x = 0; x < all.w; x++, p++, q += 4) {
-      F4 c = *p;
-      float alpha = MIN(MAX(c.w, 0), 1);
-      int byte = (int)(alpha * 255 + 0.5f);
-      q[a] = (uint8_t)byte;
-      if (!byte) { q[r] = q[g] = q[b] = 0; continue; }
-#define OUT(v) (uint8_t)((to_byte[(int)(MIN(MAX((v) / c.w, 0), 1) * 65535 + 0.5f)] * byte + 127) / 255)
-      q[r] = OUT(c.x);
-      q[g] = OUT(c.y);
-      q[b] = OUT(c.z);
-#undef OUT
-    }
-  }
-  free(out);
-}
-- (CGImageRef)createCGImage:(CIImage *)image fromRect:(CGRect)rect { return [self createCGImage:image fromRect:rect format:kCIFormatRGBA8 colorSpace:NULL]; }
-- (CGImageRef)createCGImage:(CIImage *)image fromRect:(CGRect)rect format:(CIFormat)format colorSpace:(CGColorSpaceRef)space {
-  Tile t = tile(rect);
-  if (!image || CGRectIsEmpty(rect) || t.w > 16384 || t.h > 16384) return NULL;
-  if (format != kCIFormatRGBA8 && format != kCIFormatBGRA8) apx_gap("CIContext createCGImage: this pixel format (RGBA8 is used)");
-  size_t row = (size_t)t.w * 4;
-  NSMutableData *data = [NSMutableData dataWithLength:row * (size_t)t.h];
-  [self render:image toBitmap:data.mutableBytes rowBytes:(ptrdiff_t)row bounds:rect format:kCIFormatRGBA8 colorSpace:space];
-  CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
-  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-  CGImageRef out = CGImageCreate((size_t)t.w, (size_t)t.h, 8, 32, row, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast, provider, NULL, true, kCGRenderingIntentDefault);
-  CGColorSpaceRelease(rgb);
-  CGDataProviderRelease(provider);
-  return out;
-}
-- (void)drawImage:(CIImage *)image inRect:(CGRect)inRect fromRect:(CGRect)fromRect {
-  CGImageRef drawn = _target ? [self createCGImage:image fromRect:fromRect] : NULL;
-  if (drawn) CGContextDrawImage(_target, inRect, drawn);
-  else if (!_target) apx_gap("CIContext drawImage: without a CGContext");
-  CGImageRelease(drawn);
-}
-@end

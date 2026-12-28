@@ -85,6 +85,8 @@ class _ApxBox: UIView {
     for v in subviews.reversed() { if let h = v.hitTest(convert(point, to: v), with: event) { return h } }
     return nil
   }
+  /// Where a box of that size is in the window when nothing moves it.
+  func seat(_ s: CGSize) -> CGRect? { superview.map { $0.convert(CGRect(origin: .zero, size: s), to: nil) } }
   func show(_ r: CGRect, opacity o: Double, scale s: Double, anchor: UnitPoint) {
     let a = CGPoint(x: (anchor.x - 0.5) * r.width * CGFloat(1 - s), y: (anchor.y - 0.5) * r.height * CGFloat(1 - s))
     bounds.size = r.size; center = CGPoint(x: r.midX + a.x, y: r.midY + a.y); alpha = CGFloat(o)
@@ -114,6 +116,8 @@ final class _ApxLabel: _ApxLeaf<UILabel> {
 /// Takes the touches of all that is in it.
 final class _ApxButtonView: UIControl {
   var pressed: () -> Void = {}, highlight: (Bool) -> Void = { _ in }
+  /// Whether a drag that waits over it presses it.
+  var isSpring: () -> Bool = { false }
   init() { super.init(frame: .zero); addTarget(self, action: #selector(fire), for: .touchUpInside) }
   required init?(coder: NSCoder) { fatalError("made in code only") }
   @objc private func fire() { pressed() }
@@ -129,6 +133,7 @@ final class _ApxControl: _ApxPressable {
     let b = ui as! _ApxButtonView
     b.pressed = { [weak self] in self?.press() }
     b.highlight = { [weak self] in self?.isPressed = $0 }
+    b.isSpring = { [weak self] in self?.context.environment.springLoadingBehavior == .enabled }
   }
   override func enable(_ on: Bool) { (ui as! UIControl).isEnabled = on }
 }
