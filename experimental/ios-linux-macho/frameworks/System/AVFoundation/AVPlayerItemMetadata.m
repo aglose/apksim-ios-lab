@@ -73,7 +73,8 @@ enum { KEPT = 8 };                 // segments whose tags are kept
   dispatch_async(_work, ^{
     NSError *error = nil;
     ApxStreamPart *part = [loader part:segment error:&error];
-    NSArray *notes = [part->_notes ?: @[] sortedArrayUsingComparator:^(ApxStreamNote *a, ApxStreamNote *b) { return a->_place < b->_place ? NSOrderedAscending : a->_place > b->_place ? NSOrderedDescending : NSOrderedSame; }];
+    NSArray *found = part ? part->_notes : nil;  // a segment that cannot be read has none
+    NSArray *notes = [found ?: @[] sortedArrayUsingComparator:^(ApxStreamNote *a, ApxStreamNote *b) { return a->_place < b->_place ? NSOrderedAscending : a->_place > b->_place ? NSOrderedDescending : NSOrderedSame; }];
     dispatch_async(dispatch_get_main_queue(), ^{ [weak _apxCame:notes of:segment by:loader]; });
   });
 }

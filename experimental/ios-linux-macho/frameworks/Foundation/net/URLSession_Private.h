@@ -38,6 +38,9 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 - (void)_apxSetUploadData:(NSData *)data file:(NSURL *)file streamed:(BOOL)streamed;
 - (void)_apxSetResume:(NSDictionary *)info;
 - (void)_apxRun;  // on a worker thread
+// For a subclass with a load of its own.
+- (BOOL)_apxBegins;  // NO: it is over already; else a cancel leaves the end to the worker from now on
+- (BOOL)_apxCommits;  // NO: it was cancelled; else no cancel counts any more
 // Starts a task that is another class's own affair: apps replace -resume to see the tasks they made, and only those.
 - (void)_apxResume;
 // What is a web socket's own way: the transfer itself, and its end.

@@ -131,6 +131,13 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
 }
 - (void)_apxItemChanged:(AVPlayerItem *)item {
   [super _apxItemChanged:item];
+  [self _apxLeaveOut:item];
+}
+- (void)_apxShow:(AVPlayerItem *)item {
+  [super _apxShow:item];
+  if (item) [self _apxLeaveOut:item];  // one that was loaded before its turn may have failed then
+}
+- (void)_apxLeaveOut:(AVPlayerItem *)item {
   if (item.status != AVPlayerItemStatusFailed || item != self.currentItem) return;
   __weak ApxInterstitialPlayer *weak = self;
   ApxOnMain(^{  // UNDOCUMENTED: one that cannot be played is left out
@@ -148,7 +155,7 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
   NSHashTable<AVPlayerInterstitialEventMonitor *> *_monitors;
   __weak AVPlayerItem *_item;           // whose events were looked at
   double _last;                         // up to where in it all events were played or left behind
-  NSMutableArray<AVPlayerInterstitialEvent *> *_there;  // those that began at `_thereAt`: several can lie at one place
+  NSMutableArray<NSString *> *_there;  // the names of those that began at `_thereAt`: several can lie at one place
   double _thereAt;
   BOOL _joined, _left;                  // those of its beginning, and its end, were
  @package
@@ -199,6 +206,7 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
   }];
   [self tell:AVPlayerInterstitialEventMonitorEventsDidChangeNotification with:nil];
   AVPlayer *player = _player;
+  if (own && _item && _item == player.currentItem) _last = MAX(_last, _item._apxPlace - BEFORE);  // what an app sets behind the present place is over
   if (player.currentItem) [player _apxItemChanged:player.currentItem];  // the next one may be another
 }
 - (void)current:(AVPlayerInterstitialEvent *)event {
@@ -223,13 +231,16 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
   ApxStreamSegment *one = [s segmentAt:at];
   return !one ? at : at - one->_start < one->_seconds / 2 ? one->_start : one->_start + one->_seconds;
 }
+// A playlist that is read again, or an app that sets its events again, makes other objects of the same events.
+static NSString *nameOf(AVPlayerInterstitialEvent *e) { return e.identifier ?: [NSString stringWithFormat:@"%p", e]; }
 - (AVPlayerInterstitialEvent *)nextIn:(AVPlayerItem *)item until:(double)until {
   AVPlayerInterstitialEvent *best = nil;
   double first = INFINITY;
+  NSString *now = _current ? nameOf(_current) : nil;
   for (AVPlayerInterstitialEvent *e in self.events) {
-    if ((e.willPlayOnce && [_once containsObject:e.identifier]) || e == _current) continue;
+    if ((e.willPlayOnce && [_once containsObject:e.identifier]) || e == _current || (now && [nameOf(e) isEqual:now])) continue;
     double at = [self placeOf:e of:item];
-    if ((at > _last || (at == _last && at == _thereAt && ![_there containsObject:e])) && at <= until && at < first) best = e, first = at;
+    if ((at > _last || (at == _last && at == _thereAt && ![_there containsObject:nameOf(e)])) && at <= until && at < first) best = e, first = at;
   }
   return best;
 }
@@ -245,7 +256,7 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
   if ([self holds:item]) return NO;
   if (item != _item) {
     _item = item;
-    _last = item->_place - BEFORE;
+    _last = item._apxPlace - BEFORE;
     _there = nil, _thereAt = NAN;
     _joined = _left = NO;
   }
@@ -272,7 +283,7 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
     _last = MAX(_last, at);
     if (_thereAt != at || !_there) _there = [NSMutableArray array];
     _thereAt = at;
-    [_there addObject:e];
+    [_there addObject:nameOf(e)];
   }
   if (e.willPlayOnce) [_once addObject:e.identifier];
   _holds = item;
@@ -408,6 +419,14 @@ SETTER(AVPlayerInterstitialEventTimelineOccupancy, TimelineOccupancy, _timelineO
   _last = item->_place - BEFORE;
   _there = nil, _thereAt = NAN;
   _left = NO;
+}
+
+// The player has gone on to another item.
+- (void)shows:(AVPlayerItem *)item {
+  if (!_current || [self holds:item]) return;
+  [self stop:NO];
+  _holds = nil;
+  [self current:nil];
 }
 
 // ---- What a playlist asks for ----

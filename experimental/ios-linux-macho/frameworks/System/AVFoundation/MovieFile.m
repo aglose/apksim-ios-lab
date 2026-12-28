@@ -131,6 +131,8 @@ enum { MOST_IN_CHUNK = 32, MOST_SAMPLES = 1 << 26 };
   BOOL _pieced;
   NSMutableData *_waiting, *_payload;  // Waiting
   NSUInteger _looked;                  // so many of them begin no fragment
+  NSUInteger _lengthAt;                // where the length of its part of the film stands in the description
+  BOOL _late;                          // it began when the description was written
   int64_t _base;                       // where the time of the fragments begins
 }
 - (instancetype)init {
@@ -369,6 +371,7 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
   NSUInteger edts = [d _apxOpen:'edts'], elst = [d _apxOpen:'elst' version:1 flags:0];
   [d _apxPut:empty ? 2 : 1 bytes:4];
   for (int i = empty ? 0 : 1; i < 2; i++) {
+    _lengthAt = d.length;
     [d _apxPut:(uint64_t)(i ? lasts - empty : empty) bytes:8];
     [d _apxPut:i ? (uint64_t)from : UINT64_MAX bytes:8];
     [d _apxPut:0x00010000 bytes:4];
@@ -462,6 +465,8 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
   uint32_t _brand;
   void (^_give)(NSData *, NSArray *);
   BOOL _headed;
+  CMTimeScale _headScale;
+  CMTime _asked;  // before it no other key picture is wanted
 }
 static NSError *writing(int number) {
   NSError *why = [NSError errorWithDomain:NSPOSIXErrorDomain code:number userInfo:nil];
@@ -501,7 +506,7 @@ static NSMutableData *kinds(uint32_t brand, uint32_t other) {
     return nil;
   }
   _tracks = [NSMutableArray array];
-  _next = _every = _start = kCMTimeInvalid;
+  _next = _every = _start = _asked = kCMTimeInvalid;
   _number = 1;
   _movie = [type isEqual:AVFileTypeQuickTimeMovie];
   _brand = _movie ? 'qt  ' : [type isEqual:AVFileTypeAppleM4A] ? 'M4A ' : [type isEqual:AVFileTypeAppleM4V] ? 'M4V ' : [type isEqual:AVFileType3GPP] ? '3gp5' : [type isEqual:AVFileType3GPP2] ? '3g2a' : 'mp42';
@@ -524,7 +529,7 @@ static NSMutableData *kinds(uint32_t brand, uint32_t other) {
     _fd = -1;
     _tracks = [NSMutableArray array];
     _pieced = YES;
-    _next = _every = _start = kCMTimeInvalid;
+    _next = _every = _start = _asked = kCMTimeInvalid;
     _number = 1;
     _brand = [profile isEqual:AVFileTypeProfileMPEG4CMAFCompliant] ? 'cmfc' : 'iso6';
     _give = give;
@@ -570,7 +575,11 @@ static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   CMSampleTimingInfo time;
   if (CMSampleBufferGetSampleTimingInfo(buffer, 0, &time) || !CMTIME_IS_NUMERIC(time.presentationTimeStamp)) return ApxMediaError(AVErrorInvalidSourceMedia, @"Cannot Save", @"A sample has no time.");
   if (!t->_format) {
-    if (_headed) return ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The description of the film is written, and has no such track.");
+    if (_headed) {  // the others are worth more than a film without an end
+      if (!t->_late) apx_gap("AVFoundation: a track whose first sample comes when the description of a film in fragments is written (it is left out)");
+      t->_late = YES;
+      return nil;
+    }
     t->_pieced = _pieced;
     if (_pieced) t->_waiting = [NSMutableData data], t->_payload = [NSMutableData data];
     t->_format = (CMFormatDescriptionRef)CFRetain(format);
@@ -681,31 +690,49 @@ static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 
 // ---- In fragments ----
 enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
-- (BOOL)wantsKeyAt:(CMTime)time { return _pieced && CMTIME_IS_NUMERIC(_next) && CMTimeCompare(time, _next) >= 0; }
+// The first place behind `time` on the grid that `from` is on.
+- (CMTime)_apxAfter:(CMTime)time from:(CMTime)from {
+  if (!CMTIME_IS_NUMERIC(_every)) return kCMTimeInvalid;
+  double off = CMTimeGetSeconds(CMTimeSubtract(time, from)) / CMTimeGetSeconds(_every);
+  return off < 1e6 ? CMTimeAdd(from, CMTimeMultiply(_every, (int32_t)floor(MAX(0, off)) + 1)) : CMTimeAdd(time, _every);
+}
+- (BOOL)wantsKeyAt:(CMTime)time {
+  if (!_pieced || !CMTIME_IS_NUMERIC(_next)) return NO;
+  CMTime due = CMTIME_IS_NUMERIC(_asked) && CMTimeCompare(_asked, _next) > 0 ? _asked : _next;
+  if (CMTimeCompare(time, due) < 0) return NO;
+  _asked = [self _apxAfter:time from:due];  // one for each piece, also while the pieces wait for another track
+  return YES;
+}
+// The sample of the track that the next fragment can begin with.
+- (NSUInteger)_apxDue:(ApxMovieTrack *)t {
+  const Waiting *w = t->_waiting.bytes;
+  NSUInteger n = t->_waiting.length / sizeof(Waiting), i = MAX(1, t->_looked);
+  while (i < n && !(w[i].key && CMTimeCompare(CMTimeMake(w[i].at + w[i].shift, t->_scale), _next) >= 0)) i++;
+  t->_looked = MIN(i, n);
+  return i < n ? i : NSNotFound;
+}
 - (NSError *)cutIfDue {
-  ApxMovieTrack *lead = nil;
-  for (ApxMovieTrack *t in _expected)
-    if ((t->_format || !t->_ended) && (!lead || (t->_kind == 'vide' && lead->_kind != 'vide'))) lead = t;
-  while (lead && lead->_format && CMTIME_IS_NUMERIC(_next)) {
-    const Waiting *w = lead->_waiting.bytes;
-    NSUInteger n = lead->_waiting.length / sizeof(Waiting), i = MAX(1, lead->_looked);
-    while (i < n && !(w[i].key && CMTimeCompare(CMTimeMake(w[i].at + w[i].shift, lead->_scale), _next) >= 0)) i++;
-    lead->_looked = MIN(i, n);
-    if (i >= n) return nil;
-    CMTime there = CMTimeMake(w[i].at, lead->_scale), shown = CMTimeMake(w[i].at + w[i].shift, lead->_scale);
-    BOOL all = YES;
+  while (CMTIME_IS_NUMERIC(_next)) {
+    ApxMovieTrack *lead = nil;
     NSUInteger held = 0;
     for (ApxMovieTrack *t in _expected) {
       held += t->_payload.length;
-      if (t != lead && !t->_ended && (!t->_format || CMTimeCompare(CMTimeMake(t->_at + t->_last, t->_scale), there) < 0)) all = NO;
+      if (!t->_format && (_headed || t->_ended)) continue;
+      if (t->_ended && [self _apxDue:t] == NSNotFound) continue;  // the others go on without it
+      if (!lead || (t->_kind == 'vide' && lead->_kind != 'vide')) lead = t;
     }
+    NSUInteger i = lead && lead->_format ? [self _apxDue:lead] : NSNotFound;
+    // No memory for a track that never comes, or that has no other key picture: then a fragment begins with one that needs those before it.
+    if (!lead || i == NSNotFound) return held < MOST_HELD ? nil : [self cut];
+    const Waiting *w = lead->_waiting.bytes;
+    CMTime there = CMTimeMake(w[i].at, lead->_scale), shown = CMTimeMake(w[i].at + w[i].shift, lead->_scale);
+    BOOL all = YES;
+    for (ApxMovieTrack *t in _expected)
+      if (t != lead && !t->_ended && (t->_format ? CMTimeCompare(CMTimeMake(t->_at + t->_last, t->_scale), there) < 0 : !_headed)) all = NO;
     if (!all && held < MOST_HELD) return nil;
     NSError *e = [self _apxCut:there];
     if (e) return e;
-    // The next one is due on the same grid.
-    double off = CMTimeGetSeconds(CMTimeSubtract(shown, _next)) / CMTimeGetSeconds(_every);
-    if (CMTIME_IS_NUMERIC(_every) && off < 1e6) _next = CMTimeAdd(_next, CMTimeMultiply(_every, (int32_t)floor(MAX(0, off)) + 1));
-    else _next = CMTIME_IS_NUMERIC(_every) ? CMTimeAdd(shown, _every) : kCMTimeInvalid;
+    _next = [self _apxAfter:shown from:_next];  // on the same grid
   }
   return nil;
 }
@@ -728,9 +755,11 @@ enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
   }
   for (ApxMovieTrack *t in _tracks) t->_base = _give ? 0 : CMTIME_IS_NUMERIC(_start) ? MIN(t->_zero, ticks(_start, t->_scale)) : t->_zero;
   NSMutableData *d = _give ? kinds(_brand, 'mp42') : [NSMutableData data];
+  _headScale = scale;
   if (!_give) _place = _data;  // the box of the samples that was begun there is not needed
   uint64_t now = (uint64_t)MAX(0, (int64_t)time(NULL) + 2082844800);
   [self _apxMoov:d scale:scale lasts:0 from:_give ? kCMTimeInvalid : _start to:kCMTimeInvalid shift:0 wide:NO metadata:items created:now];
+  if (!_give) for (ApxMovieTrack *t in _tracks) t->_lengthAt += _place;
   return [self _apxOut:d reports:nil];
 }
 // What is decoded before `there` goes out; all of it when that is no time.
@@ -818,10 +847,20 @@ enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
     NSUInteger n = t->_waiting.length / sizeof(Waiting);
     while (CMTIME_IS_NUMERIC(end) && n && CMTimeCompare(CMTimeMake(w[n - 1].at + w[n - 1].shift, t->_scale), end) >= 0) n--;
     t->_waiting.length = n * sizeof(Waiting);
+    if (!t->_each || !n || !CMTIME_IS_NUMERIC(end)) continue;
+    Waiting *last = (Waiting *)t->_waiting.mutableBytes + n - 1;
+    last->frames = (uint32_t)MAX(1, MIN((int64_t)last->frames, ticks(end, t->_scale) - last->at));
+    last->size = last->frames * t->_each;
   }
   NSError *e = [self cut] ?: [self _apxHead:_metadata scale:_scale];
   int wrong = 0;
   if (_fd >= 0) {
+    // What is behind the end and went out in a fragment is still there: the edit list says that it is not of the film.
+    for (ApxMovieTrack *t in _tracks) {
+      if (e || wrong || !CMTIME_IS_NUMERIC(end) || CMTimeCompare(t->_end, end) <= 0) continue;
+      uint64_t lasts = CFSwapInt64HostToBig((uint64_t)MAX(1, CMTimeConvertScale(CMTimeSubtract(end, CMTIME_IS_NUMERIC(_start) ? _start : CMTimeMake(t->_zero, t->_scale)), _headScale, kCMTimeRoundingMethod_RoundTowardPositiveInfinity).value));
+      wrong = put(_fd, &lasts, 8, t->_lengthAt);
+    }
     if (ftruncate(_fd, (off_t)_place)) wrong = errno;
     if (close(_fd) && !wrong) wrong = errno;
     if (e || wrong) unlink(_path.fileSystemRepresentation);

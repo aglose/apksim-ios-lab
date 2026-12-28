@@ -154,7 +154,7 @@ static NSPredicate *compare(double wanted, NSPredicateOperatorType how, double (
   NSMutableDictionary<NSNumber *, ApxSaved *> *_done;   // by variant
   NSMapTable<ApxRendition *, NSString *> *_names;       // the playlists of renditions that are there
   NSMutableArray<ApxSaved *> *_all;
-  BOOL _stopped;
+  BOOL _stopped, _made;
 }
 - (void)stop {
   ApxStream *stream;
@@ -438,7 +438,10 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   _resolved(selections.firstObject ?: _asset.preferredMediaSelection);
 
   NSFileManager *files = NSFileManager.defaultManager;
-  if (![files createDirectoryAtURL:_place withIntermediateDirectories:YES attributes:nil error:&error]) return error;
+  // Only a folder that this download has made may go with it.
+  [files createDirectoryAtPath:_place.path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+  if (![files createDirectoryAtPath:_place.path withIntermediateDirectories:NO attributes:nil error:&error]) return error;
+  _made = YES;
   ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:stream asset:_asset];
   @synchronized(self) { _loader = loader; }
   _files = [NSMutableDictionary dictionary];
@@ -455,6 +458,8 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   }
   for (NSUInteger i = 1; i < contents.count; i++) {
     if (numbers.count && numbers[i].intValue != stream.variant && (error = [stream takeVariant:numbers[i].intValue afresh:YES])) return error;
+    if (stream->_locked) return ApxMediaError(AVErrorContentIsProtected, @"Cannot Download", @"This content is protected.");
+    if (!stream.ended) return unfit();
     NSArray *its = contents[i].mediaSelections.count ? contents[i].mediaSelections : @[ _asset.preferredMediaSelection ];
     if ((error = [self take:[self renditions:its] for:nil])) return error;
   }
@@ -468,7 +473,8 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
     error = ApxMediaRaised(e);
   }
   [_loader cancel];
-  if (error) [NSFileManager.defaultManager removeItemAtURL:_place error:NULL];
+  if (!error && !_task._apxCommits) error = cancelled();
+  if (error && _made) [NSFileManager.defaultManager removeItemAtURL:_place error:NULL];
   return error;
 }
 @end
@@ -489,6 +495,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   [_download stop];
 }
 - (void)_apxRun {
+  if (![self _apxBegins]) return;
   ApxDownload *d = _download;
   if (!d) return [self _apxFinish:unfit()];
   NSURLSession *session = _session;
@@ -530,6 +537,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
   [_download stop];
 }
 - (void)_apxRun {
+  if (![self _apxBegins]) return;
   ApxDownload *d = _download;
   if (!d) return [self _apxFinish:unfit()];
   NSURLSession *session = _session;

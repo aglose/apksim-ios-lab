@@ -181,3 +181,45 @@ void check_criteria(void) {
   d.routeDetectionEnabled = YES;
   CHECK(!d.multipleRoutesDetected);
 }
+
+// Events that change while they are on, and items that come and go.
+void check_turns(void) {
+  AVPlayerItem *item = [AVPlayerItem playerItemWithURL:remote(@"notes.m3u8")];
+  AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+  AVPlayerInterstitialEventController *c = [AVPlayerInterstitialEventController interstitialEventControllerWithPrimaryPlayer:player];
+  NSMutableArray *tokens = [NSMutableArray array], *lines = listen(c, tokens);
+  // Its second film cannot be had, and the player knows that before its turn. The same events once more, as other objects, do not begin again.
+  c.events = @[ event(item, @"half", 0.2, @[ @"short.m3u8", @"nowhere.m3u8" ], kCMTimeZero, kCMTimeInvalid) ];
+  [player play];
+  WAIT(c.interstitialPlayer.rate > 0);
+  c.events = @[ event(item, @"half", 0.2, @[ @"short.m3u8", @"nowhere.m3u8" ], kCMTimeZero, kCMTimeInvalid) ];
+  SAME(c.currentEvent.identifier, @"half");
+  WAIT([lines containsObject:@"now none"]);
+  WAIT(CMTimeGetSeconds(player.currentTime) > 0.7);
+  INT(lines.count, 3);
+  // One that is set behind the present place is over.
+  c.events = @[ event(item, @"behind", 0.4, @[ @"short.m3u8" ], kCMTimeZero, kCMTimeInvalid) ];
+  rest(0.3);
+  SAME(c.currentEvent, nil);
+  // Another item ends what is on.
+  double at = CMTimeGetSeconds(player.currentTime) + 0.2;
+  c.events = @[ event(item, @"left", at, @[ @"short.m3u8" ], kCMTimeZero, kCMTimeInvalid) ];
+  WAIT(c.interstitialPlayer.rate > 0);
+  AVPlayerItem *next = [AVPlayerItem playerItemWithURL:remote(@"short.m3u8")];
+  [player replaceCurrentItemWithPlayerItem:next];
+  WAIT(!c.currentEvent);
+  NEAR(c.interstitialPlayer.rate, 0, 0);
+  WAIT(CMTimeGetSeconds(next.currentTime) > 0.2);
+  [player pause];
+
+  // An item that was loaded in the queue brings its playlist's events along.
+  AVPlayerItem *first = [AVPlayerItem playerItemWithURL:remote(@"short.m3u8")], *second = [AVPlayerItem playerItemWithURL:remote(@"ads.m3u8")];
+  AVQueuePlayer *queue = [AVQueuePlayer queuePlayerWithItems:@[ first, second ]];
+  AVPlayerInterstitialEventMonitor *m = [AVPlayerInterstitialEventMonitor interstitialEventMonitorWithPrimaryPlayer:queue];
+  WAIT(first.status == AVPlayerItemStatusReadyToPlay);
+  rest(0.5 * slowness());
+  [queue advanceToNextItem];
+  WAIT(m.events.count == 3);
+  [queue removeAllItems];
+  for (id t in tokens) [NSNotificationCenter.defaultCenter removeObserver:t];
+}

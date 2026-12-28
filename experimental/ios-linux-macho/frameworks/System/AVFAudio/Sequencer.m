@@ -25,7 +25,7 @@ static NSError *wrong(OSStatus status, NSString *why) {  // UNDOCUMENTED: the do
 @end
 @interface ApxHeldNote : NSObject {
  @package
-  double _end;  // in beats of the sequence
+  double _start, _end;  // in beats of the sequence
   AVAudioUnitMIDIInstrument *_unit;
   uint8_t _channel, _key;
 }
@@ -99,6 +99,32 @@ static double walk(AVMusicTrack *tempo, double *beats, double seconds) {
   }
   return beats ? time + (until - at) * 60 / bpm : at + (seconds - time) * bpm / 60;
 }
+// The same for many questions at once: where each tempo begins.
+typedef struct { double beat, time, bpm; } Tempo;
+static NSData *tempiOf(AVMusicTrack *tempo) {
+  NSMutableData *all = [NSMutableData dataWithBytes:&(Tempo){0, 0, 120} length:sizeof(Tempo)];
+  for (ApxMusicEntry *e in tempo->_entries) {
+    if (![e->_event isKindOfClass:AVExtendedTempoEvent.class]) continue;
+    double t = ((AVExtendedTempoEvent *)e->_event).tempo;
+    if (!(t > 0) || !isfinite(t)) continue;
+    Tempo b = ((const Tempo *)((const uint8_t *)all.bytes + all.length))[-1];
+    Tempo next = {e->_beat, b.time + (e->_beat - b.beat) * 60 / b.bpm, MAX(1e-3, MIN(1e6, t))};
+    [all appendBytes:&next length:sizeof next];
+  }
+  return all;
+}
+static const Tempo *tempoAt(NSData *all, double value, BOOL isTime) {
+  const Tempo *t = all.bytes;
+  size_t from = 0, to = all.length / sizeof *t;
+  while (to - from > 1) {
+    size_t i = (from + to) / 2;
+    if ((isTime ? t[i].time : t[i].beat) <= value) from = i;
+    else to = i;
+  }
+  return t + from;
+}
+static double secondsAt(NSData *all, double beat) { const Tempo *t = tempoAt(all, beat, NO); return t->time + (beat - t->beat) * 60 / t->bpm; }
+static double beatAt(NSData *all, double seconds) { const Tempo *t = tempoAt(all, seconds, YES); return t->beat + (seconds - t->time) * t->bpm / 60; }
 - (NSTimeInterval)secondsForBeats:(AVMusicTimeStamp)beats {
   if (!(beats > 0)) return 0;
   LOCKED { return walk(_tempo, &beats, 0); } UNLOCK
@@ -178,7 +204,12 @@ static double walk(AVMusicTrack *tempo, double *beats, double seconds) {
         case 0xc0: [track() _apxPut:[[AVMIDIProgramChangeEvent alloc] initWithChannel:(UInt32)channel programNumber:e->a] at:beat]; break;
         case 0xd0: [track() _apxPut:[[AVMIDIChannelPressureEvent alloc] initWithChannel:(UInt32)channel pressure:e->a] at:beat]; break;
         case 0xe0: [track() _apxPut:[[AVMIDIPitchBendEvent alloc] initWithChannel:(UInt32)channel value:(UInt32)(e->b << 7 | e->a)] at:beat]; break;
-        case 0xf0: case 0xf7: [track() _apxPut:[[AVMIDISysexEvent alloc] initWithData:[NSData dataWithBytes:e->data length:e->size]] at:beat]; break;
+        case 0xf0: case 0xf7: {
+          AVMIDISysexEvent *x = [[AVMIDISysexEvent alloc] initWithData:[NSData dataWithBytes:e->data length:e->size]];
+          x->_escape = e->status == 0xf7;
+          [track() _apxPut:x at:beat];
+          break;
+        }
         default: {
           NSData *d = [NSData dataWithBytes:e->data length:e->size];
           if (e->a == AVMIDIMetaEventTypeEndOfTrack) {
@@ -273,7 +304,7 @@ static NSData *chunk(AVMusicTrack *track, NSUInteger resolution) {
     } else if ([v isKindOfClass:AVMIDISysexEvent.class]) {
       NSMutableData *d = [NSMutableData data];
       NSData *own = ((AVMIDISysexEvent *)v)->_data;
-      number(d, 0xf0, 1);
+      number(d, ((AVMIDISysexEvent *)v)->_escape ? 0xf7 : 0xf0, 1);
       variable(d, (uint32_t)MIN(own.length, 0x0fffffff));
       [d appendData:own];
       put(e->_beat, 1, d);
@@ -338,14 +369,13 @@ static NSData *chunk(AVMusicTrack *track, NSUInteger resolution) {
   for (AVAudioNode *n in engine.attachedNodes) if ([n isKindOfClass:AVAudioUnitMIDIInstrument.class]) return (AVAudioUnitMIDIInstrument *)n;  // UNDOCUMENTED: who plays what has no destination
   return nil;
 }
-- (void)_apxSend:(AVMusicEvent *)v of:(AVMusicTrack *)t beat:(double)beat own:(double)own after:(double)seconds chasing:(BOOL)chasing {
+- (void)_apxSend:(AVMusicEvent *)v of:(AVMusicTrack *)t beat:(double)beat own:(double)own after:(double)seconds tempi:(NSData *)tempi {
   AVAudioUnitMIDIInstrument *unit = [self _apxUnitOf:t];
   UInt32 c = [v respondsToSelector:@selector(channel)] ? ((AVMIDIChannelEvent *)v).channel & 15 : 0;
 #define SEND(...) [unit _apxSend:(ApxMidiMessage){__VA_ARGS__} after:seconds]
   if ([v isKindOfClass:AVMIDIControlChangeEvent.class]) return SEND(0xb0 | c, (uint8_t)((AVMIDIControlChangeEvent *)v).messageType, (uint8_t)((AVMIDIControlChangeEvent *)v).value);
   if ([v isKindOfClass:AVMIDIProgramChangeEvent.class]) return SEND(0xc0 | c, (uint8_t)((AVMIDIProgramChangeEvent *)v).programNumber, 0);
   if ([v isKindOfClass:AVMIDIPitchBendEvent.class]) return SEND(0xe0 | c, ((AVMIDIPitchBendEvent *)v).value & 0x7f, ((AVMIDIPitchBendEvent *)v).value >> 7 & 0x7f);
-  if (chasing) return;
   if ([v isKindOfClass:AVMusicUserEvent.class]) {
     AVAudioSequencerUserCallback callback = _callback;
     NSData *data = ((AVMusicUserEvent *)v)->_data;
@@ -367,14 +397,64 @@ static NSData *chunk(AVMusicTrack *track, NSUInteger resolution) {
   if (!unit || !(velocity >= 1) || !(key >= 0 && key <= 127)) return;
   SEND(0x90 | c, (uint8_t)key, (uint8_t)MIN(127, velocity));
   ApxHeldNote *h = [ApxHeldNote new];
+  h->_start = beat;
   h->_end = beat + (duration > 0 && isfinite(duration) ? duration : 0);
+  if (h->_end == beat) h->_end = beatAt(tempi, secondsAt(tempi, beat) + 0.01);  // a hit without a length would end before it is heard
   h->_unit = unit;
   h->_channel = (uint8_t)c;
   h->_key = (uint8_t)key;
   [_held addObject:h];
 }
+// What was set before the place where it begins: only the last of each kind counts, however many there were.
+- (void)_apxChase:(AVMusicTrack *)t until:(NSUInteger)n {
+  AVAudioUnitMIDIInstrument *unit = [self _apxUnitOf:t];
+  if (!unit || !n) return;
+  enum { NONE = -1, PARAMETERS = 3, SELECT = 0x3fff };  // the registered parameters that an instrument knows: bend range and tunings
+  typedef struct { int controls[128], program, bend, parameter, values[PARAMETERS][2]; BOOL cleared; } State;
+  NSMutableData *room = [NSMutableData dataWithLength:16 * sizeof(State)];
+  State *all = room.mutableBytes;
+  memset(all, 0xff, room.length);
+  for (int c = 0; c < 16; c++) all[c].cleared = NO;
+  for (NSUInteger i = 0; i < n; i++) {
+    AVMusicEvent *v = t->_entries[i]->_event;
+    if (![v isKindOfClass:AVMIDIChannelEvent.class]) continue;
+    State *s = all + (((AVMIDIChannelEvent *)v).channel & 15);
+    if ([v isKindOfClass:AVMIDIProgramChangeEvent.class]) s->program = ((AVMIDIProgramChangeEvent *)v).programNumber & 0x7f;
+    if ([v isKindOfClass:AVMIDIPitchBendEvent.class]) s->bend = ((AVMIDIPitchBendEvent *)v).value & 0x3fff;
+    if (![v isKindOfClass:AVMIDIControlChangeEvent.class]) continue;
+    int k = (int)((AVMIDIControlChangeEvent *)v).messageType & 0x7f, value = ((AVMIDIControlChangeEvent *)v).value & 0x7f;
+    if (k == 121) {  // back to how they were, but for what names a sound and a place
+      for (int j = 1; j < 120; j++) if (j != 7 && j != 10 && j != 32) s->controls[j] = NONE;
+      s->bend = s->parameter = NONE;
+      s->cleared = YES;
+    } else if (k == 98 || k == 99) {
+      s->parameter = NONE;
+    } else if (k == 100 || k == 101) {
+      int before = s->parameter < 0 ? SELECT : s->parameter;
+      s->parameter = k == 100 ? (before & 0x3f80) | value : (before & 0x7f) | value << 7;
+    } else if (k == 6 || k == 38) {
+      if (s->parameter >= 0 && s->parameter < PARAMETERS) s->values[s->parameter][k == 38] = value;
+    } else if (k < 120) {
+      s->controls[k] = value;
+    }
+  }
+  for (int c = 0; c < 16; c++) {
+    const State *s = all + c;
+    void (^send)(int, int, int) = ^(int status, int a, int b) { [unit _apxSend:(ApxMidiMessage){(uint8_t)(status | c), (uint8_t)a, (uint8_t)b} after:0]; };
+    if (s->cleared) send(0xb0, 121, 0);
+    for (int k = 0; k < 120; k++) if (s->controls[k] >= 0) send(0xb0, k, s->controls[k]);
+    if (s->program >= 0) send(0xc0, s->program, 0);
+    if (s->bend >= 0) send(0xe0, s->bend & 0x7f, s->bend >> 7);
+    for (int p = 0; p < PARAMETERS; p++) {
+      if (s->values[p][0] < 0 && s->values[p][1] < 0) continue;
+      send(0xb0, 101, 0), send(0xb0, 100, p);
+      for (int k = 0; k < 2; k++) if (s->values[p][k] >= 0) send(0xb0, k ? 38 : 6, s->values[p][k]);
+    }
+    if (s->parameter >= 0) send(0xb0, 101, s->parameter >> 7), send(0xb0, 100, s->parameter & 0x7f);
+  }
+}
 // What of the track is played from one beat of the sequence until another, with its loop.
-- (void)_apxPlay:(AVMusicTrack *)t from:(double)from until:(double)until after:(double (^)(double))after {
+- (void)_apxPlay:(AVMusicTrack *)t from:(double)from until:(double)until after:(double (^)(double))after tempi:(NSData *)tempi {
   AVBeatRange loop = t.loopRange;
   BOOL loops = t->_loopingEnabled && loop.length > 1e-3;
   double times = t->_loops == AVMusicTrackLoopCountForever ? INFINITY : (double)t->_loops, u = from - t.offsetTime, stop = until - t.offsetTime;
@@ -397,32 +477,34 @@ static NSData *chunk(AVMusicTrack *track, NSUInteger resolution) {
       ApxMusicEntry *e = t->_entries[i];
       if (e->_beat >= place + (next - u) - 1e-9) break;
       double beat = u + (e->_beat - place) + t.offsetTime;
-      [self _apxSend:e->_event of:t beat:beat own:e->_beat after:after(beat) chasing:NO];
+      [self _apxSend:e->_event of:t beat:beat own:e->_beat after:after(beat) tempi:tempi];
     }
     u = next;
   }
 }
 - (void)_apxAdvance:(double)seconds host:(uint64_t)host {
   if (!_playing) return;
-  double begin = _seconds, end = begin + seconds * _rate, until = walk(_tempo, NULL, end), from = _beats;
-  AVMusicTrack *tempo = _tempo;
+  double begin = _seconds, end = begin + seconds * _rate, from = _beats;
+  NSData *tempi = tempiOf(_tempo);
+  double until = beatAt(tempi, end);
   double rate = _rate;
-  double (^after)(double) = ^(double beat) { return MAX(0, (walk(tempo, &beat, 0) - begin) / rate); };
+  double (^after)(double) = ^(double beat) { return MAX(0, (secondsAt(tempi, beat) - begin) / rate); };
   if (_chase) {  // the programs and controllers that were set before the place where it begins
     _chase = NO;
     for (AVMusicTrack *t in _all) {
-      NSUInteger n = [t _apxFirstFrom:from - t.offsetTime];
-      for (NSUInteger i = 0; i < n; i++) [self _apxSend:t->_entries[i]->_event of:t beat:from own:0 after:0 chasing:YES];
+      [self _apxChase:t until:[t _apxFirstFrom:from - t.offsetTime]];
     }
   }
   BOOL solo = NO;
   for (AVMusicTrack *t in _all) solo |= t.soloed;
-  for (AVMusicTrack *t in _all) if (!t.muted && (!solo || t.soloed)) [self _apxPlay:t from:from until:until after:after];
+  for (AVMusicTrack *t in _all) if (!t.muted && (!solo || t.soloed)) [self _apxPlay:t from:from until:until after:after tempi:tempi];
   NSMutableArray *rest = [NSMutableArray array];
   for (ApxHeldNote *h in _held) {
     if (h->_end >= until) [rest addObject:h];
-    // One that ends where the next one of its key begins ends first.
-    else [h->_unit _apxSend:(ApxMidiMessage){0x80 | h->_channel, h->_key, 0} after:MAX(0, after(h->_end) - 1e-7)];
+    else {  // one that ends where the next one of its key begins ends first, but never before it began
+      double ends = after(h->_end);
+      [h->_unit _apxSend:(ApxMidiMessage){0x80 | h->_channel, h->_key, 0} after:MAX(MIN(after(h->_start), ends), ends - 1e-7)];
+    }
   }
   _held = rest;
   _host = host;
@@ -458,7 +540,10 @@ static NSData *chunk(AVMusicTrack *track, NSUInteger resolution) {
 }
 - (BOOL)isPlaying { LOCKED { return _playing; } UNLOCK }
 - (float)rate { return _rate; }
-- (void)setRate:(float)rate { if (rate > 0 && isfinite(rate)) LOCKED { _rate = rate; } UNLOCK }
+- (void)setRate:(float)rate {
+  if (!(rate > 0) || !isfinite(rate)) return;
+  LOCKED { _rate = rate; } UNLOCK
+}
 - (NSTimeInterval)currentPositionInSeconds { LOCKED { return _seconds; } UNLOCK }
 - (NSTimeInterval)currentPositionInBeats { LOCKED { return _beats; } UNLOCK }
 - (void)setCurrentPositionInBeats:(NSTimeInterval)beats {

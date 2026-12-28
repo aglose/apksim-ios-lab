@@ -360,6 +360,8 @@ static int head(ApxMedia *m, Bytes moov) {
   }
   Bytes extends = find(moov, 'mvex'), whole = find(extends, 'mehd');  // this box may stand before the tracks
   usual(m, extends);
+  // Samples in the header and in fragments: writers differ in whether the edit list counts the fragments.
+  for (int i = 0; m->fragmented && i < m->count; i++) if (m->tracks[i].samples) m->tracks[i].ends = 0;
   if (whole.n >= 8 && !m->ticks) {
     uint64_t t = whole.p[0] == 1 && whole.n >= 12 ? be64(whole.p + 4) : be32(whole.p + 4);
     if (t < (uint64_t)1 << 60) m->ticks = (int64_t)t;
@@ -453,6 +455,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
       ApxMediaTrack *t = m->tracks + i;
       // With an index, or the length in the header, the fragments were not looked at.
       double own = t->timescale && t->ticks > 0 ? t->start + t->ticks / (double)t->timescale : 0;
+      if (m->fragmented && t->ends > 0 && own > t->ends) own = t->ends;
       if (t->seconds <= 0) t->seconds = own > 0 ? own : listed > 0 ? listed : m->ticks / (double)m->timescale;
       if (!listed && t->seconds > most) most = t->seconds;
     }

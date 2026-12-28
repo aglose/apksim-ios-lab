@@ -427,6 +427,8 @@ static void enlist(AVPlayer *player) {
     [old _apxDropScreen];
     if (self->_currentItem != item) return;
     self->_running = self->_hostStart = 0;
+    [self->_interstitials shows:item];
+    if (item._apxReady) [ApxInterstitials dates:item];  // it was loaded before its turn
     [self _apxUpdate];
     [self _apxTellLayers];
   });

@@ -19,6 +19,7 @@ GAPS = {
     "AVAudioUnitSampler: aupreset and EXS24 instruments (their formats are not public)",
     "AVFoundation: the depth of a picture (AVDepthData)",
     "AVFoundation: encoding sound as 'aac ' (it is written as PCM)",
+    "AVFoundation: a track whose first sample comes when the description of a film in fragments is written (it is left out)",
     "AVFoundation: FairPlay (its key requests end with an error)",
     "AVFoundation: a key that an app hands to a content key session (nothing is unlocked with it)",
 }
@@ -114,6 +115,14 @@ short.m3u8
 FILES["song.mid"] = mm.midi(
     [(0, b"\xff\x03\x05Title"), (0, b"\xff\x51\x03\x07\xa1\x20"), (0, b"\xff\x58\x04\x04\x02\x18\x08"), (480, b"\xff\x51\x03\x03\xd0\x90")],
     [(0, b"\xc0\x10"), (0, b"\x90\x45\x64"), (240, b"\x45\x00"), (240, b"\x91\x48\x64"), (480, b"\x81\x48\x40"), (0, b"\xf0\x03\x01\x02\xf7")])
+FILES["many.m3u8"] = playlist(["n0.ts"], "#EXT-X-PROGRAM-DATE-TIME:2024-01-01T00:00:00Z\n" + "".join(
+    f'#EXT-X-DATERANGE:ID="{i}",CLASS="c",START-DATE="2024-01-01T{i // 3600:02}:{i // 60 % 60:02}:{i % 60:02}Z",END-ON-NEXT=YES\n' for i in range(9000)))
+for name, second in (("half", "fair"), ("open", "live")):
+    FILES[name + ".m3u8"] = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nshort.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=200000\n{second}.m3u8\n".encode()
+FILES["escape.mid"] = mm.midi([(0, b"\xf7\x02\xf3\x01"), (0, b"\xf0\x03\x01\x02\xf7")], form=0)
+FILES["long.mid"] = mm.midi([(9, b"\xff\x51\x03\x07\xa1" + bytes([i & 31])) for i in range(10000)],
+                            [(i % 60 == 0, b"\x90" + bytes([40 + i % 60, 1])) for i in range(30000)] + [(1, b"\x80" + bytes([40 + i, 0])) for i in range(60)]
+                            + [(i == 0 and 480, b"\xb0\x07\x01") for i in range(70000)] + [(0, b"\xb0\x07\x7f"), (480 * 199 - 560, b"\x90\x45\x7f"), (240, b"\x80\x45\x40")])
 FILES["both.mid"] = mm.midi([(0, b"\x90\x45\x64"), (0, b"\x91\x48\x64"), (480, b"\x80\x45\x40"), (0, b"\x81\x48\x40")], form=0)
 WAVE = [round(20000 * math.sin(2 * math.pi * i / 100)) for i in range(4000)]  # 441 Hz at 44100
 FILES["bank.sf2"] = mm.soundfont(

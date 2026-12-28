@@ -92,6 +92,15 @@ void check_notes(void) {
     if (l.places.count > 1) CHECK(l.places[1].doubleValue < CMTimeGetSeconds(l.groups[1].timeRange.start));
     [player pause];
   }
+  // One whose second part is missing.
+  item = [AVPlayerItem playerItemWithURL:remote(@"hole.m3u8")];
+  output(item, l = [Listener new], nil).advanceIntervalForDelegateInvocation = 2;
+  [player replaceCurrentItemWithPlayerItem:item];
+  [player play];
+  WAIT(l.groups.count >= 2);
+  rest(0.3);
+  SAME(all(l), ([want subarrayWithRange:NSMakeRange(0, 2)]));
+  [player replaceCurrentItemWithPlayerItem:nil];
 }
 
 void check_dates(void) {
@@ -150,5 +159,22 @@ void check_live(void) {
   SAME([l.calls subarrayWithRange:NSMakeRange(0, MIN(3, l.calls.count))], (@[ @"early,open| of early,open", @"late| of early,open,late", @"|open of open,late" ]));
   // Its dates go on although the tag has left the playlist.
   CHECK(item.currentDate.timeIntervalSince1970 >= 1000000 && item.currentDate.timeIntervalSince1970 < 1000100);
+  [player replaceCurrentItemWithPlayerItem:nil];
+}
+
+// A great many ranges that end with the next one.
+void check_many(void) {
+  AVPlayerItem *item = [AVPlayerItem playerItemWithURL:remote(@"many.m3u8")];
+  Listener *l = [Listener new];
+  AVPlayerItemMetadataCollector *c = [AVPlayerItemMetadataCollector new];
+  [c setDelegate:l queue:dispatch_get_main_queue()];
+  [item addMediaDataCollector:c];
+  AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+  NSDate *began = [NSDate date];
+  WAIT(l.ranges.count);
+  CHECK(-began.timeIntervalSinceNow < 4 * slowness());
+  INT(l.ranges.count, 9000);
+  if (l.ranges.count > 4) NEAR([l.ranges[3].endDate timeIntervalSinceDate:l.ranges[4].startDate], 0, 1e-3);
+  SAME(l.ranges.lastObject.endDate, nil);
   [player replaceCurrentItemWithPlayerItem:nil];
 }

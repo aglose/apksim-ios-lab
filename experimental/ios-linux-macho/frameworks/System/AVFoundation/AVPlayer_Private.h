@@ -198,6 +198,7 @@ void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its
 - (double)nextAfter:(double)place of:(AVPlayerItem *)item;
 - (void)jumped:(AVPlayerItem *)item;
 - (void)follow:(float)rate;
+- (void)shows:(AVPlayerItem *)item;  // the player's item is another one now
 @end
 @interface AVPlayer () {
  @package

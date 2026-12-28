@@ -56,7 +56,8 @@ static int64_t readSource(void *source, int64_t at, void *to, size_t n) { return
     fragments = m->fragmented != 0;
     while (number < m->count && m->tracks[number].id != _t->id) number++;
     wrong = ApxMediaSamples(readSource, (__bridge void *)_source, _source->_length, m, number, &_samples);
-    if (_t->ends > 0 && !m->fragmented) _ends = _t->ends - 1e-3;  // which was rounded to the film's own timescale
+    // Which was rounded to the film's own timescale. PCM may lose none of its last frames for that.
+    if (_t->ends > 0) _ends = _t->ends - (_samples && _samples->count && _t->kind == 'soun' && _samples->sample[0].length <= _samples->sample[0].count ? 1e-6 : 1e-3);
     ApxMediaClose(m);
   } else if (wrong == ApxMediaUnknown) {  // a sound without a container, or a simple one
     NSData *all = [_source whole];

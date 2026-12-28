@@ -6,6 +6,7 @@
 @property NSURL *place;
 @property NSError *error;
 @property BOOL over;
+@property int times;  // that it ended
 @property CMTimeRange last, expected;
 @property NSArray *variants;
 @property (copy) void (^each)(NSURLSessionTask *);
@@ -52,6 +53,7 @@
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)error {
   self.error = error;
+  self.times++;
   self.over = YES;
 }
 @end
@@ -188,4 +190,36 @@ void check_variants(void) {
   AVAssetDownloadURLSession *over = session(s);
   [over invalidateAndCancel];
   SAME([over assetDownloadTaskWithURLAsset:a assetTitle:@"x" assetArtworkData:nil options:nil], nil);
+}
+
+// Cancelled at any moment it ends once, with nothing left of it; a part of a film that nobody could play is no film.
+void check_stops(void) {
+  NSMutableArray<Saver *> *all = [NSMutableArray array];
+  NSMutableArray<AVAssetDownloadTask *> *tasks = [NSMutableArray array];
+  for (int i = 0; i < 8; i++) {
+    Saver *s = [Saver new];
+    AVAssetDownloadTask *t = [session(s) assetDownloadTaskWithURLAsset:asset(@"notes.m3u8") assetTitle:@"x" assetArtworkData:nil options:nil];
+    [all addObject:s], [tasks addObject:t];
+    [t resume];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i * 4 * NSEC_PER_MSEC), dispatch_get_global_queue(0, 0), ^{ [t cancel]; });
+  }
+  for (Saver *s in all) WAIT(s.over);
+  rest(0.2);
+  for (NSUInteger i = 0; i < all.count; i++) {
+    INT(all[i].times, 1);
+    INT([all[i].said containsObject:@"finished"], !all[i].error);
+    INT(there(all[i].place ?: tasks[i].destinationURL), !all[i].error);
+  }
+  for (NSString *name in @[ @"half.m3u8", @"open.m3u8" ]) {  // the second variant is locked, or goes on
+    AVAssetDownloadConfiguration *c = [AVAssetDownloadConfiguration downloadConfigurationWithAsset:asset(name) title:@""];
+    c.primaryContentConfiguration.variantQualifiers = @[ [AVAssetVariantQualifier assetVariantQualifierWithPredicate:[NSPredicate predicateWithFormat:@"peakBitRate < 150000"]] ];
+    AVAssetDownloadContentConfiguration *more = [AVAssetDownloadContentConfiguration new];
+    more.variantQualifiers = @[ [AVAssetVariantQualifier assetVariantQualifierWithPredicate:[NSPredicate predicateWithFormat:@"peakBitRate > 150000"]] ];
+    c.auxiliaryContentConfigurations = @[ more ];
+    Saver *s = [Saver new];
+    [[session(s) assetDownloadTaskWithConfiguration:c] resume];
+    WAIT(s.over);
+    CHECK(s.error);
+    CHECK(![s.said containsObject:@"finished"] && !there(s.place));
+  }
 }

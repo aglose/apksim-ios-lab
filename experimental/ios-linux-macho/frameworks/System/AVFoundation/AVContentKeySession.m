@@ -78,11 +78,13 @@ static NSError *noFairPlay(void) {  // UNDOCUMENTED: which error a device withou
 - (BOOL)renewsExpiringResponseData { return _renews; }
 - (BOOL)canProvidePersistableContentKey { return _persistable; }
 - (id<AVContentKeyRecipient>)originatingRecipient { return _recipient; }
-- (BOOL)_apxEnd:(AVContentKeyRequestStatus)status error:(NSError *)error {  // NO: it had ended before
+- (BOOL)_apxEnd:(AVContentKeyRequestStatus)status error:(NSError *)error { return [self _apxEnd:status error:error key:nil]; }
+- (BOOL)_apxEnd:(AVContentKeyRequestStatus)status error:(NSError *)error key:(AVContentKey *)key {  // NO: it had ended before
   @synchronized(self) {
     if (_status != AVContentKeyRequestStatusRequestingResponse) return NO;
     _status = status;
     _error = error;
+    _key = key;
   }
   return YES;
 }
@@ -104,8 +106,7 @@ static NSError *noFairPlay(void) {  // UNDOCUMENTED: which error a device withou
   if (!response->_clear || ![_specifier.keySystem isEqual:AVContentKeySystemClearKey]) return [self _apxFail:noFairPlay()];
   AVContentKey *key = [AVContentKey alloc];
   key->_specifier = _specifier;
-  @synchronized(self) { _key = key; }
-  if (![self _apxEnd:AVContentKeyRequestStatusReceivedResponse error:nil]) return;
+  if (![self _apxEnd:AVContentKeyRequestStatusReceivedResponse error:nil key:key]) return;
   apx_gap("AVFoundation: a key that an app hands to a content key session (nothing is unlocked with it)");
   id<AVContentKeyRecipient> to = _recipient;
   [s _apxTell:^(id<AVContentKeySessionDelegate> d) {

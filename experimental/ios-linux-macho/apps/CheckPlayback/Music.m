@@ -318,3 +318,53 @@ void check_midi(void) {
   SAME([[AVMIDIPlayer alloc] initWithData:[NSData data] soundBankURL:nil error:&error], nil);
   CHECK(error);
 }
+
+static AVAudioPCMBuffer *from(AVAudioSequencer *q, AVAudioEngine *e, double beat, double seconds) {
+  q.currentPositionInBeats = beat;
+  [q startAndReturnError:NULL];
+  AVAudioPCMBuffer *b = render(e, seconds);
+  [q stop];
+  return b;
+}
+// What lies at the edges: of a cycle, of a note, of what a file can hold.
+void check_edges(void) {
+  AVAudioUnitSampler *s = [AVAudioUnitSampler new];
+  AVAudioEngine *e = byHand(s);
+  [s loadInstrumentAtURL:wave(@"tone.wav", 69, 4399) error:NULL];
+  AVAudioSequencer *q = [[AVAudioSequencer alloc] initWithAudioEngine:e];
+  AVMusicTrack *t = [q createAndAppendTrack];
+  t.destinationAudioUnit = s;
+  [e startAndReturnError:NULL];
+  [q.tempoTrack addEvent:[[AVExtendedTempoEvent alloc] initWithTempo:60] atBeat:0];
+  // In the last half of a frame of the first thousand, and one without a length: it is heard, and ends.
+  [t addEvent:[[AVMIDINoteEvent alloc] initWithChannel:0 key:69 velocity:127 duration:0.05] atBeat:999.7 / RATE];
+  [t addEvent:[[AVMIDINoteEvent alloc] initWithChannel:0 key:69 velocity:127 duration:0] atBeat:0.5];
+  AVAudioPCMBuffer *b = from(q, e, 0, 1);
+  NEAR(onset(b, 0), 1000, 3);
+  NEAR(onset(b, (int)(0.4 * RATE)), 0.5 * RATE, 3);
+  NEAR(loud(b, 0.8, 1, 0), 0, 1e-5);
+  // Rates that are none change nothing.
+  q.rate = 0, q.rate = NAN, q.rate = -1;
+  NEAR(q.rate, 1, 0);
+
+  // Bytes as they are stay so in a file that is written.
+  CHECK([q loadFromURL:fetched(@"escape.mid") options:0 error:NULL]);
+  NSData *d = [q dataWithSMPTEResolution:0 error:NULL];
+  CHECK([d rangeOfData:[NSData dataWithBytes:"\xf7\x02\xf3\x01" length:4] options:0 range:NSMakeRange(0, d.length)].length);
+  CHECK([d rangeOfData:[NSData dataWithBytes:"\xf0\x03\x01\x02\xf7" length:5] options:0 range:NSMakeRange(0, d.length)].length);
+
+  // A long piece: ten thousand tempos, and seventy thousand volumes before the last one, which is the loud one.
+  CHECK([q loadFromURL:fetched(@"long.mid") options:0 error:NULL]);
+  t = q.tracks.lastObject;
+  t.destinationAudioUnit = s;
+  NSDate *began = [NSDate date];
+  b = from(q, e, 200, 0.4);
+  CHECK(onset(b, 0) >= 0 && loud(b, 0, 0.1, 0) > 0.1);
+  NEAR(loud(b, 0.35, 0.4, 0), 0, 1e-5);
+  b = from(q, e, 0, 1);  // thirty thousand notes in half a second: all end
+  CHECK(-began.timeIntervalSinceNow < 6 * slowness());
+  [s sendController:7 withValue:127 onChannel:0];
+  render(e, 1);
+  NEAR(loud(render(e, 0.1), 0, 0.1, 0), 0, 1e-5);
+  [e stop];
+}

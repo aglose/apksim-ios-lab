@@ -243,10 +243,16 @@ static id valueOf(const ApxPlaylistAttribute *a) {
   NSMutableArray *old = [NSMutableArray array];
   for (ApxStreamDates *d in _dates) if (!known[d->_id] && !((isnan(d->_until) ? d->_from : d->_until) < begins)) [old addObject:d];
   NSArray *both = [old arrayByAddingObjectsFromArray:all];
-  for (ApxStreamDates *d in all) {
-    if (!d->_onNext) continue;
-    d->_until = NAN;
-    for (ApxStreamDates *o in both) if (o->_from > d->_from && [o->_label isEqual:d->_label] && !(d->_until <= o->_from)) d->_until = o->_from;
+  if (both.count > 10000) both = [both subarrayWithRange:NSMakeRange(both.count - 10000, 10000)];  // without dates of segments nothing says which are over
+  // Those that end with the next one of their class, from the last one to the first.
+  NSMutableDictionary<NSString *, ApxStreamDates *> *last = [NSMutableDictionary dictionary], *beyond = [NSMutableDictionary dictionary];
+  for (ApxStreamDates *d in [both sortedArrayUsingComparator:^NSComparisonResult(ApxStreamDates *a, ApxStreamDates *b) { return a->_from < b->_from ? NSOrderedDescending : a->_from > b->_from ? NSOrderedAscending : NSOrderedSame; }]) {
+    NSString *label = d->_label;
+    if (!label) continue;
+    ApxStreamDates *l = last[label];
+    if (l && l->_from > d->_from) beyond[label] = l;
+    last[label] = d;
+    if (d->_onNext && known[d->_id] == d) d->_until = beyond[label] ? beyond[label]->_from : NAN;
   }
   _dates = both;
 }

@@ -7,6 +7,7 @@
 @interface AVMIDISysexEvent () {
  @package
   NSData *_data;
+  BOOL _escape;  // F7 in the file: the next part of a message, or bytes as they are
 }
 @end
 @interface AVMIDIMetaEvent () {

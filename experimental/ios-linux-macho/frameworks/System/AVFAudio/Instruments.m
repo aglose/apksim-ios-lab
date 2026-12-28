@@ -119,7 +119,8 @@ APX_MIXING
   m.b &= 0x7f;
   if (_waits == _room) {
     size_t more = _room ? _room * 2 : 64;
-    Waiting *all = more > MOST_WAITING ? NULL : realloc(_waiting, more * sizeof *all);
+    // A key that is let go always finds a place, or its note would never end.
+    Waiting *all = more > MOST_WAITING && (m.status & 0xf0) != 0x80 ? NULL : realloc(_waiting, more * sizeof *all);
     if (!all) return;
     _waiting = all;
     _room = more;
@@ -158,6 +159,8 @@ APX_MIXING
     ApxSynthRun(_synth, own[0] + done, own[1] + done, until - done);
     done = until;
   }
+  // What lies in the last half of a frame belongs to this cycle: in the next one its time would mean another place.
+  while (next < _waits && _waiting[next].after * shape.rate - since < frames) [self _apxDo:_waiting[next++].message];
   // What is left belongs to a part of this cycle that nobody has asked for so far.
   memmove(_waiting, _waiting + next, (_waits - next) * sizeof *_waiting);
   _waits -= next;

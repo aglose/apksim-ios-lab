@@ -546,10 +546,10 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 
 // ---- From the beginning to the end ----
 - (BOOL)startWriting {
+  if (_segments && self.status == AVAssetWriterStatusUnknown) [self _apxCheckSegments];  // it raises, and may not keep the lock then
   [_lock lock];
   if (self.status == AVAssetWriterStatusUnknown) {
     NSError *e = nil;
-    if (_segments) [self _apxCheckSegments];
     if (!_inputs.count) {
       e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The writer has no input.");
     } else if (_segments) {

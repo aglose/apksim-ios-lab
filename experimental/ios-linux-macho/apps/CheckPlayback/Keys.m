@@ -78,4 +78,10 @@ void check_keys(void) {
   dispatch_sync(queue, ^{});
   INT(own.succeeded, 1);
   SAME(own.requests.firstObject.contentKey.contentKeySpecifier.identifier, @"k");
+  [clear processContentKeyRequestWithIdentifier:@"no" initializationData:nil options:nil];
+  dispatch_sync(queue, ^{});
+  AVContentKeyRequest *ended = own.requests.lastObject;
+  [ended processContentKeyResponseError:[NSError errorWithDomain:@"mine" code:1 userInfo:nil]];
+  [ended processContentKeyResponse:[AVContentKeyResponse contentKeyResponseWithClearKeyData:[NSMutableData dataWithLength:16] initializationVector:nil]];
+  SAME(ended.contentKey, nil);  // it had its answer
 }

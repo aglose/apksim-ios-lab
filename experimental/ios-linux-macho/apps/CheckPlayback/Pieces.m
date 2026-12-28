@@ -127,7 +127,7 @@ void check_pieces(void) {
   NEAR(last - first, 3.4, 1e-3);
   INT(count(asset, AVMediaTypeAudio, &first, &last), 28000);
 
-  // Where the app says; and one that asks for nothing gets one piece of six seconds at most.
+  // Where the app says, when it asks for no length.
   w = [[AVAssetWriter alloc] initWithContentType:[UTType typeWithIdentifier:AVFileTypeMPEG4]];
   w.delegate = to = [Pieces new];
   w.outputFileTypeProfile = AVFileTypeProfileMPEG4CMAFCompliant;
@@ -213,4 +213,129 @@ void check_depth(void) {
   INT(s.dataOutputs.count, 1);
   NSError *e;
   CHECK(![AVDepthData depthDataFromDictionaryRepresentation:@{} error:&e] && e);
+}
+
+static int keys(AVAsset *asset) {  // pictures that need no other
+  AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:NULL];
+  AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:[asset tracksWithMediaType:AVMediaTypeVideo].firstObject outputSettings:nil];
+  [r addOutput:o];
+  [r startReading];
+  int n = 0;
+  for (CMSampleBufferRef b; (b = [o copyNextSampleBuffer]); CFRelease(b)) {
+    NSArray *about = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, false);
+    if (CMSampleBufferGetNumSamples(b)) n += ![about.firstObject[(__bridge id)kCMSampleAttachmentKey_NotSync] boolValue];
+  }
+  return n;
+}
+static AVAssetWriter *segments(Pieces *to, CMTime every) {
+  AVAssetWriter *w = [[AVAssetWriter alloc] initWithContentType:[UTType typeWithIdentifier:AVFileTypeMPEG4]];
+  w.delegate = to;
+  w.outputFileTypeProfile = AVFileTypeProfileMPEG4AppleHLS;
+  w.preferredOutputSegmentInterval = every;
+  w.initialSegmentStartTime = kCMTimeZero;
+  return w;
+}
+static void draw(AVAssetWriterInputPixelBufferAdaptor *p, int from, int to) {  // ten in a second
+  for (int i = from; i < to; i++) {
+    CVPixelBufferRef b = grey(i * 7 & 255);
+    CHECK([p appendPixelBuffer:b withPresentationTime:CMTimeMake(i, 10)]);
+    CVPixelBufferRelease(b);
+  }
+}
+static void play(AVAssetWriterInput *a, int from, int to) {  // seconds
+  for (int i = from; i < to; i++) {
+    CMSampleBufferRef b = sound(CMTimeMake(i, 1), 8000);
+    CHECK([a appendSampleBuffer:b]);
+    CFRelease(b);
+  }
+}
+// Tracks that end early, begin late or never come, and an end that the app sets.
+void check_ends(void) {
+  double first, last;
+  for (int drawn = 0; drawn <= 15; drawn += 15) {
+    Pieces *to = [Pieces new];
+    AVAssetWriter *w = segments(to, CMTimeMake(1, 1));
+    AVAssetWriterInput *v = pictures(), *a = sounds();
+    [w addInput:v], [w addInput:a];
+    AVAssetWriterInputPixelBufferAdaptor *p = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:nil];
+    [w startWriting];
+    [w startSessionAtSourceTime:kCMTimeZero];
+    draw(p, 0, drawn);
+    [v markAsFinished];
+    play(a, 0, 5);
+    CHECK(to->all.count >= 4);  // it goes on with the sound alone
+    CHECK([w finishWriting]);
+  }
+  // Pictures that come long before the sound have as many keys as pieces.
+  Pieces *to = [Pieces new];
+  AVAssetWriter *w = segments(to, CMTimeMake(1, 1));
+  AVAssetWriterInput *v = pictures(), *a = sounds();
+  [w addInput:v], [w addInput:a];
+  AVAssetWriterInputPixelBufferAdaptor *p = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:nil];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  draw(p, 0, 28);
+  play(a, 0, 3);
+  [w finishWriting];
+  NSMutableData *whole = [NSMutableData data];
+  for (NSData *d in to->all) [whole appendData:d];
+  NSURL *u = place(@"keys.mp4");
+  [whole writeToURL:u atomically:YES];
+  INT(keys([AVURLAsset assetWithURL:u]), 3);
+  // Sound that begins when the description is out is lost, and nothing else.
+  w = segments(to = [Pieces new], kCMTimeIndefinite);
+  v = pictures(), a = sounds();
+  [w addInput:v], [w addInput:a];
+  p = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:nil];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  draw(p, 0, 5);
+  [w flushSegment];
+  play(a, 0, 1);
+  draw(p, 5, 10);
+  CHECK([w finishWriting]);
+  INT(to->all.count, 3);
+  // A writer that raised can still be used from another thread.
+  w = [[AVAssetWriter alloc] initWithContentType:[UTType typeWithIdentifier:AVFileTypeMPEG4]];
+  [w addInput:pictures()];
+  CHECK(thrown(^{ [w startWriting]; }));
+  w.delegate = to;
+  w.outputFileTypeProfile = AVFileTypeProfileMPEG4AppleHLS;
+  __block BOOL over = NO;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    [w startWriting];
+    dispatch_async(dispatch_get_main_queue(), ^{ over = YES; });
+  });
+  WAIT(over);
+  INT(w.status, AVAssetWriterStatusWriting);
+  [w cancelWriting];
+
+  // The end of the session, before what is in the file already; and in the middle of a piece of sound.
+  u = place(@"until.mov");
+  w = [[AVAssetWriter alloc] initWithURL:u fileType:AVFileTypeQuickTimeMovie error:NULL];
+  [w addInput:v = pictures()];
+  w.movieFragmentInterval = CMTimeMake(1, 1);
+  p = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:v sourcePixelBufferAttributes:nil];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  draw(p, 0, 35);
+  [w endSessionAtSourceTime:CMTimeMake(15, 10)];
+  CHECK([w finishWriting]);
+  AVAsset *asset = [AVURLAsset assetWithURL:u];
+  NEAR(CMTimeGetSeconds(asset.duration), 1.5, 0.01);
+  INT(count(asset, AVMediaTypeVideo, &first, &last), 15);
+  u = place(@"until-sound.mov");
+  w = [[AVAssetWriter alloc] initWithURL:u fileType:AVFileTypeQuickTimeMovie error:NULL];
+  a = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @8000, AVNumberOfChannelsKey : @1, AVLinearPCMBitDepthKey : @16,
+    AVLinearPCMIsFloatKey : @NO, AVLinearPCMIsBigEndianKey : @NO, AVLinearPCMIsNonInterleaved : @NO}];
+  [w addInput:a];
+  w.movieFragmentInterval = CMTimeMake(10, 1);
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  play(a, 0, 3);
+  [w endSessionAtSourceTime:CMTimeMake(5, 4)];
+  CHECK([w finishWriting]);
+  asset = [AVURLAsset assetWithURL:u];
+  INT(count(asset, AVMediaTypeAudio, &first, &last), 10000);
+  NEAR(CMTimeGetSeconds(asset.duration), 1.25, 0.01);
 }
