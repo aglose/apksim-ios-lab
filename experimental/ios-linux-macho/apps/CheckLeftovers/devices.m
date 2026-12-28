@@ -78,6 +78,9 @@
 @implementation MotionPage {
   CMHeadphoneMotionManager *_head;
   CMHeadphoneActivityManager *_worn;
+  CMHeadphoneMotionManager *_brief;  // these two are stopped as soon as they were started
+  CMHeadphoneActivityManager *_briefly;
+  int _late, _values;
   CMWaterSubmersionManager *_water;
   UILabel *_link, *_turned, *_walks;
   BOOL _ended;
@@ -115,6 +118,12 @@
     return;
   }
   __weak MotionPage *weak = self;
+  // Stopped before the answer about the permission is there. The others below are started later, so their values come after that answer.
+  void (^late)(void) = ^{ MotionPage *p = weak; if (p) p->_late++; };
+  _brief = [CMHeadphoneMotionManager new], _briefly = [CMHeadphoneActivityManager new];
+  [_brief startDeviceMotionUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMDeviceMotion *m, NSError *e) { late(); }], [_brief stopDeviceMotionUpdates];
+  [_briefly startStatusUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMHeadphoneActivityStatus s, NSError *e) { late(); }], [_briefly stopStatusUpdates];
+  [_briefly startActivityUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMMotionActivity *a, NSError *e) { late(); }], [_briefly stopActivityUpdates];
   [_head startConnectionStatusUpdates];
   CHECK(_head.connectionStatusActive, "listens");
   [_worn startStatusUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMHeadphoneActivityStatus s, NSError *e) {
@@ -127,6 +136,8 @@
   [_head startDeviceMotionUpdatesToQueue:NSOperationQueue.mainQueue withHandler:^(CMDeviceMotion *m, NSError *e) {
     MotionPage *p = weak;
     if (!p || p->_ended) return;
+    if (++p->_values == 3)
+      CHECK(!p->_late && !p->_brief.deviceMotionActive && !p->_briefly.statusActive && !p->_briefly.activityActive, "what was stopped at once does not begin: %d calls, %d %d %d", p->_late, p->_brief.deviceMotionActive, p->_briefly.statusActive, p->_briefly.activityActive);
     p->_turned.text = e ? @"not allowed" : [NSString stringWithFormat:@"roll %.0f", m.attitude.roll * 180 / M_PI];
   }];
   NSLog(@"done Motion");

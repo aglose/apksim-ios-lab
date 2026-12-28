@@ -47,6 +47,13 @@ static void overridden(id self, SEL method) {
 - (void)willRemoveCacheNodes:(NSSet<NSAtomicStoreCacheNode *> *)nodes {
   @synchronized (self) { for (NSAtomicStoreCacheNode *n in nodes) [_nodes removeObjectForKey:n.objectID._apxKey]; }
 }
+// Nodes that are related hold each other, and their IDs hold the store: without their values they go.
+- (void)_apxEnd {
+  @synchronized (self) {
+    for (NSAtomicStoreCacheNode *n in _nodes.allValues) n.propertyCache = nil;
+    [_nodes removeAllObjects];
+  }
+}
 static NSArray<NSString *> *keysOf(id nodes) {
   NSMutableArray *keys = [NSMutableArray array];
   if ([nodes conformsToProtocol:@protocol(NSFastEnumeration)])
@@ -136,6 +143,7 @@ static NSArray<NSString *> *keysOf(id nodes) {
       if (error) *error = wrong;
       return NO;
     }
+    for (NSAtomicStoreCacheNode *n in gone) n.propertyCache = nil;
     for (NSString *key in lost) [self _apxUnname:key];
     [self _apxSetRows:rows];
   }

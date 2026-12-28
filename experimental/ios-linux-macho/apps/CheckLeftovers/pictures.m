@@ -40,7 +40,8 @@ static NSData *squeezed(const uint16_t *v, int w, int h) {
   return d;
 }
 // 64 x 48 places, red green / green blue: grey to the left, red to the right, with a row of white at the top. `turn` is EXIF's.
-static NSData *negative(BOOL jpeg, int turn, const int neutral[3]) {
+// With `masked`, two places at every edge are ones that get no light, and the file says so.
+static NSData *negative(BOOL jpeg, int turn, const int neutral[3], BOOL masked) {
   enum { W = 64, H = 48 };
   uint16_t v[W * H];
   for (int y = 0; y < H; y++)
@@ -49,24 +50,28 @@ static NSData *negative(BOOL jpeg, int turn, const int neutral[3]) {
       double light = y < 8 ? 1 : x < W / 2 ? 0.25 : c == 0 ? 0.5 : 0.05;
       v[y * W + x] = (uint16_t)(1000 + light * neutral[c] / 100.0 * 60000);  // the brightest colour of the light is 100
     }
+  if (masked)
+    for (int i = 0; i < W * H; i++) if (i % W < 2 || i % W >= W - 2 || i / W < 2 || i / W >= H - 2) v[i] = 0;
   NSData *pixels = jpeg ? squeezed(v, W, H) : [NSData dataWithBytes:v length:sizeof v];
   NSMutableData *d = [NSMutableData dataWithBytes:"II*\0" length:4], *more = [NSMutableData data];
   // sRGB's matrix, from XYZ, in 10000ths
   static const int matrix[9] = {32405, -15371, -4985, -9693, 18760, 416, 556, -2040, 10572};
   Tag tags[32];
   int n = 0;
-  uint32_t body = 8 + 2 + 12 * 22 + 4;
+  uint32_t body = 8 + 2 + 12 * (masked ? 23 : 22) + 4;
 #define ADD(...) tags[n++] = (Tag){__VA_ARGS__}
   uint32_t at = body;
-  uint32_t matrixAt = at, neutralAt = at + 72, makeAt = neutralAt + 24, modelAt = makeAt + 8, pixelsAt = modelAt + 12;
+  uint32_t matrixAt = at, neutralAt = at + 72, makeAt = neutralAt + 24, modelAt = makeAt + 8, areaAt = modelAt + 12, pixelsAt = areaAt + 16;
   for (int i = 0; i < 9; i++) put4(more, (uint32_t)matrix[i]), put4(more, 10000);
   for (int i = 0; i < 3; i++) put4(more, (uint32_t)neutral[i]), put4(more, 100);
   [more appendBytes:"Checker\0" length:8], [more appendBytes:"Leftover 1\0\0" length:12];
+  put4(more, 2), put4(more, 2), put4(more, H - 2), put4(more, W - 2);  // top, left, bottom, right
   [more appendData:pixels];
   ADD(254, 4, 1, 0); ADD(256, 4, 1, W); ADD(257, 4, 1, H); ADD(258, 3, 1, 16); ADD(259, 3, 1, jpeg ? 7 : 1); ADD(262, 3, 1, 32803);
   ADD(271, 2, 8, makeAt); ADD(272, 2, 11, modelAt); ADD(273, 4, 1, pixelsAt); ADD(274, 3, 1, turn); ADD(277, 3, 1, 1); ADD(278, 4, 1, H); ADD(279, 4, 1, (uint32_t)pixels.length);
   ADD(33421, 3, 2, 2 | 2 << 16); ADD(33422, 1, 4, 0 | 1 << 8 | 1 << 16 | 2 << 24); ADD(50706, 1, 4, 1 | 4 << 8); ADD(50714, 4, 1, 1000); ADD(50717, 4, 1, 61000);
   ADD(50721, 10, 9, matrixAt); ADD(50728, 5, 3, neutralAt); ADD(50778, 3, 1, 21); ADD(50779, 3, 1, 0);
+  if (masked) ADD(50829, 4, 4, areaAt);
   put4(d, 8), put2(d, (uint16_t)n);
   for (int i = 0; i < n; i++) put2(d, tags[i].tag), put2(d, tags[i].type), put4(d, tags[i].count), put4(d, tags[i].value);
   put4(d, 0);
@@ -89,7 +94,7 @@ static void raw(PicturesPage *page) {
   static const int plain[3] = {100, 100, 100}, warm[3] = {100, 83, 50};
   int c[3];
   for (int jpeg = 0; jpeg < 2; jpeg++) {
-    CIRAWFilter *f = [CIRAWFilter filterWithImageData:negative(jpeg, 1, plain) identifierHint:@"com.adobe.raw-image"];
+    CIRAWFilter *f = [CIRAWFilter filterWithImageData:negative(jpeg, 1, plain, NO) identifierHint:@"com.adobe.raw-image"];
     CHECK(f && f.nativeSize.width == 64 && f.nativeSize.height == 48, "a negative, %s", jpeg ? "lossless JPEG" : "plain");
     f.boostAmount = 0;
     CIImage *i = f.outputImage;
@@ -107,7 +112,14 @@ static void raw(PicturesPage *page) {
     look(f.outputImage, 50, 10, c);
     CHECK(c[0] > 188, "the curve makes it brighter: %d %d %d", c[0], c[1], c[2]);
   }
-  CIRAWFilter *f = [CIRAWFilter filterWithImageData:negative(NO, 6, warm) identifierHint:nil];
+  CIRAWFilter *edged = [CIRAWFilter filterWithImageData:negative(NO, 1, plain, YES) identifierHint:nil];
+  edged.boostAmount = 0;
+  CHECK(CGRectEqualToRect(edged.outputImage.extent, CGRectMake(0, 0, 60, 44)), "without the edge that got no light: %@", NSStringFromCGRect(edged.outputImage.extent));
+  look(edged.outputImage, 59, 10, c);
+  CHECK(near(c, 188, 63, 63), "the last column has only colours from inside: %d %d %d", c[0], c[1], c[2]);
+  look(edged.outputImage, 12, 0, c);
+  CHECK(near(c, 137, 137, 137), "and so has the last row: %d %d %d", c[0], c[1], c[2]);
+  CIRAWFilter *f = [CIRAWFilter filterWithImageData:negative(NO, 6, warm, NO) identifierHint:nil];
   f.boostAmount = 0;
   CHECK(f.orientation == 6 && CGRectEqualToRect(f.outputImage.extent, CGRectMake(0, 0, 48, 64)) && f.nativeSize.width == 64, "it is turned: %@", NSStringFromCGRect(f.outputImage.extent));
   look(f.outputImage, 10, 50, c);
@@ -130,7 +142,7 @@ static void raw(PicturesPage *page) {
   f.decoderVersion = CIRAWDecoderVersionNone;
   CHECK(!f.outputImage, "no image for a version that is not supported");
   CHECK(![CIRAWFilter filterWithImageData:[@"not a picture" dataUsingEncoding:NSUTF8StringEncoding] identifierHint:nil], "no filter for anything else");
-  NSData *whole = negative(YES, 1, plain);
+  NSData *whole = negative(YES, 1, plain, NO);
   int made = 0;
   for (NSUInteger cut = 0; cut < whole.length; cut += 37) {  // files that end too soon, and with other bytes in them
     NSMutableData *bad = [[whole subdataWithRange:NSMakeRange(0, cut)] mutableCopy];
@@ -188,6 +200,20 @@ static void chain(void) {
   [g connectObject:mono withKey:kCIOutputImageKey toObject:invert withKey:kCIInputImageKey];
   (void)[g filter].outputImage;
   CHECK(YES, "a circle");
+  // The defaults are those of the keys that the filter shows; what is set inside belongs to the chain.
+  CIFilter *blur = [CIFilter filterWithName:@"CIGaussianBlur"], *dull = [CIFilter filterWithName:@"CIColorControls"];
+  [blur setValue:@30 forKey:kCIInputRadiusKey], [dull setValue:@0.25 forKey:kCIInputSaturationKey];
+  g = [CIFilterGenerator filterGenerator];
+  [g connectObject:blur withKey:kCIOutputImageKey toObject:dull withKey:kCIInputImageKey];
+  [g exportKey:kCIInputImageKey fromObject:blur withName:nil];
+  [g exportKey:kCIInputSaturationKey fromObject:dull withName:@"inputStrength"];
+  [g exportKey:kCIOutputImageKey fromObject:dull withName:nil];
+  f = [g filter];
+  [f setValue:grey forKey:kCIInputImageKey];
+  CGRect before = f.outputImage.extent;
+  [f setDefaults];
+  CHECK(before.size.width > 8 && CGRectEqualToRect(f.outputImage.extent, before), "the radius that nobody sees stays: %@ %@", NSStringFromCGRect(before), NSStringFromCGRect(f.outputImage.extent));
+  CHECK([[f valueForKey:@"inputStrength"] doubleValue] == 1, "a key that is shown gets its default: %@", [f valueForKey:@"inputStrength"]);
 }
 
 @implementation PicturesPage

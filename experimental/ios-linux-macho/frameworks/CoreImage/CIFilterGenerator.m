@@ -79,7 +79,12 @@ static void copy_chain(NSArray<ApxLink *> *links, NSDictionary<NSString *, ApxEx
 }
 - (NSArray<NSString *> *)inputKeys { return [self _apxKeys:NO]; }
 - (NSArray<NSString *> *)outputKeys { return [self _apxKeys:YES]; }
-- (void)setDefaults { for (ApxExport *e in _exports.allValues) if ([e->object isKindOfClass:[CIFilter class]]) [e->object setDefaults]; }
+- (void)setDefaults {  // of its own keys: what is set inside belongs to the chain
+  for (NSString *name in self.inputKeys) {
+    id value = about(_exports[name])[kCIAttributeDefault];
+    if (value) [self setValue:value forKey:name];
+  }
+}
 - (NSDictionary<NSString *, id> *)attributes {
   NSMutableDictionary *d = [NSMutableDictionary dictionaryWithDictionary:_about ?: @{}];
   if (!d[kCIAttributeFilterName]) d[kCIAttributeFilterName] = self.name;

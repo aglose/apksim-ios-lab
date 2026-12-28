@@ -279,7 +279,7 @@ ApxRawResult apx_raw_read(const uint8_t *b, size_t n, ApxRaw *r, bool pixels) {
   uint32_t area[4] = {whole(&f, chosen, ACTIVE, 0, 0), whole(&f, chosen, ACTIVE, 1, 0), whole(&f, chosen, ACTIVE, 2, r->height), whole(&f, chosen, ACTIVE, 3, r->width)};
   if (area[0] >= area[2] || area[1] >= area[3] || area[2] > r->height || area[3] > r->width) return APX_RAW_BROKEN;
   r->top = area[0], r->left = area[1];
-  uint32_t w = area[3] - area[1], h = area[2] - area[0];
+  uint32_t w = r->wide = area[3] - area[1], h = r->high = area[2] - area[0];
   uint32_t crop[4] = {whole(&f, chosen, CROP_ORIGIN, 0, 0), whole(&f, chosen, CROP_ORIGIN, 1, 0), whole(&f, chosen, CROP_SIZE, 0, w), whole(&f, chosen, CROP_SIZE, 1, h)};
   if (crop[0] >= w || crop[1] >= h) crop[0] = crop[1] = 0;
   if (!crop[2] || crop[2] > w - crop[0]) crop[2] = w - crop[0];
@@ -323,7 +323,7 @@ static float level(const ApxRaw *r, long x, long y, uint32_t plane, uint32_t col
 }
 void apx_raw_at(const ApxRaw *r, long x, long y, float out[3]) {
   x += r->crop[0], y += r->crop[1];
-  long w = (long)r->width - r->left, h = (long)r->height - r->top;
+  long w = r->wide, h = r->high;
   x = x < 0 ? 0 : x >= w ? w - 1 : x, y = y < 0 ? 0 : y >= h ? h - 1 : y;
   if (r->planes == 3) {
     for (uint32_t c = 0; c < 3; c++) out[c] = level(r, x, y, c, c);

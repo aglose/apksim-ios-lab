@@ -124,6 +124,8 @@ def check(app):
     app.wait_text("linked")
     app.wait_text("walking")
     app.wait_for("the status", lambda: said(app, was, "headphones connected"))
+    app.wait_for("a few values", lambda: said(app, was, "what was stopped at once"))
+    app.expect(not said(app, was, "FAIL"), "\n".join(app.log[was:]))
     app.cmd("motion tilt 30 0 0")
     app.wait_text(re.compile("^roll 30"))
     app.cmd("motion headphones off")

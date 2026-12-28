@@ -336,12 +336,24 @@ static id referenceIn(NSString *text) {
   }
   return YES;
 }
-- (void)_apxUnname:(NSString *)key {  // the object is deleted: its reference may be given to another one
+// The object is deleted. Its ID still says what its reference was, which may be given to another one.
+- (void)_apxUnname:(NSString *)key {
   @synchronized (_keys) {
-    if (_references[key]) [_keys removeObjectForKey:[NSString stringWithFormat:@"%@@%d", _references[key], _number]];
-    [_references removeObjectForKey:key];
+    NSString *full = [NSString stringWithFormat:@"%@@%d", _references[key], _number];
+    if (_references[key] && [_keys[full] isEqual:key]) [_keys removeObjectForKey:full];
   }
 }
+- (BOOL)_apxHasName:(NSString *)key {
+  if (!_keys || !key) return NO;
+  @synchronized (_keys) {
+    if (!_references[key]) return [self _apxReferenceOf:key] != nil;
+    NSString *full = [NSString stringWithFormat:@"%@@%d", _references[key], _number];
+    if (!_keys[full] && ![self _apxKnows:full]) _keys[full] = key;  // it was deleted, and nobody else got its reference
+    return [_keys[full] isEqual:key];
+  }
+}
+- (void)_apxEnd {}
+- (void)_apxOpened { @synchronized (self) { [_extra removeObjectForKey:NSStoreModelVersionHashesKey]; } }  // it is saved with this model from now on
 - (BOOL)_apxKnows:(NSString *)key { return _rows[key] != nil; }
 - (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error { return YES; }
 - (BOOL)_apxStart:(NSError **)error { return YES; }
@@ -381,7 +393,8 @@ static id referenceIn(NSString *text) {
     NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
     all[NSStoreTypeKey] = self.type;
     all[NSStoreUUIDKey] = self.identifier;
-    all[NSStoreModelVersionHashesKey] = ApxVersionHashes(_schema);
+    // An app's store may have read those of the model that its file was saved with.
+    if (!_keys || ![all[NSStoreModelVersionHashesKey] isKindOfClass:NSDictionary.class]) all[NSStoreModelVersionHashesKey] = ApxVersionHashes(_schema);
     all[@"apxSchema"] = _schema;
     return [all copy];
   }
@@ -593,7 +606,7 @@ static id referenceIn(NSString *text) {
 
 NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPersistentStore *store) {
   NSManagedObjectID *oid = [NSManagedObjectID new];
-  oid._apxKey = key;
+  oid._apxKey = store ? [store _apxKeyNow:key] : key;  // for good, also when the object is deleted later
   oid.entity = entity;
   oid.persistentStore = store;
   return oid;
@@ -614,6 +627,7 @@ static Class ApxStoreClass(NSString *type);
   }
   return self;
 }
+- (void)dealloc { for (NSPersistentStore *s in _persistentStores) [s _apxEnd]; }
 - (NSPersistentStore *)addPersistentStoreWithType:(NSString *)type configuration:(NSString *)configuration
                                              URL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error {
   @synchronized (self) {
@@ -663,10 +677,12 @@ static Class ApxStoreClass(NSString *type);
     return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model used to open the store is incompatible with the one used to create the store."), nil;
   [store didAddToPersistentStoreCoordinator:self];
   if (![store _apxStart:&wrong]) {
+    [store _apxEnd];
     if (!wrong) ApxDataError(&wrong, NSPersistentStoreOpenError, @"The store could not be read.");
     if (error) *error = wrong;
     return nil;
   }
+  [store _apxOpened];
   _persistentStores = [_persistentStores arrayByAddingObject:store];
   _asks = _asks || store._apxAsks;
   return store;
@@ -720,6 +736,7 @@ static Class ApxStoreClass(NSString *type) {  // nil for the types that are here
     [store willRemoveFromPersistentStoreCoordinator:self];
     _persistentStores = [self _apxStoresBut:store];
     store.persistentStoreCoordinator = nil;
+    [store _apxEnd];
     return YES;
   }
 }
@@ -865,7 +882,7 @@ static Class ApxStoreClass(NSString *type) {  // nil for the types that are here
     NSString *configuration = store.configurationName;
     NSPersistentStore *copy = [self addPersistentStoreWithType:type configuration:configuration URL:url options:options error:error];
     if (copy && ![copy _apxCommit:store._apxRows replacing:copy._apxRows context:nil moved:NULL error:error]) copy = nil;
-    if (copy) store.persistentStoreCoordinator = nil;
+    if (copy) store.persistentStoreCoordinator = nil, [store _apxEnd];
     else _persistentStores = all;
     return copy;
   }

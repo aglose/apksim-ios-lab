@@ -66,11 +66,15 @@ history in order of time, and a token remembers a place in each of them.
 the same contexts. An atomic store gives all its cache nodes in `load:`, and `save:` comes after its nodes were made
 and updated. An incremental store is asked for fetches, values, relationships and permanent IDs, as each is needed, and gets
 an `NSSaveChangesRequest`. Not with either: history, batch requests, generations and migration, which only the SQLite store has (a gap for
-migration, the documented errors for the others).
+migration, the documented errors for the others). A store reads the objects themselves, so during a save they have the
+values that the merge policy gave them; one that fails puts theirs back. Objects of a child context get their reference
+when the root context saves. Version hashes that a store sets in `loadMetadata:` have to be those of the model.
 
 UNDOCUMENTED, so chosen: a new object's node is updated once more after all nodes of a save exist, so that new objects can
 name each other; a fetch over several stores asks each, then adds what is pending in the context; to-many relationships
-are read together with the object's row; a store class in `registeredStoreTypes` is an `NSValue` around the class.
+are read together with the object's row; a store class in `registeredStoreTypes` is an `NSValue` around the class;
+hashes that are set later, in `load:`, are not compared; an object that was deleted in the store and is saved again gets its
+old reference, if no other object has it.
 
 ## History and snapshots
 

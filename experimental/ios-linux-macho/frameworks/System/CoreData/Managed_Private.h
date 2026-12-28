@@ -32,7 +32,10 @@ BOOL ApxInfers(NSEntityDescription *e, NSString *field, NSString *from, NSDictio
 - (NSManagedObjectID *)_apxIDOf:(NSEntityDescription *)entity reference:(id)reference;
 - (id)_apxReferenceIn:(NSManagedObjectID *)oid;
 - (BOOL)_apxName:(NSArray<NSManagedObject *> *)objects references:(NSArray *)references error:(NSError **)error;
+- (BOOL)_apxHasName:(NSString *)key;            // a reference that is this object's, now
 - (void)_apxUnname:(NSString *)key;
+- (void)_apxOpened;
+- (void)_apxEnd;  // no coordinator has it any more
 - (BOOL)_apxKnows:(NSString *)key;
 - (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error;  // new objects get IDs of the store
 - (BOOL)_apxStart:(NSError **)error;  // after the metadata

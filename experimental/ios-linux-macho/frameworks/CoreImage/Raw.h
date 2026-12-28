@@ -11,6 +11,7 @@ typedef struct {
   uint32_t black_across, black_down;
   float black[64][3], white[3];
   uint32_t left, top;              // where the light begins, and the patterns
+  uint32_t wide, high;             // how far it goes: the places beyond are covered, for the black
   uint32_t crop[4];                // x, y, width, height of what is to be shown, from there
   float neutral[3];                // what the camera saw of something white
   float matrix[9];                 // from XYZ to what the camera sees, for daylight

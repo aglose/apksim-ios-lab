@@ -297,10 +297,11 @@ static void views(void) {
 }
 @end
 @interface Hiding : NSObject <NSTextContentStorageDelegate>
+@property BOOL shows;  // nothing is left out
 @end
 @implementation Hiding
 - (BOOL)textContentManager:(NSTextContentManager *)m shouldEnumerateTextElement:(NSTextElement *)e options:(NSTextContentManagerEnumerationOptions)o {
-  return ![((NSTextParagraph *)e).attributedString.string hasPrefix:@"!"];
+  return _shows || ![((NSTextParagraph *)e).attributedString.string hasPrefix:@"!"];
 }
 @end
 static CGRect caret(UITextView *v, NSInteger at) { return [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument offset:at]]; }
@@ -341,6 +342,35 @@ static void places(void) {
   CHECK(caret(folded, end).origin.y < caret(plain, end).origin.y - 20 && folded.contentSize.height < plain.contentSize.height - 20, "a paragraph that is left out takes no room");
   CHECK(alike(caret(folded, 12), caret(folded, end)), "a place in it is that of what comes after it");
 }
+// A view that does not scroll is as high as its text, however the app lays that out and whenever that changes.
+static void fitted(UIView *host) {
+  for (NSNumber *width in @[@320, @110]) {  // the text fits, and is wrapped
+    UITextView *v = [UITextView new], *plain = [UITextView new];
+    Hiding *h = [Hiding new];
+    for (UITextView *one in @[v, plain]) {
+      one.scrollEnabled = NO, one.translatesAutoresizingMaskIntoConstraints = NO;
+      one.attributedText = styled(@"one two three four\n!five six seven eight\nthe end");
+      [host addSubview:one];
+      [NSLayoutConstraint activateConstraints:@[[one.topAnchor constraintEqualToAnchor:host.topAnchor], [one.leadingAnchor constraintEqualToAnchor:host.leadingAnchor], [one.widthAnchor constraintEqualToConstant:width.doubleValue]]];
+    }
+    v.textLayoutManager.textContentManager.delegate = h;
+    [host layoutIfNeeded];
+    CGFloat folded = v.frame.size.height, whole = plain.frame.size.height;
+    CHECK(folded < whole - 10 && fabs(folded - v.contentSize.height) < 0.6, "%@ wide without a paragraph: %g high, its content %g, all of it %g", width, folded, v.contentSize.height, whole);
+    h.shows = YES;
+    [v.textLayoutManager invalidateLayoutForRange:v.textLayoutManager.documentRange];
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - whole) < 1.1, "unfolded: %g", v.frame.size.height);
+    h.shows = NO;
+    [v.textLayoutManager invalidateLayoutForRange:v.textLayoutManager.documentRange];
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - folded) < 0.6, "and folded again: %g", v.frame.size.height);
+    v.attributedText = styled(@"!nothing\n!of this");
+    [host layoutIfNeeded];
+    CHECK(fabs(v.frame.size.height - v.contentSize.height) < 0.6 && v.contentSize.height < folded - 20, "all of it left out: %g, %g", v.frame.size.height, v.contentSize.height);
+    [v removeFromSuperview], [plain removeFromSuperview];
+  }
+}
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (strong, nonatomic) UIWindow *window;
@@ -353,7 +383,7 @@ static void places(void) {
   UIViewController *c = self.window.rootViewController = [UIViewController new];
   c.view.backgroundColor = UIColor.whiteColor;
   [self.window makeKeyAndVisible];
-  ranges(), layout(), segments(), selection(), lists(), told(), views(), places();
+  ranges(), layout(), segments(), selection(), lists(), told(), views(), places(), fitted(c.view);
 
   UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(20, 160, 320, 300)];
   v.accessibilityLabel = @"text";

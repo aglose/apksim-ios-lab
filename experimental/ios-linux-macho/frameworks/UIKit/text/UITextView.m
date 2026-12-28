@@ -102,7 +102,8 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
   CGSize _shownSize;
   NSMutableDictionary<NSValue *, NSNumber *> *_found;  // how what was found is decorated
   BOOL _findAgain;
-  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet, _marking;
+  BOOL _editing, _forced, _replacing, _sizeKnown, _linksSet, _marking, _ownFragments;
+  double _ownHeight;  // of the app's fragments, if there were any when the text was measured last
   NSRange _marked, _markedSel;
   NSDictionary *_markedStyle;
   NSArray<NSTextCheckingResult *> *_links;  // what dataDetectorTypes finds in the text; nil: to be looked for
@@ -225,7 +226,7 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 - (void)textViewportLayoutControllerReceivedSetNeedsLayout:(NSTextViewportLayoutController *)controller {
   [_content setNeedsDisplay];
   [self setNeedsLayout];
-  if (_newLayout._apxLaysDifferently) _sizeKnown = NO;  // the app's fragments may be of another height
+  if (_newLayout._apxLaysDifferently || _ownFragments) _sizeKnown = NO;  // the app's fragments may be of another height
 }
 // The views of the attachments near what shows.
 - (void)_apxShowViews {
@@ -519,7 +520,12 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   _container.size = s;
   _sizeKnown = YES;
   CGSize text = [_layoutManager _apxLayoutFor:_container].usedSize;
-  if (_newLayout._apxLaysDifferently) text.height = [self _apxFragmentsHeight];
+  BOOL own = _newLayout._apxLaysDifferently;
+  if (own) text.height = [self _apxFragmentsHeight];
+  if (own != _ownFragments || (own && text.height != _ownHeight)) {
+    _ownFragments = own, _ownHeight = text.height;
+    if (!self.scrollEnabled) [self invalidateIntrinsicContentSize];
+  }
   double width = _container.widthTracksTextView ? s.width : text.width + 2 * _container.lineFragmentPadding;
   self.contentSize = CGSizeMake(width + i.left + i.right, apx_ceil(text.height + i.top + i.bottom));
 }
@@ -547,8 +553,9 @@ static NSURL *url_for(NSTextCheckingResult *found, NSString *text) {
   UIEdgeInsets i = _textContainerInset;
   if (width >= 1e7) width = 0;
   CGSize s = [_layoutManager _apxSizeOf:_container forWidth:width > 0 ? MAX(1, width - i.left - i.right) : 0];
-  // Fragments of the app's are known only in the width that the container has now.
-  if (_newLayout._apxLaysDifferently && _container.size.width > 0 && fabs(width - i.left - i.right - _container.size.width) < 0.01) s.height = [self _apxFragmentsHeight];
+  // Fragments of the app's are known only in the width that the container has now, which is as good as any that no line fills.
+  double now = _container.size.width;
+  if (_newLayout._apxLaysDifferently && now > 0 && (width > 0 ? fabs(width - i.left - i.right - now) < 0.01 : s.width <= now + 0.01)) s.height = [self _apxFragmentsHeight];
   return CGSizeMake(apx_ceil(s.width + i.left + i.right), apx_ceil(s.height + i.top + i.bottom));
 }
 - (CGFloat)_apxFragmentsHeight { return CGRectGetMaxY(_newLayout.usageBoundsForTextContainer); }

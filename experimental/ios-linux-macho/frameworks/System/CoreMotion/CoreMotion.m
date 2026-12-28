@@ -468,6 +468,7 @@ static double altitude(void) {
   dispatch_source_t _timer;
   id _token;
   BOOL _reads, _tells;
+  _Atomic int _turn;  // counts starts and stops: only the last start begins, when the answer about the permission comes
 }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
 - (BOOL)isDeviceMotionAvailable { return ears() != 0; }
@@ -497,12 +498,14 @@ static CMDeviceMotion *head_motion(void) {
 - (void)startDeviceMotionUpdates { [self _apxStart:nil handler:nil]; }
 - (void)startDeviceMotionUpdatesToQueue:(NSOperationQueue *)q withHandler:(CMHeadphoneDeviceMotionHandler)h { [self _apxStart:q handler:h]; }
 - (void)_apxStart:(NSOperationQueue *)queue handler:(CMHeadphoneDeviceMotionHandler)handler {
+  int turn = ++_turn;
   asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_turn) return;
     if (e) {
       if (handler) [queue addOperationWithBlock:^{ handler(nil, e); }];
       return;
     }
-    [self stopDeviceMotionUpdates];
+    [self _apxStop];
     self->_reads = YES;
     [self _apxListen];
     if (!handler || !queue) return;
@@ -516,6 +519,10 @@ static CMDeviceMotion *head_motion(void) {
   });
 }
 - (void)stopDeviceMotionUpdates {
+  _turn++;
+  [self _apxStop];
+}
+- (void)_apxStop {
   if (_timer) dispatch_source_cancel(_timer);
   _timer = nil, _reads = NO;
   [self _apxLeave];
@@ -536,6 +543,7 @@ static CMDeviceMotion *head_motion(void) {
 @end
 @implementation CMHeadphoneActivityManager {
   id _status, _activity, _worn;
+  _Atomic int _statusTurn, _activityTurn;  // as above
 }
 + (CMAuthorizationStatus)authorizationStatus { return status(); }
 - (BOOL)isActivityAvailable { return ears() != 0; }
@@ -543,7 +551,9 @@ static CMDeviceMotion *head_motion(void) {
 - (BOOL)isActivityActive { return _activity != nil; }
 - (BOOL)isStatusActive { return _status != nil; }
 - (void)startStatusUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityStatusHandler)handler {
+  int turn = ++_statusTurn;
   asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_statusTurn) return;
     if (e) return [queue addOperationWithBlock:^{ handler(CMHeadphoneActivityStatusDisconnected, e); }];
     void (^tell)(void) = ^{
       BOOL on = ears() == 1;
@@ -554,9 +564,14 @@ static CMDeviceMotion *head_motion(void) {
     if (ears() == 1) tell();  // as documented only of those that are there
   });
 }
-- (void)stopStatusUpdates { ApxOnMain(^{ unwatch(&self->_status); }); }
+- (void)stopStatusUpdates {
+  _statusTurn++;
+  ApxOnMain(^{ unwatch(&self->_status); });
+}
 - (void)startActivityUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMHeadphoneActivityHandler)handler {
+  int turn = ++_activityTurn;
   asked(ears() != 0, ^(NSError *e) {
+    if (turn != self->_activityTurn) return;
     if (e) return [queue addOperationWithBlock:^{ handler(nil, e); }];
     void (^tell)(void) = ^{
       if (ears() != 1) return;
@@ -568,6 +583,9 @@ static CMDeviceMotion *head_motion(void) {
     tell();
   });
 }
-- (void)stopActivityUpdates { ApxOnMain(^{ unwatch(&self->_activity), unwatch(&self->_worn); }); }
+- (void)stopActivityUpdates {
+  _activityTurn++;
+  ApxOnMain(^{ unwatch(&self->_activity), unwatch(&self->_worn); });
+}
 - (void)dealloc { unwatch(&_status), unwatch(&_activity), unwatch(&_worn); }
 @end
