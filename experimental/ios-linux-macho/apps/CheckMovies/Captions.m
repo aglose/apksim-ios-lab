@@ -174,6 +174,38 @@ static NSURL *track(NSString *name, AVFileType file, AVMediaType type, FourCharC
 }
 void check_subtitles(void) {
   AVAssetReader *reader;
+  // Whoever appends the captions may be gone when the file ends.
+  NSURL *left = place(@"left.mov");
+  AVAssetWriter *w = [AVAssetWriter assetWriterWithURL:left fileType:AVFileTypeQuickTimeMovie error:NULL];
+  AVAssetWriterInput *in = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeSubtitle outputSettings:@{AVCaptionMediaTypeKey : AVMediaTypeSubtitle, AVCaptionMediaSubTypeKey : @(kCMSubtitleFormatType_3GText)}];
+  AVAssetWriterInput *film = pictures();
+  AVAssetWriterInputPixelBufferAdaptor *put = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:film sourcePixelBufferAttributes:nil];
+  [w addInput:film];
+  __weak id gone, input;
+  @autoreleasepool {
+    AVAssetWriterInputCaptionAdaptor *brief = [AVAssetWriterInputCaptionAdaptor assetWriterInputCaptionAdaptorWithAssetWriterInput:in];
+    gone = brief;
+    [w addInput:in];
+    [w startWriting];
+    [w startSessionAtSourceTime:kCMTimeZero];
+    CVPixelBufferRef b = shade(9);
+    CHECK([put appendPixelBuffer:b withPresentationTime:kCMTimeZero]);
+    CVPixelBufferRelease(b);
+    CHECK([brief appendCaption:says(@"one", 0, 1)] && [brief appendCaption:says(@"two", 1, 2)]);
+    brief = nil;
+  }
+  CHECK(!gone);
+  @autoreleasepool {
+    CHECK([w finishWriting]);
+  }
+  SAME(summary(groups(reads(left, AVMediaTypeSubtitle, &reader))), @"0-1:one 1-2:two");
+  @autoreleasepool {
+    AVAssetWriterInput *alone = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeSubtitle outputSettings:nil];
+    input = alone;
+    (void)[AVAssetWriterInputCaptionAdaptor assetWriterInputCaptionAdaptorWithAssetWriterInput:alone];
+  }
+  CHECK(!input);  // they do not hold each other
+
   // 3GPP timed text: all that is there at a time is one text.
   NSURL *url = track(@"plain.mov", AVFileTypeQuickTimeMovie, AVMediaTypeSubtitle, kCMSubtitleFormatType_3GText);
   NSArray<AVCaptionGroup *> *all = groups(reads(url, AVMediaTypeSubtitle, &reader));
@@ -236,6 +268,19 @@ void check_timedtext(void) {
   CHECK([x containsString:@"begin=\"01:01:01:00\" end=\"01:01:02:00\""]);
   CHECK([x containsString:@"<span tts:fontStyle=\"italic\">Tea</span> &amp; &lt;cake&gt;<br/>at &quot;five&quot;</p>"]);
   CHECK([x containsString:@"xml:lang=\"en-GB\""] && [x containsString:@"ttp:frameRate=\"25\""]);
+  // Bold on the first half of a face means the whole of it.
+  url = place(@"face.itt");
+  w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeAppleiTT error:NULL];
+  t = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeText outputSettings:nil];
+  [w addInput:t];
+  a = [AVAssetWriterInputCaptionAdaptor assetWriterInputCaptionAdaptorWithAssetWriterInput:t];
+  [w startWriting];
+  [w startSessionAtSourceTime:kCMTimeZero];
+  c = says(@"\U0001F600!", 0, 1);
+  [c setFontWeight:AVCaptionFontWeightBold inRange:NSMakeRange(0, 1)];
+  CHECK([a appendCaption:c] && [w finishWriting]);
+  SAME(w.error, nil);
+  CHECK([[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] containsString:@">\U0001F600</span>!"]);
   @autoreleasepool {
     NSXMLParser *p = [[NSXMLParser alloc] initWithData:[x dataUsingEncoding:NSUTF8StringEncoding]];
     CHECK([p parse]);

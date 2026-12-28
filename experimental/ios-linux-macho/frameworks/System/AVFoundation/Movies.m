@@ -36,10 +36,11 @@ static uint32_t word(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t
 
 // ---- The boxes of a file, one after the other ----
 typedef struct { uint32_t type; int64_t at, size; int head; } Box;
-static NSData *boxes(int fd, int64_t length, BOOL *open) {  // nil: it is no such file. open: the last one has no length of its own
+static NSData *boxes(int fd, int64_t length, BOOL *open) {  // nil: it is no such file. open: what is written behind it would not be found
   NSMutableData *all = [NSMutableData data];
+  int64_t at = 0;
   *open = NO;
-  for (int64_t at = 0; length - at >= 8;) {
+  while (length - at >= 8) {
     uint8_t h[16];
     ssize_t got = pread(fd, h, sizeof h, (off_t)at);
     if (got < 8) return nil;
@@ -55,6 +56,7 @@ static NSData *boxes(int fd, int64_t length, BOOL *open) {  // nil: it is no suc
     if (all.length > MOST_BOXES * sizeof b) return nil;
     at += b.size;
   }
+  if (at != length) *open = YES;  // a few bytes that are no box
   return all;
 }
 
@@ -120,15 +122,19 @@ static NSData *boxes(int fd, int64_t length, BOOL *open) {  // nil: it is no suc
 - (void)close { [_file close]; }
 @end
 @implementation ApxMovieAsset {
-  BOOL _headed, _data;
+  BOOL _headed, _alone;  // _alone: all that it needs is in _tail
+  BOOL _data;
   int64_t _limit;
   NSArray<NSArray *> *_over;
   NSData *_tail;
 }
-static NSArray *covered(int64_t limit) {  // what is in front of `limit` is one box that nobody looks into
+// What is in front of `limit` is one box that nobody looks into. Samples may begin right behind a header of 8 bytes, so it is no longer than it has to be.
+static NSArray *covered(int64_t limit) {
+  BOOL large = limit > UINT32_MAX;
   uint8_t h[16] = {0, 0, 0, 1, 'f', 'r', 'e', 'e'};
+  for (int i = 0; i < 4 && !large; i++) h[i] = (uint8_t)(limit >> (24 - i * 8));
   for (int i = 0; i < 8; i++) h[8 + i] = (uint8_t)((uint64_t)limit >> (56 - i * 8));
-  return @[ @[ @0, [NSData dataWithBytes:h length:16] ] ];
+  return @[ @[ @0, [NSData dataWithBytes:h length:large ? 16 : 8] ] ];
 }
 - (instancetype)initWithURL:(NSURL *)url options:(NSDictionary *)options {
   if ((self = [super initWithURL:url options:options]) && url.isFileURL) [self keep:url];
@@ -142,8 +148,9 @@ static NSArray *covered(int64_t limit) {  // what is in front of `limit` is one 
   NSData *all = !fstat(fd, &st) && S_ISREG(st.st_mode) ? boxes(fd, st.st_size, &last) : nil;
   const Box *b = all.bytes, *moov = NULL;
   NSUInteger n = all.length / sizeof *b;
-  BOOL fragments = NO;
+  BOOL fragments = NO, samples = NO;
   for (NSUInteger i = 0; i < n; i++) {
+    samples |= b[i].type == 'mdat';
     if (b[i].type == 'moov' && !moov) moov = b + i;
     fragments |= b[i].type == 'moof';
   }
@@ -157,12 +164,13 @@ static NSArray *covered(int64_t limit) {  // what is in front of `limit` is one 
     }
     _over = over;
     _headed = YES;
-  } else if (moov && moov->size <= MOST_HEADER && _limit >= 16) {
+  } else if (moov && moov->size <= MOST_HEADER && _limit >= 16 && (_limit <= UINT32_MAX || b->head == 16)) {
     NSMutableData *head = [NSMutableData dataWithLength:(NSUInteger)moov->size];
     if (pread(fd, head.mutableBytes, head.length, (off_t)moov->at) == (ssize_t)head.length) {
       _tail = head;
       _over = covered(_limit);
       _headed = YES;
+      _alone = !samples;  // it may be written anew, and shorter, while this one is open
     }
   }
   close(fd);
@@ -186,7 +194,7 @@ static NSArray *covered(int64_t limit) {  // what is in front of `limit` is one 
 - (NSURL *)_apxFile { return _data ? nil : super._apxFile; }
 - (ApxMediaSource *)_apxOpen {
   if (!_headed) return super._apxOpen;
-  return [[ApxHeadedSource alloc] initWithSource:_data ? nil : ApxMediaSourceOf(self.URL, nil, nil) limit:_limit over:_over tail:_tail];
+  return [[ApxHeadedSource alloc] initWithSource:_data || _alone ? nil : ApxMediaSourceOf(self.URL, nil, nil) limit:_limit over:_over tail:_tail];
 }
 @end
 AVAsset *ApxSteady(AVAsset *asset) {
@@ -217,6 +225,8 @@ AVAsset *ApxSteady(AVAsset *asset) {
 - (NSError *)_apxWrite:(NSError * (^)(int file, int64_t *place))block {
   @synchronized(self) {
     if (!_url.isFileURL) return ApxMediaError(AVErrorOperationNotSupportedForAsset, @"Cannot Save", @"Media data can only be written to a file.");
+    struct stat own, now;  // a header that stands alone takes the place of the whole file
+    if (_fd >= 0 && !fstat(_fd, &own) && !stat(_url.fileSystemRepresentation, &now) && (own.st_ino != now.st_ino || own.st_dev != now.st_dev)) close(_fd), _fd = -1, _box = 0;
     if (_fd < 0) _fd = open(_url.fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0644);
     struct stat st;
     if (_fd < 0 || fstat(_fd, &st)) return systemError(errno);
@@ -359,6 +369,23 @@ static NSString *locationOf(NSURL *file, NSURL *base) {
   if (b && [p hasPrefix:b]) return [[p substringFromIndex:b.length] stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet];
   return [NSURL fileURLWithPath:p].absoluteString;
 }
+// Takes the place of a file at once, or leaves it as it is.
+static int instead(NSURL *url, NSData *d, mode_t mode) {
+  char *real = realpath(url.fileSystemRepresentation, NULL), *new = NULL;  // not of a link to it
+  if (!real) return errno;
+  int wrong = asprintf(&new, "%.*s/.header.XXXXXX", (int)(strrchr(real, '/') - real), real) < 0 ? ENOMEM : 0, fd = wrong ? -1 : mkstemp(new);
+  if (!wrong && fd < 0) wrong = errno;
+  if (fd >= 0) {
+    wrong = put(fd, d.bytes, d.length, 0);
+    if (!wrong && fchmod(fd, mode & 07777)) wrong = errno;
+    if (close(fd) && !wrong) wrong = errno;
+    if (!wrong && rename(new, real)) wrong = errno;
+    if (wrong) unlink(new);
+  }
+  free(real);
+  free(new);
+  return wrong;
+}
 @interface AVMovie ()
 - (CMTimeScale)_apxScale;
 @end
@@ -404,10 +431,12 @@ static NSString *locationOf(NSURL *file, NSURL *base) {
   }
   NSDictionary *codes = ApxTrackReferences();
   for (AVAssetTrack *t in self.tracks) {
+    ApxMovieTrack *one = written[@(t.trackID)];
+    if (!one) continue;  // it has nothing that is played
     NSMutableArray *beside = [NSMutableArray array];
     for (NSString *kind in t.availableTrackAssociationTypes)
       for (AVAssetTrack *o in [t associatedTracksOfType:kind]) if (codes[kind] && written[@(o.trackID)]) [beside addObject:@[ written[@(o.trackID)], codes[kind] ]];
-    written[@(t.trackID)]->_beside = beside;
+    one->_beside = beside;
   }
   return f;
 }
@@ -444,8 +473,8 @@ static NSString *locationOf(NSURL *file, NSURL *base) {
   if (alone || !end) {
     NSMutableData *d = f.beginning;
     [d appendData:moov];
-    wrong = put(fd, d.bytes, d.length, 0);
-    if (!wrong && ftruncate(fd, (off_t)d.length)) wrong = errno;
+    wrong = end ? instead(url, d, st.st_mode) : put(fd, d.bytes, d.length, 0);
+    if (wrong && !end) ftruncate(fd, 0);
   } else {
     BOOL last;
     NSData *all = boxes(fd, end, &last);
@@ -801,7 +830,7 @@ SET(setPreferredTransform, preferredTransform, CGAffineTransform, _t.matrix[0] =
 }
 - (CMTimeRange)_apxMedia:(CMTimeRange)own with:(CMTimeRange (^)(void))more {
   @synchronized(self) {
-    if (!_added->_count) return own;
+    if (!_added || !_added->_count) return own;
     CMTimeRange added = more();
     added.start = CMTimeAdd(added.start, _before);
     return CMTIMERANGE_IS_EMPTY(own) ? added : CMTimeRangeGetUnion(own, added);
@@ -819,7 +848,7 @@ SET(setPreferredTransform, preferredTransform, CGAffineTransform, _t.matrix[0] =
     AVAssetTrack *from = _origin;
     AVAsset *a __attribute__((objc_precise_lifetime)) = from._apxHome;  // a track does not keep it
     CMTime off = kCMTimeZero;  // the time of the samples that is 0 in `from`
-    if (_added->_count && CMTimeCompare(media.start, _before) >= 0) {
+    if (_added && _added->_count && CMTimeCompare(media.start, _before) >= 0) {
       a = [[ApxMovieAsset alloc] initWithFile:_into.URL limit:_until header:[_adds description:@[] scale:90000]];
       if (![a _apxWait]) return NO;
       from = a.tracks.firstObject;
@@ -832,7 +861,7 @@ SET(setPreferredTransform, preferredTransform, CGAffineTransform, _t.matrix[0] =
     if (!from || CMTimeCompare(there.start, all.start) < 0 || CMTimeCompare(there.start, CMTimeRangeGetEnd(all)) >= 0) return NO;
     CMTime start = CMTIME_IS_INVALID(range.start) ? _line->_length : range.start;
     CMTimeRange inside = CMTimeRangeGetIntersection(there, all);
-    CMTime lasts = CMTimeCompare(there.duration, range.duration) ? CMTimeMapDurationFromRangeToRange(inside.duration, there, range) : inside.duration;
+    CMTime lasts = CMTimeCompare(there.duration, range.duration) ? CMTimeMapDurationFromRangeToRange(inside.duration, there, CMTimeRangeMake(kCMTimeZero, range.duration)) : inside.duration;
     if (![_line insertTimeRange:inside ofTrack:from atTime:start error:NULL]) return NO;
     if (CMTimeCompare(lasts, inside.duration)) [_line scaleTimeRange:CMTimeRangeMake(start, inside.duration) toDuration:lasts];
   }

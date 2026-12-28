@@ -171,5 +171,5 @@ SOUND(cameraShutterSound) SOUND(beginVideoRecordingSound) SOUND(endVideoRecordin
 }
 @end
 @implementation AVCaptureEvent (ApxSound)
-- (BOOL)playSound:(AVCaptureEventSound *)sound { return self.shouldPlaySound && [sound->_player play]; }
+- (BOOL)playSound:(AVCaptureEventSound *)sound { return self.shouldPlaySound && sound && [sound->_player play]; }
 @end

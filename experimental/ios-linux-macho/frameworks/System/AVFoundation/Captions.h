@@ -21,7 +21,7 @@ NSString *ApxTTML(NSArray<AVCaption *> *captions, NSDictionary *settings, NSStri
 ApxCue *ApxCueOfCaption(AVCaption *c);
 AVCaption *ApxCaptionOfCue(ApxCue *c, CMTimeRange range);
 @interface AVAssetWriterInput (ApxCaptions)
-@property (nonatomic, copy) dispatch_block_t _apxAtEnd;  // before it is marked as finished: what an adaptor holds back
+@property (nonatomic, copy) void (^_apxAtEnd)(AVAssetWriterInput *input);  // before it is marked as finished: what an adaptor holds back
 - (BOOL)_apxMay:(SEL)what;           // it takes samples; raises where that would be a mistake
 - (BOOL)_apxText;                    // the file is one of timed text
 - (BOOL)_apxCaption:(AVCaption *)c;  // for that

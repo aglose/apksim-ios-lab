@@ -409,6 +409,7 @@ enum { MOST_PARTS = 200, MOST_ERRORS = 200, MOST_FIRST = 200 };
   NSMutableArray<ApxRequest *> *new = [NSMutableArray array];
   BOOL failing;
   @synchronized(self) {
+    if (!_parts.count) return;  // it has not begun: they are counted then
     [new addObjectsFromArray:[asset _apxRequestsFrom:&_taken]];
     failing = _failing;
     AVPlayerItemAccessLogEvent *e = _parts.lastObject;
@@ -550,22 +551,22 @@ enum { MOST_PARTS = 200, MOST_ERRORS = 200, MOST_FIRST = 200 };
 - (AVMetricMediaRendition *)rendition:(AVMediaCharacteristic)c {
   AVMediaSelectionGroup *g = [self.item.asset mediaSelectionGroupForMediaCharacteristic:c];
   ApxRendition *r = g ? [self.item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:g]._apxRendition : nil;
-  return [[AVMetricMediaRendition alloc] _initApx:r ? r->_stream->_url : nil];
+  ApxStream *s = r ? r->_stream : nil;  // one without an address lies in the pictures' segments
+  return [[AVMetricMediaRendition alloc] _initApx:s ? s->_url : nil];
 }
 - (void)variant:(AVAssetVariant *)before since:(NSDate *)date {
   [self take];
   AVAssetVariant *now = self.variant;
   CMTime place = self.item.currentTime;
+  ApxStream *s = self.item.asset._apxStream;  // nil: the item goes just now
   @synchronized(self) {
     _switches++;
-    if (_parts.lastObject->_playbackStartDate) [self part:YES from:place];
-    else if (_parts.count) {
-      ApxStream *s = self.item.asset._apxStream;
-      _parts.lastObject->_indicatedBitrate = s->_peak, _parts.lastObject->_indicatedAverageBitrate = s->_average;
-    }
+    AVPlayerItemAccessLogEvent *e = _parts.lastObject;
+    if (e && e->_playbackStartDate) [self part:YES from:place];
+    else if (e && s) e->_indicatedBitrate = s->_peak, e->_indicatedAverageBitrate = s->_average;
   }
   if (!now) return;
-  NSMutableDictionary *d = [@{@"toVariant" : now, @"loadedTimeRanges" : self.ranges, @"videoRendition" : [[AVMetricMediaRendition alloc] _initApx:self.item.asset._apxStream->_url],
+  NSMutableDictionary *d = [@{@"toVariant" : now, @"loadedTimeRanges" : self.ranges, @"videoRendition" : [[AVMetricMediaRendition alloc] _initApx:s ? s->_url : nil],
                               @"audioRendition" : [self rendition:AVMediaCharacteristicAudible], @"subtitleRendition" : [self rendition:AVMediaCharacteristicLegible]} mutableCopy];
   d[@"fromVariant"] = before;
   [self tell:AVMetricPlayerItemVariantSwitchStartEvent.class at:date says:d];
@@ -597,7 +598,7 @@ enum { MOST_PARTS = 200, MOST_ERRORS = 200, MOST_FIRST = 200 };
   double runs = item._apxRanFor;
   ApxStream *stream = asset._apxStream;
   @synchronized(self) {
-    if (!_parts.firstObject->_playbackStartDate) return nil;
+    if (!_parts.count || !_parts.firstObject->_playbackStartDate) return nil;
     NSMutableArray *all = [NSMutableArray array];
     for (AVPlayerItemAccessLogEvent *one in _parts) {
       AVPlayerItemAccessLogEvent *e = one._apxNow;

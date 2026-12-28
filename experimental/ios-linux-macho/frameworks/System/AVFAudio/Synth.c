@@ -86,8 +86,9 @@ static void readModulators(Modulators *to, const Table *mods, uint32_t from, uin
   }
 }
 // Section 8.4: velocity to loudness and filter, pressure and wheel to vibrato, volume, place, expression, pitch wheel. Those for effects are left out.
+// The place gets half of the amount that is given there: pan goes from -500 to 500, and with all of it the outer halves of the controller would do nothing.
 static const ApxModulator usually[] = {{0x0502, 0, 48, 960}, {0x0102, 0x0d02, 8, -2400}, {0x000d, 0, 6, 50}, {0x0081, 0, 6, 50}, {0x0587, 0, 48, 960},
-                                       {0x028a, 0, 17, 1000}, {0x058b, 0, 48, 960}, {0x020e, 0x0010, 52, 12700}};
+                                       {0x028a, 0, 17, 500}, {0x058b, 0, 48, 960}, {0x020e, 0x0010, 52, 12700}};
 static double secondsOf(double timecents) { return timecents <= -12000 ? 0 : fmin(100, exp2(timecents / 1200.0)); }
 // What generators mean, from their sums.
 static void settle(ApxZone *z, const double *v, int key) {

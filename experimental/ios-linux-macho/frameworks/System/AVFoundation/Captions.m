@@ -246,6 +246,7 @@ static NSArray<NSString *> *numbered(void) { return @[ ApxCaptionWeight, ApxCapt
 - (void)setAnimation:(AVCaptionAnimation)animation { _animation = animation; }
 - (void)_apxSet:(NSString *)name to:(id)value in:(NSRange)range {
   if (range.location > _rich.length || range.length > _rich.length - range.location) [NSException raise:NSRangeException format:@"*** -[%@]: range %@ beyond the text of the caption", self.class, NSStringFromRange(range)];
+  if (range.length) range = [_rich.string rangeOfComposedCharacterSequencesForRange:range];  // half a character is no text that could be written
   if (value) [_rich addAttribute:name value:value range:range];
   else [_rich removeAttribute:name range:range];
 }
@@ -384,6 +385,7 @@ static BOOL fits608(NSString *text) {
 // UNDOCUMENTED: what each format loses without an error, and what is one.
 - (AVCaption *)conformedCaptionForCaption:(AVCaption *)caption error:(NSError **)error {
   if (error) *error = nil;
+  if (!caption) return refuse(error, @"There is no caption."), nil;
   uint32_t format = ApxCaptionFormat(_settings);
   if (format != 'c608' && format != 'tx3g' && format != 'wvtt') {
     apx_gap([NSString stringWithFormat:@"AVFoundation: captions that conform to the kind '%@'", ApxMediaCode(format)].UTF8String);

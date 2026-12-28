@@ -61,7 +61,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   unsigned _appended;
   int _group;
   BOOL _notFirst;
-  dispatch_block_t _atEnd;
+  void (^_atEnd)(AVAssetWriterInput *);
   NSMutableArray<AVCaption *> *_texts;
   NSMutableArray<NSArray *> *_beside;  // [another input, the four letters that say what it is for this one] each
 }
@@ -170,7 +170,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   AVAssetWriter *w = _writer;
   if (!w || w.status == AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriterInput markAsFinished] Cannot call method when status is 0"];
   if (_finished) return;
-  if (_atEnd && w._apxBegun) _atEnd();
+  if (_atEnd && w._apxBegun) _atEnd(self);
   [w _apxAppend:^BOOL(NSError **error) {
     *error = [self _apxDrain];
     self._apxTrack->_ended = YES;
@@ -184,8 +184,8 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 }
 
 // ---- Appending ----
-- (void)set_apxAtEnd:(dispatch_block_t)block { _atEnd = [block copy]; }
-- (dispatch_block_t)_apxAtEnd { return _atEnd; }
+- (void)set_apxAtEnd:(void (^)(AVAssetWriterInput *))block { _atEnd = [block copy]; }
+- (void (^)(AVAssetWriterInput *))_apxAtEnd { return _atEnd; }
 - (BOOL)_apxText { return isText(_writer._apxType); }
 - (NSArray *)_apxTexts { return _texts ?: @[]; }
 - (BOOL)_apxCaption:(AVCaption *)caption {

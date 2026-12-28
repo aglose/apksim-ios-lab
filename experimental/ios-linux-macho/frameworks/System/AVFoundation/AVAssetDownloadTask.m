@@ -510,12 +510,16 @@ static NSError *runs(ApxDownload *d) {
   ApxDownload *_download;
 }
 @end
-@implementation AVAssetDownloadTask
-- (AVURLAsset *)URLAsset { return _download->_asset; }
-- (ApxTeller *)_apxTeller { return _download->_teller; }
-- (NSURL *)destinationURL { return _download->_place; }
-- (NSDictionary *)options { return _download->_options; }
-- (NSArray *)loadedTimeRanges { @synchronized(_download) { return [_download->_ranges copy]; } }
+@implementation AVAssetDownloadTask  // one that no session has made has no _download
+- (AVURLAsset *)URLAsset { return _download ? _download->_asset : nil; }
+- (ApxTeller *)_apxTeller { return _download ? _download->_teller : nil; }
+- (NSURL *)destinationURL { return _download ? _download->_place : nil; }
+- (NSDictionary *)options { return _download ? _download->_options : nil; }
+- (NSArray *)loadedTimeRanges {
+  ApxDownload *d = _download;
+  if (!d) return @[];
+  @synchronized(d) { return [d->_ranges copy]; }
+}
 - (void)cancel {
   [super cancel];
   [_download stop];
@@ -557,8 +561,8 @@ static NSError *runs(ApxDownload *d) {
 }
 @end
 @implementation AVAggregateAssetDownloadTask
-- (AVURLAsset *)URLAsset { return _download->_asset; }
-- (ApxTeller *)_apxTeller { return _download->_teller; }
+- (AVURLAsset *)URLAsset { return _download ? _download->_asset : nil; }
+- (ApxTeller *)_apxTeller { return _download ? _download->_teller : nil; }
 - (void)cancel {
   [super cancel];
   [_download stop];
@@ -628,6 +632,7 @@ static NSURL *placeFor(NSString *title) {
   return t;
 }
 - (AVAssetDownloadTask *)assetDownloadTaskWithConfiguration:(AVAssetDownloadConfiguration *)c {
+  if (!c) APXRaise(NSInvalidArgumentException, @"A download needs a configuration");
   AVAssetDownloadTask *t = [self _apxDownload:AVAssetDownloadTask.class asset:c->_asset place:placeFor(c->_title) options:nil];
   if (t) t->_download->_configuration = c;
   return t;

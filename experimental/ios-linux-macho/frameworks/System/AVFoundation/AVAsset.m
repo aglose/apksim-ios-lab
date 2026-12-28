@@ -643,7 +643,9 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 - (BOOL)_apxServes { return !_URL.isFileURL; }
 - (BOOL)_apxNeedsMain {
   @synchronized(self) {
-    return ApxMediaAsksLoader(_URL, _loader) && _loader.delegateQueue == dispatch_get_main_queue();
+    id<AVAssetResourceLoaderDelegate> d = _loader.delegate;
+    if (!d || _URL.isFileURL || _loader.delegateQueue != dispatch_get_main_queue()) return NO;
+    return ApxMediaAsksLoader(_URL, _loader) || [d respondsToSelector:@selector(resourceLoader:shouldWaitForResponseToAuthenticationChallenge:)];  // a server asks it, too
   }
 }
 enum { MOST_REQUESTS = 1024 };  // that are kept for who asks later

@@ -119,10 +119,11 @@ APX_MIXING
 - (void)_apxSend:(ApxMidiMessage)m after:(double)seconds {
   m.a &= 0x7f;
   m.b &= 0x7f;
+  // A key that is let go still finds a place when there is none for others, or its note would never end. But when nobody renders, nobody takes them away.
+  if (_waits >= ((m.status & 0xf0) == 0x80 ? 4 * MOST_WAITING : MOST_WAITING)) return;
   if (_waits == _room) {
     size_t more = _room ? _room * 2 : 64;
-    // A key that is let go always finds a place, or its note would never end.
-    Waiting *all = more > MOST_WAITING && (m.status & 0xf0) != 0x80 ? NULL : realloc(_waiting, more * sizeof *all);
+    Waiting *all = realloc(_waiting, more * sizeof *all);
     if (!all) return;
     _waiting = all;
     _room = more;

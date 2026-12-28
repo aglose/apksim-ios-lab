@@ -171,8 +171,80 @@ void check_metrics(void) {
   return YES;
 }
 @end
+// Somebody listens, or asks for the logs, before there is a player; and the sound of a variant that lies in its pictures.
+void check_early(void) {
+  AVURLAsset *a = [AVURLAsset assetWithURL:remote(@"muxed.m3u8")];
+  CHECK(a.variants.count == 2);  // it is loaded: its requests wait to be counted
+  AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:a];
+  Hearer *l = [Hearer new];
+  AVMetricEventStream *all = listen(l, item);
+  CHECK(!item.accessLog && !item.errorLog);
+  AVPlayer *p = [AVPlayer playerWithPlayerItem:item];
+  WAIT([l of:AVMetricPlayerItemInitialLikelyToKeepUpEvent.class].count);
+  AVMetricPlayerItemInitialLikelyToKeepUpEvent *first = [l of:AVMetricPlayerItemInitialLikelyToKeepUpEvent.class].firstObject;
+  INT(first.playlistRequestEvents.count, 2);  // which nobody has lost
+  [p play];
+  WAIT(CMTimeGetSeconds(item.currentTime) > 0.05);
+  item.preferredPeakBitRate = 120000;
+  WAIT([l of:AVMetricPlayerItemVariantSwitchEvent.class].count);
+  AVMetricPlayerItemVariantSwitchEvent *other = [l of:AVMetricPlayerItemVariantSwitchEvent.class].firstObject;
+  NEAR(other.toVariant.peakBitRate, 100000, 0);
+  SAME(other.audioRendition.URL, nil);
+  [p pause];
+  CHECK(all != nil);
+}
+
+@interface Ringer : AVCaptureEvent
+@end
+@implementation Ringer
+- (BOOL)shouldPlaySound { return YES; }
+@end
+// Nothing where something belongs: an answer, or an exception that names it.
+void check_nobody(void) {
+  NSError *e = nil;
+  id none = nil;
+  AVAudioEngine *engine = [AVAudioEngine new];
+  AVAudioPlayerNode *node = [AVAudioPlayerNode new];
+  [engine attachNode:node];
+  [engine disconnectNodeInput:none];
+  [engine disconnectNodeOutput:none];
+  [engine disconnectNodeInput:none bus:0];
+  [engine disconnectNodeOutput:none bus:0];
+  [engine detachNode:none];
+  INT([engine outputConnectionPointsForNode:none outputBus:0].count, 0);
+  SAME([engine inputConnectionPointForNode:none inputBus:0], nil);
+  SAME(thrown(^{ [engine connect:none toConnectionPoints:@[] fromBus:0 format:nil]; }), NSInvalidArgumentException);
+
+  AVMutableComposition *c = [AVMutableComposition composition];
+  [c addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:0];
+  SAME([c mutableTrackCompatibleWithTrack:none], nil);
+  CHECK(![c insertTimeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMake(1, 1)) ofAsset:none atTime:kCMTimeZero error:&e] && e);
+  e = nil;
+  CHECK(![[AVAssetImageGenerator assetImageGeneratorWithAsset:none] copyCGImageAtTime:kCMTimeZero actualTime:NULL error:&e] && e);
+  AVAssetReader *r = [AVAssetReader assetReaderWithAsset:c error:NULL];
+  CHECK(r && ![r canAddOutput:none]);
+  SAME(thrown(^{ [r addOutput:none]; }), NSInvalidArgumentException);
+  e = nil;
+  AVCaptionFormatConformer *f = [AVCaptionFormatConformer captionFormatConformerWithConversionSettings:@{AVCaptionMediaTypeKey : AVMediaTypeText, AVCaptionMediaSubTypeKey : @(kCMSubtitleFormatType_WebVTT)}];
+  CHECK(![f conformedCaptionForCaption:none error:&e] && e);
+  CHECK(![(Ringer *)[(id)Ringer.class new] playSound:none]);
+
+  AVAssetDownloadURLSession *s = [AVAssetDownloadURLSession sessionWithConfiguration:[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"none"] assetDownloadDelegate:nil delegateQueue:nil];
+  SAME(thrown(^{ [s assetDownloadTaskWithConfiguration:none]; }), NSInvalidArgumentException);
+  AVAssetDownloadTask *t = [(id)AVAssetDownloadTask.class new];
+  CHECK(!t.URLAsset && !t.destinationURL && !t.options && !t.loadedTimeRanges.count);
+  CHECK(!((AVAggregateAssetDownloadTask *)[(id)AVAggregateAssetDownloadTask.class new]).URLAsset);
+}
+
 void check_loader(void) {
   Gatekeeper *g = [Gatekeeper new];
+  // On the main thread, which has to answer: it is told that there is no value, instead of being kept for good.
+  AVURLAsset *kept = [AVURLAsset assetWithURL:remote(@"guarded.m3u8")];
+  [kept.resourceLoader setDelegate:g queue:dispatch_get_main_queue()];
+  NEAR(CMTimeGetSeconds(kept.duration), 0, 0);
+  WAIT([kept statusOfValueForKey:@"duration" error:NULL] == AVKeyValueStatusLoaded);
+  NEAR(CMTimeGetSeconds(kept.duration), 1, 0.01);
+  g = [Gatekeeper new];
   AVURLAsset *a = [AVURLAsset assetWithURL:remote(@"guarded.m3u8")];
   [a.resourceLoader setDelegate:g queue:dispatch_get_main_queue()];
   CHECK(!a.resourceLoader.sendsCommonMediaClientDataAsHTTPHeaders);

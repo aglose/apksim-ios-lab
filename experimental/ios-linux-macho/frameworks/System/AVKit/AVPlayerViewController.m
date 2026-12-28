@@ -122,7 +122,10 @@ static NSString *clockText(double seconds) {
   }
   return self;
 }
-- (void)dealloc { [self _apxWatch:nil]; }
+- (void)dealloc {
+  _shown = nil;  // the delegate is told nothing any more: it must not keep who is about to go
+  [self _apxWatch:nil];
+}
 - (AVPlayerLayer *)_apxLayer { return (AVPlayerLayer *)_film.layer; }
 - (void)setPlayer:(AVPlayer *)player {
   _player = player;

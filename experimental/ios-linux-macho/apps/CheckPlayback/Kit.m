@@ -72,6 +72,22 @@ void check_screen(void) {
   [player play];
   WAIT(f.said.count >= 2);
   SAME(f.said, (@[ @"will 0.5", @"did 0.5" ]));
+  // One that goes in the middle of it says nothing: nobody could keep it.
+  __weak AVPlayerViewController *gone;
+  Follower *last = [Follower new];
+  AVPlayer *another = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithURL:remote(@"told.m3u8")]];
+  @autoreleasepool {
+    AVPlayerViewController *brief = [AVPlayerViewController new];
+    gone = brief;
+    brief.delegate = last;
+    brief.player = another;
+    [brief loadViewIfNeeded];
+    [another play];
+    WAIT(last.said.count == 1);
+  }
+  WAIT(!gone);
+  SAME(last.said, @[ @"will 0.5" ]);
+  [another pause];
   [player pause];
   CHECK(c.toggleLookupAction.attributes & UIMenuElementAttributesDisabled);
   c.speeds = @[];

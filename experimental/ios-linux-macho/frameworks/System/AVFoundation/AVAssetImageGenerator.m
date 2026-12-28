@@ -17,7 +17,7 @@
   return self;
 }
 - (NSError *)_apxFail {  // why there can be no picture; waits for the asset
-  if (![_asset _apxWait]) return _asset->_error ?: ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media is not loaded.");
+  if (![_asset _apxWait]) return (_asset ? _asset->_error : nil) ?: ApxMediaError(AVErrorUnknown, @"The operation could not be completed", @"The media is not loaded.");
   if (_asset->_problem) return _asset->_problem;
   if (!_asset._apxPicture) return ApxMediaError(AVErrorNoImageAtTime, @"Cannot Create Image", @"There is no picture in this media.");
   if (apx_is_main_thread() && _asset._apxNeedsMain) {  // on a phone the app would hang here

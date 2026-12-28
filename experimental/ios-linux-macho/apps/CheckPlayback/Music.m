@@ -215,7 +215,10 @@ void check_modulation(void) {
   [s sendPitchBend:8192 onChannel:0];
   [s sendController:10 withValue:127 onChannel:0];
   b = render(e, 0.1);
-  CHECK(loud(b, 0.01, 0.1, 0) < 1e-4 && loud(b, 0.01, 0.1, 1) > plain);
+  CHECK(loud(b, 0.01, 0.1, 0) < plain * 0.02 && loud(b, 0.01, 0.1, 1) > plain);
+  [s sendController:10 withValue:96 onChannel:0];  // half of the way
+  b = render(e, 0.1);
+  NEAR(loud(b, 0.01, 0.1, 0) / loud(b, 0.01, 0.1, 1), tan(M_PI / 8), 0.01);
   [e stop];
 }
 

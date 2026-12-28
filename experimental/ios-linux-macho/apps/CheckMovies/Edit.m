@@ -1,5 +1,7 @@
 // Films as files: opened, edited and written again without touching their samples.
 #import "Check.h"
+#include <sys/stat.h>
+#include <unistd.h>
 
 static CMTimeRange span(double from, double lasts) { return CMTimeRangeMake(CMTimeMakeWithSeconds(from, 600), CMTimeMakeWithSeconds(lasts, 600)); }
 static NSData *bytes(NSURL *u) { return [NSData dataWithContentsOfURL:u]; }
@@ -324,4 +326,145 @@ void check_grows(void) {
   NEAR(CMTimeGetSeconds(f.duration), 2, 0.01);  // nobody minds it
   [NSNotificationCenter.defaultCenter removeObserver:one];
   [NSNotificationCenter.defaultCenter removeObserver:two];
+}
+
+// ---- Files and tracks that are not as usual ----
+static uint32_t big(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static void put(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24), p[1] = (uint8_t)(v >> 16), p[2] = (uint8_t)(v >> 8), p[3] = (uint8_t)v; }
+static NSData *plain(AVAsset *a) {  // the bytes of all samples of its first track
+  AVAssetReader *r = [AVAssetReader assetReaderWithAsset:a error:NULL];
+  if (!r || !a.tracks.count) return nil;
+  AVAssetReaderTrackOutput *o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:a.tracks.firstObject outputSettings:nil];
+  [r addOutput:o];
+  [r startReading];
+  NSMutableData *all = [NSMutableData data];
+  for (CMSampleBufferRef b; (b = [o copyNextSampleBuffer]); CFRelease(b)) {
+    CMBlockBufferRef d = CMSampleBufferGetDataBuffer(b);
+    NSUInteger at = all.length, n = d ? CMBlockBufferGetDataLength(d) : 0;
+    all.length += n;
+    if (n) CMBlockBufferCopyDataBytes(d, 0, n, (uint8_t *)all.mutableBytes + at);
+  }
+  return all;
+}
+// The same film with its samples at the very beginning: a box of samples with a header of 8 bytes, and the description. nil: it is not laid out as film() does it.
+static NSData *bare(NSData *whole) {
+  const uint8_t *p = whole.bytes;
+  NSData *samples = nil;
+  NSMutableData *moov = nil;
+  uint32_t was = 0;
+  for (NSUInteger at = 0; at + 16 <= whole.length;) {
+    uint32_t size = big(p + at), head = size == 1 ? 16 : 8;
+    if (size == 1) size = big(p + at + 12);
+    if (size < 8 || size > whole.length - at) break;
+    NSData *d = [whole subdataWithRange:NSMakeRange(at + head, size - head)];
+    if (!memcmp(p + at + 4, "mdat", 4)) samples = d, was = (uint32_t)at + head;
+    if (!memcmp(p + at + 4, "moov", 4)) moov = [[whole subdataWithRange:NSMakeRange(at, size)] mutableCopy];
+    at += size;
+  }
+  if (!samples || !moov) return nil;
+  uint8_t *m = moov.mutableBytes;
+  for (NSUInteger i = 0; i + 16 <= moov.length; i++) {
+    BOOL wide = !memcmp(m + i, "co64", 4);
+    if (!wide && memcmp(m + i, "stco", 4)) continue;
+    uint32_t n = big(m + i + 8);
+    for (uint32_t k = 0; k < n; k++) {
+      uint8_t *one = m + i + 12 + k * (wide ? 8 : 4) + (wide ? 4 : 0);
+      put(one, big(one) - was + 8);
+    }
+  }
+  uint8_t head[8] = {0, 0, 0, 0, 'm', 'd', 'a', 't'};
+  put(head, (uint32_t)samples.length + 8);
+  NSMutableData *all = [NSMutableData dataWithBytes:head length:8];
+  [all appendData:samples];
+  [all appendData:moov];
+  return all;
+}
+void check_corners(void) {
+  double a, b;
+  NSError *e = nil;
+  NSURL *u = film(@"corners.mov", AVFileTypeQuickTimeMovie, 10, 0.1, NO);
+
+  // A track that nothing was appended to, and one that is empty in a film that is written.
+  AVMutableMovie *m = [AVMutableMovie movieWithURL:u options:nil error:&e];
+  AVMutableMovieTrack *v = m.tracks.firstObject;
+  NEAR(CMTimeGetSeconds(v.mediaPresentationTimeRange.duration), 1, 1e-3);
+  NEAR(CMTimeGetSeconds(v.mediaDecodeTimeRange.duration), 1, 1e-3);
+  CHECK([v insertMediaTimeRange:span(0, 0.5) intoTimeRange:CMTimeRangeMake(kCMTimeInvalid, CMTimeMake(2, 1))]);
+  NEAR(CMTimeGetSeconds(m.duration), 3, 5e-3);  // at the end, and slower
+  AVMutableMovieTrack *none = [m addMutableTrackWithMediaType:AVMediaTypeAudio copySettingsFromTrack:nil options:nil];
+  CHECK(CMTIMERANGE_IS_EMPTY(none.mediaPresentationTimeRange) && CMTIMERANGE_IS_EMPTY(none.mediaDecodeTimeRange));
+  CHECK(![none insertMediaTimeRange:span(0, 1) intoTimeRange:span(0, 1)]);
+  CHECK([m movieHeaderWithFileType:AVFileTypeQuickTimeMovie error:&e].length);
+  SAME(e, nil);
+
+  // A few bytes behind the last box: what is written there would not be found again, and the old header would be gone.
+  NSURL *odd = place(@"odd.mov");
+  NSMutableData *d = [bytes(u) mutableCopy];
+  [d appendBytes:"\1\2\3" length:3];
+  [d writeToURL:odd atomically:NO];
+  m = [AVMutableMovie movieWithURL:odd options:nil error:&e];
+  CHECK(![m writeMovieHeaderToURL:odd fileType:AVFileTypeQuickTimeMovie options:0 error:&e]);
+  INT(e.code, AVErrorFileFormatNotRecognized);
+  m.defaultMediaDataStorage = [[AVMediaDataStorage alloc] initWithURL:odd options:nil];
+  CHECK(![m insertTimeRange:span(0, 1) ofAsset:again(u) atTime:kCMTimeZero copySampleData:YES error:&e]);
+  SAME(bytes(odd), d);
+
+  // Samples right behind a short header.
+  NSURL *first = place(@"first.mov");
+  NSData *made = bare(bytes(u));
+  CHECK(made != nil);
+  [made writeToURL:first atomically:NO];
+  NSData *right = plain(again(u));
+  CHECK(right.length > 100);
+  SAME(plain(again(first)), right);
+  SAME(plain([AVMovie movieWithURL:first options:nil]), right);
+
+  // A header alone, over the one that is there: at once or not at all.
+  NSURL *to = place(@"alone.mov");
+  AVMovieWritingOptions alone = AVMovieWritingTruncateDestinationToMovieHeaderOnly;
+  m = [AVMutableMovie movieWithURL:u options:nil error:&e];
+  AVMutableMetadataItem *title = [AVMutableMetadataItem metadataItem];
+  title.identifier = AVMetadataCommonIdentifierTitle;
+  title.value = [@"" stringByPaddingToLength:3000 withString:@"long " startingAtIndex:0];
+  m.metadata = @[ title ];
+  CHECK([m writeMovieHeaderToURL:to fileType:AVFileTypeQuickTimeMovie options:alone error:&e]);
+  chmod(to.fileSystemRepresentation, 0600);
+  NSData *before = bytes(to);
+  NSURL *kept = place(@"kept.mov");  // the same file under another name: what is written over it is seen there
+  CHECK(!link(to.fileSystemRepresentation, kept.fileSystemRepresentation));
+  m.preferredRate = 2;
+  CHECK([m writeMovieHeaderToURL:to fileType:AVFileTypeQuickTimeMovie options:alone error:&e]);
+  SAME(bytes(kept), before);
+  CHECK(![bytes(to) isEqual:before]);
+  for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:NSTemporaryDirectory() error:NULL]) CHECK(![name hasPrefix:@".header."]);
+
+  // The film that is open goes on, though its own file is another one now, and shorter.
+  AVMutableMovie *n = [AVMutableMovie movieWithURL:to options:nil error:&e];
+  n.metadata = @[];
+  CHECK([n writeMovieHeaderToURL:to fileType:AVFileTypeQuickTimeMovie options:alone error:&e]);
+  CHECK(bytes(to).length < before.length - 2000);
+  struct stat st;
+  CHECK(!stat(to.fileSystemRepresentation, &st));
+  INT(st.st_mode & 0777, 0600);
+  INT(count(n, AVMediaTypeVideo, &a, &b), 10);
+  [n removeTimeRange:span(0, 0.5)];
+  CHECK([n writeMovieHeaderToURL:to fileType:AVFileTypeQuickTimeMovie options:alone error:&e]);
+  NEAR(CMTimeGetSeconds(again(to).duration), 0.5, 2e-3);
+
+  // Instructions for a track that there is not: what is left is the ground.
+  AVMutableVideoComposition *c = [AVMutableVideoComposition videoComposition];
+  c.renderSize = CGSizeMake(16, 16);
+  c.frameDuration = CMTimeMake(1, 10);
+  AVMutableVideoCompositionInstruction *how = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
+  how.timeRange = span(0, 1);
+  how.backgroundColor = UIColor.redColor.CGColor;
+  AVMutableVideoCompositionLayerInstruction *l = [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstruction];
+  l.trackID = 99;
+  how.layerInstructions = @[ l ];
+  c.instructions = @[ how ];
+  AVAssetImageGenerator *g = [AVAssetImageGenerator assetImageGeneratorWithAsset:again(u)];
+  g.videoComposition = c;
+  CGImageRef image = [g copyCGImageAtTime:CMTimeMake(1, 10) actualTime:NULL error:&e];
+  CHECK(image && CGImageGetWidth(image) == 16);
+  CGImageRelease(image);
 }

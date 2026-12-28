@@ -210,11 +210,44 @@ static NSData *sampleOf(uint32_t codec, NSArray<AVCaption *> *captions) {  // ni
 }
 
 // ---- Writing ----
-@implementation AVAssetWriterInputCaptionAdaptor {
+// What an adaptor holds back, and how it is written. The input keeps this and not the adaptor, which may be gone before the input is marked as finished.
+@interface ApxCaptionLine : NSObject {
+ @package
   uint32_t _codec;
   CMFormatDescriptionRef _format;
   AVCaptionGrouper *_groups;
   CMTime _begun, _ends;
+}
+@end
+@implementation ApxCaptionLine
+- (void)dealloc {
+  if (_format) CFRelease(_format);
+}
+- (BOOL)put:(NSData *)d at:(CMTime)time length:(CMTime)length to:(AVAssetWriterInput *)input {
+  CMSampleTimingInfo when = {.duration = length, .presentationTimeStamp = time, .decodeTimeStamp = kCMTimeInvalid};
+  CMSampleBufferRef b = d && _format ? ApxSampleOf(d.bytes, d.length, _format, 1, when, d.length) : NULL;
+  if (!b) return NO;
+  BOOL done = [input appendSampleBuffer:b];
+  CFRelease(b);
+  return done;
+}
+- (BOOL)group:(AVCaptionGroup *)group to:(AVAssetWriterInput *)input {
+  CMTimeRange r = group.timeRange;
+  if (!CMTIME_IS_NUMERIC(r.start) || !CMTIME_IS_NUMERIC(r.duration) || r.duration.value <= 0 || (CMTIME_IS_VALID(_ends) && CMTimeCompare(r.start, _ends) < 0)) return NO;
+  NSData *d = sampleOf(_codec, group.captions);
+  if (!d) return NO;
+  if (CMTIME_IS_VALID(_ends) && CMTimeCompare(r.start, _ends) > 0 && ![self put:sampleOf(_codec, @[]) at:_ends length:CMTimeSubtract(r.start, _ends) to:input]) return NO;
+  if (![self put:d at:r.start length:r.duration to:input]) return NO;
+  _ends = CMTimeRangeGetEnd(r);
+  return YES;
+}
+- (BOOL)flush:(CMTime)time to:(AVAssetWriterInput *)input {
+  for (AVCaptionGroup *g in [_groups flushAddedCaptionsIntoGroupsUpToTime:time]) if (![self group:g to:input]) return NO;
+  return YES;
+}
+@end
+@implementation AVAssetWriterInputCaptionAdaptor {
+  ApxCaptionLine *_line;
 }
 + (instancetype)assetWriterInputCaptionAdaptorWithAssetWriterInput:(AVAssetWriterInput *)input { return [[self alloc] initWithAssetWriterInput:input]; }
 - (instancetype)initWithAssetWriterInput:(AVAssetWriterInput *)input {
@@ -222,41 +255,17 @@ static NSData *sampleOf(uint32_t codec, NSArray<AVCaption *> *captions) {  // ni
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriterInputCaptionAdaptor initWithAssetWriterInput:] the input is not one for texts"];
   if ((self = [super init])) {
     _assetWriterInput = input;
-    _begun = _ends = kCMTimeInvalid;
-    _groups = [AVCaptionGrouper new];
-    _codec = ApxCaptionFormat(input.outputSettings) ?: input.sourceFormatHint ? CMFormatDescriptionGetMediaSubType(input.sourceFormatHint) : 0;
-    if (!_codec) _codec = [input.mediaType isEqual:AVMediaTypeText] ? 'wvtt' : 'tx3g';  // UNDOCUMENTED: what it is when nobody says it
+    ApxCaptionLine *line = _line = [ApxCaptionLine new];
+    line->_begun = line->_ends = kCMTimeInvalid;
+    line->_groups = [AVCaptionGrouper new];
+    uint32_t codec = ApxCaptionFormat(input.outputSettings) ?: input.sourceFormatHint ? CMFormatDescriptionGetMediaSubType(input.sourceFormatHint) : 0;
+    if (!codec) codec = [input.mediaType isEqual:AVMediaTypeText] ? 'wvtt' : 'tx3g';  // UNDOCUMENTED: what it is when nobody says it
+    line->_codec = codec;
     const char *kind = input.mediaType.UTF8String;
-    CMFormatDescriptionCreate(NULL, (uint32_t)kind[0] << 24 | (uint32_t)kind[1] << 16 | (uint32_t)kind[2] << 8 | (uint32_t)kind[3], _codec, NULL, &_format);
-    __weak AVAssetWriterInputCaptionAdaptor *weak = self;
-    input._apxAtEnd = ^{ [weak _apxFlush:kCMTimePositiveInfinity]; };
+    CMFormatDescriptionCreate(NULL, (uint32_t)kind[0] << 24 | (uint32_t)kind[1] << 16 | (uint32_t)kind[2] << 8 | (uint32_t)kind[3], codec, NULL, &line->_format);
+    input._apxAtEnd = ^(AVAssetWriterInput *own) { [line flush:kCMTimePositiveInfinity to:own]; };
   }
   return self;
-}
-- (void)dealloc {
-  if (_format) CFRelease(_format);
-}
-- (BOOL)_apxPut:(NSData *)d at:(CMTime)time length:(CMTime)length {
-  CMSampleTimingInfo when = {.duration = length, .presentationTimeStamp = time, .decodeTimeStamp = kCMTimeInvalid};
-  CMSampleBufferRef b = d && _format ? ApxSampleOf(d.bytes, d.length, _format, 1, when, d.length) : NULL;
-  if (!b) return NO;
-  BOOL done = [_assetWriterInput appendSampleBuffer:b];
-  CFRelease(b);
-  return done;
-}
-- (BOOL)_apxGroup:(AVCaptionGroup *)group {
-  CMTimeRange r = group.timeRange;
-  if (!CMTIME_IS_NUMERIC(r.start) || !CMTIME_IS_NUMERIC(r.duration) || r.duration.value <= 0 || (CMTIME_IS_VALID(_ends) && CMTimeCompare(r.start, _ends) < 0)) return NO;
-  NSData *d = sampleOf(_codec, group.captions);
-  if (!d) return NO;
-  if (CMTIME_IS_VALID(_ends) && CMTimeCompare(r.start, _ends) > 0 && ![self _apxPut:sampleOf(_codec, @[]) at:_ends length:CMTimeSubtract(r.start, _ends)]) return NO;
-  if (![self _apxPut:d at:r.start length:r.duration]) return NO;
-  _ends = CMTimeRangeGetEnd(r);
-  return YES;
-}
-- (BOOL)_apxFlush:(CMTime)time {
-  for (AVCaptionGroup *g in [_groups flushAddedCaptionsIntoGroupsUpToTime:time]) if (![self _apxGroup:g]) return NO;
-  return YES;
 }
 - (BOOL)appendCaptionGroup:(AVCaptionGroup *)group {
   if (!group) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriterInputCaptionAdaptor appendCaptionGroup:] invalid parameter not satisfying: captionGroup != nil"];
@@ -269,7 +278,7 @@ static NSData *sampleOf(uint32_t codec, NSArray<AVCaption *> *captions) {  // ni
     }
     return YES;
   }
-  return [self _apxGroup:group];
+  return [_line group:group to:_assetWriterInput];
 }
 // UNDOCUMENTED: that captions come in the order of their beginnings, and that one which does not is refused with NO while the writer goes on. What of a
 // caption lies beside the next one is only written when that is there.
@@ -279,10 +288,10 @@ static NSData *sampleOf(uint32_t codec, NSArray<AVCaption *> *captions) {  // ni
   if (_assetWriterInput._apxText) return [_assetWriterInput _apxCaption:caption];
   CMTimeRange r = caption.timeRange;
   if (!CMTIME_IS_NUMERIC(r.start) || !CMTIME_IS_NUMERIC(r.duration) || r.duration.value <= 0) return NO;
-  if ((CMTIME_IS_VALID(_begun) && CMTimeCompare(r.start, _begun) < 0) || (CMTIME_IS_VALID(_ends) && CMTimeCompare(r.start, _ends) < 0) || !sampleOf(_codec, @[ caption ])) return NO;
-  _begun = r.start;
-  if (![self _apxFlush:r.start]) return NO;
-  [_groups addCaption:caption];
+  if ((CMTIME_IS_VALID(_line->_begun) && CMTimeCompare(r.start, _line->_begun) < 0) || (CMTIME_IS_VALID(_line->_ends) && CMTimeCompare(r.start, _line->_ends) < 0) || !sampleOf(_line->_codec, @[ caption ])) return NO;
+  _line->_begun = r.start;
+  if (![_line flush:r.start to:_assetWriterInput]) return NO;
+  [_line->_groups addCaption:caption];
   return YES;
 }
 @end

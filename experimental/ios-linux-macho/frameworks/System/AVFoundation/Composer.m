@@ -471,6 +471,7 @@ CGSize ApxRenderedSize(AVVideoComposition *c, AVAsset *asset) {
 - (ApxFilmPicture *)pictureOf:(CMPersistentTrackID)number at:(double)t {  // nil: nothing, or _error
   double from, until;
   ApxTrackFilm *f = _films[@(number)];
+  if (!f) return nil;  // an instruction may name a track that there is not
   ApxFilmPicture *p = [f pictureAt:t from:&from until:&until];
   if (f->_error) {
     _error = f->_error;

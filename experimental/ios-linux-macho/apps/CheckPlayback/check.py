@@ -21,6 +21,7 @@ GAPS = {
     "AVFoundation: encoding sound as 'aac ' (it is written as PCM)",
     "AVFoundation: a track whose first sample comes when the description of a film in fragments is written (it is left out)",
     "AVLegibleMediaOptionsMenuController: how captions look (its menu has only the languages)",
+    "AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it",
     "AVFoundation: FairPlay (its key requests end with an error)",
     "AVFoundation: a key that an app hands to a content key session (nothing is unlocked with it)",
 }
@@ -138,6 +139,13 @@ FILES["told.m3u8"] = b"""#EXTM3U
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Deutsch",LANGUAGE="de",AUTOSELECT=YES,URI="words.m3u8"
 #EXT-X-STREAM-INF:BANDWIDTH=90000,SUBTITLES="s"
 mid.m3u8
+"""
+FILES["muxed.m3u8"] = b"""#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="One",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES
+#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180,AUDIO="a"
+notes.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=160x90,AUDIO="a"
+short.m3u8
 """
 FILES["escape.mid"] = mm.midi([(0, b"\xf7\x02\xf3\x01"), (0, b"\xf0\x03\x01\x02\xf7")], form=0)
 FILES["long.mid"] = mm.midi([(9, b"\xff\x51\x03\x07\xa1" + bytes([i & 31])) for i in range(10000)],

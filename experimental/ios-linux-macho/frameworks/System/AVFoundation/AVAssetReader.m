@@ -719,7 +719,7 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   }
 }
 - (BOOL)canAddOutput:(AVAssetReaderOutput *)output {
-  if (output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
+  if (!output || output->_reader || self.status != AVAssetReaderStatusUnknown) return NO;
   if ([output isKindOfClass:AVAssetReaderTrackOutput.class])
     return [_asset.tracks containsObject:((AVAssetReaderTrackOutput *)output).track];
   BOOL seen = [output isKindOfClass:AVAssetReaderVideoCompositionOutput.class];

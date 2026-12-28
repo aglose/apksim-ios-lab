@@ -1238,7 +1238,7 @@ enum { SENT = 64 };                       // more than a decoder keeps back
   [_loader cancel];
 }
 - (double)lost:(double)seconds {
-  ApxStreamSegment *s = [_stream behind:[_stream segmentAt:seconds]->_number];
+  ApxStreamSegment *here = [_stream segmentAt:seconds], *s = here ? [_stream behind:here->_number] : nil;  // none while a playlist is read afresh
   return s ? s->_start : INFINITY;
 }
 - (void)from:(double *)from until:(double *)until of:(double)seconds {
@@ -1361,7 +1361,10 @@ enum { SENT = 64 };                       // more than a decoder keeps back
   ApxStreamSegment *behind = at ? [_stream behind:at->_segment->_number] : nil;
   BOOL goesOn = at && _last && seconds >= _lastShown - NEAR;
   if (goesOn && at->_count) goesOn = seconds < at->_end + (behind ? behind->_seconds : 0) + NEAR;
-  else if (goesOn) goesOn = [_stream segmentAt:seconds]->_number <= at->_segment->_number + 1;
+  else if (goesOn) {
+    ApxStreamSegment *there = [_stream segmentAt:seconds];
+    goesOn = there && there->_number <= at->_segment->_number + 1;
+  }
   ApxFilmPicture *best = goesOn ? _last : nil, *was = _last;
   if (!goesOn && ![self jumpTo:seconds]) {
     _last = was;

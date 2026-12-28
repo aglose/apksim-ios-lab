@@ -516,10 +516,10 @@ static NSError *failure(OSStatus status, NSString *why) {
   AVAudioNode *to = edge->_destination;
   if (to) [to->_in removeObject:edge];
 }
-- (void)disconnectNodeInput:(AVAudioNode *)node { LOCKED { for (ApxAudioEdge *e in [node->_in copy]) [self _apxDisconnect:e]; } UNLOCK }
-- (void)disconnectNodeOutput:(AVAudioNode *)node { LOCKED { for (ApxAudioEdge *e in [node->_out copy]) [self _apxDisconnect:e]; } UNLOCK }
-- (void)disconnectNodeInput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in [node->_in copy]) if (e->_to == bus) [self _apxDisconnect:e]; } UNLOCK }
-- (void)disconnectNodeOutput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in [node->_out copy]) if (e->_from == bus) [self _apxDisconnect:e]; } UNLOCK }
+- (void)disconnectNodeInput:(AVAudioNode *)node { LOCKED { for (ApxAudioEdge *e in node ? [node->_in copy] : nil) [self _apxDisconnect:e]; } UNLOCK }
+- (void)disconnectNodeOutput:(AVAudioNode *)node { LOCKED { for (ApxAudioEdge *e in node ? [node->_out copy] : nil) [self _apxDisconnect:e]; } UNLOCK }
+- (void)disconnectNodeInput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in node ? [node->_in copy] : nil) if (e->_to == bus) [self _apxDisconnect:e]; } UNLOCK }
+- (void)disconnectNodeOutput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus { LOCKED { for (ApxAudioEdge *e in node ? [node->_out copy] : nil) if (e->_from == bus) [self _apxDisconnect:e]; } UNLOCK }
 - (void)connect:(AVAudioNode *)src to:(AVAudioNode *)dst format:(AVAudioFormat *)format {
   AVAudioNodeBus bus = mixes(dst) ? [(AVAudioMixerNode *)dst nextAvailableInputBus] : 0;
   [self connect:src to:dst fromBus:0 toBus:bus format:format];
@@ -530,10 +530,11 @@ static NSError *failure(OSStatus status, NSString *why) {
   [self connect:src toConnectionPoints:@[point] fromBus:a format:format];
 }
 - (void)connect:(AVAudioNode *)src toConnectionPoints:(NSArray<AVAudioConnectionPoint *> *)points fromBus:(AVAudioNodeBus)a format:(AVAudioFormat *)format {
+  if (!src) [NSException raise:NSInvalidArgumentException format:@"Audio connections require two attached nodes."];
   LOCKED {
     for (AVAudioConnectionPoint *p in points) {
       AVAudioNode *dst = p.node;
-      if (!src || src.engine != self || dst.engine != self || src == dst) [NSException raise:NSInvalidArgumentException format:@"Audio connections require two attached nodes."];
+      if (src.engine != self || dst.engine != self || src == dst) [NSException raise:NSInvalidArgumentException format:@"Audio connections require two attached nodes."];
       if (a >= src.numberOfOutputs || !dst.numberOfInputs || (p.bus && !mixes(dst)))
         [NSException raise:NSInvalidArgumentException format:@"There is no such bus."];
       if (leads(dst, [NSMutableSet set], ^BOOL(AVAudioNode *n) { return n == src; })) [NSException raise:NSInvalidArgumentException format:@"The sound of an audio node cannot go back into it."];
@@ -570,7 +571,7 @@ static NSError *failure(OSStatus status, NSString *why) {
 - (NSArray *)outputConnectionPointsForNode:(AVAudioNode *)node outputBus:(AVAudioNodeBus)bus {
   NSMutableArray *all = [NSMutableArray array];
   LOCKED {
-    for (ApxAudioEdge *e in node->_out) if (e->_from == bus && e->_destination) [all addObject:[[AVAudioConnectionPoint alloc] initWithNode:e->_destination bus:e->_to]];
+    for (ApxAudioEdge *e in node ? node->_out : nil) if (e->_from == bus && e->_destination) [all addObject:[[AVAudioConnectionPoint alloc] initWithNode:e->_destination bus:e->_to]];
   } UNLOCK
   return all;
 }

@@ -206,7 +206,7 @@ static CMTime endOf(AVCompositionTrackSegment *s) { return s ? CMTimeRangeGetEnd
 }
 - (BOOL)_apxTakes:(AVAssetTrack *)track {
   const ApxMediaTrack *a = &_t, *b = track._apxMedia;
-  if (a->kind != b->kind) return NO;
+  if (!b || a->kind != b->kind) return NO;
   if (!a->samples) return YES;
   return a->codec == b->codec && (a->kind == 'vide' ? CGSizeEqualToSize(self.naturalSize, track.naturalSize) : a->rate == b->rate && a->channels == b->channels);
 }
@@ -527,6 +527,7 @@ static BOOL counts(CMTime t) { return CMTIME_IS_NUMERIC(t) && t.value >= 0; }
 // All tracks of the asset at once. UNDOCUMENTED: a new track is turned as the one that it was made for.
 - (BOOL)insertTimeRange:(CMTimeRange)range ofAsset:(AVAsset *)asset atTime:(CMTime)start error:(NSError **)error {
   if (error) *error = nil;
+  if (!asset) return refuse(error, AVErrorNoSourceTrack, @"There is no asset.");
   if (![asset _apxWait]) {
     if (error) *error = asset->_error;
     return NO;
