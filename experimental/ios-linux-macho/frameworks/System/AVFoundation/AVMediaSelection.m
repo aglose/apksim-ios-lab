@@ -136,6 +136,7 @@ static BOOL hasOne(AVMediaSelectionOption *o, NSArray *characteristics) {
 @interface AVMediaSelection () {
  @package
   NSMutableDictionary<NSNumber *, id> *_chosen;  // by the group's tracks: an option, or NSNull
+  NSMutableDictionary<NSNumber *, AVMediaSelectionOption *> *_automatic;  // what a player's criteria say
 }
 @end
 @implementation AVMediaSelection
@@ -143,12 +144,14 @@ static BOOL hasOne(AVMediaSelectionOption *o, NSArray *characteristics) {
   if ((self = [super init])) {
     _asset = asset;
     _chosen = [NSMutableDictionary dictionary];
+    _automatic = [NSMutableDictionary dictionary];
   }
   return self;
 }
 - (id)_apxCopyAs:(Class)kind {
   AVMediaSelection *s = [[kind alloc] _initApxWithAsset:_asset];
   [s->_chosen setDictionary:_chosen];
+  [s->_automatic setDictionary:_automatic];
   return s;
 }
 - (id)copyWithZone:(NSZone *)zone { return [self _apxCopyAs:AVMediaSelection.class]; }
@@ -158,7 +161,9 @@ static NSNumber *nameOf(AVMediaSelectionGroup *group) {  // an asset has one of 
 }
 - (AVMediaSelectionOption *)selectedMediaOptionInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   id chosen = _chosen[nameOf(group)];
-  return chosen ? (chosen == NSNull.null ? nil : chosen) : group.defaultOption;
+  if (chosen) return chosen == NSNull.null ? nil : chosen;
+  AVMediaSelectionOption *automatic = _automatic[nameOf(group)];
+  return automatic && [group.options containsObject:automatic] ? automatic : group.defaultOption;
 }
 - (BOOL)mediaSelectionCriteriaCanBeAppliedAutomaticallyToMediaSelectionGroup:(AVMediaSelectionGroup *)group { return !_chosen[nameOf(group)]; }
 @end
@@ -167,6 +172,7 @@ static NSNumber *nameOf(AVMediaSelectionGroup *group) {  // an asset has one of 
   if (option ? ![group.options containsObject:option] : !group.allowsEmptySelection) return;
   _chosen[nameOf(group)] = option ?: (id)NSNull.null;
 }
+- (void)_apxAutomatic:(AVMediaSelectionOption *)option in:(AVMediaSelectionGroup *)group { _automatic[nameOf(group)] = option; }
 - (void)_apxForgetGroup:(AVMediaSelectionGroup *)group { [_chosen removeObjectForKey:nameOf(group)]; }
 @end
 

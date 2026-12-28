@@ -667,4 +667,5 @@ FOUNDATION_EXPORT NSString *const AVSpeechSynthesisVoiceIdentifierAlex;
 - (BOOL)continueSpeaking;
 @end
 NS_ASSUME_NONNULL_END
+#import <AVFoundation/AVFAudioMusic.h>
 #endif

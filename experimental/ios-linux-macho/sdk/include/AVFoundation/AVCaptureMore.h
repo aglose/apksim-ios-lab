@@ -153,5 +153,64 @@ NS_SWIFT_NAME(AVCaptureInput.Port)
 @property (readonly) BOOL hasRollAngle, hasYawAngle;
 @property (readonly) CGFloat rollAngle, yawAngle;
 @end
+// Depth, and several outputs together. There is no camera, so none of it ever comes; apps that can do without it ask first.
+typedef NS_ENUM(NSInteger, AVCaptureOutputDataDroppedReason) {
+  AVCaptureOutputDataDroppedReasonNone, AVCaptureOutputDataDroppedReasonLateData, AVCaptureOutputDataDroppedReasonOutOfBuffers, AVCaptureOutputDataDroppedReasonDiscontinuity
+} NS_SWIFT_NAME(AVCaptureOutput.DataDroppedReason);
+@interface AVDepthData : NSObject  // of a picture's file: an error, for no picture is read with its depth here
+- (instancetype)init NS_UNAVAILABLE;
++ (nullable instancetype)depthDataFromDictionaryRepresentation:(NSDictionary *)imageSourceAuxDataInfoDictionary error:(NSError *_Nullable *_Nullable)outError;
+@end
+@class AVCaptureDepthDataOutput;
+@protocol AVCaptureDepthDataOutputDelegate <NSObject>
+@optional
+- (void)depthDataOutput:(AVCaptureDepthDataOutput *)output didOutputDepthData:(AVDepthData *)depthData timestamp:(CMTime)timestamp connection:(AVCaptureConnection *)connection NS_SWIFT_NAME(depthDataOutput(_:didOutput:timestamp:connection:));
+- (void)depthDataOutput:(AVCaptureDepthDataOutput *)output didDropDepthData:(AVDepthData *)depthData timestamp:(CMTime)timestamp connection:(AVCaptureConnection *)connection
+                 reason:(AVCaptureOutputDataDroppedReason)reason NS_SWIFT_NAME(depthDataOutput(_:didDrop:timestamp:connection:reason:));
+@end
+@interface AVCaptureDepthDataOutput : AVCaptureOutput  // no session takes it
+- (instancetype)init;
+- (void)setDelegate:(nullable id<AVCaptureDepthDataOutputDelegate>)delegate callbackQueue:(nullable dispatch_queue_t)callbackQueue;
+@property (nonatomic, weak, readonly, nullable) id<AVCaptureDepthDataOutputDelegate> delegate;
+@property (nonatomic, readonly, nullable) dispatch_queue_t delegateCallbackQueue;
+@property (nonatomic) BOOL alwaysDiscardsLateDepthData;
+@property (nonatomic, getter=isFilteringEnabled) BOOL filteringEnabled;
+@end
+@interface AVCaptureSynchronizedData : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (readonly) CMTime timestamp;
+@end
+@interface AVCaptureSynchronizedSampleBufferData : AVCaptureSynchronizedData
+@property (readonly) CMSampleBufferRef sampleBuffer;
+@property (readonly) BOOL sampleBufferWasDropped;
+@property (readonly) AVCaptureOutputDataDroppedReason droppedReason;
+@end
+@interface AVCaptureSynchronizedMetadataObjectData : AVCaptureSynchronizedData
+@property (readonly) NSArray<__kindof AVMetadataObject *> *metadataObjects;
+@end
+@interface AVCaptureSynchronizedDepthData : AVCaptureSynchronizedData
+@property (readonly) AVDepthData *depthData;
+@property (readonly) BOOL depthDataWasDropped;
+@property (readonly) AVCaptureOutputDataDroppedReason droppedReason;
+@end
+@interface AVCaptureSynchronizedDataCollection : NSObject <NSFastEnumeration>
+- (instancetype)init NS_UNAVAILABLE;
+- (nullable AVCaptureSynchronizedData *)synchronizedDataForCaptureOutput:(AVCaptureOutput *)captureOutput NS_SWIFT_NAME(synchronizedData(for:));
+- (nullable AVCaptureSynchronizedData *)objectForKeyedSubscript:(AVCaptureOutput *)key;
+@property (readonly) NSUInteger count;
+@end
+@class AVCaptureDataOutputSynchronizer;
+@protocol AVCaptureDataOutputSynchronizerDelegate <NSObject>
+- (void)dataOutputSynchronizer:(AVCaptureDataOutputSynchronizer *)synchronizer didOutputSynchronizedDataCollection:(AVCaptureSynchronizedDataCollection *)synchronizedDataCollection
+    NS_SWIFT_NAME(dataOutputSynchronizer(_:didOutput:));
+@end
+@interface AVCaptureDataOutputSynchronizer : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithDataOutputs:(NSArray<AVCaptureOutput *> *)dataOutputs NS_DESIGNATED_INITIALIZER;
+@property (retain, readonly) NSArray<AVCaptureOutput *> *dataOutputs;
+- (void)setDelegate:(nullable id<AVCaptureDataOutputSynchronizerDelegate>)delegate queue:(nullable dispatch_queue_t)delegateCallbackQueue;
+@property (nonatomic, weak, readonly, nullable) id<AVCaptureDataOutputSynchronizerDelegate> delegate;
+@property (nonatomic, readonly, nullable) dispatch_queue_t delegateCallbackQueue;
+@end
 NS_ASSUME_NONNULL_END
 #endif

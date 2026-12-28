@@ -306,6 +306,36 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   for (AVMediaSelectionOption *o in group.options) if ([o.displayName isEqual:one.displayName]) return o;
   return group.defaultOption;
 }
+static AVMediaSelectionOption *preferred(AVMediaSelectionGroup *group, AVPlayerMediaSelectionCriteria *wish) {  // nil: they say nothing
+  if (!wish) return nil;
+  NSArray<AVMediaSelectionOption *> *left = group.options;
+  if (wish.principalMediaCharacteristics.count) left = [AVMediaSelectionGroup mediaSelectionOptionsFromArray:left withMediaCharacteristics:wish.principalMediaCharacteristics];
+  if (wish.preferredLanguages.count) {
+    left = [AVMediaSelectionGroup mediaSelectionOptionsFromArray:left filteredAndSortedAccordingToPreferredLanguages:wish.preferredLanguages];
+    NSString *best = left.firstObject.extendedLanguageTag;  // the characteristics choose only among those of the best language
+    left = [left filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(AVMediaSelectionOption *o, id more) { return best == o.extendedLanguageTag || [best isEqual:o.extendedLanguageTag]; }]];
+  } else if (!wish.preferredMediaCharacteristics.count && !wish.principalMediaCharacteristics.count) {
+    return nil;
+  }
+  AVMediaSelectionOption *first = nil;
+  NSUInteger most = 0;
+  for (AVMediaSelectionOption *o in left) {
+    NSUInteger n = 0;
+    for (AVMediaCharacteristic wanted in wish.preferredMediaCharacteristics) n += [o hasMediaCharacteristic:wanted];
+    if (!first || n > most) first = o, most = n;
+  }
+  return first;
+}
+- (void)_apxCriteria {
+  AVPlayer *player = _player;
+  if (!player || (!self._apxReady && _asset->_state != AVKeyValueStatusLoaded)) return;
+  for (AVMediaCharacteristic c in @[ AVMediaCharacteristicAudible, AVMediaCharacteristicLegible ]) {
+    AVMediaSelectionGroup *group = [_asset mediaSelectionGroupForMediaCharacteristic:c];
+    if (!group) continue;
+    AVMediaSelectionOption *one = player.appliesMediaSelectionCriteriaAutomatically ? preferred(group, [player mediaSelectionCriteriaForMediaCharacteristic:c]) : nil;
+    [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s _apxAutomatic:one in:group]; }];
+  }
+}
 - (void)_apxSoundAnew {  // the same place with another sound
   double speed;
   @synchronized(self) { speed = _speed; }
@@ -386,7 +416,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s selectMediaOption:option inMediaSelectionGroup:group]; }];
 }
-// Takes back what an app has chosen, when its player chooses by itself. UNDOCUMENTED: what it chooses. Here the default of the film.
+// Takes back what an app has chosen, when its player chooses by itself. What the player's criteria say, else the default of the film.
 - (void)selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   if (!_player.appliesMediaSelectionCriteriaAutomatically) return;
   [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s _apxForgetGroup:group]; }];
@@ -583,6 +613,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   _stalled = NO;
   double begin = stream ? stream.begin : 0;
   if (begin > 0 && !_sought && !_place) [self _apxPut:begin exactly:CMTimeMakeWithSeconds(begin, FINE)];
+  [self _apxCriteria];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
   if (stream) [self _apxLimit];  // what was set after the stream had begun to load
   if (_sought && !_seeking) {  // a seek that was asked for before
@@ -592,6 +623,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   }
   [player _apxItemChanged:self];
   [self _apxFollow];
+  [self _apxCollect];
   for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxLook];
 }
 // ---- Streams that still grow ----
@@ -613,8 +645,13 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     });
   });
 }
+- (void)_apxCollect {
+  for (AVPlayerItemMetadataCollector *c in self.mediaDataCollectors) if ([c isKindOfClass:AVPlayerItemMetadataCollector.class]) [c _apxLook:self];
+  [ApxInterstitials dates:self];
+}
 - (void)_apxGrown {
   ApxStream *s = _asset._apxStream;
+  [self _apxCollect];
   NSArray *ranges = self._apxWindow;
   if (![ranges isEqual:_seekableTimeRanges]) {
     SET("seekableTimeRanges", _seekableTimeRanges, ranges);
@@ -672,6 +709,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (void)_apxTellJump {
   for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxFlushed];
     else if ([o isKindOfClass:AVPlayerItemLegibleOutput.class]) [(AVPlayerItemLegibleOutput *)o _apxFlushed];
+    else if ([o isKindOfClass:AVPlayerItemMetadataOutput.class]) [(AVPlayerItemMetadataOutput *)o _apxFlushed];
   ApxLayersFollow(self);
   [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemTimeJumpedNotification object:self];
 }
@@ -817,7 +855,11 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   if (_asset._apxServes) ApxOnMain(^{ [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewAccessLogEntryNotification object:self]; });
 }
 - (CMTime)currentTime { return [self _apxTimeAt:apx_now()]; }
-- (NSDate *)currentDate { return nil; }
+- (NSDate *)currentDate {
+  ApxStream *s = self._apxReady ? _asset._apxStream : nil;
+  double date = s ? [s dateAt:self._apxPlace] : NAN;
+  return isnan(date) ? nil : [NSDate dateWithTimeIntervalSince1970:date];
+}
 // Where it is does not change with where it will stop: what has been played so far is settled before that, by the old times.
 - (void)_apxStopAt:(CMTime)time forward:(BOOL)forward {
   @synchronized(self) {
@@ -846,7 +888,14 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   done = [done copy];
   ApxOnMainNow(^{ [self _apxSeek:time done:done ?: ^(BOOL finished) {}]; });
 }
-- (BOOL)seekToDate:(NSDate *)date completionHandler:(void (^)(BOOL))done { return NO; }  // no file says when it was, and then this is the answer
+// NO, and nobody is told, when nothing that is there now is of that time; a film in a file never is.
+- (BOOL)seekToDate:(NSDate *)date completionHandler:(void (^)(BOOL))done {
+  ApxStream *s = self._apxReady && date ? _asset._apxStream : nil;
+  double place = s ? [s placeOf:date.timeIntervalSince1970] : NAN;
+  if (isnan(place)) return NO;
+  [self seekToTime:CMTimeMakeWithSeconds(place, FINE) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:done];
+  return YES;
+}
 - (void)cancelPendingSeeks {
   ApxOnMainNow(^{ [self _apxSeekOver:NO]; });
 }

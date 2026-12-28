@@ -167,7 +167,9 @@ static NSString *serviceOf(AVMediaType type) {
 - (NSArray *)inputs { return [_in copy]; }
 - (NSArray *)outputs { return [_out copy]; }
 - (BOOL)canAddInput:(AVCaptureInput *)input { return input && ![_in containsObject:input]; }
-- (BOOL)canAddOutput:(AVCaptureOutput *)output { return output && ![_out containsObject:output]; }
+- (BOOL)canAddOutput:(AVCaptureOutput *)output {
+  return output && ![_out containsObject:output] && ![output isKindOfClass:AVCaptureDepthDataOutput.class];  // no camera here tells depth
+}
 - (void)addInput:(AVCaptureInput *)input {
   if (![self canAddInput:input])
     [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureSession addInput:] Can't add %@", input];

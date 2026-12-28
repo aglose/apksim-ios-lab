@@ -162,3 +162,92 @@ def flac(texts, about=bytes(34)):
     comments = struct.pack("<I", 4) + b"test" + struct.pack("<I", len(words)) + b"".join(struct.pack("<I", len(w)) + w for w in words)
     picture = struct.pack(">II", 3, 9) + b"image/png" + bytes(4) + bytes(16) + struct.pack(">I", len(PNG)) + PNG
     return b"fLaC" + block(0, about) + block(4, comments) + block(6, picture, True)
+
+
+def crc(data):
+    """Of a section of a transport stream (ISO/IEC 13818-1, annex A)."""
+    c = 0xFFFFFFFF
+    for b in data:
+        c ^= b << 24
+        for _ in range(8):
+            c = (c << 1 ^ 0x04C11DB7 if c & 1 << 31 else c << 1) & 0xFFFFFFFF
+    return c.to_bytes(4, "big")
+
+
+def transport(streams):
+    """A transport stream of [(type, PID, [(time in 1/90000 s, bytes)])]."""
+    counters, out = {}, []
+
+    def packets(pid, data, begins=True):
+        while data or begins:
+            some = data[:184]
+            data = data[184:]
+            n = counters[pid] = counters.get(pid, -1) + 1 & 15
+            head = bytes([0x47, (0x40 if begins else 0) | pid >> 8, pid & 255])
+            left = 184 - len(some)
+            fill = b"" if not left else bytes([left - 1]) + (b"\0" + b"\xff" * (left - 2) if left > 1 else b"")
+            out.append(head + bytes([(0x30 if left else 0x10) | n]) + fill + some)
+            begins = False
+
+    def section(table, number, body):
+        s = bytes([table]) + (0xB000 | len(body) + 9).to_bytes(2, "big") + number.to_bytes(2, "big") + b"\xc1\0\0" + body
+        return b"\0" + s + crc(s)
+
+    packets(0, section(0, 1, b"\0\1" + (0xE000 | 4096).to_bytes(2, "big")))
+    packets(4096, section(2, 1, (0xE000 | streams[0][1]).to_bytes(2, "big") + b"\xf0\0"
+                          + b"".join(bytes([kind]) + (0xE000 | pid).to_bytes(2, "big") + b"\xf0\0" for kind, pid, _ in streams)))
+    for at, pid, kind, data in sorted((at, pid, kind, data) for kind, pid, units in streams for at, data in units):
+        time = bytes([0x21 | at >> 29 & 14, at >> 22 & 255, 1 | at >> 14 & 254, at >> 7 & 255, 1 | at << 1 & 254])
+        body = b"\x80\x80\5" + time + data
+        packets(pid, b"\0\0\1" + bytes([0xBD if kind == 0x15 else 0xC0]) + (len(body) & 0xFFFF).to_bytes(2, "big") + body)
+    return b"".join(out)
+
+
+def emsg(seconds, data, scheme=b"https://aomedia.org/emsg/ID3", version=1, lasts=0xFFFFFFFF):
+    """The box of an event in a segment, of a clock of 1000 a second."""
+    texts, at = scheme + b"\0\0", round(seconds * 1000)
+    numbers = (1000).to_bytes(4, "big") + at.to_bytes(8 if version else 4, "big") + lasts.to_bytes(4, "big") + b"\0\0\0\1"
+    body = bytes([version, 0, 0, 0]) + (numbers + texts if version else texts + numbers) + data
+    return (len(body) + 8).to_bytes(4, "big") + b"emsg" + body
+
+
+# ---- Music ----
+def midi(*tracks, division=480, form=1):
+    """A Standard MIDI File of [(ticks since the last event, bytes)]; each track gets its end."""
+    def number(v):
+        out = [v & 0x7F]
+        while v := v >> 7:
+            out.insert(0, v & 0x7F | 0x80)
+        return bytes(out)
+
+    chunks = [b"".join(number(step) + data for step, data in t) + (b"" if t and t[-1][1][:2] == b"\xff\x2f" else b"\0\xff\x2f\0") for t in tracks]
+    return b"MThd" + struct.pack(">IHHH", 6, form, len(tracks), division & 0xFFFF) + b"".join(b"MTrk" + struct.pack(">I", len(c)) + c for c in chunks)
+
+
+def soundfont(samples, zones, presets=((0, 0),), outside=()):
+    """A SoundFont 2 file: samples [([16 bits], rate, key, loop from, loop to)], zones of its one instrument [[(generator, value)]], where 53 names the sample."""
+    def riff(name, body):
+        return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) & 1)
+
+    def generators(all_):
+        return b"".join(struct.pack("<HH", g, v & 0xFFFF) for g, v in all_)
+
+    data, shdr = b"", b""
+    for i, (values, rate, key, a, b) in enumerate(samples):
+        at = len(data) // 2
+        data += struct.pack(f"<{len(values)}h", *values) + b"\0" * 92
+        shdr += struct.pack("<20sIIIIIBbHH", b"sample", at, at + len(values), at + a, at + b, rate, key, 0, 0, 1)
+    shdr += struct.pack("<20sIIIIIBbHH", b"EOS", 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    phdr = b"".join(struct.pack("<20sHHHIII", b"preset", p, bank, i, 0, 0, 0) for i, (bank, p) in enumerate(presets)) + struct.pack("<20sHHHIII", b"EOP", 0, 0, len(presets), 0, 0, 0)
+    own = [*outside, (41, 0)]
+    pbag = b"".join(struct.pack("<HH", i * len(own), 0) for i in range(len(presets) + 1))
+    ibag, count = b"", 0
+    for z in zones:
+        ibag += struct.pack("<HH", count, 0)
+        count += len(z)
+    ibag += struct.pack("<HH", count, 0)
+    hydra = [(b"phdr", phdr), (b"pbag", pbag), (b"pmod", bytes(10)), (b"pgen", generators(own * len(presets)) + bytes(4)),
+             (b"inst", struct.pack("<20sH", b"one", 0) + struct.pack("<20sH", b"EOI", len(zones))), (b"ibag", ibag), (b"imod", bytes(10)),
+             (b"igen", b"".join(generators(z) for z in zones) + bytes(4)), (b"shdr", shdr)]
+    body = b"sfbk" + riff(b"LIST", b"INFO" + riff(b"ifil", struct.pack("<HH", 2, 4))) + riff(b"LIST", b"sdta" + riff(b"smpl", data)) + riff(b"LIST", b"pdta" + b"".join(riff(n, d) for n, d in hydra))
+    return b"RIFF" + struct.pack("<I", len(body)) + body

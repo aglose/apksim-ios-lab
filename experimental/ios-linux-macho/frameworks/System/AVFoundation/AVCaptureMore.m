@@ -1,4 +1,5 @@
 // A phone without a camera (AVCapture.m): the rest of what apps name.
+#include "apx.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 
@@ -169,4 +170,49 @@ KEPT(automaticallyConfiguresCaptureDeviceForWideColor, setAutomaticallyConfigure
 @end
 @implementation AVMetadataFaceObject
 - (id)copyWithZone:(NSZone *)zone { return self; }
+@end
+
+// ---- Depth, and outputs together: no camera, no data ----
+@implementation AVDepthData
++ (instancetype)depthDataFromDictionaryRepresentation:(NSDictionary *)about error:(NSError **)error {
+  apx_gap("AVFoundation: the depth of a picture (AVDepthData)");
+  if (error) *error = [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorUnknown userInfo:@{NSLocalizedDescriptionKey : @"The depth of a picture cannot be read here."}];
+  return nil;
+}
+@end
+@implementation AVCaptureDepthDataOutput
+- (instancetype)init {
+  if ((self = [super init])) _alwaysDiscardsLateDepthData = _filteringEnabled = YES;
+  return self;
+}
+- (void)setDelegate:(id<AVCaptureDepthDataOutputDelegate>)delegate callbackQueue:(dispatch_queue_t)queue {
+  if (delegate && !queue) [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureDepthDataOutput setDelegate:callbackQueue:] a delegate needs a queue"];
+  _delegate = delegate, _delegateCallbackQueue = queue;
+}
+@end
+@implementation AVCaptureSynchronizedData
+- (CMTime)timestamp { return kCMTimeInvalid; }
+@end
+@implementation AVCaptureSynchronizedSampleBufferData
+@end
+@implementation AVCaptureSynchronizedMetadataObjectData
+@end
+@implementation AVCaptureSynchronizedDepthData
+@end
+@implementation AVCaptureSynchronizedDataCollection
+- (AVCaptureSynchronizedData *)synchronizedDataForCaptureOutput:(AVCaptureOutput *)output { return nil; }
+- (AVCaptureSynchronizedData *)objectForKeyedSubscript:(AVCaptureOutput *)output { return nil; }
+- (NSUInteger)count { return 0; }
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained[])room count:(NSUInteger)n { return 0; }
+@end
+@implementation AVCaptureDataOutputSynchronizer
+- (instancetype)initWithDataOutputs:(NSArray *)outputs {
+  if (!outputs.count) [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureDataOutputSynchronizer initWithDataOutputs:] needs an output"];
+  if ((self = [super init])) _dataOutputs = [outputs copy];
+  return self;
+}
+- (void)setDelegate:(id<AVCaptureDataOutputSynchronizerDelegate>)delegate queue:(dispatch_queue_t)queue {
+  if (delegate && !queue) [NSException raise:NSInvalidArgumentException format:@"*** -[AVCaptureDataOutputSynchronizer setDelegate:queue:] a delegate needs a queue"];
+  _delegate = delegate, _delegateCallbackQueue = queue;
+}
 @end

@@ -6,6 +6,7 @@
 //   nib FILE                                     objects, keys and values
 //   film FILE                                    tracks, texts and length of an MPEG-4 or QuickTime file, or a sound's texts
 //   stream FILE                                  a playlist of HTTP Live Streaming, or one of its transport streams
+//   music FILE                                   a MIDI file's events, or a sound bank's instruments and how loud they are
 //   filmcost FILE                                reads it as `film` does: peak MB, ms of CPU, tracks, texts
 //   picture FILE FRAMES OUT                      a GIF or PNG, animated or not: writes BGRA bytes and prints its frames
 //   rewrite FILE gif|png OUT                     reads and writes again
@@ -17,6 +18,7 @@
 //   flat SEED COUNT                              writes TIFF and BMP files, reads them again, and damages them
 //   codes SEED COUNT                             draws barcodes of random texts and random codewords
 //   fuzz SEED COUNT FILE...                      damages the files in memory and parses them
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,8 @@
 #include "../frameworks/CoreImage/Barcodes.h"
 #include "../frameworks/ImageIO/Flat.h"
 #include "../frameworks/ImageIO/Gif.h"
+#include "../frameworks/System/AVFAudio/MidiFile.h"
+#include "../frameworks/System/AVFAudio/Synth.h"
 #include "../frameworks/System/AVFoundation/MediaFile.h"
 #include "../frameworks/System/AVFoundation/Playlist.h"
 #include "../frameworks/UIKit/resources/ApxCar.h"
@@ -270,6 +274,19 @@ static int stream(const uint8_t *b, size_t n, bool text) {
       if (s->key >= 0) printf(" key %d %s iv %d %02x..%02x", p->keys[s->key].method, p->keys[s->key].uri, p->keys[s->key].hasIV, p->keys[s->key].iv[0], p->keys[s->key].iv[15]);
       puts(s->missing ? " missing" : "");
     }
+    for (int i = 0; i < p->segmentCount; i++) if (!quiet && !isnan(p->segments[i].date)) printf("  %lld is of %.3f\n", (long long)p->segments[i].number, p->segments[i].date);
+    for (int i = 0; i < p->rangeCount; i++) {
+      ApxDateRange *r = p->ranges + i;
+      if (r->first < 0 || r->count < 0 || r->first + r->count > p->attributeCount) abort();
+      use(r->id), use(r->label);
+      if (!quiet) printf("  dates %s of %s: %.3f..%.3f planned %g%s", r->id, r->label ? r->label : "-", r->from, r->until, r->planned, r->onNext ? " until the next" : "");
+      for (int k = 0; k < r->count; k++) {
+        ApxPlaylistAttribute *a = p->attributes + r->first + k;
+        use(a->name), use(a->value);
+        if (!quiet && !strncmp(a->name, "X-", 2)) printf(" %s=%s%s", a->name, a->value, a->quoted ? " text" : "");
+      }
+      if (!quiet) puts("");
+    }
     ApxPlaylistFree(p);
     return 0;
   }
@@ -291,6 +308,15 @@ static int stream(const uint8_t *b, size_t n, bool text) {
     keys += u->key;
     for (size_t k = 0; k < u->size; k++) sum = sum * 31 + t->bytes[u->at + k];
   }
+  size_t said = 0;
+  for (uint32_t i = 0; i < t->noteCount; i++) {
+    ApxTransportUnit *u = t->notes + i;
+    if (u->at != said || u->size > t->notedSize - u->at) abort();
+    said += u->size;
+    for (size_t k = 0; k < u->size; k++) sum = sum * 31 + t->noted[u->at + k];
+    if (!quiet) printf("note at %lld: %zu bytes\n", (long long)u->shown, u->size);
+  }
+  if (said != t->notedSize || t->notedSize > n) abort();
   if (t->size > n || behind != t->size || (t->unitCount && t->picture < 0)) abort();
   if (!quiet) printf("%u pictures, %d keys, %zu bytes, %d\n", t->unitCount, keys, t->size, (int)(sum % 1000));
   ApxTransportFree(t);
@@ -657,6 +683,51 @@ static int codes(int count) {
   return printf("%d of %d codes drawn\n", made, count * 5), 0;
 }
 
+static int is_music(const uint8_t *b, size_t n) { return n >= 12 && (!memcmp(b, "MThd", 4) || (!memcmp(b, "RIFF", 4) && !memcmp(b + 8, "sfbk", 4))); }
+static int music(const uint8_t *b, size_t n, int bank) {
+  if (!bank) {
+    ApxMidiFile f;
+    int bad = ApxMidiRead(b, n, &f);
+    if (bad) return bad;
+    uint32_t h = 0;
+    for (size_t i = 0; i < f.count; i++) {
+      ApxMidiEvent e = f.events[i];
+      if (e.size) h ^= hash(e.data, e.size);
+      if (!quiet) printf("%u %u %02x %u %u %u\n", e.track, e.tick, e.status, e.a, e.b, e.size);
+    }
+    if (!quiet) printf("format %d tracks %d division %d %08x\n", f.format, f.tracks, f.division, h);
+    ApxMidiEnd(&f);
+    return 0;
+  }
+  int count = ApxSoundFontCount(b, n), fine = 0;
+  ApxZone z = {0};
+  ApxWavePlace(b, n, &z);
+  if (!quiet) printf("%d presets\n", count);
+  for (int k = 0; k < 2; k++) {
+    ApxInstrument in = {0};
+    if (ApxSoundFontRead(b, n, k * 128, 0, &in)) continue;
+    fine++;
+    ApxSynth *s = malloc(sizeof *s);
+    float left[512], right[512];
+    double loud = 0;
+    ApxSynthBegin(s, 44100);
+    for (int i = 0; i < 16; i++) s->channels[i].instrument = &in;
+    for (int key = 0; key < 128; key += 7) ApxSynthNote(s, key % 16, key, 100);
+    for (int t = 0; t < 12; t++) {
+      if (t == 6) for (int key = 0; key < 128; key += 7) ApxSynthNote(s, key % 16, key, 0);
+      memset(left, 0, sizeof left), memset(right, 0, sizeof right);
+      ApxSynthRun(s, left, right, 512);
+      for (int i = 0; i < 512; i++) loud = fmax(loud, fmax(fabs(left[i]), fabs(right[i])));
+    }
+    if (!isfinite(loud)) wrong("is no number any more", k);
+    if (!quiet) printf("bank %d: %d zones, %s\n", k * 128, in.count, loud > 0.01 ? "sounds" : "silent");
+    ApxSynthForget(s, &in);
+    ApxInstrumentEnd(&in);
+    free(s);
+  }
+  return !fine;
+}
+
 int main(int argc, char **argv) {
   size_t n;
   if (argc >= 3 && !strcmp(argv[1], "car")) {
@@ -769,6 +840,11 @@ int main(int argc, char **argv) {
     state = strtoull(argv[2], NULL, 10);
     return (argv[1][0] == 'f' ? flat : codes)(atoi(argv[3]));
   }
+  if (argc == 3 && !strcmp(argv[1], "music")) {
+    uint8_t *b = slurp(argv[2], &n);
+    int bad = music(b, n, !memcmp(b, "RIFF", n < 4 ? n : 4));
+    return free(b), bad;
+  }
   if (argc >= 5 && !strcmp(argv[1], "fuzz")) {
     quiet = 1;
     state = strtoull(argv[2], NULL, 10);
@@ -779,7 +855,7 @@ int main(int argc, char **argv) {
         size_t size = rnd() % 8 ? n : rnd() % (n + 1);
         uint8_t *m = malloc(size ? size : 1);  // exactly as long, so that a read past the end is caught
         memcpy(m, b, size);
-        bool image = is_picture(b, n), some = is_stream(b, n), packets = some && ApxIsTransport(b, n);
+        bool tune = is_music(b, n), image = !tune && is_picture(b, n), some = is_stream(b, n), packets = some && ApxIsTransport(b, n);
         for (uint32_t k = packets ? rnd() % 6 : 0; k && size >= 188; k--) {  // the heads of packets, of tables and of what is in them
           size_t at = rnd() % (size / 188) * 188;
           if (rnd() % 4 == 0) memcpy(m + at, m + rnd() % (size / 188) * 188, 188);  // another one in its place
@@ -805,7 +881,7 @@ int main(int argc, char **argv) {
           }
         }
         if (image) keep_small(m, size);
-        parsed += !(image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
+        parsed += !(tune ? music(m, size, *b == 'R') : image                                       ? picture(m, size, rnd() % 4 ? 10000 : 1, NULL)
                     : some                                      ? stream(m, size, !packets)
                     : is_film(b, n) || is_sound(b, n)           ? film(m, size)
                     : n >= 10 && !memcmp(b, "NIBArchive", 10) ? nib(m, size)

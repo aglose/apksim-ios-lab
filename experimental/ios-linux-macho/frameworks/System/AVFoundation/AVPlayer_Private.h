@@ -92,6 +92,8 @@ void apx_av_change(id object, const char *key, BOOL will);
 - (BOOL)_apxComposed;
 @end
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace keySpace);  // nil: that of iTunes or QuickTime
+NSArray<AVMetadataItem *> *ApxMetadataOfTags(NSData *tags, CMTime at);  // ID3
+AVMetadataItem *ApxMetadataItem(AVMetadataKeySpace space, id key, id value, NSString *type);
 @interface AVMediaSelectionOption ()
 - (AVAssetTrack *)_apxTrack;          // one of the two is there
 - (ApxRendition *)_apxRendition;
@@ -100,6 +102,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (instancetype)_initApxWithAsset:(AVAsset *)asset;
 @end
 @interface AVMutableMediaSelection ()
+- (void)_apxAutomatic:(AVMediaSelectionOption *)option in:(AVMediaSelectionGroup *)group;  // nil: the default
 - (void)_apxForgetGroup:(AVMediaSelectionGroup *)group;  // what was chosen there: it is chosen automatically again
 @end
 
@@ -121,6 +124,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (CGSize)_apxOwnSize;                 // of its pictures, before _apxTurn
 - (CGAffineTransform)_apxTurn;
 - (void)_apxCoverChanged;
+- (void)_apxCriteria;                  // its player has others: what nobody has chosen is chosen again
 - (BOOL)_apxCovered;                   // an app takes the pictures itself, and wants none in layers
 - (void)_apxPrepare;                   // starts to load, once
 - (double)_apxPlace;                   // seconds; any thread
@@ -143,6 +147,9 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxDropSeek;                  // one that is not over ends here: whoever waits for it hears so, but later
 @end
 
+@interface AVPlayerItem (ApxTemplate)
+- (void)_apxSetTemplate:(AVPlayerItem *)item;
+@end
 @interface AVAudioMixInputParameters ()
 - (float)_apxVolumeAt:(double)seconds;
 @end
@@ -155,6 +162,15 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (CMSampleBufferRef)_apxCopyNextOf:(AVAssetReaderOutput *)output;
 @end
 void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its AVSynchronizedLayers do as well
+@interface AVMetadataGroup ()
+@property (nonatomic, readwrite, copy) NSString *uniqueID, *classifyingLabel;
+@end
+@interface AVPlayerItemMetadataOutput ()
+- (void)_apxFlushed;
+@end
+@interface AVPlayerItemMetadataCollector ()
+- (void)_apxLook:(AVPlayerItem *)item;  // whether its stream has other date ranges by now
+@end
 @interface AVPlayerItemLegibleOutput ()
 - (void)_apxFlushed;
 @end
@@ -169,7 +185,27 @@ void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its
 @end
 
 // ---- Players ----
-@interface AVPlayer ()
+@interface AVPlayerPlaybackCoordinator ()
+- (void)_apxTell:(BOOL)jump;  // the player goes on at another speed, or somewhere else: those that keep together with it do as well
+@end
+// Other films in the middle of a player's own: Interstitials.m. All of it on the main thread.
+@interface ApxInterstitials : NSObject
++ (ApxInterstitials *)of:(AVPlayer *)player;        // makes them when there are none
++ (void)dates:(AVPlayerItem *)item;                 // the playlist of a stream says something else
+- (BOOL)holds:(AVPlayerItem *)item;                 // another film is on
+- (AVPlayer *)player;                               // that shows it then
+- (BOOL)look:(AVPlayerItem *)item;                  // it is about to run, or runs: YES when another film begins
+- (double)nextAfter:(double)place of:(AVPlayerItem *)item;
+- (void)jumped:(AVPlayerItem *)item;
+- (void)follow:(float)rate;
+@end
+@interface AVPlayer () {
+ @package
+  ApxInterstitials *_interstitials;
+  AVPlayerPlaybackCoordinator *_coordinator;
+}
+- (AVPlayerItem *)_apxSeen;                    // whose pictures its layers show
+- (NSArray *)_apxShownBy;                      // its layers
 - (float)_apxGain;
 - (void)_apxGotReady;                          // the first item has been looked at
 - (void)_apxItemChanged:(AVPlayerItem *)item;  // it is ready, has failed, or its end was moved
@@ -198,5 +234,9 @@ void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its
 @interface AVPlayerLayer ()
 - (void)_apxPlayerChanged;
 - (void)_apxMoved;  // it stands somewhere else, began to play or stopped
+@end
+NSURL *ApxIndexOfDownload(NSURL *folder);  // the playlist in a folder that AVAssetDownloadTask made; nil: it is none
+@interface AVURLAsset (ApxDownloads)
+- (ApxStream *)_apxStreamForDownload;
 @end
 #endif

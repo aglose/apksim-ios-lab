@@ -79,13 +79,26 @@ typedef struct {
 }
 - (instancetype)_initApxWithEdge:(ApxAudioEdge *)edge source:(AVAudioNode *)source __attribute__((objc_method_family(init)));
 @end
+@class AVAudioSequencer;
 @interface AVAudioEngine () {
  @package
+  NSHashTable<AVAudioSequencer *> *_sequencers;  // weak; they send their events when it renders
   uint64_t _cycle;    // counts what was rendered in one go
   uint64_t _host;     // when it is heard
   BOOL _dry;          // the input node had less than was asked for
 }
 - (ApxShape)_apxHardware;  // of the output, also when that is rendered by hand
+@end
+
+// ---- Music ----
+typedef struct { uint8_t status, a, b; } ApxMidiMessage;
+@interface AVAudioUnitMIDIInstrument (ApxMusic)
+- (void)_apxSend:(ApxMidiMessage)m after:(double)seconds;  // from the beginning of what is rendered next, or is being rendered; under the lock
+- (void)_apxQuiet;                                         // everything that sounds, and what waits
+- (BOOL)_apxBank:(NSURL *)url error:(NSError **)error;     // programs come from this file from now on
+@end
+@interface AVAudioSequencer (ApxMusic)
+- (void)_apxAdvance:(double)seconds host:(uint64_t)host;   // the engine renders so much; under the lock
 @end
 
 double ApxReverbSeconds(AVAudioUnitReverbPreset preset);

@@ -389,7 +389,33 @@ STREAMS = [
             "  {x of t: - t",
         ],
     ),
+    (  # dates: the second segment says it, so the first one is of a time before that; a leap day, a zone, and what is no date
+        b'#EXTM3U\n#EXTINF:2,\na\n#EXT-X-PROGRAM-DATE-TIME:2024-02-29T23:59:59.500+01:00\n#EXTINF:3,\nb\n#EXTINF:1,\nc\n#EXT-X-PROGRAM-DATE-TIME:2024-13-01T00:00:00Z\n'
+        b'#EXT-X-DATERANGE:ID="one",CLASS="ad",START-DATE="2024-02-29T23:00:00Z",DURATION=1.5,X-A="b,c",X-N=0xFF\n'
+        b'#EXT-X-DATERANGE:ID="two",CLASS="ad",START-DATE="1970-01-01T00:00:10Z",END-ON-NEXT=YES,PLANNED-DURATION=3\n#EXT-X-DATERANGE:CLASS="nobody"\n',
+        [
+            "media 3 segments 6 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
+            "  0 turn 0 a 0+0 at 0 for 2 map -1",
+            "  1 turn 0 b 0+0 at 2 for 3 map -1",
+            "  2 turn 0 c 0+0 at 5 for 1 map -1",
+            "  0 is of 1709247597.500",
+            "  1 is of 1709247599.500",
+            "  2 is of 1709247602.500",
+            "  dates one of ad: 1709247600.000..1709247601.500 planned nan X-A=b,c text X-N=0xFF",
+            "  dates two of ad: 10.000..nan planned 3 until the next",
+        ],
+    ),
     (b"#EXTM3U\n#EXT-X-DEFINE:NAME=\"a\",VALUE=\"b\"\n#EXTINF:1,\n{$c}.ts\n", ["no playlist"]),
+    (
+        mm.transport([(0x0F, 257, [(9000, b"\xff\xf1\x50\x40\x01\x7f\xfc" + bytes(4))]), (0x15, 258, [(9000, mm.id3([(b"TIT2", b"\3Now")], 4)), (54000, b"ID3" + bytes(400))])]),
+        [
+            "mp4a type f pid 257: 1 packets from 9000, 0x0, 44100 Hz 1 channels",
+            "? type 15 pid 258: 0 packets from -1, 0x0, 0 Hz 0 channels",
+            "note at 9000: 44 bytes",
+            "note at 54000: 403 bytes",
+            "0 pictures, 0 keys, 0 bytes, 672",
+        ],
+    ),
     (b"#EXTM3U", [
             "media 0 segments 0 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
         ]),
@@ -426,7 +452,7 @@ def films():
          ["vide avc1 id 1 0/600 start 0 for 4 samples 0 of 0 bytes, least 0 64x48 coded 64x48 turn 1 0 0 1 0 0 - 0", "4 s in pieces"]),
         ("ID3 2.3", mm.id3([(b"TIT2", b"\0Caf\xe9\0"), (b"TPE1", b"\1" + "Größe 𝄞".encode("utf-16")), (b"TXXX", b"\0a\0b"), (b"COMM", b"\0engwhat\0A note"),
                              (b"APIC", b"\0image/png\0\3front\0" + mm.PNG)]),
-         ["text TIT2  type 1 Café", "text TPE1  type 1 Größe 𝄞", "text COMM  type 1 A note", "text APIC  type 14 ", "0 s"]),
+         ["text TIT2  type 1 Café", "text TPE1  type 1 Größe 𝄞", "text TXXX  type 1 b", "text COMM  type 1 A note", "text APIC  type 14 ", "0 s"]),
         ("ID3 2.4, unsynchronised", mm.id3([(b"TALB", b"\3" + "Älbum".encode()), (b"APIC", b"\0image/jpeg\0\3\0\xff\xd8\xff" + b"\xff\0" * 4)], 4, 0x80),
          ["text TALB  type 1 Älbum", "text APIC  type 13 ", "0 s"]),
         ("ID3 2.2", mm.id3([(b"TT2", b"\2\0O\0l\0d"), (b"PIC", b"\0PNG\3\0" + mm.PNG)], 2), ["text TIT2  type 1 Old", "text APIC  type 14 ", "0 s"]),
@@ -809,6 +835,8 @@ def main():
             MEDIA / "MediaSamples.c",
             MEDIA / "Playlist.c",
             MEDIA / "Transport.c",
+            MEDIA.parent / "AVFAudio/MidiFile.c",
+            MEDIA.parent / "AVFAudio/Synth.c",
         ]
         libraries = ["-lm", "-lz", *(f"-Wl,--wrap={f}" for f in ("malloc", "calloc", "realloc", "inflateInit2_"))]
         subprocess.run(
@@ -986,6 +1014,18 @@ def main():
             spent = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
             check(f"stream, {name}", spent < 5 and (code == 1) == ("too long" in name), f"{spent:.1f} s of CPU, {text[:100]}")
         damaged = run("fuzz", 5, count * 4, *streams)[1]
+        tunes = []
+        tone = [(-1) ** (i // 50) * 9000 for i in range(400)]
+        zones = [[(43, 0 | 63 << 8), (54, 1), (53, 0)], [(43, 64 | 127 << 8), (8, 9000), (53, 0)]]
+        for name, file, want in (
+            ("a song", mm.midi([(0, b"\xff\x51\x03\x07\xa1\x20")], [(0, b"\x90\x45\x64"), (240, b"\x45\x00"), (0, b"\xf0\x02\x01\xf7")]), "format 1 tracks 2 division 480"),
+            ("a bank", mm.soundfont([(tone, 44100, 60, 0, 400)], zones, ((0, 0), (128, 0))), "2 presets\nbank 0: 2 zones, sounds\nbank 128: 2 zones, sounds"),
+        ):
+            tunes.append(t / name.replace(" ", ""))
+            tunes[-1].write_bytes(file)
+            code, text = run("music", tunes[-1])
+            check(name, code == 0 and want in text, text)
+        tuned = run("fuzz", 8, count * 2, *tunes)[1]
         for name, file, tracks, words in dear():
             (t / "bad").write_bytes(file)
             code, text = run("filmcost", t / "bad", exe=t / "plain", what=name)
@@ -1022,6 +1062,7 @@ def main():
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
     print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[3]}")
     print(f"films: {len(shot)}, damaged ones: {parsed[2]}")
+    print(f"songs and sound banks: {tuned}")
     print(f"TIFF and BMP: {flat}; barcodes: {codes}")
     print(f"streams: {len(streams)}, damaged ones: {damaged}")
 

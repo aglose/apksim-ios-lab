@@ -19,6 +19,8 @@ AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationInt
 - (NSError *)_apxPut:(CMSampleBufferRef)sample of:(ApxMovieTrack *)track;
 - (NSError *)_apxPutSound:(const void *)bytes frames:(UInt32)frames as:(const AudioStreamBasicDescription *)format at:(CMTime)time;
 - (AVFileType)_apxType;
+- (BOOL)_apxWantsKey:(CMTime)time;
+- (NSError *)_apxLess;  // an input has ended
 @end
 static BOOL isMovie(AVFileType t) {
   return [@[ AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileType3GPP, AVFileType3GPP2 ] containsObject:t ?: @""];
@@ -162,6 +164,8 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   if (_finished) return;
   [w _apxAppend:^BOOL(NSError **error) {
     *error = [self _apxDrain];
+    self._apxTrack->_ended = YES;
+    if (!*error) *error = [self->_writer _apxLess];
     return !*error;
   }];
   [self willChangeValueForKey:@"readyForMoreMediaData"];
@@ -225,7 +229,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
       }
     }
     BOOL key = NO;
-    NSData *bytes = [self->_encoder encode:picture mode:s[AVVideoScalingModeKey] key:NO isKey:&key];
+    NSData *bytes = [self->_encoder encode:picture mode:s[AVVideoScalingModeKey] key:[self->_writer _apxWantsKey:time] isKey:&key];
     CMSampleTimingInfo when = {.duration = length, .presentationTimeStamp = time, .decodeTimeStamp = kCMTimeInvalid};
     CMSampleBufferRef b = bytes ? ApxSampleOf(bytes.bytes, bytes.length, self->_encoder.format, 1, when, bytes.length) : NULL;
     if (!b) {
@@ -408,6 +412,29 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (BOOL)appendTimedMetadataGroup:(AVTimedMetadataGroup *)group { return NO; }  // no writer takes such an input
 @end
 
+// ---- What is told of a segment ----
+@implementation AVAssetSegmentReportSampleInformation
+- (instancetype)_initApxAt:(CMTime)time offset:(NSInteger)offset length:(NSInteger)length key:(BOOL)key {
+  if ((self = [super init])) _presentationTimeStamp = time, _offset = offset, _length = length, _isSyncSample = key;
+  return self;
+}
+@end
+@implementation AVAssetSegmentTrackReport
+- (instancetype)_initApx:(CMPersistentTrackID)number type:(AVMediaType)type from:(CMTime)from lasts:(CMTime)lasts first:(AVAssetSegmentReportSampleInformation *)first {
+  if ((self = [super init])) _trackID = number, _mediaType = type, _earliestPresentationTimeStamp = from, _duration = lasts, _firstVideoSampleInformation = first;
+  return self;
+}
+@end
+@interface AVAssetSegmentReport ()
+- (instancetype)_initApx:(AVAssetSegmentType)type tracks:(NSArray *)tracks __attribute__((objc_method_family(init)));
+@end
+@implementation AVAssetSegmentReport
+- (instancetype)_initApx:(AVAssetSegmentType)type tracks:(NSArray *)tracks {
+  if ((self = [super init])) _segmentType = type, _trackReports = [tracks copy];
+  return self;
+}
+@end
+
 // ---- The writer ----
 @implementation AVAssetWriter {
   NSRecursiveLock *_lock;
@@ -429,6 +456,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   _inputs = [NSMutableArray array];
   _groups = [NSMutableArray array];
   _metadata = @[];
+  _initialMovieFragmentSequenceNumber = 1;
   _from = _until = _movieFragmentInterval = _initialMovieFragmentInterval = _overallDurationHint = _initialSegmentStartTime = _preferredOutputSegmentInterval = kCMTimeInvalid;
 }
 - (instancetype)initWithURL:(NSURL *)url fileType:(AVFileType)type error:(NSError **)error {
@@ -445,7 +473,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (instancetype)initWithContentType:(UTType *)type {
   if ((self = [super init])) {
     [self _apxBase];
-    _outputFileType = type.identifier;
+    _outputFileType = [type.identifier copy];
     _segments = YES;
   }
   return self;
@@ -521,15 +549,28 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   [_lock lock];
   if (self.status == AVAssetWriterStatusUnknown) {
     NSError *e = nil;
-    if (_segments) {
-      apx_gap("AVFoundation: a writer that gives segments to its delegate instead of a file");
-      e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"Segments cannot be written.");
-    } else if (!_inputs.count) {
+    if (_segments) [self _apxCheckSegments];
+    if (!_inputs.count) {
       e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The writer has no input.");
+    } else if (_segments) {
+      __weak AVAssetWriter *me = self;
+      _file = [[ApxMovieFile alloc] initWithProfile:_outputFileTypeProfile give:^(NSData *piece, NSArray *reports) { [me _apxGive:piece reports:reports]; }];
+      _file->_every = _preferredOutputSegmentInterval;
+      _file->_next = CMTIME_IS_NUMERIC(_file->_every) ? CMTimeAdd(_initialSegmentStartTime, _file->_every) : kCMTimeInvalid;
     } else if (isMovie(_outputFileType)) {
       _file = [[ApxMovieFile alloc] initWithURL:_outputURL type:_outputFileType error:&e];
+      // Only a QuickTime film is written so.
+      if (_file && [_outputFileType isEqual:AVFileTypeQuickTimeMovie] && CMTIME_IS_NUMERIC(_movieFragmentInterval) && CMTimeGetSeconds(_movieFragmentInterval) > 0) _file->_pieced = YES, _file->_every = _movieFragmentInterval;
     } else if ([NSFileManager.defaultManager fileExistsAtPath:_outputURL.path]) {
       e = ApxMediaError(AVErrorFileAlreadyExists, @"Cannot Save", @"A file with that name already exists.");
+    }
+    if (_file && _file->_pieced) {
+      NSMutableArray *all = [NSMutableArray array];
+      for (AVAssetWriterInput *i in _inputs) [all addObject:i._apxTrack];
+      _file->_expected = all;
+      _file->_metadata = _metadata;
+      _file->_scale = _movieTimeScale;
+      _file->_number = (uint32_t)_initialMovieFragmentSequenceNumber;
     }
     [self _apxTurn:e ? AVAssetWriterStatusFailed : AVAssetWriterStatusWriting error:e];
   }
@@ -543,7 +584,14 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   if (self.status == AVAssetWriterStatusFailed || self.status == AVAssetWriterStatusCancelled) return;
   if (!self._apxWrites || self._apxBegun) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter startSessionAtSourceTime:] %@", self._apxBegun ? @"there is only one session" : @"Cannot call method when status is 0"];
   if (!CMTIME_IS_NUMERIC(time)) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriter startSessionAtSourceTime:] invalid parameter not satisfying: CMTIME_IS_NUMERIC(startTime)"];
+  [_lock lock];
   _from = time;
+  if (_file && _file->_pieced) {
+    _file->_start = time;
+    CMTime first = CMTIME_IS_NUMERIC(_initialMovieFragmentInterval) && CMTimeGetSeconds(_initialMovieFragmentInterval) > 0 ? _initialMovieFragmentInterval : _movieFragmentInterval;
+    if (!_segments) _file->_next = CMTimeAdd(time, first);
+  }
+  [_lock unlock];
 }
 - (void)endSessionAtSourceTime:(CMTime)time {
   if (self.status == AVAssetWriterStatusFailed || self.status == AVAssetWriterStatusCancelled) return;
@@ -654,7 +702,47 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   }
   [_lock unlock];
 }
-- (void)flushSegment {}
+
+// ---- Segments, for a delegate ----
+// Its methods are called while the writer has its lock, on the thread that appended what completed the segment.
+- (void)_apxCheckSegments {
+  NSString *wrong = nil;
+  BOOL often = CMTIME_IS_NUMERIC(_preferredOutputSegmentInterval) && CMTimeGetSeconds(_preferredOutputSegmentInterval) > 0;
+  if (!_delegate) wrong = @"a writer without a file needs a delegate";
+  else if (!_outputFileTypeProfile && ![_outputFileType isEqual:AVFileTypeQuickTimeMovie]) wrong = @"outputFileTypeProfile is not set";
+  else if (often && !CMTIME_IS_NUMERIC(_initialSegmentStartTime)) wrong = @"initialSegmentStartTime is not numeric";
+  if (wrong) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriter startWriting] %@", wrong];
+  if (often || CMTIME_IS_INDEFINITE(_preferredOutputSegmentInterval)) return;
+  _preferredOutputSegmentInterval = CMTimeMake(6, 1);  // UNDOCUMENTED: what it chooses. Six seconds are what is advised for streams
+  if (!CMTIME_IS_NUMERIC(_initialSegmentStartTime)) _initialSegmentStartTime = kCMTimeZero;
+}
+- (void)_apxGive:(NSData *)piece reports:(NSArray *)tracks {
+  id<AVAssetWriterDelegate> d = _delegate;
+  AVAssetSegmentType type = tracks ? AVAssetSegmentTypeSeparable : AVAssetSegmentTypeInitialization;
+  if ([d respondsToSelector:@selector(assetWriter:didOutputSegmentData:segmentType:segmentReport:)])
+    [d assetWriter:self didOutputSegmentData:piece segmentType:type segmentReport:tracks ? [[AVAssetSegmentReport alloc] _initApx:type tracks:tracks] : nil];
+  else if ([d respondsToSelector:@selector(assetWriter:didOutputSegmentData:segmentType:)]) [d assetWriter:self didOutputSegmentData:piece segmentType:type];
+}
+- (BOOL)_apxWantsKey:(CMTime)time { return [_file wantsKeyAt:time]; }
+- (NSError *)_apxLess { return _file && _file->_pieced ? [_file cutIfDue] : nil; }
+- (void)flushSegment {
+  if (!CMTIME_IS_INDEFINITE(_preferredOutputSegmentInterval)) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter flushSegment] is only for a writer whose preferredOutputSegmentInterval is indefinite"];
+  if (self.status == AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter flushSegment] Cannot call method when status is 0"];
+  [self _apxAppend:^BOOL(NSError **error) {
+    *error = [self->_file cut];
+    return !*error;
+  }];
+}
+- (void)_apxLate:(SEL)what {
+  if (self.status != AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter %@] cannot be called after writing has started", NSStringFromSelector(what)];
+}
+#define EARLY(type, name, ivar) - (void)set##name:(type)v { [self _apxLate:_cmd]; ivar = v; }
+EARLY(CMTime, MovieFragmentInterval, _movieFragmentInterval)
+EARLY(CMTime, InitialMovieFragmentInterval, _initialMovieFragmentInterval)
+EARLY(NSInteger, InitialMovieFragmentSequenceNumber, _initialMovieFragmentSequenceNumber)
+EARLY(BOOL, ProducesCombinableFragments, _producesCombinableFragments)
+EARLY(CMTime, PreferredOutputSegmentInterval, _preferredOutputSegmentInterval)
+EARLY(CMTime, InitialSegmentStartTime, _initialSegmentStartTime)
 @end
 
 // ---- Settings to begin with ----

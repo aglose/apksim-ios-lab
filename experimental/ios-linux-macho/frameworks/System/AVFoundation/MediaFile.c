@@ -468,7 +468,7 @@ int ApxMediaOpen(ApxMediaRead read, void *context, int64_t size, ApxMedia **out)
 void ApxMediaClose(ApxMedia *m) {
   if (!m) return;
   for (int i = 0; i < m->count; i++) free(m->tracks[i].tag);
-  for (int i = 0; i < m->texts; i++) free(m->text[i].name);
+  for (int i = 0; i < m->texts; i++) free(m->text[i].name), free(m->text[i].info);
   free(m->tracks);
   free(m->text);
   free(m->moov);

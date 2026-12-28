@@ -1,4 +1,4 @@
-// The texts of an item for the app itself, the outputs for metadata that nothing here has, and layers that keep an item's time.
+// The texts of an item for the app itself, and layers that keep an item's time. AVPlayerItemMetadata.m has the metadata.
 #import "AVPlayer_Private.h"
 #import "Subtitles.h"
 #import <objc/runtime.h>
@@ -6,40 +6,6 @@
 
 AVPlayerItemLegibleOutputTextStylingResolution const AVPlayerItemLegibleOutputTextStylingResolutionDefault = @"AVPlayerItemLegibleOutputTextStylingResolutionDefault",
                                                      AVPlayerItemLegibleOutputTextStylingResolutionSourceAndRulesOnly = @"AVPlayerItemLegibleOutputTextStylingResolutionSourceAndRulesOnly";
-
-// ---- Metadata ----
-@implementation AVPlayerItemMetadataOutput
-- (instancetype)init { return [self initWithIdentifiers:nil]; }
-- (instancetype)initWithIdentifiers:(NSArray *)identifiers { return self = [super init]; }
-- (void)setDelegate:(id<AVPlayerItemMetadataOutputPushDelegate>)delegate queue:(dispatch_queue_t)queue {
-  if (delegate) apx_gap("AVFoundation: timed metadata of a film or a stream (AVPlayerItemMetadataOutput gives none)");
-  _delegate = delegate;
-  _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
-}
-@end
-@implementation AVPlayerItemMediaDataCollector
-@end
-@implementation AVPlayerItemMetadataCollector
-- (instancetype)init { return [self initWithIdentifiers:nil classifyingLabels:nil]; }
-- (instancetype)initWithIdentifiers:(NSArray *)identifiers classifyingLabels:(NSArray *)labels { return self = [super init]; }
-- (void)setDelegate:(id<AVPlayerItemMetadataCollectorPushDelegate>)delegate queue:(dispatch_queue_t)queue {
-  if (delegate) apx_gap("AVFoundation: the date ranges of a stream (AVPlayerItemMetadataCollector gives none)");
-  _delegate = delegate;
-  _delegateQueue = delegate ? queue ?: dispatch_get_main_queue() : nil;
-}
-@end
-@implementation AVPlayerItem (ApxCollectors)
-- (NSArray *)mediaDataCollectors { return objc_getAssociatedObject(self, @selector(mediaDataCollectors)) ?: @[]; }
-- (void)_apxCollectors:(NSArray *)all { objc_setAssociatedObject(self, @selector(mediaDataCollectors), all, OBJC_ASSOCIATION_COPY); }
-- (void)addMediaDataCollector:(AVPlayerItemMediaDataCollector *)one {
-  if (one && ![self.mediaDataCollectors containsObject:one]) [self _apxCollectors:[self.mediaDataCollectors arrayByAddingObject:one]];
-}
-- (void)removeMediaDataCollector:(AVPlayerItemMediaDataCollector *)one {
-  NSMutableArray *all = [self.mediaDataCollectors mutableCopy];
-  [all removeObject:one];
-  [self _apxCollectors:all];
-}
-@end
 
 // ---- Texts ----
 static const double LOOKS = 0.03;  // seconds between two looks for the next text

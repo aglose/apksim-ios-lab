@@ -48,6 +48,7 @@ typedef struct {
   uint32_t type;     // 1 UTF-8, 13 JPEG, 14 PNG, 0 binary, 21 signed and 22 unsigned number
   const uint8_t *bytes;
   size_t size;
+  char *info;        // of a tag's text or bytes that have a name or an owner beside the key, or NULL
 } ApxMediaText;
 
 typedef struct {

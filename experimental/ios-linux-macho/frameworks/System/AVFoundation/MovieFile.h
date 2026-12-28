@@ -33,9 +33,26 @@
   CMFormatDescriptionRef _format;
   uint32_t _count;
   CMTime _first, _end;  // the earliest sample, and the end of the one that is the latest
+  BOOL _ended;  // nothing more comes
 }
 @end
-@interface ApxMovieFile : NSObject
+@interface ApxMovieFile : NSObject {
+ @package
+  // A file in fragments, as players can read it while it grows: set before the first sample. A new one begins with a picture that needs no other, as soon as
+  // `_next` is there and all tracks have come so far; its samples are kept until then.
+  BOOL _pieced;
+  CMTime _next, _every;  // not numeric: only when it is asked for
+  CMTime _start;         // of the session, which is where a film begins
+  uint32_t _number;      // of the next one
+  NSArray<ApxMovieTrack *> *_expected;
+  NSArray<AVMetadataItem *> *_metadata;  // these are written before the first fragment
+  CMTimeScale _scale;
+}
+// The pieces go to `give` and to no file, and keep the times that the samples have. The first one is the description, without reports.
+- (instancetype)initWithProfile:(NSString *)profile give:(void (^)(NSData *piece, NSArray<AVAssetSegmentTrackReport *> *reports))give;
+- (NSError *)cut;      // here
+- (NSError *)cutIfDue;  // where a piece is complete
+- (BOOL)wantsKeyAt:(CMTime)time;  // a piece could begin there
 // error: it cannot be made; there is a file already.
 - (instancetype)initWithURL:(NSURL *)url type:(AVFileType)type error:(NSError **)error;
 - (NSError *)add:(ApxMovieTrack *)track sample:(CMSampleBufferRef)buffer;  // with one sample or several, in the order of decoding, in the format of the file
@@ -43,6 +60,12 @@
 - (int64_t)length;  // bytes so far
 - (int64_t)tables:(NSArray<AVMetadataItem *> *)items;  // about how many the description would add now
 - (void)drop;  // and the file is gone
+@end
+@interface AVAssetSegmentReportSampleInformation ()
+- (instancetype)_initApxAt:(CMTime)time offset:(NSInteger)offset length:(NSInteger)length key:(BOOL)key __attribute__((objc_method_family(init)));
+@end
+@interface AVAssetSegmentTrackReport ()
+- (instancetype)_initApx:(CMPersistentTrackID)number type:(AVMediaType)type from:(CMTime)from lasts:(CMTime)lasts first:(AVAssetSegmentReportSampleInformation *)first __attribute__((objc_method_family(init)));
 @end
 NSArray<NSArray *> *ApxMetadataForFile(NSArray<AVMetadataItem *> *items, BOOL movie);  // [name of the key, its bytes, its type] each: AVMetadata.m
 CMSampleBufferRef ApxSampleOf(const void *bytes, size_t length, CMFormatDescriptionRef format, CMItemCount count, CMSampleTimingInfo time, size_t each) CF_RETURNS_RETAINED;

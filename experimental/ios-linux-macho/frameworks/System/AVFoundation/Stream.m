@@ -6,11 +6,18 @@
 
 static NSError *unreadable(void) { return ApxMediaError(AVErrorFileFailedToParse, @"Cannot Open", @"This media may be damaged."); }
 // More than these is no playlist, key, header or segment, but an attack on the memory or the disk.
-static const int64_t MOST_KEY = 4096, MOST_MAP = 16 << 20, MOST_SEGMENT = 512 << 20;
 static const size_t MOST_NAMES = 512 << 20;
 static NSError *lockedError(void) { return ApxMediaError(AVErrorContentIsProtected, @"Cannot Open", @"This content is protected."); }
 
 @implementation ApxStreamSegment
+@end
+@implementation ApxStreamDates
+- (BOOL)isEqual:(ApxStreamDates *)o {
+  return [o isKindOfClass:ApxStreamDates.class] && [_id isEqual:o->_id] && [_says isEqual:o->_says] && (_until == o->_until || (isnan(_until) && isnan(o->_until)));
+}
+- (NSUInteger)hash { return _id.hash; }
+@end
+@implementation ApxStreamNote
 @end
 @implementation ApxRendition
 @end
@@ -61,6 +68,7 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
 @implementation ApxStream {
   double _begin;    // as EXT-X-START has it: from the beginning, or from the end when it is negative; NAN: it is not there
   NSArray<ApxStreamSegment *> *_segments;  // with _ended and the counters under @synchronized(self)
+  NSArray<ApxStreamDates *> *_dates;  // as _segments
   BOOL _ended, _cancelled;
   ApxMediaSource *(^_source)(NSURL *);
   ApxMediaSource *_now;
@@ -163,6 +171,85 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
     return nil;
   }
 }
+- (NSArray<ApxStreamDates *> *)dates {
+  @synchronized(self) {
+    return _dates ?: @[];
+  }
+}
+- (double)dateAt:(double)seconds {
+  ApxStreamSegment *s = [self segmentAt:seconds];
+  return s ? s->_date + seconds - s->_start : NAN;
+}
+- (double)placeOf:(double)date {
+  @synchronized(self) {
+    ApxStreamSegment *best = nil;  // the last one that is not later; dates may jump back
+    for (ApxStreamSegment *s in _segments) if (s->_date <= date + 1e-6 && (!best || s->_date >= best->_date)) best = s;
+    if (!best || (best == _segments.lastObject && date > best->_date + best->_seconds + 1e-6)) return NAN;
+    return best->_start + MAX(0, MIN(best->_seconds, date - best->_date));
+  }
+}
+static id valueOf(const ApxPlaylistAttribute *a) {
+  if (a->quoted) return @(a->value) ?: @"";
+  if (a->value[0] == '0' && (a->value[1] == 'x' || a->value[1] == 'X')) {
+    NSMutableData *d = [NSMutableData data];
+    unsigned byte;
+    const char *s = a->value + 2;
+    if (strlen(s) % 2) return @(a->value);
+    for (; *s; s += 2) {
+      if (!isxdigit((uint8_t)s[0]) || !isxdigit((uint8_t)s[1]) || sscanf(s, "%2x", &byte) != 1) return @(a->value) ?: @"";
+      uint8_t b = (uint8_t)byte;
+      [d appendBytes:&b length:1];
+    }
+    return [d copy];
+  }
+  char *end = NULL;
+  double v = strtod(a->value, &end);
+  return end != a->value && !*end && isfinite(v) ? @(v) : (id)(@(a->value) ?: @"");
+}
+// The date ranges of a playlist. Those of an earlier one stay as long as they say something about what can still be played. Locked.
+- (void)takeDates:(const ApxPlaylist *)p {
+  if (!p->rangeCount && !_dates.count) return;
+  NSMutableArray<ApxStreamDates *> *all = [NSMutableArray array];
+  NSMutableDictionary<NSString *, ApxStreamDates *> *known = [NSMutableDictionary dictionary];
+  for (int i = 0; i < p->rangeCount && known.count < 10000; i++) @autoreleasepool {
+    const ApxDateRange *r = p->ranges + i;
+    NSString *name = @(r->id);
+    ApxStreamDates *one = name ? known[name] : nil;
+    if (!name || (!one && isnan(r->from))) continue;  // the first one of an ID has to say when it begins
+    if (!one) {
+      one = [ApxStreamDates new];
+      one->_id = name;
+      one->_from = r->from;
+      one->_until = one->_planned = NAN;
+      one->_says = [NSMutableDictionary dictionary];
+      known[name] = one;
+      [all addObject:one];
+    }
+    if (r->label) one->_label = @(r->label);
+    if (!isnan(r->until)) one->_until = r->until;
+    if (!isnan(r->planned)) one->_planned = r->planned;
+    one->_onNext |= r->onNext;
+    for (int k = 0; k < r->count; k++) {
+      const ApxPlaylistAttribute *a = p->attributes + r->first + k;
+      NSString *key = @(a->name);
+      if (key) one->_says[key] = valueOf(a);
+    }
+    if (isnan(r->until) && isnan(one->_until)) {  // DURATION in a tag of its own, without the beginning
+      NSNumber *seconds = one->_says[@"DURATION"];
+      if ([seconds isKindOfClass:NSNumber.class] && seconds.doubleValue >= 0) one->_until = one->_from + seconds.doubleValue;
+    }
+  }
+  double begins = _segments.count ? _segments[0]->_date : NAN;
+  NSMutableArray *old = [NSMutableArray array];
+  for (ApxStreamDates *d in _dates) if (!known[d->_id] && !((isnan(d->_until) ? d->_from : d->_until) < begins)) [old addObject:d];
+  NSArray *both = [old arrayByAddingObjectsFromArray:all];
+  for (ApxStreamDates *d in all) {
+    if (!d->_onNext) continue;
+    d->_until = NAN;
+    for (ApxStreamDates *o in both) if (o->_from > d->_from && [o->_label isEqual:d->_label] && !(d->_until <= o->_from)) d->_until = o->_from;
+  }
+  _dates = both;
+}
 static NSURL *urlOf(const char *text, NSURL *base) {  // nil: it is none, or none that this playlist may name
   NSString *name = text ? @(text) : nil;
   NSURL *url = name ? [NSURL URLWithString:name relativeToURL:base].absoluteURL : nil;
@@ -190,6 +277,10 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   return [NSData dataWithBytes:iv length:16];
 }
 
+- (void)lockedBy:(const ApxPlaylistKey *)k {
+  _locked = YES;
+  if (!_lockedBy && k->uri) _lockedBy = @(k->uri);
+}
 // Takes over a playlist of segments. Those that are known already keep their places in the film.
 - (NSError *)take:(const ApxPlaylist *)p base:(NSURL *)base {
   if (!p->segmentCount) return unreadable();
@@ -202,7 +293,7 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   ApxStream *parent = _parent;
   double end = parent.until;  // before the lock: this one is asked for its numbers under the parent's
   @synchronized(self) {
-    double start = 0;
+    double start = 0, dates = NAN;
     if (parent && !_segments && !p->ended) start = MAX(0, end - p->seconds);  // what still grows is taken to end together with the film
     ApxStreamSegment *old = _segments.firstObject, *last = _segments.lastObject;
     int64_t first = p->segments[0].number, end = p->segments[p->segmentCount - 1].number;
@@ -211,7 +302,9 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
       // One that knows less than the last one is older: a server may have several copies, and answers may overtake each other.
       if (!p->ended && (end < last->_number || (end == last->_number && first < old->_number))) return nil;
       int64_t both = MAX(first, old->_number);
-      start = _segments[(NSUInteger)(both - old->_number)]->_start - p->segments[both - first].start;
+      ApxStreamSegment *there = _segments[(NSUInteger)(both - old->_number)];
+      start = there->_start - p->segments[both - first].start;
+      dates = there->_date - there->_start;  // the tag that says it may be gone from the playlist by now
     } else if (old) {
       start = last->_start + last->_seconds + MAX(0, first - last->_number - 1) * _target;  // others, or some were missed
     }
@@ -223,6 +316,7 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
       one->_turn = s->turn;
       one->_start = MAX(0, start + s->start);
       one->_seconds = s->seconds;
+      one->_date = isnan(s->date) ? dates + one->_start : s->date + (one->_start - start - s->start);
       one->_url = urlAt(places, i);
       one->_at = s->place.at;
       one->_length = s->place.length;
@@ -235,7 +329,7 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
         if (!one->_map) one->_missing = YES;
         if (m->key >= 0) {
           const ApxPlaylistKey *k = p->keys + m->key;
-          if (k->method != ApxKeyWhole) _locked = YES;
+          if (k->method != ApxKeyWhole) [self lockedBy:k];
           one->_mapKey = urlAt(keys, m->key);
           one->_mapIV = ivOf(k, s->number);
           if (!one->_mapKey) one->_missing = YES;
@@ -244,7 +338,7 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
       }
       if (s->key >= 0) {
         const ApxPlaylistKey *k = p->keys + s->key;
-        if (k->method != ApxKeyWhole) _locked = YES;
+        if (k->method != ApxKeyWhole) [self lockedBy:k];
         one->_key = urlAt(keys, s->key);
         one->_iv = ivOf(k, s->number);
         if (!one->_key) one->_missing = YES;
@@ -252,6 +346,7 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
       [all addObject:one];
     }
     _segments = all;
+    [self takeDates:p];
     _target = p->target > 0 ? p->target : 1;
     _ended = p->ended;
   }
@@ -344,6 +439,11 @@ static BOOL plays(const ApxVariant *v) {
   }];
   return all;
 }
+- (const ApxPlaylist *)master { return _master; }
+- (int)variant { return _variant; }
+- (BOOL)plays:(int)i { return plays(_master->variants + i); }
+- (NSArray<ApxRendition *> *)renditions { @synchronized(self) { return _renditions; } }
+- (NSArray<ApxStreamSegment *> *)segments { @synchronized(self) { return _segments; } }
 - (NSError *)takeVariant:(int)i afresh:(BOOL)afresh {
   const ApxVariant *v = _master->variants + i;
   NSURL *url = urlOf(v->uri, _masterURL);
@@ -506,6 +606,24 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
 - (void)gather:(NSData *)bytes track:(AVAssetTrack *)track {
   if (ApxAudioSamples(bytes, &_sound)) _soundBytes = bytes, _soundTrack = track;
 }
+// Tags of the clock of the segment become places in the film: as far from its start as from its first picture, or its first sound.
+- (void)note:(NSData *)tag at:(double)at length:(double)length {
+  if (!tag.length || (_notes.count && _notes.count >= 10000)) return;
+  ApxStreamNote *n = [ApxStreamNote new];
+  n->_tag = tag;
+  n->_place = at;
+  n->_length = length;
+  _notes = [_notes ?: @[] arrayByAddingObject:n];
+}
+- (void)placeNotes {
+  double first = _count ? _first : _soundFirst;
+  for (ApxStreamNote *n in _notes) {
+    double from = isnan(first) ? 0 : n->_place - first;
+    if (_wraps) from -= _wraps * round(from / _wraps);
+    if (!(fabs(from) <= 3600)) from = 0;  // a clock of its own
+    n->_place = _segment->_start + from;
+  }
+}
 // How long each picture is to be seen: until the next one.
 - (void)measure {
   uint32_t *order = malloc(MAX(1, _count) * sizeof *order);
@@ -556,8 +674,42 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     _units[i] = (struct ApxStreamUnit){shown / 90000.0, 0, u->at, u->size, u->key};
   }
   _bytes = [NSData dataWithBytes:t->bytes length:t->size];
+  for (uint32_t i = 0; i < t->noteCount; i++)
+    [self note:[NSData dataWithBytes:t->noted + t->notes[i].at length:t->notes[i].size] at:t->notes[i].shown / 90000.0 length:NAN];
   ApxTransportFree(t);
   return nil;
+}
+// The boxes 'emsg' of a segment (ISO/IEC 23009-1, 5.10.3.3) whose scheme says that an ID3 tag is in them.
+- (void)readMessages:(NSData *)data {
+  const uint8_t *p = data.bytes;
+  size_t n = data.length, at = 0;
+  uint32_t (^be)(const uint8_t *) = ^(const uint8_t *q) { return (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]; };
+  while (n - at >= 8) {
+    uint64_t size = be(p + at);
+    size_t head = 8;
+    if (size == 1 && n - at >= 16) size = (uint64_t)be(p + at + 8) << 32 | be(p + at + 12), head = 16;
+    if (!size) size = n - at;
+    if (size < head || size > n - at) return;
+    if (!memcmp(p + at + 4, "emsg", 4) && size >= head + 24) {
+      const uint8_t *q = p + at + head, *end = p + at + size;
+      int version = q[0];
+      q += 4;
+      const uint8_t *texts = version == 1 ? q + 20 : q, *zero[2] = {NULL, NULL}, *r = texts;
+      for (int i = 0; i < 2 && r && r < end; i++) if ((zero[i] = memchr(r, 0, (size_t)(end - r)))) r = zero[i] + 1; else r = NULL;
+      const uint8_t *numbers = version == 1 ? q : r, *body = version == 1 ? r : r ? r + 16 : NULL;
+      if (version <= 1 && zero[1] && body && body <= end) {
+        uint32_t scale = be(numbers);
+        double time = version == 1 ? (double)((uint64_t)be(numbers + 4) << 32 | be(numbers + 8)) : be(numbers + 4);
+        uint32_t lasts = be(numbers + (version == 1 ? 12 : 8));
+        BOOL id3 = !strcmp((const char *)texts, "https://aomedia.org/emsg/ID3");
+        if (scale && id3) {
+          double from = time / scale + (version ? 0 : _count ? _first : isnan(_soundFirst) ? 0 : _soundFirst);
+          [self note:[NSData dataWithBytes:body length:(size_t)(end - body)] at:from length:lasts && lasts != UINT32_MAX ? (double)lasts / scale : NAN];
+        }
+      }
+    }
+    at += (size_t)size;
+  }
 }
 - (NSError *)readFragments:(NSData *)data asset:(AVAsset *)asset {
   ApxMedia *m;
@@ -617,19 +769,22 @@ static int64_t readData(void *data, int64_t at, void *to, size_t n) {
     [all appendData:data];
     wrong = [self readFragments:all asset:asset];
   } else {  // a sound without a container (RFC 8216, 3.4), with ID3 tags before it
-    BOOL aac = data.length >= 2 && p[0] == 0xff && (p[1] & 0xf6) == 0xf0, mp3 = data.length >= 2 && p[0] == 0xff && (p[1] & 0xe0) == 0xe0;
-    if (data.length >= 10 && !memcmp(p, "ID3", 3)) {
-      size_t at = 10 + ((size_t)(p[6] & 127) << 21 | (size_t)(p[7] & 127) << 14 | (size_t)(p[8] & 127) << 7 | (size_t)(p[9] & 127));
-      aac = data.length >= 2 && at <= data.length - 2 && p[at] == 0xff && (p[at + 1] & 0xf6) == 0xf0;
-      mp3 = data.length >= 2 && at <= data.length - 2 && p[at] == 0xff && (p[at + 1] & 0xe0) == 0xe0;
+    size_t at = 0;
+    while (data.length - at >= 10 && !memcmp(p + at, "ID3", 3)) {
+      at += 10 + ((size_t)(p[at + 6] & 127) << 21 | (size_t)(p[at + 7] & 127) << 14 | (size_t)(p[at + 8] & 127) << 7 | (size_t)(p[at + 9] & 127));
+      if (at > data.length) at = data.length;
     }
+    BOOL aac = data.length - at >= 2 && p[at] == 0xff && (p[at + 1] & 0xf6) == 0xf0, mp3 = data.length - at >= 2 && p[at] == 0xff && (p[at + 1] & 0xe0) == 0xe0;
     if (!aac && !mp3) return ApxMediaError(AVErrorFileFormatNotRecognized, @"Cannot Open", @"This media format is not supported.");
     ApxMediaTrack one = {.id = 1, .kind = 'soun', .codec = aac ? 'mp4a' : '.mp3', .enabled = 1, .volume = 1, .matrix = {1, 0, 0, 1}, .timescale = 44100, .rate = 44100,
                          .channels = 2, .seconds = _segment->_seconds};
     _tracks = @[ [[AVAssetTrack alloc] _initApxWithAsset:asset track:&one scale:44100] ];
     [self gather:data track:_tracks[0]];
+    if (!memcmp(p, "ID3", MIN(3, data.length))) [self note:data at:0 length:NAN];
   }
   if (!wrong) [self measure];
+  if (!wrong && !_startCodes && _bytes) [self readMessages:_bytes];
+  [self placeNotes];
   return wrong;
 }
 @end
@@ -765,7 +920,7 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
 }
 - (NSData *)open:(NSData *)bytes with:(NSURL *)place iv:(NSData *)iv error:(NSError **)error {  // place: of the key; nil: it is not locked
   if (!bytes || !place) return bytes;
-  NSData *key = [self small:place at:0 length:0 most:MOST_KEY error:error];
+  NSData *key = [self small:place at:0 length:0 most:ApxStreamMostKey error:error];
   if (!key) return nil;
   if (key.length != kCCKeySizeAES128) {
     *error = lockedError();
@@ -781,10 +936,10 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   return open;
 }
 - (NSData *)raw:(ApxStreamSegment *)s error:(NSError **)error {
-  return [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
+  return [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:ApxStreamMostSegment error:error] with:s->_key iv:s->_iv error:error];
 }
 - (ApxStreamPart *)load:(ApxStreamSegment *)s error:(NSError **)error {
-  NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:MOST_MAP error:error] : nil;
+  NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:ApxStreamMostMap error:error] : nil;
   if (s->_map && !(map = [self open:map with:s->_mapKey iv:s->_mapIV error:error])) return nil;
   NSData *bytes = [self raw:s error:error];
   if (!bytes) return nil;

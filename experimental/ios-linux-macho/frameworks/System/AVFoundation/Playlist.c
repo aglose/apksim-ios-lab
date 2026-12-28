@@ -36,8 +36,9 @@ static double number(const char *s) {  // decimal digits and a point, as the RFC
 static int64_t whole(const char *s) { return (int64_t)number(s); }
 
 // The next attribute of a list, NAME=value or NAME="value": both end up as strings of their own in the text. 0: there is none.
-static int attribute(char **at, char **name, char **value) {
+static int attributeAs(char **at, char **name, char **value, int *quoted) {
   char *s = *at;
+  *quoted = 0;
   while (*s == ' ' || *s == ',') s++;
   if (!*s) return 0;
   *name = s;
@@ -46,6 +47,7 @@ static int attribute(char **at, char **name, char **value) {
   *s++ = 0;
   if (*s == '"') {
     *value = ++s;
+    *quoted = 1;
     while (*s && *s != '"') s++;
     if (*s) *s++ = 0;
     while (*s && *s != ',') s++;
@@ -56,6 +58,10 @@ static int attribute(char **at, char **name, char **value) {
   if (*s) *s++ = 0;
   *at = s;
   return 1;
+}
+static int attribute(char **at, char **name, char **value) {
+  int quoted;
+  return attributeAs(at, name, value, &quoted);
 }
 static int range(const char *s, int64_t *at, int64_t *length) {  // "n[@o]"; 1: with o
   *length = whole(s);
@@ -76,6 +82,44 @@ static void readIV(const char *s, ApxPlaylistKey *k) {
 static char *after(char *line, const char *tag) {
   size_t n = strlen(tag);
   return strncmp(line, tag, n) ? NULL : line + n;
+}
+
+// ---- Dates: 2010-02-19T14:54:23.031+08:00 ----
+static int digits(const char **s, int most) {  // -1: there are none
+  int v = 0, n = 0;
+  for (; n < most && **s >= '0' && **s <= '9'; n++) v = v * 10 + *(*s)++ - '0';
+  return n ? v : -1;
+}
+static int64_t days(int y, int m, int d) {  // since 1970, in the Gregorian calendar
+  y -= m <= 2;
+  int64_t era = (y >= 0 ? y : y - 399) / 400;
+  int of = (int)(y - era * 400), day = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  return era * 146097 + of * 365 + of / 4 - of / 100 + day - 719468;
+}
+double ApxPlaylistDate(const char *s) {
+  int y = digits(&s, 4), dash = *s == '-' ? s++, 1 : 0, m = digits(&s, 2), d;
+  if (dash && *s++ != '-') return NAN;
+  d = digits(&s, 2);
+  if (y < 0 || m < 1 || m > 12 || d < 1 || d > 31 || (*s != 'T' && *s != 't' && *s != ' ')) return NAN;
+  s++;
+  int part[3] = {0};
+  for (int i = 0; i < 3; i++) {
+    if (i && *s == ':') s++;
+    if ((part[i] = digits(&s, 2)) >= 0) continue;
+    if (!i) return NAN;
+    part[i] = 0;
+    break;
+  }
+  if (part[0] > 24 || part[1] > 59 || part[2] > 60) return NAN;
+  double v = (double)days(y, m, d) * 86400 + part[0] * 3600 + part[1] * 60 + part[2], unit = 1;
+  if (*s == '.' || *s == ',') for (s++; *s >= '0' && *s <= '9'; s++) v += (*s - '0') * (unit /= 10);
+  if (*s == '+' || *s == '-') {  // without a zone it is taken for UTC
+    int before = *s++ == '+' ? -1 : 1, hours = digits(&s, 2);
+    if (*s == ':') s++;
+    int minutes = digits(&s, 2);
+    v += before * ((hours > 0 ? hours : 0) * 3600 + (minutes > 0 ? minutes : 0) * 60);
+  }
+  return v;
 }
 
 // ---- EXT-X-DEFINE: {$name} stands for what was defined above it (RFC 8216bis, 4.3) ----
@@ -177,6 +221,8 @@ void ApxPlaylistFree(ApxPlaylist *p) {
     free((void *)p->names[i].value);
   }
   free(p->names);
+  free(p->ranges);
+  free(p->attributes);
   free(p->choices);
   free(p->variants);
   free(p->segments);
@@ -196,10 +242,10 @@ int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *n
   p->text[size] = 0;
   if (strstr(p->text, "\n#EXT-X-DEFINE:") && substitute(p, &size, names, count, query)) goto fail;
   p->begin = NAN;
-  List variants = {0}, segments = {0}, maps = {0}, keys = {0}, choices = {0};
+  List variants = {0}, segments = {0}, maps = {0}, keys = {0}, choices = {0}, ranges = {0}, attributes = {0};
   int64_t sequence = 0, turn = 0, partAt = 0, partLength = 0;
-  int map = -1, key = -1, missing = 0, partSays = 0, wantsVariant = 0, inside = 0, full = 0;
-  double seconds = 0, start = 0;
+  int map = -1, key = -1, missing = 0, partSays = 0, wantsVariant = 0, inside = 0, full = 0, dated = 0;
+  double seconds = 0, start = 0, date = NAN;  // date: of the next segment
   char *end = p->text + size;
   for (char *line = p->text, *next; line < end && !full; line = next) {
     size_t n = strcspn(line, "\r\n");
@@ -222,8 +268,9 @@ int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *n
           full = 1;
           break;
         }
-        *s = (ApxSegment){{line, partLength ? partAt : 0, partLength}, seconds, start, sequence + before, turn, map, key, missing};
+        *s = (ApxSegment){{line, partLength ? partAt : 0, partLength}, seconds, start, sequence + before, turn, map, key, missing, date};
         start += seconds;
+        date += seconds;
         inside = missing = partSays = 0;
         partLength = seconds = 0;
       }
@@ -231,6 +278,34 @@ int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *n
       seconds = fmax(0, number(v));
       if (seconds > 86400) seconds = 86400;
       inside = 1;
+    } else if ((v = after(line, "#EXT-X-PROGRAM-DATE-TIME:"))) {
+      double says = ApxPlaylistDate(v);
+      if (!isnan(says)) date = says;
+      for (int i = segments.count; !isnan(says) && !dated && i-- > 0;) {  // those before the first one that says it
+        ApxSegment *s = (ApxSegment *)segments.p + i;
+        s->date = says - (start - s->start);
+      }
+      dated |= !isnan(says);
+    } else if ((v = after(line, "#EXT-X-DATERANGE:"))) {
+      ApxDateRange one = {.from = NAN, .until = NAN, .planned = NAN, .first = attributes.count};
+      double seconds = NAN;
+      int quoted;
+      while (attributeAs(&v, &name, &value, &quoted)) {
+        ApxPlaylistAttribute *a = one.count < MOST_NAMES ? more(&attributes, sizeof *a) : NULL;
+        if (!a) break;
+        *a = (ApxPlaylistAttribute){name, value, quoted};
+        one.count++;
+        if (!strcmp(name, "ID")) one.id = value;
+        if (!strcmp(name, "CLASS")) one.label = value;
+        if (!strcmp(name, "START-DATE")) one.from = ApxPlaylistDate(value);
+        if (!strcmp(name, "END-DATE")) one.until = ApxPlaylistDate(value);
+        if (!strcmp(name, "DURATION")) seconds = number(value);
+        if (!strcmp(name, "PLANNED-DURATION")) one.planned = number(value);
+        if (!strcmp(name, "END-ON-NEXT")) one.onNext = !strcmp(value, "YES");
+      }
+      if (isnan(one.until) && seconds >= 0) one.until = one.from + seconds;
+      ApxDateRange *r = one.id ? more(&ranges, sizeof *r) : NULL;  // without an ID it is not one
+      if (r) *r = one;
     } else if ((v = after(line, "#EXT-X-BYTERANGE:"))) {
       partSays = range(v, &partAt, &partLength);
     } else if ((v = after(line, "#EXT-X-TARGETDURATION:"))) {
@@ -327,6 +402,8 @@ int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *n
   p->maps = maps.p, p->mapCount = maps.count;
   p->keys = keys.p, p->keyCount = keys.count;
   p->choices = choices.p, p->choiceCount = choices.count;
+  p->ranges = ranges.p, p->rangeCount = ranges.count;
+  p->attributes = attributes.p, p->attributeCount = attributes.count;
   p->master = variants.count > 0;
   p->seconds = start;
   *out = p;

@@ -816,11 +816,13 @@ NS_SWIFT_NAME(AVCaptureDevice.DiscoverySession)
 NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVConstants.h>
 #import <AVFoundation/AVAssetDownloadTask.h>
+#import <AVFoundation/AVContentKeySession.h>
 #import <AVFoundation/AVSampleBuffer.h>
 #import <AVFoundation/AVComposition.h>
 #import <AVFoundation/AVVideoComposition.h>
 #import <AVFoundation/AVMetadataGroup.h>
 #import <AVFoundation/AVAssetWriter.h>
 #import <AVFoundation/AVPlayerItemMore.h>
+#import <AVFoundation/AVPlaybackMore.h>
 #import <AVFoundation/AVCaptureMore.h>
 #endif

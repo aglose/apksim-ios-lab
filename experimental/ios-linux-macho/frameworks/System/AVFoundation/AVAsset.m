@@ -319,7 +319,8 @@ static AVMetadataFormat formatOf(AVMetadataItem *i) {
 - (BOOL)isComposable { return self.isReadable; }
 - (BOOL)hasProtectedContent {
   for (AVAssetTrack *t in self.tracks) if (t._apxEncrypted) return YES;
-  return NO;
+  ApxStream *s = self._apxStream;  // which is only known once the asset is loaded
+  return s && s->_locked;
 }
 - (BOOL)containsFragments { return NO; }
 - (void)cancelLoading {}
@@ -540,6 +541,12 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     _wishSize = size;
   }
 }
+// The same playlists once more, for who goes through them alone.
+- (ApxStream *)_apxStreamForDownload {
+  NSDictionary *options = _options;
+  AVAssetResourceLoader *loader = self.resourceLoader;
+  return [[ApxStream alloc] initWithURL:_URL source:^(NSURL *place) { return ApxMediaSourceOf(place, options, loader); }];
+}
 - (ApxStream *)_apxStreamAt:(NSURL *)url {
   NSDictionary *options = _options;
   AVAssetResourceLoader *loader = self.resourceLoader;
@@ -610,7 +617,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 - (ApxMediaSource *)_apxSource {
   if ((_source && _source->_live) || self._apxStream) return nil;
-  return ApxMediaSourceOf(_URL, _options, self.resourceLoader);
+  return ApxMediaSourceOf(ApxIndexOfDownload(_URL) ?: _URL, _options, self.resourceLoader);
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, URL = %@>", self.class, self, _URL]; }
 - (void)dealloc {
@@ -635,7 +642,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 - (void)_apxBegin {
   ApxReading *r = [ApxReading new];
   r->_asset = self;
-  r->_source = ApxMediaSourceOf(_URL, _options, self.resourceLoader);
+  r->_source = ApxMediaSourceOf(ApxIndexOfDownload(_URL) ?: _URL, _options, self.resourceLoader);
   @synchronized(self) {
     _source = r->_source;
     _reading = r;

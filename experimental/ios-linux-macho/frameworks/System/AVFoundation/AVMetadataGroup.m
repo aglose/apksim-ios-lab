@@ -4,8 +4,6 @@
 
 @implementation AVMetadataGroup
 - (NSArray *)items { return @[]; }
-- (NSString *)classifyingLabel { return nil; }
-- (NSString *)uniqueID { return nil; }
 - (NSString *)description { return [NSString stringWithFormat:@"<%@: %p, items=%@>", self.class, self, self.items]; }
 @end
 @implementation AVTimedMetadataGroup {
@@ -49,8 +47,14 @@
 - (NSArray *)items { return _items; }
 - (NSDate *)startDate { return _startDate; }
 - (NSDate *)endDate { return _endDate; }
-- (id)copyWithZone:(NSZone *)zone { return self.class == AVDateRangeMetadataGroup.class ? self : [[AVDateRangeMetadataGroup alloc] initWithItems:_items startDate:_startDate endDate:_endDate]; }
-- (id)mutableCopyWithZone:(NSZone *)zone { return [[AVMutableDateRangeMetadataGroup alloc] initWithItems:_items startDate:_startDate endDate:_endDate]; }
+- (id)_apxCopyAs:(Class)kind {
+  AVDateRangeMetadataGroup *g = [[kind alloc] initWithItems:_items startDate:_startDate endDate:_endDate];
+  g.uniqueID = self.uniqueID;
+  g.classifyingLabel = self.classifyingLabel;
+  return g;
+}
+- (id)copyWithZone:(NSZone *)zone { return self.class == AVDateRangeMetadataGroup.class ? self : [self _apxCopyAs:AVDateRangeMetadataGroup.class]; }
+- (id)mutableCopyWithZone:(NSZone *)zone { return [self _apxCopyAs:AVMutableDateRangeMetadataGroup.class]; }
 @end
 @implementation AVMutableDateRangeMetadataGroup
 @dynamic items, startDate, endDate;

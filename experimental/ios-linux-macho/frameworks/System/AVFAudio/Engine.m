@@ -580,6 +580,7 @@ static NSError *failure(OSStatus status, NSString *why) {
 - (void)_apxCycle:(UInt32)frames host:(uint64_t)host to:(float *const *)to shape:(ApxShape)shape {  // under the lock
   _cycle++;
   _host = host;
+  for (AVAudioSequencer *s in _sequencers.allObjects) [s _apxAdvance:frames / shape.rate host:host];
   [_outputNode _apxGive:frames to:to];
   // What does not reach the output is still wanted where somebody listens: at a tap and at a sink.
   NSMutableArray<AVAudioNode *> *left = [NSMutableArray array];

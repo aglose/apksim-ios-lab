@@ -28,7 +28,16 @@ typedef struct {
   int64_t turn;           // the discontinuity sequence number: times go on only within one
   int map, key;           // of `maps` and `keys`; -1: none
   int missing;            // EXT-X-GAP
+  double date;            // when it begins, in seconds since 1970, also when only another segment says it; NAN: none does
 } ApxSegment;
+typedef struct { const char *name, *value; int quoted; } ApxPlaylistAttribute;
+typedef struct {          // EXT-X-DATERANGE
+  const char *id, *label; // label: CLASS, or NULL
+  double from, until;     // seconds since 1970; until: NAN when it does not say it
+  double planned;         // PLANNED-DURATION, NAN
+  int onNext;             // it ends where the next one of its class begins
+  int first, count;       // of `attributes`: all of them, as they are written
+} ApxDateRange;
 typedef struct {
   const char *uri, *codecs, *audio, *subtitles, *captions;  // NULL: it does not say it
   double peak, average, rate;                    // bits a second (-1: unknown), pictures a second (0: unknown)
@@ -52,6 +61,9 @@ typedef struct {
   ApxPlaylistName *names;  // each a string of its own
   int ended, event, independent;
   double target, seconds;
+  int rangeCount, attributeCount;
+  ApxDateRange *ranges;
+  ApxPlaylistAttribute *attributes;
   double begin;           // EXT-X-START, from the end when it is negative; NAN: not there
   char *text;
 } ApxPlaylist;
@@ -59,6 +71,7 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out);  // 0: f
 // The same with the names that it may import from the playlist before it, and with what stands behind the ? of its URL (or NULL).
 int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *names, int count, const char *query, ApxPlaylist **out);
 void ApxPlaylistFree(ApxPlaylist *p);
+double ApxPlaylistDate(const char *text);  // ISO 8601 with a day and a time, in seconds since 1970; NAN: it is none
 
 // ---- Transport streams: Transport.c ----
 typedef struct {
@@ -87,6 +100,11 @@ typedef struct {
   int sound;          // the first stream of AAC or MP3 that is not encrypted; -1: there is none
   uint8_t *heard;     // its frames, one behind the other (AAC with ADTS headers)
   size_t heardSize;
+  int says;           // the stream of timed metadata (type 0x15: ID3 tags); -1: there is none
+  uint32_t noteCount;
+  ApxTransportUnit *notes;  // each a tag, or several; `at` counts in `noted`
+  uint8_t *noted;
+  size_t notedSize;
 } ApxTransport;
 int ApxIsTransport(const uint8_t *p, size_t n);
 int ApxTransportRead(const uint8_t *p, size_t n, ApxTransport **out);  // 0: fine

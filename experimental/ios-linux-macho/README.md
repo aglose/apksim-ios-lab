@@ -407,7 +407,11 @@ The Objective-C checks need no Swift libraries.
   after a pause that was longer than the stream keeps its segments. A playlist from a server names no files of the device (a gap), and lengths, keys, headers and
   playlists have limits: what is beyond them fails as damaged. UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
   becomes the film's time. Not there: keys of FairPlay and SAMPLE-AES
-  (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
+  (the item fails as protected, and an `AVContentKeySession`'s key requests end with an error), low latency parts, and reading or exporting a stream's samples. **Timed metadata** (ID3 in transport
+  streams, fMP4's event messages) and **date ranges** (`EXT-X-DATERANGE`) reach `AVPlayerItemMetadataOutput` and `AVPlayerItemMetadataCollector`, and `currentDate` and `seekToDate:` follow the playlist's dates. **Interstitials**
+  come from the playlist (`X-ASSET-URI`, `X-ASSET-LIST`, cues, limits) or from an app's `AVPlayerInterstitialEventController`. `AVAssetDownloadTask` and its configurations save a stream as a folder
+  `Library/Media Downloads/*.movpkg` that plays without a network; its keys lie beside it, and interstitials are not saved with it. A **playback coordinator** keeps the players of one `AVPlaybackCoordinationMedium` together; there is nobody to share with outside the app.
+  `tests/resources.py` feeds damaged playlists and transport streams.
 - **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
   `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
   plugin, compressed pictures and compressed audio with `video`, and audio plays over ALSA under `--audio on`. A time may run backwards, a buffer may have several pictures, and one is cut to the clean aperture of its
@@ -417,11 +421,10 @@ The Objective-C checks need no Swift libraries.
 - **Films that an app makes.** `AVMutableComposition` puts parts of films and sounds after and beside each other, at other speeds too, and the player, `AVAssetReader` and
   `AVAssetImageGenerator` take it as they take a file. An `AVVideoComposition` draws several tracks into one picture: transforms, opacity and crop rectangles with their ramps, a compositor of
   the app's, a block with a `CIImage` filter, and layers with their animations; an `AVAudioMix` sets volumes and ramps. `AVAssetWriter` writes `.mp4`, `.m4v`, `.m4a`, `.mov`, `.wav`, `.aiff`, `.aifc` and `.caf` from
-  sample buffers and pixel buffers, and `AVAssetExportSession` copies a film's samples when it can and encodes them when it must. The video encoder is our own (`H264Encoder.c`: H.264 Constrained
-  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no fragments or segments for a
-  delegate, no tracks of texts, metadata or timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
-- **Beside the film.** `AVPlayerItemLegibleOutput` gives the texts as attributed strings, `AVSynchronizedLayer` keeps an item's time. Timed metadata and date ranges of streams are not read, so
-  their outputs and collectors stay silent, with a gap. The phone has no camera and no microphone: the types for formats, ports, several cameras, sound and film outputs are there,
+  sample buffers and pixel buffers, and `AVAssetExportSession` copies a film's samples when it can and encodes them when it must. A film is written in fragments that
+  can be read before it is complete (`movieFragmentInterval`), or given to a delegate as segments with their reports, on a grid or by `flushSegment`. The video encoder is our own (`H264Encoder.c`: H.264 Constrained
+  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no tracks of texts, metadata or timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
+- **Beside the film.** `AVPlayerItemLegibleOutput` gives the texts as attributed strings, `AVSynchronizedLayer` keeps an item's time. The phone has no camera and no microphone: the types for formats, ports, several cameras, sound and film outputs are there,
   no device is found, and recording raises as without a connection. There is no picture in picture. **Speech** asks for permission and has a recognizer that is not available: a task ends with an error.
   **SoundAnalysis** has no classifier: making a request fails. Both say so in a gap.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
@@ -522,7 +525,9 @@ The Objective-C checks need no Swift libraries.
   hand (`enableManualRenderingMode`). Player nodes keep to start times, loops, interrupts and their completion types; volume, pan, rate, taps and nodes that go to
   several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, `AVAudioEnvironmentNode` places mono sources around a listener (the documented distance models, equal-power panning whatever algorithm is chosen, a room), and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
   rates and channel layouts, and `AudioFormatGetProperty` answers about formats, layouts and decoders. The numbers of its properties are UNDOCUMENTED and our own: an app
-  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, a model of the head (HRTF), MIDI. CheckAudioEngine and CheckMediaMore cover it.
+  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, a model of the head (HRTF), MIDI devices.
+  **Music**: `AVAudioSequencer` reads and writes Standard MIDI Files, edits and loops tracks and plays them to the frame, also by hand; `AVAudioUnitSampler` and `AVMIDIPlayer` play SoundFont 2 banks (without modulators and LFOs),
+  WAVE files by their `smpl` and `inst` chunks, and simple tones of our own when no sound is loaded. DLS banks, `.aupreset` and EXS24 files are not read (gaps). CheckPlayback covers it. CheckAudioEngine and CheckMediaMore cover it.
   CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
   choice. There are no system interruptions.
