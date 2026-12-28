@@ -176,6 +176,11 @@ K(NSNotificationName, AVAudioSessionRouteChangeNotification)
   return [[AVAudioSessionRouteDescription alloc] initApxInputs:@[] outputs:@[ speaker ]];
 }
 - (NSArray *)availableInputs { return @[]; }
+- (AVAudioSessionPortDescription *)preferredInput { return nil; }
+- (BOOL)setPreferredInput:(AVAudioSessionPortDescription *)port error:(NSError **)error {  // none is there to be preferred
+  if (port && error) *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:kAudio_ParamError userInfo:nil];
+  return !port;
+}
 - (BOOL)isInputAvailable { return NO; }
 - (float)outputVolume { return 0.5f; }
 - (double)sampleRate { return _preferredSampleRate ?: 48000; }

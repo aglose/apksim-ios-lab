@@ -198,6 +198,8 @@ void ApxLayersFollow(AVPlayerItem *item);  // the item runs, stops or jumps: its
 - (double)nextAfter:(double)place of:(AVPlayerItem *)item;
 - (void)jumped:(AVPlayerItem *)item;
 - (void)follow:(float)rate;
++ (BOOL)any:(AVPlayer *)player;                     // there are events
++ (NSArray<NSValue *> *)ranges:(AVPlayerItem *)item;  // CMTimeRange: where in it they are, one after the other; only of the player's present item
 - (void)shows:(AVPlayerItem *)item;  // the player's item is another one now
 @end
 @interface AVPlayer () {

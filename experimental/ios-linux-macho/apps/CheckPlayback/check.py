@@ -20,6 +20,7 @@ GAPS = {
     "AVFoundation: the depth of a picture (AVDepthData)",
     "AVFoundation: encoding sound as 'aac ' (it is written as PCM)",
     "AVFoundation: a track whose first sample comes when the description of a film in fragments is written (it is left out)",
+    "AVLegibleMediaOptionsMenuController: how captions look (its menu has only the languages)",
     "AVFoundation: FairPlay (its key requests end with an error)",
     "AVFoundation: a key that an app hands to a content key session (nothing is unlocked with it)",
 }
@@ -119,6 +120,17 @@ FILES["many.m3u8"] = playlist(["n0.ts"], "#EXT-X-PROGRAM-DATE-TIME:2024-01-01T00
     f'#EXT-X-DATERANGE:ID="{i}",CLASS="c",START-DATE="2024-01-01T{i // 3600:02}:{i // 60 % 60:02}:{i % 60:02}Z",END-ON-NEXT=YES\n' for i in range(9000)))
 for name, second in (("half", "fair"), ("open", "live")):
     FILES[name + ".m3u8"] = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nshort.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=200000\n{second}.m3u8\n".encode()
+FILES["words.m3u8"] = playlist(["words.vtt"], target=3).replace(b"#EXTINF:1", b"#EXTINF:3")
+FILES["words.vtt"] = b"WEBVTT\n\n00:00.000 --> 00:01.000\nA word\n"
+FILES["mid.m3u8"] = playlist(["n0.ts", "n1.ts", "n2.ts"], """#EXT-X-PROGRAM-DATE-TIME:2024-01-01T00:00:00Z
+#EXT-X-DATERANGE:ID="mid",CLASS="com.apple.hls.interstitial",START-DATE="2024-01-01T00:00:00.5Z",X-ASSET-URI="short.m3u8",X-RESUME-OFFSET=1,X-PLAYOUT-LIMIT=0.3
+""")
+FILES["told.m3u8"] = b"""#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",LANGUAGE="en",AUTOSELECT=YES,URI="words.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Deutsch",LANGUAGE="de",AUTOSELECT=YES,URI="words.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=90000,SUBTITLES="s"
+mid.m3u8
+"""
 FILES["escape.mid"] = mm.midi([(0, b"\xf7\x02\xf3\x01"), (0, b"\xf0\x03\x01\x02\xf7")], form=0)
 FILES["long.mid"] = mm.midi([(9, b"\xff\x51\x03\x07\xa1" + bytes([i & 31])) for i in range(10000)],
                             [(i % 60 == 0, b"\x90" + bytes([40 + i % 60, 1])) for i in range(30000)] + [(1, b"\x80" + bytes([40 + i, 0])) for i in range(60)]

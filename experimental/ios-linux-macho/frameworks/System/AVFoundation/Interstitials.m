@@ -473,6 +473,19 @@ static AVPlayerInterstitialEvent *eventOf(ApxStreamDates *d, AVPlayerItem *item)
   e.userDefinedAttributes = more;
   return e;
 }
++ (BOOL)any:(AVPlayer *)player { return player && player->_interstitials.events.count; }
++ (NSArray<NSValue *> *)ranges:(AVPlayerItem *)item {
+  AVPlayer *player = item->_player;
+  ApxInterstitials *i = player.currentItem == item ? player->_interstitials : nil;
+  NSMutableArray *all = [NSMutableArray array];
+  for (AVPlayerInterstitialEvent *e in i.events) {
+    double at = [i placeOf:e of:item];
+    if (isnan(at)) continue;
+    // UNDOCUMENTED: how long it is. What of the item is left out for it; one that is only put in has no length.
+    [all addObject:[NSValue valueWithCMTimeRange:CMTimeRangeMake(CMTimeMakeWithSeconds(at, 90000), CMTIME_IS_NUMERIC(e.resumptionOffset) ? CMTimeMaximum(kCMTimeZero, e.resumptionOffset) : kCMTimeZero)]];
+  }
+  return [all sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) { return (NSComparisonResult)CMTimeCompare(a.CMTimeRangeValue.start, b.CMTimeRangeValue.start); }];
+}
 + (void)dates:(AVPlayerItem *)item {
   AVPlayer *player = item->_player;
   if (!player || player.currentItem != item) return;
