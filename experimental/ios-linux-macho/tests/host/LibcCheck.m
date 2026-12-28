@@ -640,6 +640,18 @@ static void posix(void) {
   struct sigaction act = {.sa_sigaction = on_info, .sa_flags = SA_SIGINFO}, old;
   CHECK(!sigaction(SIGUSR1, &act, &old) && old.sa_handler == on_signal && !kill(getpid(), SIGUSR1) && signalled == SIGUSR1 * 100 + 1);
   CHECK(signal(SIGKILL, on_signal) == SIG_ERR);
+  // One that the kernel raises: a file that reaches the limit. Handled or ignored, the write says so.
+  struct rlimit had, little = {10, 0};
+  CHECK(!getrlimit(RLIMIT_FSIZE, &had));
+  little.rlim_max = had.rlim_max;
+  fd = open(in_dir("scan/b"), O_WRONLY | O_TRUNC);
+  signal(SIGXFSZ, on_signal);
+  CHECK(!setrlimit(RLIMIT_FSIZE, &little) && write(fd, "0123456789", 10) == 10 && write(fd, "x", 1) == -1 && errno == EFBIG && signalled == SIGXFSZ);
+  signalled = 0;
+  signal(SIGXFSZ, SIG_IGN);
+  CHECK(write(fd, "x", 1) == -1 && errno == EFBIG && !signalled && !setrlimit(RLIMIT_FSIZE, &had) && write(fd, "x", 1) == 1);
+  signal(SIGXFSZ, SIG_DFL);
+  close(fd);
   sigset_t set, was;
   sigemptyset(&set); sigaddset(&set, SIGPIPE);
   CHECK(!pthread_sigmask(SIG_BLOCK, &set, &was) && !pthread_sigmask(SIG_SETMASK, &was, &set) && sigismember(&set, SIGPIPE) && set == 1u << 12);

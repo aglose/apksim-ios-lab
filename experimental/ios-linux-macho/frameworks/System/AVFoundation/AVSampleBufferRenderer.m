@@ -669,6 +669,8 @@ static NSHashTable<AVSampleBufferDisplayLayer *> *gLayers;  // the main thread's
     _renderer = o->_renderer;
     _gravity = o->_gravity;
     _readyForDisplay = o->_readyForDisplay;
+  } else if (self) {
+    _renderer = [AVSampleBufferVideoRenderer new];  // of a layer that is none of these
   }
   return self;
 }
