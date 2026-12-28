@@ -16,9 +16,9 @@ extension UIView {
     public static func bar(onEdge edge: UIRectEdge, extent: CGFloat) -> LayoutRegion { LayoutRegion(object: __UIViewLayoutRegion(forBarOn: edge, extent: extent)) }
     public static func bar(onEdge edge: NSDirectionalRectEdge) -> LayoutRegion { LayoutRegion(object: __UIViewLayoutRegion(forBarOnDirectionalEdge: edge)) }
     public static func bar(onEdge edge: NSDirectionalRectEdge, extent: CGFloat) -> LayoutRegion { LayoutRegion(object: __UIViewLayoutRegion(forBarOnDirectionalEdge: edge, extent: extent)) }
-    public static func margins(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .margins(cornerAdaptation: axis(cornerAdaptation))) }
-    public static func readableContent(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .readableContent(cornerAdaptation: axis(cornerAdaptation))) }
-    public static func safeArea(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .safeArea(cornerAdaptation: axis(cornerAdaptation))) }
+    public static func margins(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .marginsLayoutRegion(withCornerAdaptation: axis(cornerAdaptation))) }
+    public static func readableContent(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .readableContentLayoutRegion(withCornerAdaptation: axis(cornerAdaptation))) }
+    public static func safeArea(cornerAdaptation: AdaptivityAxis? = nil) -> LayoutRegion { LayoutRegion(object: .safeAreaLayoutRegion(withCornerAdaptation: axis(cornerAdaptation))) }
   }
   @nonobjc public func layoutGuide(for region: LayoutRegion) -> UILayoutGuide { __layoutGuide(for: region.object) }
   @nonobjc public func edgeInsets(for region: LayoutRegion) -> UIEdgeInsets { __edgeInsets(for: region.object) }
