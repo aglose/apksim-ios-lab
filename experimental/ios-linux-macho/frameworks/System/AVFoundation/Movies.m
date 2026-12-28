@@ -164,7 +164,8 @@ static NSArray *covered(int64_t limit) {
     }
     _over = over;
     _headed = YES;
-  } else if (moov && moov->size <= MOST_HEADER && _limit >= 16 && (_limit <= UINT32_MAX || b->head == 16)) {
+  } else if (moov && moov->size <= MOST_HEADER && _limit >= 16 && (_limit <= UINT32_MAX || b->type != 'mdat' || b->head == 16)) {
+    // The last: over 4 GiB the header that covers it has 16 bytes, and samples would be among them.
     NSMutableData *head = [NSMutableData dataWithLength:(NSUInteger)moov->size];
     if (pread(fd, head.mutableBytes, head.length, (off_t)moov->at) == (ssize_t)head.length) {
       _tail = head;

@@ -244,6 +244,12 @@ void check_loader(void) {
   NEAR(CMTimeGetSeconds(kept.duration), 0, 0);
   WAIT([kept statusOfValueForKey:@"duration" error:NULL] == AVKeyValueStatusLoaded);
   NEAR(CMTimeGetSeconds(kept.duration), 1, 0.01);
+  // A server that asks for nothing does not need the delegate, so that thread can wait.
+  AVURLAsset *open = [AVURLAsset assetWithURL:remote(@"short.m3u8")];
+  g = [Gatekeeper new];
+  [open.resourceLoader setDelegate:g queue:dispatch_get_main_queue()];
+  NEAR(CMTimeGetSeconds(open.duration), 1, 0.01);
+  INT(g.challenges, 0);
   g = [Gatekeeper new];
   AVURLAsset *a = [AVURLAsset assetWithURL:remote(@"guarded.m3u8")];
   [a.resourceLoader setDelegate:g queue:dispatch_get_main_queue()];

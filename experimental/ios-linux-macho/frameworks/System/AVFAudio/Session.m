@@ -787,3 +787,11 @@ char *ApxAudioCommand(int argc, char **argv) {
   if (argc > 3 || !what || (argc > 2 && !word)) return strdup("error: too many words");
   return strdup([AVAudioSession.sharedInstance _apxCommand:what with:word].UTF8String);
 }
+
+// Their methods are in the classes above; an @implementation of the category is what lets class_getProperty find the properties.
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
+@implementation AVAudioSession (ApxDetails)
+@end
+@implementation AVAudioSessionPortDescription (ApxDetails)
+@end

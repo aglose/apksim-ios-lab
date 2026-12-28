@@ -30,6 +30,7 @@ NS_REFINED_FOR_SWIFT
 @property(nonatomic, assign) CGSize offset;
 @property(nonatomic, copy, nullable) UIBezierPath *path;
 @end
+NS_REFINED_FOR_SWIFT
 @interface UIBackgroundConfiguration : NSObject <NSCopying>
 + (instancetype)clearConfiguration;
 + (instancetype)listPlainCellConfiguration;

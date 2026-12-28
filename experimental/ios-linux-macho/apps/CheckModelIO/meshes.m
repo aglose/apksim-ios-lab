@@ -94,6 +94,17 @@ void meshes(void) {
   CHECK(plane.vertexBuffers.count <= had), NEAR(value(plane, MDLVertexAttributeOcclusionValue, 8).x, .8, 1e-6);
   [plane replaceAttributeNamed:MDLVertexAttributeOcclusionValue withData:[plane vertexAttributeDataForAttributeNamed:MDLVertexAttributeOcclusionValue]];
   NEAR(value(plane, MDLVertexAttributeOcclusionValue, 8).x, .8, 1e-6);
+  // Two that take turns, more often than there can be buffers.
+  [plane addAttributeWithName:@"mark" format:MDLVertexFormatFloat type:@"" data:[NSData dataWithBytes:marks length:36] stride:4];
+  had = plane.vertexBuffers.count;
+  for (int k = 0; k < 600; k++) {
+    MDLVertexAttributeData *v = [MDLVertexAttributeData new];
+    v.dataStart = k % 2 ? marks : grown, v.stride = 4, v.format = MDLVertexFormatFloat, v.bufferSize = 36;
+    [plane replaceAttributeNamed:k % 2 ? @"mark" : MDLVertexAttributeOcclusionValue withData:v];
+  }
+  CHECK(plane.vertexBuffers.count <= had);
+  NEAR(value(plane, MDLVertexAttributeOcclusionValue, 8).x, .8, 1e-6), NEAR(value(plane, @"mark", 5).x, 5, 1e-6);
+  [plane removeAttributeNamed:@"mark"];
   // Another layout moves the bytes; what is new in it is there with its first value.
   d = [MDLVertexDescriptor new];
   [d addOrReplaceAttribute:[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal format:MDLVertexFormatChar4Normalized offset:0 bufferIndex:0]];

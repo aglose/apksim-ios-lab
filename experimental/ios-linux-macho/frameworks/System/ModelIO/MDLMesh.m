@@ -565,7 +565,8 @@ static id raise(NSString *what) { [NSException raise:NSInvalidArgumentException 
   size_t size = ApxMDLSize(format);
   if (!name || !size || [_vertexDescriptor attributeNamed:name] || _vertexCount > ((NSUInteger)2 << 30) / size) return;
   if (stride < (NSInteger)size) stride = size;
-  NSUInteger index = _vertexBuffers.count;
+  NSUInteger index = 0;  // the first buffer that holds nothing, which one that was removed has left, or else a new one
+  while (index < _vertexBuffers.count && ([_vertexDescriptor _apxEnd:index] || [self _apxBuffer:index].length)) index++;
   NSMutableData *d = [NSMutableData dataWithLength:_vertexCount * size];
   for (NSUInteger i = 0; i < _vertexCount && i * stride + size <= data.length; i++) memcpy((char *)d.mutableBytes + i * size, (const char *)data.bytes + i * stride, size);
   MDLVertexAttribute *a = [[MDLVertexAttribute alloc] initWithName:name format:format offset:0 bufferIndex:index];
@@ -573,12 +574,16 @@ static id raise(NSString *what) { [NSException raise:NSInvalidArgumentException 
   [_vertexDescriptor addOrReplaceAttribute:a];
   while (_vertexDescriptor.layouts.count <= index) [_vertexDescriptor.layouts addObject:[MDLVertexBufferLayout new]];
   _vertexDescriptor.layouts[index].stride = size;
-  _vertexBuffers = [_vertexBuffers arrayByAddingObject:[_allocator newBufferWithData:d type:MDLMeshBufferTypeVertex]];
+  NSMutableArray *buffers = [_vertexBuffers mutableCopy] ?: [NSMutableArray new];
+  buffers[index] = [_allocator newBufferWithData:d type:MDLMeshBufferTypeVertex];
+  _vertexBuffers = buffers;
 }
 - (void)removeAttributeNamed:(NSString *)name {  // UNDOCUMENTED: its bytes go too
-  if (![_vertexDescriptor attributeNamed:name]) return;
+  MDLVertexAttribute *a = [_vertexDescriptor attributeNamed:name];
+  if (!a) return;
   MDLVertexDescriptor *d = [_vertexDescriptor copy];
   [d removeAttributeNamed:name];
+  if (a.bufferIndex < d.layouts.count && ![d _apxEnd:a.bufferIndex]) d.layouts[a.bufferIndex].stride = 0;
   self.vertexDescriptor = d;
 }
 - (void)replaceAttributeNamed:(NSString *)name withData:(MDLVertexAttributeData *)data { [self _apxPut:name data:data anew:YES]; }

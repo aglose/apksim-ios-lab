@@ -122,6 +122,7 @@ static NSData *noKey(NSError **error) {
 @implementation AVAssetResourceLoader {
   NSString *_session;
 }
+@synthesize _apxAskedMain = _askedMain;
 - (NSString *)_apxSession {
   @synchronized(self) {
     if (!_session) _session = NSUUID.UUID.UUIDString;
@@ -135,6 +136,10 @@ static NSData *noKey(NSError **error) {
   sender->_answer = [answer copy];
   NSURLAuthenticationChallenge *own = [[NSURLAuthenticationChallenge alloc] initWithProtectionSpace:c.protectionSpace proposedCredential:c.proposedCredential previousFailureCount:c.previousFailureCount
                                                                                     failureResponse:c.failureResponse error:c.error sender:sender];
+  if (_delegateQueue == dispatch_get_main_queue()) {
+    _askedMain = YES;
+    if (_apxAsksMain) _apxAsksMain();
+  }
   dispatch_async(_delegateQueue, ^{
     if (![delegate resourceLoader:self shouldWaitForResponseToAuthenticationChallenge:own]) [sender say:NSURLSessionAuthChallengePerformDefaultHandling with:nil];
   });

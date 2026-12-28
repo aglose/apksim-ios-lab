@@ -132,13 +132,13 @@ FOUNDATION_EXPORT NSString *const AVAudioSessionDeactivationContextKey NS_SWIFT_
 @property (nonatomic, strong, readonly) AVAudioSessionCapability *farFieldCapture;
 @end
 @interface AVAudioSessionPortDescription (ApxDetails)
-- (nullable NSArray<AVAudioSessionChannelDescription *> *)channels;
-- (BOOL)hasHardwareVoiceCallProcessing;
-- (nullable NSArray<AVAudioSessionDataSourceDescription *> *)dataSources;
-- (nullable AVAudioSessionDataSourceDescription *)selectedDataSource;
-- (nullable AVAudioSessionDataSourceDescription *)preferredDataSource;
+@property(nonatomic, readonly, nullable) NSArray<AVAudioSessionChannelDescription *> *channels;
+@property(nonatomic, readonly) BOOL hasHardwareVoiceCallProcessing;
+@property(nonatomic, readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *dataSources;
+@property(nonatomic, readonly, nullable) AVAudioSessionDataSourceDescription *selectedDataSource;
+@property(nonatomic, readonly, nullable) AVAudioSessionDataSourceDescription *preferredDataSource;
 - (BOOL)setPreferredDataSource:(nullable AVAudioSessionDataSourceDescription *)dataSource error:(NSError **)outError;
-- (nullable AVAudioSessionPortExtensionBluetoothMicrophone *)bluetoothMicrophoneExtension;
+@property(nonatomic, readonly, nullable) AVAudioSessionPortExtensionBluetoothMicrophone *bluetoothMicrophoneExtension;
 @end
 
 NS_SWIFT_NAME(AVAudioSession.InterruptionContext)
@@ -161,58 +161,58 @@ NS_SWIFT_NAME(AVAudioSession.ResumptionContext)
     routeSharingPolicy:(AVAudioSessionRouteSharingPolicy)policy
                options:(AVAudioSessionCategoryOptions)options
                  error:(NSError **)outError NS_SWIFT_NAME(setCategory(_:mode:policy:options:));
-- (AVAudioSessionRouteSharingPolicy)routeSharingPolicy;
+@property(nonatomic, readonly) AVAudioSessionRouteSharingPolicy routeSharingPolicy;
 - (void)activateWithOptions:(AVAudioSessionActivationOptions)options
           completionHandler:(void (^)(BOOL activated, NSError *_Nullable error))handler;
 - (void)deactivateWithOptions:(AVAudioSessionDeactivationOptions)options
             completionHandler:(void (^)(BOOL deactivated, NSError *_Nullable error))handler;
 // ---- Inputs and outputs ----
-- (nullable AVAudioSessionPortDescription *)preferredInput;
+@property(nonatomic, readonly, nullable) AVAudioSessionPortDescription *preferredInput;
 - (BOOL)setPreferredInput:(nullable AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
-- (nullable NSArray<AVAudioSessionDataSourceDescription *> *)inputDataSources;
-- (nullable AVAudioSessionDataSourceDescription *)inputDataSource;
+@property(nonatomic, readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *inputDataSources;
+@property(nonatomic, readonly, nullable) AVAudioSessionDataSourceDescription *inputDataSource;
 - (BOOL)setInputDataSource:(nullable AVAudioSessionDataSourceDescription *)dataSource error:(NSError **)outError;
-- (nullable NSArray<AVAudioSessionDataSourceDescription *> *)outputDataSources;
-- (nullable AVAudioSessionDataSourceDescription *)outputDataSource;
+@property(nonatomic, readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *outputDataSources;
+@property(nonatomic, readonly, nullable) AVAudioSessionDataSourceDescription *outputDataSource;
 - (BOOL)setOutputDataSource:(nullable AVAudioSessionDataSourceDescription *)dataSource error:(NSError **)outError;
-- (NSInteger)maximumInputNumberOfChannels;
-- (NSInteger)maximumOutputNumberOfChannels;
-- (NSInteger)preferredInputNumberOfChannels;
+@property(nonatomic, readonly) NSInteger maximumInputNumberOfChannels;
+@property(nonatomic, readonly) NSInteger maximumOutputNumberOfChannels;
+@property(nonatomic, readonly) NSInteger preferredInputNumberOfChannels;
 - (BOOL)setPreferredInputNumberOfChannels:(NSInteger)count error:(NSError **)outError;
-- (NSInteger)preferredOutputNumberOfChannels;
+@property(nonatomic, readonly) NSInteger preferredOutputNumberOfChannels;
 - (BOOL)setPreferredOutputNumberOfChannels:(NSInteger)count error:(NSError **)outError;
-- (NSTimeInterval)inputLatency;
-- (float)inputGain;
+@property(nonatomic, readonly) NSTimeInterval inputLatency;
+@property(nonatomic, readonly) float inputGain;
 - (BOOL)setInputGain:(float)gain error:(NSError **)outError;
-- (AVAudioStereoOrientation)inputOrientation;
-- (AVAudioStereoOrientation)preferredInputOrientation;
+@property(nonatomic, readonly) AVAudioStereoOrientation inputOrientation;
+@property(nonatomic, readonly) AVAudioStereoOrientation preferredInputOrientation;
 - (BOOL)setPreferredInputOrientation:(AVAudioStereoOrientation)orientation error:(NSError **)outError;
 - (void)prepareRouteSelectionForPlaybackWithCompletionHandler:
     (void (^)(BOOL shouldStartPlayback, AVAudioSessionRouteSelection routeSelection))completionHandler
     NS_SWIFT_NAME(prepareRouteSelectionForPlayback(completionHandler:));
 // ---- What the app plays ----
-- (AVAudioSessionRenderingMode)renderingMode;
-- (NSArray<AVAudioChannelLayout *> *)supportedOutputChannelLayouts;
-- (BOOL)supportsMultichannelContent;
+@property(nonatomic, readonly) AVAudioSessionRenderingMode renderingMode;
+@property(nonatomic, readonly) NSArray<AVAudioChannelLayout *> *supportedOutputChannelLayouts;
+@property(nonatomic, readonly) BOOL supportsMultichannelContent;
 - (BOOL)setSupportsMultichannelContent:(BOOL)inValue error:(NSError **)outError;
-- (BOOL)isNowPlayingCandidate;
+@property(nonatomic, readonly) BOOL isNowPlayingCandidate;
 - (BOOL)setIsNowPlayingCandidate:(BOOL)inValue error:(NSError **)outError;
 - (BOOL)setOutputMuted:(BOOL)muted error:(NSError **)outError;
-- (AVAudioSessionPromptStyle)promptStyle;
+@property(nonatomic, readonly) AVAudioSessionPromptStyle promptStyle;
 // ---- Wishes ----
-- (BOOL)prefersInterruptionOnRouteDisconnect;
+@property(nonatomic, readonly) BOOL prefersInterruptionOnRouteDisconnect;
 - (BOOL)setPrefersInterruptionOnRouteDisconnect:(BOOL)inValue error:(NSError **)outError;
-- (BOOL)prefersNoInterruptionsFromSystemAlerts;
+@property(nonatomic, readonly) BOOL prefersNoInterruptionsFromSystemAlerts;
 - (BOOL)setPrefersNoInterruptionsFromSystemAlerts:(BOOL)inValue error:(NSError **)outError;
-- (BOOL)allowHapticsAndSystemSoundsDuringRecording;
+@property(nonatomic, readonly) BOOL allowHapticsAndSystemSoundsDuringRecording;
 - (BOOL)setAllowHapticsAndSystemSoundsDuringRecording:(BOOL)inValue error:(NSError **)outError;
 - (BOOL)setAggregatedIOPreference:(AVAudioSessionIOType)inIOType error:(NSError **)outError;
-- (BOOL)isEchoCancelledInputAvailable;
-- (BOOL)isEchoCancelledInputEnabled;
-- (BOOL)prefersEchoCancelledInput;
+@property(nonatomic, readonly) BOOL isEchoCancelledInputAvailable;
+@property(nonatomic, readonly) BOOL isEchoCancelledInputEnabled;
+@property(nonatomic, readonly) BOOL prefersEchoCancelledInput;
 - (BOOL)setPrefersEchoCancelledInput:(BOOL)value error:(NSError **)error;
-- (BOOL)isMicrophoneInjectionAvailable;
-- (AVAudioSessionMicrophoneInjectionMode)preferredMicrophoneInjectionMode;
+@property(nonatomic, readonly) BOOL isMicrophoneInjectionAvailable;
+@property(nonatomic, readonly) AVAudioSessionMicrophoneInjectionMode preferredMicrophoneInjectionMode;
 - (BOOL)setPreferredMicrophoneInjectionMode:(AVAudioSessionMicrophoneInjectionMode)inValue error:(NSError **)outError;
 @end
 NS_ASSUME_NONNULL_END

@@ -523,7 +523,7 @@ static int sh_sigaction(int sig, const DarwinSigaction *act, DarwinSigaction *ol
   if (act) handlers[sig] = *act;
   // The kernel raises these two by itself, when a file or the processor's time reaches the app's limit.
   if (act && sig == SIGXFSZ) signal(sig, act->handler ? on_limit : SIG_DFL);
-  if (act && sig == SIGXCPU && (uintptr_t)act->handler < 2) signal(sig, act->handler ? SIG_IGN : SIG_DFL);
+  if (act && sig == SIGXCPU) signal(sig, act->handler == (void *)1 ? SIG_IGN : SIG_DFL);
   unlock_signals(&held);
   if (old) *old = was;
   return 0;

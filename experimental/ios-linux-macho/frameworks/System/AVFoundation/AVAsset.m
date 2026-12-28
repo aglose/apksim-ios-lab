@@ -271,19 +271,12 @@ NSDictionary<AVTrackAssociationType, NSNumber *> *ApxTrackReferences(void) {
 - (BOOL)_apxNeedsMain { return NO; }
 - (BOOL)_apxWait {
   [self _apxLoad:nil];
-  if (apx_is_main_thread() && self._apxNeedsMain) {  // on a phone the app would hang here
-    [_change lock];
-    BOOL loading = _state <= AVKeyValueStatusLoading;
-    [_change unlock];
-    if (loading) {
-      apx_gap("AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it");
-      return NO;
-    }
-  }
+  BOOL onMain = apx_is_main_thread(), stuck = NO;
   [_change lock];
-  while (_state <= AVKeyValueStatusLoading) [_change wait];
+  while (_state <= AVKeyValueStatusLoading && !(stuck = onMain && self._apxNeedsMain)) [_change wait];
   BOOL fine = _state == AVKeyValueStatusLoaded;
   [_change unlock];
+  if (stuck) apx_gap("AVFoundation: a value of an asset that is asked for on the main thread, while its resource loader needs that thread to load it");  // on a phone the app would hang here
   return fine;
 }
 - (CMTime)duration { return [self _apxWait] ? _duration : kCMTimeZero; }
@@ -601,7 +594,15 @@ static BOOL isPlaylist(ApxMediaSource *s) {
 }
 - (AVAssetResourceLoader *)resourceLoader {
   @synchronized(self) {
-    if (!_loader) _loader = [[AVAssetResourceLoader alloc] _initApx];
+    if (!_loader) {
+      _loader = [[AVAssetResourceLoader alloc] _initApx];
+      NSCondition *change = _change;
+      _loader->_apxAsksMain = ^{  // who waits on that thread looks again
+        [change lock];
+        [change broadcast];
+        [change unlock];
+      };
+    }
     return _loader;
   }
 }
@@ -645,7 +646,7 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   @synchronized(self) {
     id<AVAssetResourceLoaderDelegate> d = _loader.delegate;
     if (!d || _URL.isFileURL || _loader.delegateQueue != dispatch_get_main_queue()) return NO;
-    return ApxMediaAsksLoader(_URL, _loader) || [d respondsToSelector:@selector(resourceLoader:shouldWaitForResponseToAuthenticationChallenge:)];  // a server asks it, too
+    return ApxMediaAsksLoader(_URL, _loader) || _loader._apxAskedMain;  // the second: a server's challenge, which most servers never send
   }
 }
 enum { MOST_REQUESTS = 1024 };  // that are kept for who asks later

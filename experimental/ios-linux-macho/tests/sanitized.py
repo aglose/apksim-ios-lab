@@ -90,7 +90,8 @@ def library(part, to, folder):
     with concurrent.futures.ThreadPoolExecutor(build.JOBS) as pool:
         objects = list(pool.map(one, [*names, folder / "in_library.c"]))
     must(build.tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-dylib", "-fixup_chains", "-undefined", "dynamic_lookup",
-         "-install_name", f"/System/Library/Frameworks/{part}.framework/{part}", "-o", to, *objects)
+         "-install_name", f"/System/Library/Frameworks/{part}.framework/{part}", "-o", to, *objects,
+         *(build.OUT / f"ApksimKit-{n}.tbd" for n in build.NEEDS.get(part, ())))
 
 
 def main():
