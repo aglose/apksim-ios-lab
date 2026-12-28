@@ -217,7 +217,7 @@ static NSString *text(const char *s) { return [NSString stringWithUTF8String:s] 
     else if ([w isEqual:@"Kd"]) { if (!m.diffuse->_apxSet || ![m.diffuse.contents isKindOfClass:NSURL.class]) m.diffuse.contents = color(s); }
     else if ([w isEqual:@"Ks"]) m.specular.contents = color(s);
     else if ([w isEqual:@"Ke"]) m.emission.contents = color(s);
-    else if ([w isEqual:@"Ns"] && floats(s, f, 1)) m.shininess = MAX(0, MIN(1, f[0] / 128));  // UNDOCUMENTED: what a shininess of 1 stands for
+    else if ([w isEqual:@"Ns"] && floats(s, f, 1)) m.shininess = MAX(0, MIN(1000, f[0]));
     else if ([w isEqual:@"d"] && floats(s, f, 1)) m.transparency = MAX(0, MIN(1, f[0]));
     else if ([w isEqual:@"Tr"] && floats(s, f, 1)) m.transparency = 1 - MAX(0, MIN(1, f[0]));
     else if ([w isEqual:@"illum"]) { int k = atoi(s); m.lightingModelName = k == 0 ? SCNLightingModelConstant : k == 1 ? SCNLightingModelLambert : SCNLightingModelPhong; }
@@ -470,7 +470,7 @@ typedef struct { const float *f; size_t count; int stride, offset, parts; } Valu
     return f ? f.words.floatValue : otherwise;
   };
   float shine = number(@"shininess", -1), clear = number(@"transparency", 1);
-  if (shine >= 0) m.shininess = shine > 1 ? MIN(1, shine / 128) : shine;
+  if (shine >= 0) m.shininess = MIN(1000, shine);
   ApxSCNTag *through = one(@"transparent");
   if (through) {  // how the specification says it: by the alpha, or by the light that passes
     NSString *mode = through->_has[@"opaque"] ?: @"A_ONE";

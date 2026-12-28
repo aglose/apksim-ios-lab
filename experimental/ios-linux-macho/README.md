@@ -590,6 +590,11 @@ The Objective-C checks need no Swift libraries.
   It reads `.dae`, `.obj` with `.mtl`, `.usda`, `.usdc`, `.usdz` by the public specification (`Stage.c`: the layers, `SCNStage.m`: the scene; not curves, blend shapes and MaterialX),
   and `.scn` files that it wrote itself; those of Xcode (no public description) and `.abc` end in the documented error. Not there, each with a gap: reflections in the
   picture of what is on the screen, filters of nodes, drawing into OpenGL ES. CheckSceneKit covers it.
+- **ModelIO** (`frameworks/System/ModelIO`) reads and writes `.obj` with `.mtl`, `.stl` and `.ply`, reads the `.usd` files that SceneKit reads, and makes meshes: boxes,
+  ellipsoids, cylinders, capsules, cones, planes, icosahedra, finer surfaces. Meshes change their layout, get normals, tangents and unwrapped texture coordinates;
+  light and ambient occlusion are baked into points and textures. Also transforms over time, skeletons, materials with their graphs, textures (pictures, checkers, skies, noise, normal maps),
+  cameras and lights. `MTKMesh` and `MTKTextureLoader` take them to Metal, `<SceneKit/ModelIO.h>` to scenes and back (`MDLScene.m`). Not there: `MDLVoxelArray`, `MDLUtility`,
+  light probes taken from a scene, `.abc`. CheckModelIO covers it.
 - **GameplayKit** (`frameworks/System/GameplayKit`) has random sources and distributions, state machines, entities, ways through grids and round obstacles, rule systems,
   quad-, oct- and R-trees, noise and its maps, strategists, decision trees (their files are of our own form) and agents in two dimensions. A seed gives the same
   numbers here each time; only those of the linear congruential source and the Mersenne twister follow published algorithms with known results. Not there: `GKMeshGraph`,

@@ -164,7 +164,7 @@ def nm(path, *flags):
 # the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
 # with one of these. NEEDS: the parts that one is linked with itself, which are loaded with it.
 NEEDS = {"ARKit": ["SceneKit", "SpriteKit"]}
-PARTS = ["ARKit", "CarPlay", "CoreBluetooth", "CoreML", "CoreNFC", "EventKitUI", "GameController", "GameKit", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "SceneKit", "ScreenCaptureKit", "SpriteKit", "XCTest"]
+PARTS = ["ARKit", "CarPlay", "CoreBluetooth", "CoreML", "CoreNFC", "EventKitUI", "GameController", "GameKit", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "ModelIO", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "SceneKit", "ScreenCaptureKit", "SpriteKit", "XCTest"]
 
 
 def tbd(path, framework, names):

@@ -163,14 +163,11 @@ static id fail(NSError **error, NSString *text) {
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device { if ((self = [super init])) _device = device; return self; }
 - (id<MTLDevice>)device { return _device; }
-- (id<MTLTexture>)newTextureWithCGImage:(CGImageRef)image options:(NSDictionary<MTKTextureLoaderOption, id> *)o error:(NSError **)error {
-  size_t w = image ? CGImageGetWidth(image) : 0, h = image ? CGImageGetHeight(image) : 0;
-  if (!w || !h) return fail(error, @"There is no image.");
+// The texels are asked for once the options are known to make a texture.
+- (id<MTLTexture>)_apxTexture:(NSData *(^)(void))texels format:(MTLPixelFormat)format texel:(size_t)unit width:(size_t)w height:(size_t)h cube:(BOOL)cube options:(NSDictionary<MTKTextureLoaderOption, id> *)o error:(NSError **)error {
   if (!_device) return fail(error, @"There is no device.");
-  NSNumber *srgb = o[MTKTextureLoaderOptionSRGB];
-  BOOL levels = [o[MTKTextureLoaderOptionGenerateMipmaps] boolValue], cube = o[MTKTextureLoaderOptionCubeLayout] != nil;
+  BOOL levels = [o[MTKTextureLoaderOptionGenerateMipmaps] boolValue];
   if (cube && h != w * 6) return fail(error, @"The image is not six squares one above the other.");
-  MTLPixelFormat format = !srgb || srgb.boolValue ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm;
   MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:cube ? w : h mipmapped:levels || [o[MTKTextureLoaderOptionAllocateMipmaps] boolValue]];
   if (cube) d.textureType = MTLTextureTypeCube;
   if (o[MTKTextureLoaderOptionTextureUsage]) d.usage = [o[MTKTextureLoaderOptionTextureUsage] unsignedIntegerValue];
@@ -178,19 +175,11 @@ static id fail(NSError **error, NSString *text) {
   if (o[MTKTextureLoaderOptionTextureStorageMode]) d.storageMode = [o[MTKTextureLoaderOptionTextureStorageMode] unsignedIntegerValue];
   NSString *fault = ApxTextureFault(d);  // a picture from outside must not end the app, as a wrong descriptor does
   if (fault) return fail(error, fault);
-  NSMutableData *bytes = [NSMutableData dataWithLength:w * h * 4];
-  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-  CGContextRef c = CGBitmapContextCreate(bytes.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-  CGColorSpaceRelease(space);
-  if (!c) return fail(error, @"The image cannot be drawn.");
-  NSString *origin = o[MTKTextureLoaderOptionOrigin];
-  if (origin && ![origin isEqualToString:MTKTextureLoaderOriginTopLeft]) { CGContextTranslateCTM(c, 0, h); CGContextScaleCTM(c, 1, -1); }  // a CGImage begins at its top
-  CGContextSetBlendMode(c, kCGBlendModeCopy);
-  CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
-  CGContextRelease(c);
+  NSData *bytes = texels();
+  if (bytes.length < w * h * unit) return fail(error, @"The image cannot be drawn.");
   id<MTLTexture> t = [_device newTextureWithDescriptor:d];
   for (NSUInteger k = 0; k < (cube ? 6 : 1); k++)
-    [t replaceRegion:MTLRegionMake2D(0, 0, w, d.height) mipmapLevel:0 slice:k withBytes:(uint8_t *)bytes.mutableBytes + k * w * w * 4 bytesPerRow:w * 4 bytesPerImage:0];
+    [t replaceRegion:MTLRegionMake2D(0, 0, w, d.height) mipmapLevel:0 slice:k withBytes:(const uint8_t *)bytes.bytes + k * w * w * unit bytesPerRow:w * unit bytesPerImage:0];
   if (levels && t.mipmapLevelCount > 1) {
     id<MTLCommandBuffer> b = [[_device newCommandQueue] commandBuffer];
     id<MTLBlitCommandEncoder> e = [b blitCommandEncoder];
@@ -199,6 +188,55 @@ static id fail(NSError **error, NSString *text) {
     [b commit];
     [b waitUntilCompleted];
   }
+  return t;
+}
+- (id<MTLTexture>)newTextureWithCGImage:(CGImageRef)image options:(NSDictionary<MTKTextureLoaderOption, id> *)o error:(NSError **)error {
+  size_t w = image ? CGImageGetWidth(image) : 0, h = image ? CGImageGetHeight(image) : 0;
+  if (!w || !h) return fail(error, @"There is no image.");
+  NSNumber *srgb = o[MTKTextureLoaderOptionSRGB];
+  return [self _apxTexture:^NSData * {
+    NSMutableData *bytes = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(bytes.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!c) return nil;
+    NSString *origin = o[MTKTextureLoaderOptionOrigin];
+    if (origin && ![origin isEqualToString:MTKTextureLoaderOriginTopLeft]) { CGContextTranslateCTM(c, 0, h); CGContextScaleCTM(c, 1, -1); }  // a CGImage begins at its top
+    CGContextSetBlendMode(c, kCGBlendModeCopy);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
+    CGContextRelease(c);
+    return bytes;
+  } format:!srgb || srgb.boolValue ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm texel:4 width:w height:h cube:o[MTKTextureLoaderOptionCubeLayout] != nil options:o error:error];
+}
+// The texels keep their encoding; three channels become four. UNDOCUMENTED: bytes are sRGB only when the option says so, as many of these textures are no colors.
+- (id<MTLTexture>)newTextureWithMDLTexture:(MDLTexture *)texture options:(NSDictionary<MTKTextureLoaderOption, id> *)o error:(NSError **)error {
+  NSData *first = [texture texelDataWithTopLeftOrigin];
+  size_t w = MAX(0, texture.dimensions.x), h = MAX(0, texture.dimensions.y), n = texture.channelCount;
+  if (!first || !w || !h || n < 1 || n > 4) return fail(error, @"There is no image.");
+  MDLTextureChannelEncoding e = texture.channelEncoding;
+  size_t each = e == MDLTextureChannelEncodingUInt8 ? 1 : e == MDLTextureChannelEncodingUInt16 || e == MDLTextureChannelEncodingFloat16 ? 2 : e == MDLTextureChannelEncodingFloat32 ? 4 : 0, stride = texture.rowStride ?: w * n * each, to = n == 3 ? 4 : n;
+  if (!each) return fail(error, @"The texture has channels that Metal does not have.");
+  static const MTLPixelFormat bytes[] = {MTLPixelFormatR8Unorm, MTLPixelFormatRG8Unorm, MTLPixelFormatInvalid, MTLPixelFormatRGBA8Unorm}, shorts[] = {MTLPixelFormatR16Unorm, MTLPixelFormatRG16Unorm, MTLPixelFormatInvalid, MTLPixelFormatRGBA16Unorm},
+      halves[] = {MTLPixelFormatR16Float, MTLPixelFormatRG16Float, MTLPixelFormatInvalid, MTLPixelFormatRGBA16Float}, floats[] = {MTLPixelFormatR32Float, MTLPixelFormatRG32Float, MTLPixelFormatInvalid, MTLPixelFormatRGBA32Float};
+  MTLPixelFormat format = (each == 1 ? bytes : each == 4 ? floats : e == MDLTextureChannelEncodingUInt16 ? shorts : halves)[to - 1];
+  if (format == MTLPixelFormatRGBA8Unorm && [o[MTKTextureLoaderOptionSRGB] boolValue]) format = MTLPixelFormatRGBA8Unorm_sRGB;
+  NSString *origin = o[MTKTextureLoaderOptionOrigin];
+  BOOL turned = origin && ![origin isEqualToString:MTKTextureLoaderOriginTopLeft];
+  id<MTLTexture> t = [self _apxTexture:^NSData * {
+    NSMutableData *all = [NSMutableData dataWithLength:w * h * to * each];
+    static const float one = 1;
+    __fp16 half = 1;
+    const void *full = e == MDLTextureChannelEncodingFloat32 ? (const void *)&one : e == MDLTextureChannelEncodingFloat16 ? (const void *)&half : (const void *)"\xff\xff";
+    for (size_t y = 0; y < h; y++) {
+      const char *from = (const char *)first.bytes + (turned ? h - 1 - y : y) * stride;
+      char *row = (char *)all.mutableBytes + y * w * to * each;
+      if ((turned ? h - 1 - y : y) * stride + w * n * each > first.length) return nil;
+      if (to == n) memcpy(row, from, w * n * each);
+      else for (size_t x = 0; x < w; x++) memcpy(row + x * 4 * each, from + x * 3 * each, 3 * each), memcpy(row + (x * 4 + 3) * each, full, each);
+    }
+    return all;
+  } format:format texel:to * each width:w height:h cube:texture.isCube && h == w * 6 options:o error:error];
+  t.label = texture.name;
   return t;
 }
 - (id<MTLTexture>)newTextureWithData:(NSData *)data options:(NSDictionary<MTKTextureLoaderOption, id> *)o error:(NSError **)error {
@@ -237,6 +275,7 @@ static id fail(NSError **error, NSString *text) {
 }
 #define LATER(done, call) dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ NSError *error = nil; id result = call; done(result, error); })
 - (void)newTextureWithContentsOfURL:(NSURL *)url options:(NSDictionary<MTKTextureLoaderOption, id> *)o completionHandler:(MTKTextureLoaderCallback)done { LATER(done, [self newTextureWithContentsOfURL:url options:o error:&error]); }
+- (void)newTextureWithMDLTexture:(MDLTexture *)texture options:(NSDictionary<MTKTextureLoaderOption, id> *)o completionHandler:(MTKTextureLoaderCallback)done { LATER(done, [self newTextureWithMDLTexture:texture options:o error:&error]); }
 - (void)newTextureWithData:(NSData *)data options:(NSDictionary<MTKTextureLoaderOption, id> *)o completionHandler:(MTKTextureLoaderCallback)done { LATER(done, [self newTextureWithData:data options:o error:&error]); }
 - (void)newTextureWithCGImage:(CGImageRef)image options:(NSDictionary<MTKTextureLoaderOption, id> *)o completionHandler:(MTKTextureLoaderCallback)done {
   id kept = (__bridge id)image;

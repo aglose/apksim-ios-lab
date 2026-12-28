@@ -110,6 +110,8 @@ static CGImageRef imageOf(id v) {  // of contents that do not change; not retain
   if ([v isKindOfClass:UIImage.class]) return [v CGImage];
   Class texture = NSClassFromString(@"SKTexture");
   if (texture && [v isKindOfClass:texture]) return ((CGImageRef (*)(id, SEL))[v methodForSelector:@selector(CGImage)])(v, @selector(CGImage));
+  texture = NSClassFromString(@"MDLTexture");
+  if (texture && [v isKindOfClass:texture]) return ((CGImageRef (*)(id, SEL))[v methodForSelector:@selector(imageFromTexture)])(v, @selector(imageFromTexture));
   if ([v isKindOfClass:NSString.class] || [v isKindOfClass:NSURL.class]) {
     static NSCache *files;
     static dispatch_once_t once;

@@ -207,6 +207,7 @@ module MetricKit [system] { umbrella header "MetricKit/MetricKit.h" export * mod
 module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * { export * } }
 module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }
 module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
+module ModelIO [system] { umbrella header "ModelIO/ModelIO.h" export * module * { export * } }
 module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }
 module MetalPerformanceShaders [system] { umbrella header "MetalPerformanceShaders/MetalPerformanceShaders.h" export * module * { export * } }
 module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
@@ -231,7 +232,7 @@ module GameController [system] { umbrella header "GameController/GameController.
 module NaturalLanguage [system] { umbrella header "NaturalLanguage/NaturalLanguage.h" export * module * { export * } }
 module EventKitUI [system] { umbrella header "EventKitUI/EventKitUI.h" export * module * { export * } }
 module simd [system] { header "simd/simd.h" export * }
-module SceneKit [system] { umbrella header "SceneKit/SceneKit.h" export * module * { export * } }
+module SceneKit [system] { umbrella header "SceneKit/SceneKit.h" export * module * { export * } explicit module ModelIO { header "SceneKit/ModelIO.h" export * } }
 module SpriteKit [system] { umbrella header "SpriteKit/SpriteKit.h" export * module * { export * } }
 module GameKit [system] { umbrella header "GameKit/GameKit.h" export * module * { export * } }
 module ARKit [system] { umbrella header "ARKit/ARKit.h" export * module * { export * } }
