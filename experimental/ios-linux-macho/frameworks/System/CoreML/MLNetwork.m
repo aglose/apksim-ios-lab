@@ -100,6 +100,11 @@ static NSInteger sized(ApxPB m, uint32_t field, NSInteger none) {  // a size: 0 
   int64_t n = ApxPBInt(m, field, none);
   return n < 0 || n > 1 << 26 ? 0 : (NSInteger)n;
 }
+// A parameter of which the format says "defaults to ... if not set or set to 0".
+static float small(ApxPB m, uint32_t field, float usual) {
+  float v = (float)ApxPBReal(m, field, 0);
+  return v == 0 ? usual : v;
+}
 static BOOL two(ApxPB m, uint32_t field, NSInteger none, NSInteger *out) {
   NSData *d = ApxPBInts(m, field);
   const int64_t *v = d.bytes;
@@ -157,7 +162,7 @@ static One unary(uint32_t kind, ApxPB p) {
   int64_t mode = ApxPBInt(p, 1, 0);
   switch (kind) {
     case 220: {
-      float alpha = (float)ApxPBReal(p, 2, 0), epsilon = (float)ApxPBReal(p, 3, 0), shift = (float)ApxPBReal(p, 4, 0), scale = (float)ApxPBReal(p, 5, 1);
+      float alpha = (float)ApxPBReal(p, 2, 0), epsilon = small(p, 3, 1e-6f), shift = (float)ApxPBReal(p, 4, 0), scale = small(p, 5, 1);
 #define WITH(expression) ^float(float x) { x = scale * x + shift; return (float)(expression); }
       switch (mode) {
         case 0: return WITH(sqrtf(x));
@@ -550,7 +555,7 @@ static Step matmul(ApxPB p, NSString **wrong) {
   NSInteger rows = sized(p, 5, 0), columns = sized(p, 6, 0), need;
   if (ApxPBInt(p, 10, 0)) return refuse(wrong, @"This Core ML does not run layers that quantize as they go");
   if (__builtin_mul_overflow(rows, columns, &need)) need = 0;
-  NSData *w = own ? weights(ApxPBSub(p, 8), need, columns, YES, wrong) : nil, *bias = own && biased ? weights(ApxPBSub(p, 9), columns, 1, NO, wrong) : nil;
+  NSData *w = own ? weights(ApxPBSub(p, 8), need, columns, NO, wrong) : nil, *bias = own && biased ? weights(ApxPBSub(p, 9), columns, 1, NO, wrong) : nil;
   if (own && (!w || (biased && !bias))) return nil;
   return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
     ApxTensor *a = in[0], *b = in.count > 1 ? in[1] : nil;
@@ -560,7 +565,7 @@ static Step matmul(ApxPB p, NSString **wrong) {
       memcpy(dims, a->dims, sizeof dims);
       dims[a->rank - 1] = columns;
       ApxTensor *y = tensor(a->rank, dims, why);
-      if (y) multiply(a->v, a->count / rows, rows, w.bytes, columns, YES, bias.bytes, y->v);
+      if (y) multiply(a->v, a->count / rows, rows, w.bytes, columns, NO, bias.bytes, y->v);  // [rows, columns] stored column by column
       return y ? @[ y ] : nil;
     }
     if (!b || !a->rank || !b->rank) return refuse(why, @"A product of matrices lacks its second one");
@@ -643,7 +648,7 @@ static Advance lstm(ApxPB m, ApxPB how, NSArray<One> *f, NSInteger in, NSInteger
   NSMutableData *room = [NSMutableData dataWithLength:4 * sizeof(Gate)];
   if (ApxPBInt(how, 50, 0)) return refuse(wrong, @"This Core ML does not run LSTM layers whose gates are coupled");
   for (int i = 0; i < 4; i++) if (!f || !gate(keep, m, fields[i], ApxPBInt(how, 20, 0) != 0, ApxPBInt(how, 40, 0) != 0, in, out, (Gate *)room.mutableBytes + i, wrong)) return nil;
-  float extra = ApxPBInt(how, 30, 0) ? 1 : 0, most = (float)ApxPBReal(how, 60, 0);
+  float extra = ApxPBInt(how, 30, 0) ? 1 : 0, most = fabsf(small(how, 60, 50));
   return ^(const float *x, float *y, float *cell, float *r) {
     const Gate *g = room.bytes;
     float *i = r, *forget = r + out, *z = r + 2 * out, *o = r + 3 * out;
@@ -653,7 +658,7 @@ static Advance lstm(ApxPB m, ApxPB how, NSArray<One> *f, NSInteger in, NSInteger
     through(g + 2, x, in, y, out, NULL, 0, f[1], z);
     for (NSInteger k = 0; k < out; k++) {
       cell[k] = cell[k] * forget[k] + i[k] * z[k];
-      if (most > 0) cell[k] = fminf(fmaxf(cell[k], -most), most);
+      cell[k] = fminf(fmaxf(cell[k], -most), most);
     }
     through(g + 3, x, in, y, out, cell, 0, f[0], o);
     for (NSInteger k = 0; k < out; k++) y[k] = f[2](cell[k]) * o[k];
@@ -796,7 +801,7 @@ static Step upsample(ApxPB p, NSString **wrong) {
 #define X ((ApxTensor *)in[0])
 #define STEP(expression) ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) { ApxTensor *y = expression; return y ? @[ y ] : nil; }
 static Step normalize(uint32_t kind, ApxPB p, NSString **wrong) {
-  float epsilon = (float)ApxPBReal(p, kind == 170 ? 1 : kind == 160 ? 10 : 3, 0);
+  float epsilon = small(p, kind == 170 ? 1 : kind == 160 ? 10 : 3, kind == 160 ? 1e-5f : 1e-6f);
   if (kind == 160) {
     NSInteger n = sized(p, 1, 0);
     BOOL own = ApxPBInt(p, 5, 0) != 0, single = ApxPBInt(p, 6, 0) != 0;
@@ -852,6 +857,7 @@ static unsigned axesOf(NSArray<NSNumber *> *axes, int rank, BOOL all, BOOL *ok) 
 static ApxTensor *constant(ApxPB shape, uint32_t field, ApxPB data, int least, NSString **wrong) {
   NSArray<NSNumber *> *d = ApxPBNumbers(shape, field);
   NSInteger dims[kMostRank];
+  if (d.count == 1 && least >= 3) d = @[ d[0], @1, @1 ];  // [C] goes with the channels, not with the width
   int before = MAX(0, least - (int)d.count);
   if (d.count > kMostRank || (int)d.count + before > kMostRank) return refuse(wrong, @"An array of the network has too many dimensions");
   for (int i = 0; i < before; i++) dims[i] = 1;
@@ -912,7 +918,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       return y ? @[ y ] : nil;
     };
     case 180: {
-      float alpha = (float)ApxPBReal(p, 1, 0), beta = (float)ApxPBReal(p, 2, 0), k = (float)ApxPBReal(p, 4, 0);
+      float alpha = (float)ApxPBReal(p, 1, 0), beta = (float)ApxPBReal(p, 2, 0), k = small(p, 4, 1);
       NSInteger size = MAX(sized(p, 3, 1), 1);
       return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
         NSInteger b, c, plane;
@@ -973,7 +979,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
     }
     case 280: {
       int64_t mode = ApxPBInt(p, 1, 0), which = ApxPBInt(p, 3, 0);
-      double epsilon = ApxPBReal(p, 2, 0);
+      double epsilon = small(p, 2, 1e-6f);
       if (mode < 0 || mode > 9 || which < 0 || which > 4 || (mode == 9 && which < 2)) return refuse(wrong, @"A reduce layer is of no known kind");
       return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
         static const unsigned masks[] = {7, 3, 4, 2, 1};  // of W, H and C, from the last dimension
@@ -1014,13 +1020,13 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
     case 300: {
       BOOL lastFirst = ApxPBInt(p, 2, 0) == 1;
       if (list.count != 3 && list.count != 4) return refuse(wrong, @"A reshape layer wants three or four sizes");
-      NSMutableArray *to = [list mutableCopy];
-      if (list.count == 3) [to insertObject:@1 atIndex:0];
-      [to insertObject:@1 atIndex:1];  // [Seq, 1, C, H, W]
+
       return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
         ApxTensor *x = X;
         if (x->rank < 3) return refuse(why, @"A layer wants an array of at least three dimensions");
-        if (list.count == 3) to[0] = @(product(x->dims, 0, x->rank - 3));
+        NSMutableArray *to = [list mutableCopy];
+        if (list.count == 3) [to insertObject:@(product(x->dims, 0, x->rank - 3)) atIndex:0];
+        [to insertObject:@1 atIndex:1];  // [Seq, 1, C, H, W]
         if (!lastFirst) return (x = reshaped(x, to, NO, why)) ? @[ x ] : nil;
         int64_t order[kMostRank];
         for (int i = 0; i < x->rank; i++) order[i] = i;
@@ -1057,7 +1063,20 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       };
     }
     case 320: axis = ApxPBInt(p, 100, 0) ? -5 : -3;  // fall through
-    case 980: return STEP(joined(in, axis, why));
+    case 980: {
+      BOOL mixed = kind == 980 && ApxPBInt(p, 2, 0) != 0;
+      return ^NSArray *(NSArray *in, NSUInteger outs, NSString **why) {
+        ApxTensor *y = joined(in, axis, why);
+        if (!y || !mixed) return y ? @[ y ] : nil;
+        // Interleaved: the first of each, then the second of each.
+        int at = axisOf(axis, y->rank);
+        NSInteger n = X->dims[at], count = (NSInteger)in.count, inner = product(y->dims, at + 1, y->rank), outer = product(y->dims, 0, at);
+        ApxTensor *z = y->dims[at] == n * count ? like(y, why) : refuse(why, @"Only arrays of the same shape can be interleaved");
+        for (NSInteger o = 0; z && o < outer; o++)
+          for (NSInteger i = 0; i < n * count; i++) memcpy(z->v + (o * n * count + i) * inner, y->v + (o * n * count + i % count * n + i / count) * inner, (size_t)inner * sizeof(float));
+        return z ? @[ z ] : nil;
+      };
+    }
     case 330: return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) { return (int64_t)n == axis ? split(X, -3, n, nil, why) : refuse(why, @"A split layer has another number of outputs"); };
     case 975: {
       NSArray *sizes = ApxPBNumbers(p, 3);
@@ -1065,6 +1084,7 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
       return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) { return split(X, axis, n, sizes, why); };
     }
     case 340: {
+      if (!axis) axis = 1;
       if (axis < 1 || axis > 4096) return refuse(wrong, @"A layer repeats its input no number of times");
       return ^NSArray *(NSArray *in, NSUInteger n, NSString **why) {
         NSMutableArray *all = [NSMutableArray array];
@@ -1220,15 +1240,16 @@ static Step layer(uint32_t kind, ApxPB p, NSUInteger ins, NSUInteger outs, NSStr
 static ApxTensor *pixels(CVPixelBufferRef b, int64_t space, BOOL four, ApxPB prepare, NSString *name, NSString **why) {
   OSType format = CVPixelBufferGetPixelFormatType(b);
   BOOL grey = space == 10 || space == 40;
-  if (grey ? format != kCVPixelFormatType_OneComponent8 : format != kCVPixelFormatType_32BGRA && format != kCVPixelFormatType_32ARGB) return refuse(why, [NSString stringWithFormat:@"The image %@ has another pixel format than the model takes", name]);
+  if (grey ? format != kCVPixelFormatType_OneComponent8 && format != kCVPixelFormatType_OneComponent16Half : format != kCVPixelFormatType_32BGRA && format != kCVPixelFormatType_32ARGB) return refuse(why, [NSString stringWithFormat:@"The image %@ has another pixel format than the model takes", name]);
   NSInteger w = (NSInteger)CVPixelBufferGetWidth(b), h = (NSInteger)CVPixelBufferGetHeight(b), c = grey ? 1 : 3;
   ApxTensor *t = tensor(four ? 4 : 5, four ? (NSInteger[]){1, c, h, w} : (NSInteger[]){1, 1, c, h, w}, why);
   if (!t) return nil;
   CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
   const uint8_t *base = CVPixelBufferGetBaseAddress(b);
   size_t row = CVPixelBufferGetBytesPerRow(b);
-  BOOL alphaFirst = format == kCVPixelFormatType_32ARGB;
-  for (NSInteger k = 0; k < c; k++) {
+  BOOL alphaFirst = format == kCVPixelFormatType_32ARGB, half = format == kCVPixelFormatType_OneComponent16Half;
+  for (NSInteger i = 0; half && i < t->count; i++) t->v[i] = ((const __fp16 *)(const void *)(base + (size_t)(i / w) * row))[i % w];
+  for (NSInteger k = 0; k < c && !half; k++) {
     NSInteger red = alphaFirst ? 1 : 2, blue = alphaFirst ? 3 : 0, green = alphaFirst ? 2 : 1, at = grey ? 0 : k == 1 ? green : (k == 0) == (space == 30) ? blue : red;
     for (NSInteger y = 0; y < h; y++) for (NSInteger x = 0; x < w; x++) t->v[(k * h + y) * w + x] = base[(size_t)y * row + (size_t)(x * (grey ? 1 : 4) + at)];
   }
@@ -1246,6 +1267,7 @@ static ApxTensor *pixels(CVPixelBufferRef b, int64_t space, BOOL four, ApxPB pre
   return t;
 }
 static ApxTensor *entering(MLFeatureDescription *f, MLFeatureValue *v, BOOL exact, BOOL four, ApxPB prepare, NSString **why) {
+  if (v.type == MLFeatureTypeImage && (!f.imageConstraint || !v.imageBufferValue)) return refuse(why, [f.name stringByAppendingString:@" is a picture, and the network does not take one there"]);
   if (v.type == MLFeatureTypeImage) return pixels(v.imageBufferValue, f.imageConstraint->_space, four, prepare, f.name, why);
   NSInteger dims[kMostRank] = {1, 1, 1, 1, 1, 1};
   MLMultiArray *a = v.multiArrayValue;
@@ -1271,17 +1293,22 @@ static MLFeatureValue *leaving(MLFeatureDescription *f, ApxTensor *t, BOOL exact
   for (int i = 0; i < t->rank; i++) [shape addObject:@(t->dims[i])];
   if (f.type == MLFeatureTypeImage) {
     NSInteger b, c, plane, w = t->rank ? t->dims[t->rank - 1] : 0;
-    BOOL grey = f.imageConstraint.pixelFormatType == kCVPixelFormatType_OneComponent8;
+    OSType format = f.imageConstraint.pixelFormatType;
+    BOOL half = format == kCVPixelFormatType_OneComponent16Half, grey = half || format == kCVPixelFormatType_OneComponent8;
     CVPixelBufferRef buffer = NULL;
     if (!planes(t, &b, &c, &plane, why)) return nil;
-    if (b != 1 || c != (grey ? 1 : 3) || w > 16384 || plane / w > 16384 || CVPixelBufferCreate(NULL, (size_t)w, (size_t)(plane / w), grey ? kCVPixelFormatType_OneComponent8 : kCVPixelFormatType_32BGRA, NULL, &buffer))
+    if (b != 1 || c != (grey ? 1 : 3) || w > 16384 || plane / w > 16384 || CVPixelBufferCreate(NULL, (size_t)w, (size_t)(plane / w), format, NULL, &buffer))
       return refuse(why, [NSString stringWithFormat:@"The output %@ is no picture", f.name]);
     CVPixelBufferLockBaseAddress(buffer, 0);
     uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
     size_t row = CVPixelBufferGetBytesPerRow(buffer);
     BOOL blueFirst = f.imageConstraint->_space == 30;
     for (NSInteger i = 0; i < plane; i++) {
-      uint8_t *p = base + (size_t)(i / w) * row + (size_t)(i % w) * (grey ? 1 : 4);
+      uint8_t *p = base + (size_t)(i / w) * row + (size_t)(i % w) * (half ? 2 : grey ? 1 : 4);
+      if (half) {
+        *(__fp16 *)(void *)p = (__fp16)t->v[i];
+        continue;
+      }
       for (NSInteger k = 0; k < c; k++) p[grey ? 0 : blueFirst ? k : 2 - k] = (uint8_t)lrintf(fminf(fmaxf(t->v[k * plane + i], 0), 255));
       if (!grey) p[3] = 255;
     }

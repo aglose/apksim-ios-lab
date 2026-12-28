@@ -104,7 +104,8 @@ static NSDictionary *unpack(NSData *d) {
 }
 static NSString *word(NSDictionary *d, NSString *key) { return [d[key] isKindOfClass:NSString.class] ? d[key] : nil; }
 
-// ---- A match. Its state belongs to the main thread; each connection has a thread that reads and a queue that writes. ----
+// ---- A match. The main thread changes it and a game may ask and send from any, so who is there is read and changed with the match locked, and nobody is
+// called with it locked. Each connection has a thread that reads and a queue that writes. ----
 @interface ApxGKWire : NSObject {
  @public
   int _fd;
@@ -133,10 +134,9 @@ static GKMatch *gLast;                               // what `gamecenter match` 
   NSMutableArray<GKPlayer *> *_there;   // connected
   NSMutableSet<NSString *> *_expected;  // identifiers of those who are not yet
   NSMutableDictionary<NSString *, ApxGKWire *> *_wires;
-  NSMutableArray *_early;  // calls for a delegate that is not set yet
+  NSMutableArray *_early;  // calls for a delegate that is not set yet, and those that come while these are given to one
   GKMatchRequest *_request;
   BOOL _over;
- @public
   NSMutableArray<NSString *> *_sent;  // for `gamecenter match received`
 }
 @synthesize delegate = _delegate, properties = _properties;
@@ -154,43 +154,80 @@ static GKMatch *gLast;                               // what `gamecenter match` 
   [gMatches setObject:m forKey:secret];
   return gLast = m;
 }
-- (NSArray<GKPlayer *> *)players { return [_there copy]; }
-- (NSArray<NSString *> *)playerIDs { return [_there valueForKey:@"gamePlayerID"]; }
-- (NSUInteger)expectedPlayerCount { return _expected.count; }
+- (NSArray<GKPlayer *> *)players {
+  @synchronized(self) { return [_there copy]; }
+}
+- (NSArray<NSString *> *)playerIDs { return [self.players valueForKey:@"gamePlayerID"]; }
+- (NSUInteger)expectedPlayerCount {
+  @synchronized(self) { return _expected.count; }
+}
+- (NSString *)_apxReceived {  // what `gamecenter match received` says
+  @synchronized(self) {
+    NSString *all = [_sent componentsJoinedByString:@"; "];
+    [_sent removeAllObjects];
+    return all.length ? all : @"nothing";
+  }
+}
 - (NSDictionary *)playerProperties { return nil; }
 - (void)setDelegate:(id<GKMatchDelegate>)delegate {
   _delegate = delegate;
-  if (!delegate || !_early.count) return;
-  NSArray *early = [_early copy];
-  [_early removeAllObjects];
-  ApxOnMain(^{ for (void (^one)(id) in early) if (self->_delegate) one(self->_delegate); });
+  if (delegate) ApxOnMain(^{ [self _apxCatchUp]; });
+}
+- (void)_apxCatchUp {
+  for (;;) {
+    id<GKMatchDelegate> d = _delegate;
+    void (^one)(id);
+    @synchronized(self) {
+      if (!d || !(one = _early.firstObject)) return;
+      [_early removeObjectAtIndex:0];
+    }
+    one(d);
+  }
 }
 - (void)_apxTell:(void (^)(id<GKMatchDelegate> d))call {  // on the main thread; a game sets its delegate a moment after it got the match
-  if (_delegate) call(_delegate);
-  else if (_early.count < 1000) [_early addObject:[call copy]];
+  @synchronized(self) {
+    if (!_delegate || _early.count) {  // behind those that wait, or the order of what a player has sent is lost
+      if (_early.count < 1000) [_early addObject:[call copy]];
+      call = nil;
+    }
+  }
+  if (call) call(_delegate);
 }
 - (GKPlayer *)_apxPlayer:(NSString *)key {
-  for (GKPlayer *p in _there) if ([p.gamePlayerID isEqual:key]) return p;
+  for (GKPlayer *p in self.players) if ([p.gamePlayerID isEqual:key]) return p;
   return nil;
 }
 - (void)_apxJoin:(NSString *)key {
   if (_over || [self _apxPlayer:key]) return;
   GKPlayer *p = ApxGKPerson(key);
-  [_expected removeObject:key];
-  [_there addObject:p];
+  @synchronized(self) {
+    [_expected removeObject:key];
+    [_there addObject:p];
+  }
   [self _apxTell:^(id<GKMatchDelegate> d) {
     if ([d respondsToSelector:@selector(match:player:didChangeConnectionState:)]) [d match:self player:p didChangeConnectionState:GKPlayerStateConnected];
   }];
 }
 - (void)_apxLeave:(NSString *)key {
   GKPlayer *p = [self _apxPlayer:key];
-  [_wires removeObjectForKey:key];
-  [_expected removeObject:key];
-  if (!p || _over) return;
-  [_there removeObject:p];
+  ApxGKWire *wire;
+  BOOL alone;
+  @synchronized(self) {
+    wire = _wires[key];
+    [_wires removeObjectForKey:key];
+    [_expected removeObject:key];
+    if (p) [_there removeObject:p];
+    alone = !_there.count && !_expected.count;
+  }
+  [wire apxClose];  // or the other side would go on sending
+  if (_over) return;
+  if (!p) {  // never came
+    if (alone) [self _apxTell:^(id<GKMatchDelegate> d) { if ([d respondsToSelector:@selector(match:didFailWithError:)]) [d match:self didFailWithError:ApxGKError(GKErrorConnectionTimeout)]; }];
+    return;
+  }
   [self _apxTell:^(id<GKMatchDelegate> d) {
     if ([d respondsToSelector:@selector(match:player:didChangeConnectionState:)]) [d match:self player:p didChangeConnectionState:GKPlayerStateDisconnected];
-    if (!self->_there.count && [d respondsToSelector:@selector(match:shouldReinviteDisconnectedPlayer:)]) (void)[d match:self shouldReinviteDisconnectedPlayer:p];  // nobody can be called back
+    if (!self.players.count && [d respondsToSelector:@selector(match:shouldReinviteDisconnectedPlayer:)]) (void)[d match:self shouldReinviteDisconnectedPlayer:p];  // nobody can be called back
   }];
 }
 - (void)_apxGot:(NSData *)data from:(NSString *)key {
@@ -203,8 +240,10 @@ static GKMatch *gLast;                               // what `gamecenter match` 
 }
 - (void)_apxWire:(int)fd to:(NSString *)key {
   ApxGKWire *wire = [[ApxGKWire alloc] initApxSocket:fd];
-  if (_over || _wires[key] || ![_expected containsObject:key]) return;  // it is closed with the object
-  _wires[key] = wire;
+  @synchronized(self) {
+    if (_over || _wires[key] || ![_expected containsObject:key]) return;  // it is closed with the object
+    _wires[key] = wire;
+  }
   [self _apxJoin:key];
   __weak GKMatch *weak = self;
   [NSThread detachNewThreadWithBlock:^{
@@ -219,7 +258,7 @@ static GKMatch *gLast;                               // what `gamecenter match` 
 }
 - (BOOL)sendData:(NSData *)data toPlayers:(NSArray<GKPlayer *> *)players dataMode:(GKMatchSendDataMode)mode error:(NSError **)error {
   GKErrorCode wrong = 0;
-  if (_over || !_there.count) wrong = GKErrorMatchNotConnected;
+  if (_over || !self.players.count) wrong = GKErrorMatchNotConnected;
   else if (!data || data.length > kMostFrame || !players.count) wrong = GKErrorInvalidParameter;
   else for (GKPlayer *p in players) if (![self _apxPlayer:p.gamePlayerID]) wrong = GKErrorInvalidPlayer;
   if (wrong) {
@@ -227,28 +266,43 @@ static GKMatch *gLast;                               // what `gamecenter match` 
     return NO;
   }
   NSData *copy = [data copy];
-  for (GKPlayer *p in players) {
+  @synchronized(self) { for (GKPlayer *p in players) {
     ApxGKWire *w = _wires[p.gamePlayerID];
     if (w) [w apxSay:ApxGKData contents:copy];
     else if (_sent.count < 1000) [_sent addObject:[NSString stringWithFormat:@"%@ %@", p.alias, ApxGKShown(copy)]];
-  }
+  } }
   return YES;
 }
-- (BOOL)sendDataToAllPlayers:(NSData *)data withDataMode:(GKMatchSendDataMode)mode error:(NSError **)error { return [self sendData:data toPlayers:_there dataMode:mode error:error]; }
+- (BOOL)sendDataToAllPlayers:(NSData *)data withDataMode:(GKMatchSendDataMode)mode error:(NSError **)error { return [self sendData:data toPlayers:self.players dataMode:mode error:error]; }
 - (BOOL)sendData:(NSData *)data toPlayers:(NSArray<NSString *> *)keys withDataMode:(GKMatchSendDataMode)mode error:(NSError **)error {
   NSMutableArray *people = [NSMutableArray array];
   for (NSString *k in keys) [people addObject:ApxGKPerson(k)];
   return [self sendData:data toPlayers:people dataMode:mode error:error];
 }
 - (void)disconnect {
-  if (_over) return;
-  _over = YES;
-  for (ApxGKWire *w in _wires.allValues) [w apxClose];
-  [_wires removeAllObjects];
-  [_there removeAllObjects];
-  [_expected removeAllObjects];
-  [gMatches removeObjectForKey:_secret];
-  if (gLast == self) gLast = nil;
+  @synchronized(self) {
+    if (_over) return;
+    _over = YES;
+    for (ApxGKWire *w in _wires.allValues) [w apxClose];
+    [_wires removeAllObjects];
+    [_there removeAllObjects];
+    [_expected removeAllObjects];
+    [_early removeAllObjects];  // they hold the match
+  }
+  void (^forget)(void) = ^{
+    [gMatches removeObjectForKey:self->_secret];
+    if (gLast == self) gLast = nil;
+  };
+  if (NSThread.isMainThread) forget();
+  else ApxOnMain(forget);
+}
+- (void)_apxSignedOut {  // everybody is gone for the game, and it is told
+  for (GKPlayer *p in self.players) [self _apxLeave:p.gamePlayerID];
+  NSArray *still;
+  @synchronized(self) { still = _expected.allObjects; }
+  for (NSString *k in still) [self _apxLeave:k];
+  @synchronized(self) { if (_early.count) return; }  // no delegate yet: it hears of it when it comes
+  [self disconnect];
 }
 - (void)dealloc { for (ApxGKWire *w in _wires.allValues) [w apxClose]; }
 - (GKVoiceChat *)voiceChatWithName:(NSString *)name {
@@ -257,8 +311,8 @@ static GKMatch *gLast;                               // what `gamecenter match` 
 }
 - (void)chooseBestHostingPlayerWithCompletionHandler:(void (^)(GKPlayer *))done {
   // All connections are alike here, so every game gives the same answer: whose identifier comes first.
-  NSArray *all = [[_there arrayByAddingObject:GKLocalPlayer.localPlayer] sortedArrayUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"gamePlayerID" ascending:YES] ]];
-  GKPlayer *best = _over || !_there.count ? nil : all.firstObject;
+  NSArray *there = self.players, *all = [[there arrayByAddingObject:GKLocalPlayer.localPlayer] sortedArrayUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"gamePlayerID" ascending:YES] ]];
+  GKPlayer *best = _over || !there.count ? nil : all.firstObject;
   ApxOnMain(^{ done(best); });
 }
 - (void)chooseBestHostPlayerWithCompletionHandler:(void (^)(NSString *))done { [self chooseBestHostingPlayerWithCompletionHandler:^(GKPlayer *p) { done(p.gamePlayerID); }]; }
@@ -266,7 +320,7 @@ static GKMatch *gLast;                               // what `gamecenter match` 
   GKMatchRequest *r = [GKMatchRequest new];
   r.minPlayers = _request.minPlayers ?: 2;
   r.maxPlayers = _request.maxPlayers ?: 2;
-  r.queueName = [@"again " stringByAppendingString:_secret];  // only the same players meet
+  r.queueName = [@"again " stringByAppendingString:_secret ?: @""];  // only the same players meet
   [GKMatchmaker.sharedMatchmaker findMatchForRequest:r withCompletionHandler:done];
 }
 @end
@@ -288,6 +342,7 @@ static GKMatch *gLast;                               // what `gamecenter match` 
 @implementation ApxGKHunt
 @end
 static ApxGKHunt *gHunt;
+static _Atomic unsigned gCancels;  // how often the game has cancelled: a search asked for before that does not begin
 static NSString *const kType = @"_apxgames._tcp";
 static void look(ApxGKHunt *h);
 
@@ -304,8 +359,12 @@ static void found(ApxGKHunt *h, NSString *secret, NSArray<NSString *> *players, 
   stop(h);
   h->_done(secret, players, ports, nil);
 }
-static NSString *own(ApxGKHunt *h) {  // what only those that may meet have in common
-  return [NSString stringWithFormat:@"%@|%lu|%@", NSBundle.mainBundle.bundleIdentifier, (unsigned long)h->_request.playerGroup, h->_request.queueName ?: @""];
+static NSString *own(ApxGKHunt *h) {  // what only those that may meet have in common; a digest, as a game chooses the length of a queue's name
+  return ApxGKKey([NSString stringWithFormat:@"%@|%lu|%@", NSBundle.mainBundle.bundleIdentifier, (unsigned long)h->_request.playerGroup, h->_request.queueName ?: @""]);
+}
+static NSString *brief(NSString *name) {  // what goes into an entry of 255 bytes, and what is kept of another runner's name
+  NSUInteger n = MIN(name.length, 60);
+  return n < name.length ? [name substringToIndex:[name rangeOfComposedCharacterSequenceAtIndex:n].location] : name;
 }
 // The others that search and fit, by the identifiers: port, name, least, most, role.
 static NSDictionary<NSString *, NSDictionary *> *others(ApxGKHunt *h) {
@@ -332,7 +391,7 @@ static NSDictionary<NSString *, NSDictionary *> *others(ApxGKHunt *h) {
 static void propose(ApxGKHunt *h, NSArray<NSString *> *players, NSDictionary<NSString *, NSDictionary *> *all) {
   h->_busy = YES;
   NSString *secret = NSUUID.UUID.UUIDString, *me = ApxGKMe();
-  NSMutableDictionary *people = [NSMutableDictionary dictionaryWithObject:@{@"port" : @(doorPort()), @"name" : GKLocalPlayer.localPlayer.alias} forKey:me];
+  NSMutableDictionary *people = [NSMutableDictionary dictionaryWithObject:@{@"port" : @(doorPort()), @"name" : brief(GKLocalPlayer.localPlayer.alias)} forKey:me];
   for (NSString *p in players) people[p] = @{@"port" : all[p][@"port"], @"name" : all[p][@"name"]};
   NSData *offer = pack(@{@"secret" : secret, @"players" : people});
   [NSThread detachNewThreadWithBlock:^{
@@ -361,7 +420,8 @@ static void propose(ApxGKHunt *h, NSArray<NSString *> *players, NSDictionary<NSS
   }];
 }
 static void look(ApxGKHunt *h) {
-  if (gHunt != h || h->_busy) return;
+  if (!h || gHunt != h || h->_busy) return;
+  if (!ApxGKMe()) return [GKMatchmaker.sharedMatchmaker cancel];
   NSUInteger room = h->_request.maxPlayers - 1 - h->_match.players.count, least = MAX((NSInteger)h->_request.minPlayers - 1 - (NSInteger)h->_match.players.count, 1);
   if (h->_joined.count) {  // people of the command come first, and then no other runner is asked
     if (h->_joined.count >= least) found(h, NSUUID.UUID.UUIDString, h->_joined, @{});
@@ -406,7 +466,7 @@ static void answered(int fd, NSDictionary *offer) {
     h->_busy = NO;
     NSMutableArray *players = [people.allKeys mutableCopy];
     [players removeObject:ApxGKMe() ?: @""];
-    if (go && players.count) found(h, offer[@"secret"], players, people);
+    if (go && players.count && ApxGKMe()) found(h, offer[@"secret"], players, people);
     else look(h);
   });
 }
@@ -466,7 +526,7 @@ static void begin(ApxGKHunt *h) {
   apx_gap("GameKit: a match waits for another runner with the same --state that searches too, or for `gamecenter match join NAME`");
   int port = h->_match ? 0 : doorPort();
   if (port) {
-    NSDictionary *say = @{@"player" : ApxGKMe() ?: @"", @"name" : GKLocalPlayer.localPlayer.alias, @"for" : own(h), @"least" : @(h->_request.minPlayers).stringValue, @"most" : @(h->_request.maxPlayers).stringValue,
+    NSDictionary *say = @{@"player" : ApxGKMe() ?: @"", @"name" : brief(GKLocalPlayer.localPlayer.alias), @"for" : own(h), @"least" : @(h->_request.minPlayers).stringValue, @"most" : @(h->_request.maxPlayers).stringValue,
                           @"role" : @(h->_request.playerAttributes).stringValue};
     NSMutableDictionary *txt = [NSMutableDictionary dictionary];
     for (NSString *k in say) txt[k] = [say[k] dataUsingEncoding:NSUTF8StringEncoding];
@@ -501,10 +561,12 @@ static void begin(ApxGKHunt *h) {
 }
 static GKMatch *enter(NSString *secret, NSArray<NSString *> *players, NSDictionary *ports, GKMatchRequest *request) {
   if (ports.count) ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) {  // their names
-    for (NSString *p in ports) ApxGKDictionary(all, @"players")[p] = ports[p][@"name"];
+    for (NSString *p in ports) ApxGKDictionary(all, @"players")[p] = brief(ports[p][@"name"]);
   });
   GKMatch *m = [GKMatch _apxSecret:secret players:players request:request];
-  NSString *me = ApxGKMe();
+  NSString *me = ApxGKMe() ?: @"";
+  __weak GKMatch *weak = m;
+  if (ports.count) ApxAfter(20, ^{ for (NSString *p in players) if (weak && ![weak _apxPlayer:p]) [weak _apxLeave:p]; });  // UNDOCUMENTED: how long one is expected
   for (NSString *p in players) {
     if (!ports[p]) {
       ApxOnMain(^{ [m _apxJoin:p]; });  // after the game has the match
@@ -530,10 +592,13 @@ static GKMatch *enter(NSString *secret, NSArray<NSString *> *players, NSDictiona
   if (ApxGKRefused(^(NSError *e) { done(nil, nil, nil, e); })) return;
   NSString *wrong = ApxGKRequestError(request);
   if (wrong) apx_log([@"GKMatchmaker: " stringByAppendingString:wrong].UTF8String);
+  unsigned cancels = gCancels;
   ApxOnMain(^{
+    if (gCancels != cancels) return done(nil, nil, nil, ApxGKError(GKErrorCancelled));
+    if (!ApxGKMe()) return done(nil, nil, nil, ApxGKError(GKErrorNotAuthenticated));
     if (wrong) return done(nil, nil, nil, ApxGKError(GKErrorMatchRequestInvalid));
     if (GKLocalPlayer.localPlayer.multiplayerGamingRestricted) return done(nil, nil, nil, ApxGKError(GKErrorParentalControlsBlocked));
-    [self cancel];  // UNDOCUMENTED: a second search ends the first
+    [self _apxStop];  // UNDOCUMENTED: a second search ends the first
     ApxGKHunt *h = [ApxGKHunt new];
     h->_request = request;
     h->_match = match;
@@ -553,7 +618,7 @@ static GKMatch *enter(NSString *secret, NSArray<NSString *> *players, NSDictiona
 - (void)findMatchedPlayers:(GKMatchRequest *)request withCompletionHandler:(void (^)(GKMatchedPlayers *, NSError *))done {
   [self _apxHunt:request match:nil done:^(NSString *secret, NSArray *players, NSDictionary *ports, NSError *error) {
     if (error) return done(nil, error);
-    ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) { for (NSString *p in ports) ApxGKDictionary(all, @"players")[p] = ports[p][@"name"]; });
+    ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) { for (NSString *p in ports) ApxGKDictionary(all, @"players")[p] = brief(ports[p][@"name"]); });
     NSMutableArray *people = [NSMutableArray array];
     for (NSString *p in players) [people addObject:ApxGKPerson(p)];
     done([GKMatchedPlayers _apxOf:people properties:request.properties], nil);
@@ -572,15 +637,21 @@ static GKMatch *enter(NSString *secret, NSArray<NSString *> *players, NSDictiona
     if (done) done(m, m ? nil : ApxGKError(GKErrorInvalidParameter));
   });
 }
+- (void)_apxStop {
+  ApxGKHunt *h = gHunt;
+  if (!h) return;
+  stop(h);
+  h->_done(nil, nil, nil, ApxGKError(GKErrorCancelled));
+}
 - (void)cancel {
-  void (^now)(void) = ^{
-    ApxGKHunt *h = gHunt;
-    if (!h) return;
-    stop(h);
-    h->_done(nil, nil, nil, ApxGKError(GKErrorCancelled));
-  };
-  if (NSThread.isMainThread) now();
-  else ApxOnMain(now);
+  gCancels++;
+  if (NSThread.isMainThread) [self _apxStop];
+  else ApxOnMain(^{ [self _apxStop]; });
+}
+- (void)_apxSignedOut {  // or another player came: what was theirs ends
+  [self cancel];
+  for (GKMatch *m in gMatches.objectEnumerator.allObjects) [m _apxSignedOut];
+  _nearby = nil;
 }
 - (void)cancelPendingInviteToPlayer:(GKPlayer *)player {}  // none is out: who is invited joins by the command or not at all
 - (void)finishMatchmakingForMatch:(GKMatch *)match {}
@@ -608,6 +679,8 @@ static GKMatch *enter(NSString *secret, NSArray<NSString *> *players, NSDictiona
 }
 @end
 
+void ApxGKMatchesOver(void) { [GKMatchmaker.sharedMatchmaker _apxSignedOut]; }
+
 // ---- gamecenter match, gamecenter invite ----
 NSString *ApxGKInviteCommand(NSString *name) {
   GKInvite *i = [GKInvite _apxFrom:ApxGKNamed(name)];
@@ -622,20 +695,18 @@ NSString *ApxGKMatchCommand(NSArray<NSString *> *w) {
     return m ? [@"playing with " stringByAppendingString:m.players.count ? [[m.players valueForKey:@"alias"] componentsJoinedByString:@", "] : @"nobody"] : @"no match";
   }
   if ([verb isEqual:@"received"]) {
-    if (!m) return @"no match";
-    NSString *all = [m->_sent componentsJoinedByString:@"; "];
-    [m->_sent removeAllObjects];
-    return all.length ? all : @"nothing";
+    return m ? [m _apxReceived] : @"no match";
   }
   if (w.count < 2) return @"error: gamecenter match status|join NAME|leave NAME|send NAME TEXT|received|nearby NAME|gone NAME";
   GKPlayer *p = ApxGKNamed(w[1]);
   if (p == GKLocalPlayer.localPlayer) return @"error: that is the local player";
   if ([verb isEqual:@"nearby"] || [verb isEqual:@"gone"]) return [GKMatchmaker.sharedMatchmaker _apxNear:p there:[verb isEqual:@"nearby"]] ? @"ok" : @"error: the app does not browse for nearby players";
   if ([verb isEqual:@"join"]) {
-    if (!gHunt) return @"error: the app searches for no match";
-    if (![gHunt->_joined containsObject:p.gamePlayerID]) [gHunt->_joined addObject:p.gamePlayerID];
-    if (gHunt->_request.recipientResponseHandler && [gHunt->_request.recipients containsObject:p]) gHunt->_request.recipientResponseHandler(p, GKInviteRecipientResponseAccepted);
-    look(gHunt);
+    ApxGKHunt *h = gHunt;  // the game may cancel it when it hears of the answer
+    if (!h) return @"error: the app searches for no match";
+    if (![h->_joined containsObject:p.gamePlayerID]) [h->_joined addObject:p.gamePlayerID];
+    if (h->_request.recipientResponseHandler && [h->_request.recipients containsObject:p]) h->_request.recipientResponseHandler(p, GKInviteRecipientResponseAccepted);
+    look(h);
     return @"ok";
   }
   if (![m _apxPlayer:p.gamePlayerID]) return @"error: the player is in no match with the app";

@@ -26,18 +26,24 @@ static NSDictionary *plistOf(INShortcut *shortcut) {
   }
   return d;
 }
+// A value of what was kept: an archive may come from anywhere, so one of another class is none.
+static id value(NSDictionary *d, NSString *key, Class class) {
+  id v = d[key];
+  return [v isKindOfClass:class] ? v : nil;
+}
 static INShortcut *shortcutOf(NSDictionary *d) {
   if (![d isKindOfClass:[NSDictionary class]]) return nil;
-  if (d[@"activity"]) {
-    NSUserActivity *a = [[NSUserActivity alloc] initWithActivityType:d[@"activity"]];
-    a.title = d[@"title"];
-    a.userInfo = d[@"info"];
+  NSString *type = value(d, @"activity", [NSString class]);
+  if (type.length) {
+    NSUserActivity *a = [[NSUserActivity alloc] initWithActivityType:type];
+    a.title = value(d, @"title", [NSString class]);
+    a.userInfo = value(d, @"info", [NSDictionary class]);
     return [[INShortcut alloc] initWithUserActivity:a];
   }
-  Class class = NSClassFromString(d[@"intent"] ?: @"");
+  Class class = NSClassFromString(value(d, @"intent", [NSString class]) ?: @"");
   if (![class isSubclassOfClass:[INIntent class]]) return nil;
   INIntent *intent = [class new];
-  intent.suggestedInvocationPhrase = d[@"phrase"];
+  intent.suggestedInvocationPhrase = value(d, @"phrase", [NSString class]);
   return [[INShortcut alloc] initWithIntent:intent];
 }
 
@@ -53,7 +59,8 @@ static INShortcut *shortcutOf(NSDictionary *d) {
 - (NSDictionary *)_apxPlist { return @{@"id" : _identifier.UUIDString, @"says" : _invocationPhrase, @"shortcut" : plistOf(_shortcut)}; }
 + (instancetype)_apxFromPlist:(NSDictionary *)d {
   if (![d isKindOfClass:[NSDictionary class]]) return nil;
-  return [[self alloc] _initApx:shortcutOf(d[@"shortcut"]) phrase:d[@"says"] identifier:[[NSUUID alloc] initWithUUIDString:d[@"id"] ?: @""]];
+  return [[self alloc] _initApx:shortcutOf(d[@"shortcut"]) phrase:value(d, @"says", [NSString class])
+                      identifier:[[NSUUID alloc] initWithUUIDString:value(d, @"id", [NSString class]) ?: @""]];
 }
 - (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:[self _apxPlist] forKey:@"plist"]; }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -150,7 +157,9 @@ static INShortcut *shortcutOf(NSDictionary *d) {
   if (!name || !path) return nil;
   INParameter *p = [INParameter parameterForClass:NSClassFromString(name) keyPath:path];
   NSDictionary *indexes = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class], nil] forKey:@"indexes"];
-  if (indexes) [p->_indexes addEntriesFromDictionary:indexes];
+  if ([indexes isKindOfClass:[NSDictionary class]])
+    for (id key in indexes)
+      if ([key isKindOfClass:[NSString class]] && [indexes[key] isKindOfClass:[NSNumber class]]) p->_indexes[key] = indexes[key];
   return p;
 }
 @end

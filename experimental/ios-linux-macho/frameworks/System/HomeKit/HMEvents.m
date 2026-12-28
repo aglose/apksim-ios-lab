@@ -236,7 +236,7 @@ static NSPredicate *byEvent(NSPredicateOperatorType type, NSString *event, NSDat
 - (instancetype)initWithURL:(NSURL *)url { return [self initWithURL:url ownershipToken:nil]; }
 - (instancetype)initWithURL:(NSURL *)url ownershipToken:(HMAccessoryOwnershipToken *)token {
   // The published accessory specification: the setup payload is a URI of this scheme. Another one is no payload.
-  if ((url && [url.scheme caseInsensitiveCompare:@"x-hm"]) || !(self = [super init])) return nil;
+  if ((url && (!url.scheme || [url.scheme caseInsensitiveCompare:@"x-hm"])) || !(self = [super init])) return nil;
   _url = [url copy], _token = token;
   return self;
 }

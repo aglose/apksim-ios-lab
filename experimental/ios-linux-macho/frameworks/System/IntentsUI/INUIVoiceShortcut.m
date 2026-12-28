@@ -61,6 +61,7 @@ static UIButton *press(UIViewController *vc, NSString *title, SEL action) {
   if (!says.length || !_shortcut) return;
   silent();
   INVoiceShortcut *made = [[INVoiceShortcut alloc] _initApx:_shortcut phrase:says identifier:[NSUUID UUID]];
+  _shortcut = nil;  // added once, however often it is pressed before the app takes the sheet away
   [INVoiceShortcutCenter.sharedCenter _apxKeep:made.identifier as:made];
   [_delegate addVoiceShortcutViewController:self didFinishWithVoiceShortcut:made error:nil];
 }
@@ -93,9 +94,11 @@ static UIButton *press(UIViewController *vc, NSString *title, SEL action) {
   [_delegate editVoiceShortcutViewController:self didUpdateVoiceShortcut:changed error:nil];
 }
 - (void)_apxDelete {
-  if (!_shortcut) return;
-  [INVoiceShortcutCenter.sharedCenter _apxKeep:_shortcut.identifier as:nil];
-  [_delegate editVoiceShortcutViewController:self didDeleteVoiceShortcutWithIdentifier:_shortcut.identifier];
+  NSUUID *gone = _shortcut.identifier;
+  if (!gone) return;
+  _shortcut = nil;  // Done, pressed after this, brings nothing back
+  [INVoiceShortcutCenter.sharedCenter _apxKeep:gone as:nil];
+  [_delegate editVoiceShortcutViewController:self didDeleteVoiceShortcutWithIdentifier:gone];
 }
 @end
 

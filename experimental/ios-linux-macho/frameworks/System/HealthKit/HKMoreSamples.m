@@ -26,7 +26,11 @@ static NSArray *numbersIn(NSDictionary *p, NSString *key) {
   -(instancetype)initWithCoder:(NSCoder *)coder {                                                                      \
     NSSet *plain = [NSSet setWithArray:@[ [NSDictionary class], [NSArray class], [NSString class], [NSNumber class] ]]; \
     NSDictionary *p = [coder decodeObjectOfClasses:plain forKey:@"plist"];                                             \
-    return [p isKindOfClass:[NSDictionary class]] ? (id)[[self class] _apxFromPlist:p] : nil;                          \
+    @try {  /* an archive can hold a text where a number belongs */                                                    \
+      return [p isKindOfClass:[NSDictionary class]] ? (id)[[self class] _apxFromPlist:p] : nil;                        \
+    } @catch (NSException *e) {                                                                                        \
+      return nil;                                                                                                      \
+    }                                                                                                                  \
   }                                                                                                                    \
   -(BOOL)isEqual:(id)o { return self == o || ([o isMemberOfClass:[self class]] && [[o _apxPlist] isEqual:[self _apxPlist]]); } \
   -(NSUInteger)hash { return [self _apxPlist].count; }
@@ -54,8 +58,8 @@ static NSArray *numbersIn(NSDictionary *p, NSString *key) {
 - (void)_apxRead:(NSDictionary *)p {
   [super _apxRead:p];
   NSMutableArray *all = [NSMutableArray array];
-  for (NSArray *beat in p[@"beats"])
-    if ([beat isKindOfClass:[NSArray class]] && beat.count == 2) [all addObject:beat];
+  for (NSArray *beat in [p[@"beats"] isKindOfClass:[NSArray class]] ? p[@"beats"] : nil)
+    if ([beat isKindOfClass:[NSArray class]] && beat.count == 2 && [beat[0] isKindOfClass:[NSNumber class]] && [beat[1] isKindOfClass:[NSNumber class]]) [all addObject:beat];
   _beats = all;
 }
 @end
@@ -98,8 +102,19 @@ typedef void (^Done)(BOOL, NSError *);
   later(^{ if (completion) completion(!error, error); });
 }
 - (void)addMetadata:(NSDictionary *)metadata completion:(Done)completion {
-  @synchronized(self) { [_metadata addEntriesFromDictionary:metadata]; }
-  later(^{ if (completion) completion(YES, nil); });
+  NSError *error;
+  @synchronized(self) {
+    error = [self _apxProblem];
+    if (!error) {
+      @try {  // what a sample refuses, a sample that is thrown away refuses now: when the series ends it would be too late
+        (void)[[HKHeartbeatSeriesSample alloc] _initApx:@[] start:_start device:nil metadata:metadata];
+        [_metadata addEntriesFromDictionary:metadata];
+      } @catch (NSException *e) {
+        error = invalid(e.reason);
+      }
+    }
+  }
+  later(^{ if (completion) completion(!error, error); });
 }
 - (void)finishSeriesWithCompletion:(void (^)(HKHeartbeatSeriesSample *, NSError *))completion {
   later(^{

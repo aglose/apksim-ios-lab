@@ -515,7 +515,7 @@ static NSError *send(NSMutableDictionary *m, NSInteger from, NSArray<NSNumber *>
   for (NSNumber *i in to) if (!plays(m[@"parts"][i.unsignedIntegerValue]) || ![m[@"parts"][i.unsignedIntegerValue][@"player"] length]) return ApxGKError(GKErrorTurnBasedInvalidParticipant);
   NSMutableDictionary *x = [@{@"id" : identifier, @"from" : @(from), @"to" : to, @"data" : data ?: NSData.data, @"message" : message ?: @"", @"sent" : NSDate.date,
                               @"status" : @(GKTurnBasedExchangeStatusActive), @"replies" : [NSMutableArray array]} mutableCopy];
-  if (timeout > 0) x[@"timeout"] = [NSDate dateWithTimeIntervalSinceNow:timeout];
+  if (timeout > 0) x[@"timeout"] = [NSDate dateWithTimeIntervalSinceNow:MIN(timeout, 90 * 86400)];
   [ApxGKArray(m, @"exchanges") addObject:x];
   return nil;
 }
@@ -557,12 +557,13 @@ NSString *ApxGKTurnCommand(NSArray<NSString *> *w) {
   NSArray<GKTurnBasedMatch *> *all = ApxGKTurnMatches();
   if ([verb isEqual:@"list"]) {
     NSMutableArray *lines = [NSMutableArray array];
+    unsigned long n = 0;
     for (GKTurnBasedMatch *m in all) {
       NSDictionary *d = copyOf(m.matchID);
       NSMutableArray *people = [NSMutableArray array];
       for (GKTurnBasedParticipant *p in m.participants)
         [people addObject:[NSString stringWithFormat:@"%@%@:%@%@", p == m.currentParticipant ? @"*" : @"", p.player.alias ?: @"?", named(statusNames(), p.status), p.matchOutcome ? [@"/" stringByAppendingString:named(outcomeNames(), p.matchOutcome)] : @""]];
-      [lines addObject:[NSString stringWithFormat:@"%lu %@ %@ data %@%@", (unsigned long)lines.count + 1, named(@[ @"unknown", @"open", @"ended", @"matching" ], m.status), [people componentsJoinedByString:@" "],
+      [lines addObject:[NSString stringWithFormat:@"%lu %@ %@ data %@%@", ++n, named(@[ @"unknown", @"open", @"ended", @"matching" ], m.status), [people componentsJoinedByString:@" "],
                                                   ApxGKShown(d[@"data"]), [d[@"message"] length] ? [@" message " stringByAppendingString:d[@"message"]] : @""]];
       for (GKTurnBasedExchange *x in m.exchanges)
         [lines addObject:[NSString stringWithFormat:@"exchange of %@ %@ %@", x.sender.player.alias, x.status == GKTurnBasedExchangeStatusActive ? @"active" : @"complete", ApxGKShown(x.data)]];
@@ -573,7 +574,8 @@ NSString *ApxGKTurnCommand(NSArray<NSString *> *w) {
   NSString *(^rest)(NSUInteger) = ^(NSUInteger from) { return w.count > from ? [[w subarrayWithRange:NSMakeRange(from, w.count - from)] componentsJoinedByString:@" "] : @""; };
   if (([verb isEqual:@"invite"] || [verb isEqual:@"offer"]) && w.count > 1) {  // who begins has played, and it is the local player's turn, or that of who joins
     BOOL invite = [verb isEqual:@"invite"];
-    NSMutableDictionary *first = seat(ApxGKNamed(w[1]).gamePlayerID, GKTurnBasedParticipantStatusActive);
+    ApxGKNamed(w[1]);
+    NSMutableDictionary *first = seat(ApxGKKey(w[1]), GKTurnBasedParticipantStatusActive);
     if ([first[@"player"] isEqual:me]) return @"error: that is the local player";
     first[@"last"] = NSDate.date;
     NSMutableDictionary *m = newMatch(@[ first, invite ? seat(me, GKTurnBasedParticipantStatusInvited) : seat(nil, GKTurnBasedParticipantStatusMatching) ], 0);
@@ -617,13 +619,14 @@ NSString *ApxGKTurnCommand(NSArray<NSString *> *w) {
         for (NSUInteger i = 1; i <= parts.count; i++) [order addObject:@(((NSUInteger)now + i) % parts.count)];
       }
       pass(m, order, 0);
-      return nil;
+      return [m[@"now"] integerValue] < 0 ? ApxGKError(GKErrorTurnBasedInvalidParticipant) : nil;  // nobody could go on
     });
     if (!e) turnEvent(which, NO);
     return failed(e);
   }
   if ([verb isEqual:@"join"] && w.count == 3) {
-    NSString *key = ApxGKNamed(w[2]).gamePlayerID;
+    NSString *key = ApxGKKey(w[2]);
+    ApxGKNamed(w[2]);
     return failed(change(which, ^NSError *(NSMutableDictionary *m) {
       if (placeOf(m, key) >= 0) return ApxGKError(GKErrorTurnBasedInvalidParticipant);
       for (NSMutableDictionary *p in m[@"parts"]) if ([p[@"status"] integerValue] == GKTurnBasedParticipantStatusMatching) {

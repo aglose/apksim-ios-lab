@@ -163,7 +163,7 @@ BOOL waits(BOOL (^until)(void)) {
 }
 - (void)scores {
   PLEASE(@"gamecenter define {\"leaderboards\": {\"high\": {\"title\": \"High Scores\", \"suffix\": \" pts\"}, \"laps\": {\"title\": \"Laps\", \"best\": \"low\", \"decimals\": 2}, "
-         @"\"daily\": {\"every\": 86400, \"from\": 0}}, \"sets\": {\"all\": {\"title\": \"All\", \"boards\": [\"high\", \"laps\"]}}, "
+         @"\"daily\": {\"every\": 86400, \"from\": 0}}, \"sets\": {\"all\": {\"title\": \"All\", \"boards\": [\"high\", 7, \"laps\"]}}, "
          @"\"achievements\": {\"first\": {\"title\": \"First Step\", \"points\": 10}, \"ten\": {\"title\": \"Ten\"}, \"secret\": {\"hidden\": true}}, "
          @"\"activities\": {\"duel\": {\"title\": \"Duel\", \"partyCode\": true, \"min\": 2, \"max\": 2, \"properties\": {\"map\": \"sea\"}}}}");
   __block NSArray<GKLeaderboard *> *boards;
@@ -203,7 +203,7 @@ BOOL waits(BOOL (^until)(void)) {
   LATER([GKLeaderboardSet loadLeaderboardSetsWithCompletionHandler:^(NSArray *s, NSError *e) { sets = s, came = YES; }]);
   CHECK(sets.count == 1 && [sets[0].title isEqual:@"All"]);
   LATER([sets.firstObject loadLeaderboardsWithHandler:^(NSArray *b, NSError *e) { boards = b, came = YES; }]);
-  CHECK(boards.count == 2);
+  CHECK(boards.count == 2);  // the number among them is none
   GKScore *old = [[GKScore alloc] initWithLeaderboardIdentifier:@"high"];
   old.value = 260;
   LATER([GKScore reportScores:@[ old ] withCompletionHandler:^(NSError *e) { came = YES; }]);
@@ -258,6 +258,10 @@ BOOL waits(BOOL (^until)(void)) {
   PLEASE(@"gamecenter challenge Bo high 900");
   NEED([self heard:@"challenge"]);
   CHECK([_challenge isKindOfClass:GKScoreChallenge.class] && ((GKScoreChallenge *)_challenge).score.value == 900 && _challenge.state == GKChallengeStatePending);
+  NSKeyedArchiver *odd = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+  [odd encodeObject:@{@"from" : @7} forKey:@"challenge"];
+  NSKeyedUnarchiver *from = [[NSKeyedUnarchiver alloc] initForReadingFromData:odd.encodedData error:NULL];
+  CHECK(![[GKChallenge alloc] initWithCoder:from]);  // a player who is a number
   LATER([GKLeaderboard submitScore:900 context:0 player:GKLocalPlayer.localPlayer leaderboardIDs:@[ @"high" ] completionHandler:^(NSError *x) { came = YES; }]);
   CHECK([self heard:@"beat Bo"]);
   PLEASE(@"gamecenter challenge Bo ten");
@@ -347,6 +351,23 @@ BOOL waits(BOOL (^until)(void)) {
   CHECK([STRING(_replies.firstObject.data) isEqual:@"no"] && [_exchange.exchangeID isEqual:sent.exchangeID]);
   PLEASE(@"gamecenter turn quit 1 Bo");
   CHECK([self heard:@"turn"] || [self heard:@"ended"]);
+
+  // Who has left cannot go on.
+  GKMatchRequest *r = [GKMatchRequest new];
+  r.minPlayers = 2, r.maxPlayers = 2;
+  LATER([GKTurnBasedMatch findMatchForRequest:r withCompletionHandler:^(GKTurnBasedMatch *x, NSError *e) { m = x, came = YES; }]);
+  NEED(m.participants.count == 2);
+  __block NSArray<GKTurnBasedMatch *> *all;
+  LATER([GKTurnBasedMatch loadMatchesWithCompletionHandler:^(NSArray *x, NSError *y) { all = x, came = YES; }]);
+  CHECK(all.count == 2 && [all[1].matchID isEqual:m.matchID]);
+  PLEASE(@"gamecenter turn list");
+  PLEASE(@"gamecenter turn join 2 Bo");
+  CHECK(waits(^{
+    [GKTurnBasedMatch loadMatchWithID:m.matchID withCompletionHandler:^(GKTurnBasedMatch *x, NSError *e) { m = x ?: m; }];
+    return (BOOL)(m.participants[1].status == GKTurnBasedParticipantStatusActive);
+  }));
+  SAME(LATER([m participantQuitInTurnWithOutcome:GKTurnBasedMatchOutcomeQuit nextParticipants:@[ m.participants[1] ] turnTimeout:0 matchData:NSData.data completionHandler:^(NSError *x) { bad = x, came = YES; }]), nil);
+  PLEASE(@"gamecenter turn play 2 alone Ada");  // check.py looks at the answer
 }
 - (void)matches {
   GKMatchRequest *r = [GKMatchRequest new];
@@ -359,19 +380,33 @@ BOOL waits(BOOL (^until)(void)) {
   __block BOOL turned = NO;
   dispatch_after(dispatch_time(0, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ turned = YES; [GKMatchmaker.sharedMatchmaker cancel]; });
   CHECK(waits(^{ return (BOOL)(error.code == GKErrorCancelled); }) && turned);
+  __block int answers = 0;
+  error = nil;
+  [GKMatchmaker.sharedMatchmaker findMatchForRequest:r withCompletionHandler:^(GKMatch *x, NSError *e) { answers++, error = e; }];
+  [GKMatchmaker.sharedMatchmaker cancel];  // before the search has begun
+  CHECK(waits(^{ return (BOOL)(answers == 1); }) && error.code == GKErrorCancelled);
+  r.queueName = [@"" stringByPaddingToLength:400 withString:@"a long queue " startingAtIndex:0];
   [GKMatchmaker.sharedMatchmaker findMatchForRequest:r withCompletionHandler:^(GKMatch *x, NSError *e) {
     m = x;
     m.delegate = self;
   }];
   PLEASE(@"gamecenter match join Bo");
   NEED(waits(^{ return (BOOL)(m != nil); }));
+  CHECK(answers == 1);
   CHECK([self heard:@"here Bo"] && m.expectedPlayerCount == 0 && m.players.count == 1);
   PLEASE(@"gamecenter match send Bo ready steady");
   CHECK(waits(^{ return [self->_heard isEqual:@"Bo: ready steady"]; }));
   CHECK([m sendDataToAllPlayers:TEXT(@"go") withDataMode:GKMatchSendDataUnreliable error:NULL]);
   PLEASE(@"gamecenter match received");  // check.py looks at the answer
+  __block BOOL over = NO;
+  GKMatch *open = m;
+  [NSThread detachNewThreadWithBlock:^{  // a game may send from any thread, also while somebody leaves
+    while (open.players.count) [open sendDataToAllPlayers:TEXT(@"tick") withDataMode:GKMatchSendDataUnreliable error:NULL];
+    over = YES;
+  }];
   PLEASE(@"gamecenter match leave Bo");
   CHECK([self heard:@"gone Bo"]);
+  CHECK(waits(^{ return over; }));
   CHECK(![m sendDataToAllPlayers:TEXT(@"go") withDataMode:GKMatchSendDataReliable error:&error] && error.code == GKErrorMatchNotConnected);
   [m disconnect];
   PLEASE(@"gamecenter invite Bo");
@@ -449,8 +484,17 @@ BOOL waits(BOOL (^until)(void)) {
   [_root dismissViewControllerAnimated:NO completion:nil];
 }
 - (void)signOut {
+  CHECK(waits(^{ return (BOOL)!self->_root.presentedViewController; }));
+  __block BOOL shown = NO;
+  [GKAccessPoint.shared triggerAccessPointWithState:GKGameCenterViewControllerStateAchievements handler:^{ shown = YES; }];
+  CHECK(waits(^{ return shown; }));
+  __block NSError *error;
+  __block GKMatch *m;
+  [GKMatchmaker.sharedMatchmaker findMatchForRequest:[GKMatchRequest new] withCompletionHandler:^(GKMatch *x, NSError *e) { m = x, error = e; }];
   PLEASE(@"gamecenter signout");
   CHECK(waits(^{ return (BOOL)!GKLocalPlayer.localPlayer.authenticated; }));
+  CHECK(waits(^{ return (BOOL)(error != nil); }) && !m);  // the search was the player's, and so was what the screen shows
+  CHECK(waits(^{ return (BOOL)!GKAccessPoint.shared.isPresentingGameCenter; }));
 }
 @end
 int main(int argc, char **argv) {

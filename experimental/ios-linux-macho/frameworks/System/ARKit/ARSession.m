@@ -68,13 +68,18 @@ NSError *ApxARError(ARErrorCode code);
   _activatesAutomatically = YES;  // which happens while a session starts: here none does
   self.hidden = YES;
   self.backgroundColor = [UIColor colorWithWhite:0 alpha:.4];
-  _label = [[UILabel alloc] initWithFrame:CGRectInset(self.bounds, 24, 24)];
-  _label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  _label = [UILabel new];
   _label.textAlignment = NSTextAlignmentCenter;
   _label.textColor = UIColor.whiteColor;
   _label.numberOfLines = 0;
   [self addSubview:_label];
   self.goal = ARCoachingGoalTracking;
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGSize s = self.bounds.size;
+  CGFloat x = MIN(24, s.width / 4), y = MIN(24, s.height / 4);
+  _label.frame = CGRectMake(x, y, s.width - 2 * x, s.height - 2 * y);
 }
 - (void)setGoal:(ARCoachingGoal)goal {  // UNDOCUMENTED: the words
   _goal = goal;

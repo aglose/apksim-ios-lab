@@ -1,4 +1,5 @@
 // What a model says of itself, from its ModelDescription message.
+#import <objc/runtime.h>
 #import "ML_Private.h"
 
 MLModelMetadataKey const MLModelDescriptionKey = @"MLModelDescriptionKey", MLModelVersionStringKey = @"MLModelVersionStringKey", MLModelAuthorKey = @"MLModelAuthorKey",
@@ -9,6 +10,15 @@ static NSSet *plain(void) {
                                MLMultiArrayShapeConstraint.class, MLMultiArrayConstraint.class, MLDictionaryConstraint.class, MLFeatureDescription.class, MLSequenceConstraint.class, MLNumericConstraint.class,
                                MLParameterKey.class, MLParameterDescription.class, nil];
 }
+// Sets what came out of an archive, unless it is not of the class that the variable has.
+static BOOL set(id o, NSString *key, id v) {
+  Ivar i = class_getInstanceVariable([o class], [@"_" stringByAppendingString:key].UTF8String);
+  const char *type = i ? ivar_getTypeEncoding(i) : "";
+  NSString *name = *type == '@' && type[1] == '"' ? [[NSString alloc] initWithBytes:type + 2 length:strcspn(type + 2, "\"<") encoding:NSUTF8StringEncoding] : nil;
+  if (*type == '@' ? name.length && ![v isKindOfClass:NSClassFromString(name)] : [v isKindOfClass:NSNumber.class] == (*type == '{') || ![v isKindOfClass:NSValue.class]) return NO;
+  [o setValue:v forKey:[@"_" stringByAppendingString:key]];
+  return YES;
+}
 // Coding by key-value coding: all of these classes are plain values.
 #define CODING(...)                                                                         \
   +(BOOL)supportsSecureCoding { return YES; }                                               \
@@ -16,7 +26,7 @@ static NSSet *plain(void) {
     if ((self = [super init]))                                                              \
       for (NSString *k in @[ __VA_ARGS__ ]) {                                               \
         id v = [c decodeObjectOfClasses:plain() forKey:k];                                  \
-        if (v) [self setValue:v forKey:[@"_" stringByAppendingString:k]];                   \
+        if (v && !set(self, k, v)) return nil;                                              \
       }                                                                                     \
     return self;                                                                            \
   }                                                                                         \

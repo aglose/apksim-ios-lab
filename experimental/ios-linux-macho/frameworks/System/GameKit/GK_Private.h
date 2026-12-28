@@ -32,6 +32,7 @@ NSString *ApxGKMe(void);  // the local player's identifier, or nil
 NSArray<GKPlayer *> *ApxGKFriends(void);
 UIImage *ApxGKPicture(NSString *name, CGFloat side);  // the first letter on a colour
 void ApxGKSign(NSString *name);  // in, or with nil out; on the main thread
+void ApxGKMatchesOver(void);     // ends the search and the matches of who was signed in; on the main thread
 void ApxGKTell(SEL selector, void (^call)(id listener));  // to those listeners that have the method; on the main thread
 NSArray<GKSavedGame *> *ApxGKSaves(NSString *name);  // nil: all
 void ApxGKSaveElsewhere(NSString *name, NSData *data);  // on another device of the player's

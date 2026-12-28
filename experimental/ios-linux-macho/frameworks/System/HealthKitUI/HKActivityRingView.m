@@ -9,7 +9,14 @@
   CAShapeLayer *_tracks[3], *_rings[3];  // from the outside: move, exercise, stand
 }
 - (instancetype)initWithFrame:(CGRect)frame {
-  if (!(self = [super initWithFrame:frame])) return nil;
+  if ((self = [super initWithFrame:frame])) [self _apxSetUp];
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  if ((self = [super initWithCoder:coder])) [self _apxSetUp];
+  return self;
+}
+- (void)_apxSetUp {
   self.backgroundColor = UIColor.blackColor;  // UNDOCUMENTED: the shades of the rings
   UIColor *colors[] = {[UIColor colorWithRed:.98 green:.07 blue:.31 alpha:1], [UIColor colorWithRed:.65 green:1 blue:0 alpha:1],
                        [UIColor colorWithRed:0 green:1 blue:.96 alpha:1]};
@@ -23,7 +30,6 @@
       [self.layer addSublayer:over ? (_rings[i] = ring) : (_tracks[i] = ring)];
     }
   }
-  return self;
 }
 - (void)layoutSubviews {
   [super layoutSubviews];

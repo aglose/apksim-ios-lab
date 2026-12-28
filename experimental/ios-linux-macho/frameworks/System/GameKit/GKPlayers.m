@@ -163,8 +163,11 @@ UIImage *ApxGKPicture(NSString *name, CGFloat side) {
   });
   return one;
 }
-- (NSString *)gamePlayerID { return self.authenticated ? ApxGKMe() : @""; }
-- (NSString *)teamPlayerID { return self.authenticated ? [@"T" stringByAppendingString:[ApxGKMe() substringFromIndex:1]] : @""; }
+- (NSString *)gamePlayerID { return (gReady ? ApxGKMe() : nil) ?: @""; }
+- (NSString *)teamPlayerID {
+  NSString *key = self.gamePlayerID;
+  return key.length ? [@"T" stringByAppendingString:[key substringFromIndex:1]] : @"";
+}
 - (NSString *)alias { return self.authenticated ? nameOf(ApxGKMe()) ?: @"" : @""; }
 - (BOOL)isAuthenticated { return gReady && ApxGKMe(); }
 - (void)loadPhotoForSize:(GKPhotoSize)size withCompletionHandler:(void (^)(UIImage *, NSError *))done {
@@ -222,12 +225,14 @@ static NSString *const kFriendsUsage = @"NSGKFriendListUsageDescription";
   ApxOnMain(^{ done(e ? GKFriendsAuthorizationStatusNotDetermined : (GKFriendsAuthorizationStatus)answer, e); });
 }
 - (void)loadFriends:(void (^)(NSArray<GKPlayer *> *, NSError *))done {
+  NSString *asked = ApxGKMe();
   [self loadFriendsAuthorizationStatus:^(GKFriendsAuthorizationStatus status, NSError *e) {
     if (e) return done(nil, e);
     if (status == GKFriendsAuthorizationStatusAuthorized) return done(ApxGKFriends(), nil);
     if (status == GKFriendsAuthorizationStatusRestricted) return done(nil, ApxGKError(GKErrorFriendListRestricted));
     if (status == GKFriendsAuthorizationStatusDenied) return done(nil, ApxGKError(GKErrorFriendListDenied));
     ApxSystemAlert([NSString stringWithFormat:@"“%@” Would Like to Access Your Game Center Friends", ApxAppName()], ApxUsage(kFriendsUsage), @[ @"Don’t Allow", @"Allow" ], ^(NSInteger i) {
+      if (![asked isEqual:ApxGKMe()]) return done(nil, ApxGKError(GKErrorNotAuthenticated));  // the answer is not of who is signed in now
       ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) {
         mine[@"friendsAnswer"] = @(i ? GKFriendsAuthorizationStatusAuthorized : GKFriendsAuthorizationStatusDenied);
       });
@@ -376,6 +381,7 @@ void ApxGKSign(NSString *name) {
   NSString *key = name ? ApxGKKey(name) : nil;
   if (key == ApxGKMe() || [key isEqual:ApxGKMe()]) return;
   BOOL was = GKLocalPlayer.localPlayer.authenticated;
+  ApxGKMatchesOver();
   ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) {
     if (key) ApxGKDictionary(all, @"players")[key] = name;
     all[@"me"] = key;

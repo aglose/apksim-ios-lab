@@ -85,11 +85,18 @@ void checkShortcuts(void) {
   PLEASE(@"tap-text Delete Shortcut");
   CHECK(waits(^{ return (BOOL)(l.removed != nil); }));
   SAME(l.removed, kept.identifier);
+  l.changed = nil;
+  PLEASE(@"tap-text Done");  // of a sheet that the app has not taken away yet
+  PLEASE(@"tap-text Cancel");
+  CHECK(waits(^{ return (BOOL)(l.cancelled == 2); }) && !l.changed);
   dismiss();
   CHECK(shortcuts().count == 0);
   __block NSError *error;
   [INVoiceShortcutCenter.sharedCenter getVoiceShortcutWithIdentifier:kept.identifier completion:^(INVoiceShortcut *v, NSError *e) { error = e; }];
   CHECK(waits(^{ return (BOOL)(error != nil); }));
+  NSKeyedArchiver *odd = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+  [odd encodeObject:@{@"says" : @7, @"id" : @8, @"shortcut" : @{@"activity" : @9}} forKey:@"plist"];
+  CHECK([[INVoiceShortcut alloc] initWithCoder:[[NSKeyedUnarchiver alloc] initForReadingFromData:odd.encodedData error:NULL]].invocationPhrase.length == 0);
   INParameter *p = [INParameter parameterForClass:[INSendMessageIntent class] keyPath:@"recipients"], *q = [p copy];
   CHECK([p isEqualToParameter:q]);
   [q setIndex:1 forSubKeyPath:@"recipients"];

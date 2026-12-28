@@ -71,4 +71,11 @@ void checkAR(void) {
   CHECK(!coach.isActive);
   [coach setActive:YES animated:NO];
   CHECK(coach.isActive);
+  coach = [ARCoachingOverlayView new];  // no size yet
+  [coach setActive:YES animated:NO];
+  coach.frame = CGRectMake(0, 0, 200, 200);
+  [coach layoutIfNeeded];
+  NEED(coach.subviews.count);
+  CGRect f = coach.subviews[0].frame;
+  CHECK(f.size.width > 0 && f.size.height > 0 && CGRectContainsRect(coach.bounds, f));
 }

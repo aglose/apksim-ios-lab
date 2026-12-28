@@ -39,6 +39,9 @@ void checkFiles(void) {
   CHECK(after(^(void (^done)(NSError *)) { [NSFileProviderManager removeDomain:work completionHandler:done]; }).code == NSFileProviderErrorProviderDomainNotFound);
   SAME(after(^(void (^done)(NSError *)) { [NSFileProviderManager removeAllDomainsWithCompletionHandler:done]; }), nil);
   CHECK(domains().count == 0);
+  NSString *no = nil;
+  SAME([[NSFileProviderDomain alloc] initWithIdentifier:@"bare" displayName:no].displayName, @"");
+  CHECK(after(^(void (^done)(NSError *)) { [NSFileProviderManager addDomain:[[NSFileProviderDomain alloc] initWithIdentifier:no displayName:@"x"] completionHandler:done]; }) != nil);
   CHECK(NSFileProviderInitialPageSortedByName.length && ![NSFileProviderInitialPageSortedByName isEqual:NSFileProviderInitialPageSortedByDate]);
   CHECK([[NSFileProviderExtension new] URLForItemWithPersistentIdentifier:@"x"] == nil);
 }
@@ -64,6 +67,7 @@ void checkHome(void) {
   HMNumberRange *warm = [HMNumberRange numberRangeWithMinValue:@25];
   CHECK([warm.minValue isEqual:@25] && !warm.maxValue);
   SAME([[HMAccessorySetupPayload alloc] initWithURL:[NSURL URLWithString:@"https://example.com"]], nil);
+  SAME([[HMAccessorySetupPayload alloc] initWithURL:[NSURL URLWithString:@"0023ISYWY1234"]], nil);
   HMAccessorySetupRequest *request = [HMAccessorySetupRequest new];
   request.payload = [[HMAccessorySetupPayload alloc] initWithURL:[NSURL URLWithString:@"X-HM://0023ISYWY1234"]];
   CHECK(request.payload != nil);

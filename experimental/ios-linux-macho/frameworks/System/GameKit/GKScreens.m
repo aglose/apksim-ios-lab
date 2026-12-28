@@ -292,6 +292,8 @@ void ApxGKSignInOver(void) { [gSignIn _apxClose]; }
 - (BOOL)isPresentingGameCenter { return _dashboard.presentingViewController != nil; }
 - (CGRect)frameInScreenCoordinates { return _button.window ? [_button.window convertRect:_button.frame toWindow:nil] : CGRectZero; }
 - (void)_apxUpdate {
+  GKGameCenterViewController *open = _dashboard;
+  if (open && !GKLocalPlayer.localPlayer.authenticated) [open _apxDone];  // it shows somebody who is no longer signed in
   UIWindow *w = _parentWindow ?: UIApplication.sharedApplication.keyWindow;
   BOOL shows = _active && w && GKLocalPlayer.localPlayer.authenticated && !self.isPresentingGameCenter;
   if (shows == self.isVisible && (!shows || _button.window == w)) {
@@ -375,6 +377,7 @@ void ApxGKPointUpdate(void) {
 - (id)initWithMatchRequest:(GKMatchRequest *)request {
   if (ApxGKRequestError(request)) return nil;
   if ((self = [super initWithNibName:nil bundle:nil])) {
+    self.modalInPresentation = YES;  // the delegate waits for one of three calls: a swipe would be none of them
     _matchRequest = request;
     _chosen = [NSMutableSet setWithArray:request.recipients ?: @[]];
     _connected = [NSMutableSet set];
@@ -383,7 +386,7 @@ void ApxGKPointUpdate(void) {
 }
 - (id)initWithInvite:(GKInvite *)invite {
   if (!invite) return nil;
-  if ((self = [super initWithNibName:nil bundle:nil])) _invite = invite, _hosted = invite.hosted;
+  if ((self = [super initWithNibName:nil bundle:nil])) _invite = invite, _hosted = invite.hosted, self.modalInPresentation = YES;
   return self;
 }
 - (void)addPlayersToMatch:(GKMatch *)match { _match = match; }
@@ -452,10 +455,10 @@ void ApxGKPointUpdate(void) {
 
 @implementation GKTurnBasedMatchmakerViewController {
   GKMatchRequest *_request;
-  BOOL _over;
+  BOOL _busy, _over;
 }
 - (id)initWithMatchRequest:(GKMatchRequest *)request {
-  if ((self = [super initWithNibName:nil bundle:nil])) _request = request, _showExistingMatches = YES;
+  if ((self = [super initWithNibName:nil bundle:nil])) _request = request, _showExistingMatches = YES, self.modalInPresentation = YES;
   return self;
 }
 - (void)viewWillAppear:(BOOL)animated {
@@ -486,9 +489,12 @@ void ApxGKPointUpdate(void) {
   ApxGKTell(@selector(player:receivedTurnEventForMatch:didBecomeActive:), ^(id l) { [l player:GKLocalPlayer.localPlayer receivedTurnEventForMatch:match didBecomeActive:YES]; });  // "opens an existing match"
 }
 - (void)_apxNew {
+  if (_busy || _over) return;
+  _busy = YES;  // one match, however often the row is tapped
   [GKTurnBasedMatch findMatchForRequest:_request withCompletionHandler:^(GKTurnBasedMatch *match, NSError *error) {
+    self->_busy = NO;
     if (match) [self _apxFound:match];
-    else [self->_turnBasedMatchmakerDelegate turnBasedMatchmakerViewController:self didFailWithError:error];
+    else if (!self->_over) [self->_turnBasedMatchmakerDelegate turnBasedMatchmakerViewController:self didFailWithError:error];
   }];
 }
 - (void)_apxCancel {

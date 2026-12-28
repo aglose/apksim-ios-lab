@@ -74,6 +74,9 @@ void checkNetworks(void) {
   IS(one(795, @[], @[ row(@[ @1 ]) ]), S(@1), @[ @0.841345 ]);
   IS(one(880, @[], @[ four, two ]), S(@2, @2), @[ @11, @22, @13, @24 ]);
   IS(one(890, @[], @[ two, four ]), S(@2, @2), @[ @10, @10, @(10 / 3.0), @5 ]);
+  IS(one(220, @[ V(1, 2) ], @[ row(@[ @4, @0 ]) ]), S(@2), @[ @.25, @1e6 ]);  // one over x, with the scale and the epsilon of "not set"
+  MLMultiArray *twins = shaped(S(@2, @1, @2), @[ @1, @2, @3, @4 ]);
+  IS(one(245, @[ Is(1, @[ @2 ]), W(2, @[ @2, @10 ]), V(3, 1), Is(4, @[ @2 ]), W(5, @[ @0, @1 ]) ], @[ twins ]), S(@2, @1, @2), @[ @2, @4, @31, @41 ]);  // [C] of [C, H, W]
   IS(one(830, @[ F(2, 2.5) ], @[ four ]), S(@2, @2), @[ @0, @0, @1, @1 ]);
   IS(one(240, @[], @[ two, row(@[ @0, @10 ]) ]), S(@2), @[ @5, @15 ]);
   IS(one(280, @[ V(1, 9), V(3, 4) ], @[ four ]), S(@2, @1), @[ @1, @1 ]);
@@ -82,6 +85,7 @@ void checkNetworks(void) {
   IS(one(1025, @[ V(1, 1), V(2, 1) ], @[ four ]), S(@2), @[ @1, @1 ]);
   IS(one(1045, @[], @[ four, four ]), S(@2, @2), @[ @7, @10, @15, @22 ]);
   IS(one(1045, @[ V(5, 2), V(6, 1), W(8, @[ @1, @-1 ]), V(7, 1), W(9, @[ @5 ]) ], @[ four ]), S(@2, @1), @[ @4, @4 ]);
+  IS(one(1045, @[ V(5, 2), V(6, 2), W(8, @[ @1, @2, @3, @4 ]) ], @[ four ]), S(@2, @2), @[ @5, @11, @11, @25 ]);  // stored column by column: [1, 3], [2, 4]
   IS(one(950, @[ V(1, -1) ], @[ shaped(S(@1, @2), @[ @0, @(log(3)) ]) ]), S(@1, @2), @[ @.25, @.75 ]);
 
   // Shapes.
@@ -92,6 +96,7 @@ void checkNetworks(void) {
   IS(one(995, @[ Is(1, @[ @1, @0 ]), Is(2, @[ @0, @0 ]), Is(3, @[ @0, @3 ]), Is(4, @[ @0, @0 ]), Is(5, @[ @1, @2 ]), Is(6, @[ @1, @0 ]) ], @[ six ]), S(@2), @[ @4, @6 ]);
   IS(one(1125, @[ Is(1, @[ @0, @-1 ]) ], @[ two ]), S(@1, @2, @1), @[ @10, @20 ]);
   IS(one(980, @[ V(1, 0) ], @[ six, shaped(S(@1, @3), @[ @7, @8, @9 ]) ]), S(@3, @3), @[ @1, @2, @3, @4, @5, @6, @7, @8, @9 ]);
+  IS(one(980, @[ V(1, 0), V(2, 1) ], @[ row(@[ @1, @2, @3 ]), row(@[ @4, @5, @6 ]) ]), S(@6), @[ @1, @4, @2, @5, @3, @6 ]);
   IS(one(925, @[ V(1, -1) ], @[ two, two ]), S(@2, @2), @[ @10, @10, @20, @20 ]);
   IS(one(930, @[ V(1, 1) ], @[ six, row(@[ @-1, @0 ]) ]), S(@2, @2), @[ @3, @1, @6, @4 ]);
   IS(one(1040, @[ V(1, 3), V(2, 2), W(20, @[ @1, @2, @3, @4, @5, @6 ]) ], @[ shaped(S(@2, @1), @[ @2, @0 ]) ]), S(@2, @2), @[ @3, @6, @1, @4 ]);
@@ -140,6 +145,37 @@ void checkNetworks(void) {
   CHECK(p[0] == 12 && p[1] == 20 && p[2] == 36 && p[3] == 255 && p[4] == 42);
   CVPixelBufferUnlockBaseAddress(z, 0);
   CVPixelBufferRelease(b);
+
+  // Grey in halves, and a pipeline whose second network wants an array where the first got a picture.
+  NSData *half = model(500, @[ image(@"x", 2, 1, 40) ], @[ image(@"y", 2, 1, 40) ], nil, nil, @[ layer(@"more", @[ @"x" ], @[ @"y" ], 230, @[ F(1, .5) ]) ]);
+  m = loaded(half, &e);
+  NEED(m != nil);
+  CVPixelBufferCreate(NULL, 2, 1, kCVPixelFormatType_OneComponent16Half, NULL, &b);
+  CVPixelBufferLockBaseAddress(b, 0);
+  memcpy(CVPixelBufferGetBaseAddress(b), (__fp16[]){.25, 2}, 4);
+  CVPixelBufferUnlockBaseAddress(b, 0);
+  z = [ask(m, @{@"x" : (__bridge id)b}) featureValueForName:@"y"].imageBufferValue;
+  NEED(z && CVPixelBufferGetPixelFormatType(z) == kCVPixelFormatType_OneComponent16Half);
+  CVPixelBufferLockBaseAddress(z, 0);
+  const __fp16 *grey = CVPixelBufferGetBaseAddress(z);
+  CHECK(grey[0] == .75 && grey[1] == 2.5);
+  CVPixelBufferUnlockBaseAddress(z, 0);
+  NSData *sums = model(500, @[ array(@"x", @[ @1, @1, @2 ]) ], @[ array(@"w", @[ @1, @1, @2 ]) ], nil, nil, @[ layer(@"l", @[ @"x" ], @[ @"w" ], 230, @[ F(1, 1) ]) ]);
+  m = loaded(model(202, @[ image(@"x", 2, 1, 40) ], @[ array(@"w", @[ @1, @1, @2 ]) ], nil, nil, @[ B(1, half), B(1, sums) ]), &e);
+  if (m) CHECK(![m predictionFromFeatures:[[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"x" : (__bridge id)b} error:NULL] error:&e] && e);
+  CVPixelBufferRelease(b);
+
+  // One model asked by many at once: reshaping keeps nothing of one question for the next.
+  m = loaded(model(500, @[ array(@"x", @[]) ], @[ array(@"y", @[]) ], nil, nil, @[ layer(@"l", @[ @"x" ], @[ @"y" ], 300, @[ Is(1, @[ @2, @1, @1 ]) ]) ]), &e);
+  NEED(m != nil);
+  __block _Atomic int right = 0;
+  dispatch_apply(200, dispatch_get_global_queue(0, 0), ^(size_t i) {
+    NSInteger n = 1 + (NSInteger)i % 3;
+    MLMultiArray *x = [[MLMultiArray alloc] initWithShape:@[ @(n), @1, @1, @2 ] dataType:MLMultiArrayDataTypeFloat32 error:NULL];
+    MLMultiArray *y = [[m predictionFromFeatures:[[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"x" : x} error:NULL] error:NULL] featureValueForName:@"y"].multiArrayValue;
+    if (y.count == n * 2) right++;
+  });
+  CHECK(right == 200);
 
   // Outputs into the app's own array, and what is refused.
   MLPredictionOptions *into = [MLPredictionOptions new];

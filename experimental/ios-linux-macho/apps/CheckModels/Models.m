@@ -48,6 +48,10 @@ void checkValues(void) {
   CHECK(v.type == MLFeatureTypeDouble && v.doubleValue == 1.5 && v.int64Value == 0 && !v.multiArrayValue && !v.undefined);
   SAME(v, [MLFeatureValue featureValueWithDouble:1.5]);
   CHECK([MLFeatureValue undefinedFeatureValueWithType:MLFeatureTypeString].undefined);
+  NSKeyedArchiver *odd = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+  [odd encodeObject:@"a text" forKey:@"value"];
+  [odd encodeInteger:MLFeatureTypeMultiArray forKey:@"type"];
+  CHECK(![[MLFeatureValue alloc] initWithCoder:[[NSKeyedUnarchiver alloc] initForReadingFromData:odd.encodedData error:NULL]]);
   CHECK(![MLFeatureValue featureValueWithDictionary:@{@"a" : @1, @2 : @2} error:&e] && e.code == MLModelErrorFeatureType);
   MLDictionaryFeatureProvider *p = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"i" : @3, @"d" : @3.5, @"s" : @"x", @"a" : a} error:&e];
   CHECK(p[@"i"].type == MLFeatureTypeInt64 && p[@"d"].type == MLFeatureTypeDouble && p[@"s"].type == MLFeatureTypeString && p[@"a"].multiArrayValue == a && p.featureNames.count == 4);
@@ -145,6 +149,11 @@ void checkModels(void) {
   CHECK([out featureValueForName:@"y"].int64Value == 8);
   NEAR([out featureValueForName:@"p"].dictionaryValue[@9].doubleValue, 0.5 / 1.952574, 1e-6);
 
+  m = loaded(model(400, @[ x ], outs, @"y", @"p", @[ M(1, @[ Rs(1, @[ @1, @0 ]) ]), M(1, @[ Rs(1, @[ @0, @1 ]) ]), Rs(2, @[ @0, @0 ]), V(3, 1), M(100, labels(@[ @"a", @"b", @"c" ])) ]), &e);
+  out = ask(m, @{@"x" : row(@[ @-1, @-1 ])});  // 0.158655 twice, and the class of reference has the rest
+  SAME([out featureValueForName:@"y"].stringValue, @"a");
+  NEAR([out featureValueForName:@"p"].dictionaryValue[@"a"].doubleValue, 0.682690, 1e-5);
+
   // Trees: x₀ ≤ 1 ? 10 : (x₁ > 5 ? 20 : 30), and a second tree that adds 1.
   NSArray *nodes = @[ branch(0, 0, 0, 1, 1, 2), leaf(1, @[ @10 ]), branch(2, 3, 1, 5, 3, 4), leaf(3, @[ @20 ]), leaf(4, @[ @30 ]), M(1, @[ V(1, 1), V(2, 0), V(3, 6), M(20, @[ V(1, 0), R(2, 1) ]) ]), V(2, 1), Rs(3, @[ @0.5 ]) ];
   m = loaded(model(302, @[ x ], @[ number(@"y") ], @"y", nil, @[ M(1, nodes) ]), &e);
@@ -199,6 +208,11 @@ void checkModels(void) {
   CHECK(near(OUT(m, @{@"x" : row(@[ @3, @4 ])}).multiArrayValue, @[ @0.6, @0.8 ]));
   m = loaded(model(601, @[ x ], y2, nil, nil, @[ M(4, @[ Rs(1, @[ @5, @6 ]) ]), R(11, NAN) ]), &e);
   CHECK(near(OUT(m, @{@"x" : row(@[ @1, @(NAN) ])}).multiArrayValue, @[ @1, @6 ]));
+  NSMutableData *maybe = [T(1, @"x") mutableCopy];
+  [maybe appendData:M(3, @[ M(6, @[ M(2, @[]) ]), V(1000, 1) ])];
+  m = loaded(model(601, @[ maybe ], @[ dictionary(@"y", YES) ], nil, nil, @[ M(6, @[ M(1, @[ T(1, @"a") ]), M(1, @[ T(1, @"b"), R(2, 2) ]) ]) ]), &e);
+  SAME(OUT(m, @{}).dictionaryValue, (@{@"a" : @0, @"b" : @2}));  // a value that is not there is nought
+  CHECK(!loaded(model(601, @[ maybe ], @[ dictionary(@"y", YES) ], nil, nil, @[]), &e));  // nothing to put in
   m = loaded(model(600, @[ text(@"x") ], y3, nil, nil, @[ M(1, labels(@[ @"r", @"g", @"b" ])) ]), &e);
   CHECK(near(OUT(m, @{@"x" : @"g"}).multiArrayValue, @[ @0, @1, @0 ]));
   CHECK(![m predictionFromFeatures:[[MLDictionaryFeatureProvider alloc] initWithDictionary:@{@"x" : @"?"} error:NULL] error:&e]);

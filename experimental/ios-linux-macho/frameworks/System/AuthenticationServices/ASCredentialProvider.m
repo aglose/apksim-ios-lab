@@ -34,11 +34,11 @@ REQUEST(ASOneTimeCodeCredentialRequest, ASOneTimeCodeCredentialIdentity, ASCrede
   return r;
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
+  id algorithms = [c decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"algorithms"];
   return (id)[ASPasskeyCredentialRequest requestWithCredentialIdentity:[c decodeObjectOfClass:[ASPasskeyCredentialIdentity class] forKey:@"identity"]
                                                         clientDataHash:[c decodeObjectOfClass:[NSData class] forKey:@"hash"]
                                             userVerificationPreference:[c decodeObjectOfClass:[NSString class] forKey:@"preference"]
-                                                   supportedAlgorithms:[c decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil]
-                                                                                         forKey:@"algorithms"]];
+                                                   supportedAlgorithms:[algorithms isKindOfClass:[NSArray class]] ? algorithms : @[]];
 }
 - (void)encodeWithCoder:(NSCoder *)c {
   [c encodeObject:_identity forKey:@"identity"];

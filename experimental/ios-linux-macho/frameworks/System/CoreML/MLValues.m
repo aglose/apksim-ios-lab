@@ -213,6 +213,12 @@ void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger, void *)) {
 }
 @end
 
+// What came out of an archive is an array of this class alone, or nothing.
+static BOOL only(id all, Class kind) {
+  if (all && ![all isKindOfClass:NSArray.class]) return NO;
+  for (id one in all) if (![one isKindOfClass:kind]) return NO;
+  return YES;
+}
 @implementation MLSequence
 + (BOOL)supportsSecureCoding { return YES; }
 + (instancetype)_apxOf:(NSArray *)strings numbers:(NSArray *)numbers type:(MLFeatureType)type {
@@ -227,7 +233,9 @@ void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger, void *)) {
 + (instancetype)sequenceWithInt64Array:(NSArray<NSNumber *> *)a { return [self _apxOf:nil numbers:a type:MLFeatureTypeInt64]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSSet *plain = [NSSet setWithObjects:NSArray.class, NSNumber.class, NSString.class, nil];
-  return (self = [MLSequence _apxOf:[c decodeObjectOfClasses:plain forKey:@"strings"] numbers:[c decodeObjectOfClasses:plain forKey:@"numbers"] type:[c decodeIntegerForKey:@"type"]]);
+  NSArray *strings = [c decodeObjectOfClasses:plain forKey:@"strings"], *numbers = [c decodeObjectOfClasses:plain forKey:@"numbers"];
+  if (!only(strings, NSString.class) || !only(numbers, NSNumber.class)) return nil;
+  return (self = [MLSequence _apxOf:strings numbers:numbers type:[c decodeIntegerForKey:@"type"]]);
 }
 - (void)encodeWithCoder:(NSCoder *)c {
   [c encodeObject:_stringValues forKey:@"strings"];
@@ -281,7 +289,11 @@ void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger, void *)) {
 - (NSString *)description { return [NSString stringWithFormat:@"%@", _value ?: @"undefined"]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSSet *kinds = [NSSet setWithObjects:NSNumber.class, NSString.class, NSDictionary.class, MLMultiArray.class, MLSequence.class, nil];
-  return (self = [MLFeatureValue _apx:[c decodeObjectOfClasses:kinds forKey:@"value"] type:[c decodeIntegerForKey:@"type"]]);
+  id v = [c decodeObjectOfClasses:kinds forKey:@"value"];
+  MLFeatureType type = [c decodeIntegerForKey:@"type"];
+  if (v && ![v isKindOfClass:type == MLFeatureTypeInt64 || type == MLFeatureTypeDouble ? NSNumber.class : type == MLFeatureTypeString ? NSString.class : type == MLFeatureTypeMultiArray ? MLMultiArray.class :
+                             type == MLFeatureTypeDictionary ? NSDictionary.class : type == MLFeatureTypeSequence ? MLSequence.class : nil]) return nil;
+  return (self = type == MLFeatureTypeDictionary && v ? [MLFeatureValue featureValueWithDictionary:v error:NULL] : [MLFeatureValue _apx:v type:type]);
 }
 - (void)encodeWithCoder:(NSCoder *)c {
   if (_type == MLFeatureTypeImage) apx_gap("CoreML: an image is not kept in an archive");
@@ -292,7 +304,7 @@ void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger, void *)) {
 // ---- Values of pictures ----
 + (instancetype)featureValueWithCGImage:(CGImageRef)image orientation:(CGImagePropertyOrientation)o pixelsWide:(NSInteger)w pixelsHigh:(NSInteger)h pixelFormatType:(OSType)format options:(NSDictionary *)options
                                   error:(NSError **)error {
-  BOOL grey = format == kCVPixelFormatType_OneComponent8;
+  BOOL half = format == kCVPixelFormatType_OneComponent16Half, grey = half || format == kCVPixelFormatType_OneComponent8;
   if (!image || w < 1 || h < 1 || w > 16384 || h > 16384 || (!grey && format != kCVPixelFormatType_32BGRA && format != kCVPixelFormatType_32ARGB))
     return fail(error, MLModelErrorFeatureType, @"No picture of this size and format can be made");
   CIImage *ci = [[CIImage imageWithCGImage:image] imageByApplyingOrientation:(int)o];
@@ -316,15 +328,19 @@ void ApxMLEach(MLMultiArray *a, void (NS_NOESCAPE ^visit)(NSInteger, void *)) {
     return fail(error, MLModelErrorFeatureType, @"The picture cannot be drawn");
   }
   CVPixelBufferLockBaseAddress(buffer, 0);
-  memset(CVPixelBufferGetBaseAddress(buffer), 0, CVPixelBufferGetBytesPerRow(buffer) * (size_t)h);
+  uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
+  size_t bytes = CVPixelBufferGetBytesPerRow(buffer);  // for halves the numbers of 8 bits are drawn first, in the front of each row
+  memset(base, 0, bytes * (size_t)h);
   CGColorSpaceRef space = grey ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB();
   CGBitmapInfo info = grey ? (CGBitmapInfo)kCGImageAlphaNone : format == kCVPixelFormatType_32BGRA ? kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst : (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
-  CGContextRef c = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)w, (size_t)h, 8, CVPixelBufferGetBytesPerRow(buffer), space, info);
+  CGContextRef c = CGBitmapContextCreate(base, (size_t)w, (size_t)h, 8, bytes, space, info);
   CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
   CGContextDrawImage(c, to, part);
   CGContextRelease(c);
   CGColorSpaceRelease(space);
   CGImageRelease(part);
+  for (NSInteger y = 0; half && y < h; y++)
+    for (NSInteger x = w - 1; x >= 0; x--) ((__fp16 *)(void *)(base + (size_t)y * bytes))[x] = (__fp16)(base[(size_t)y * bytes + (size_t)x] / 255.0);  // UNDOCUMENTED: white is 1
   CVPixelBufferUnlockBaseAddress(buffer, 0);
   MLFeatureValue *v = [self featureValueWithPixelBuffer:buffer];
   CVPixelBufferRelease(buffer);
@@ -386,7 +402,8 @@ MLFeatureValue *ApxMLValue(id v) {
 - (MLFeatureValue *)objectForKeyedSubscript:(NSString *)name { return _dictionary[name]; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained[])o count:(NSUInteger)n { return [_dictionary countByEnumeratingWithState:s objects:o count:n]; }
 - (instancetype)initWithCoder:(NSCoder *)c {
-  return [self initWithDictionary:[c decodeObjectOfClasses:[NSSet setWithObjects:NSDictionary.class, NSString.class, MLFeatureValue.class, nil] forKey:@"dictionary"] ?: @{} error:NULL];
+  id d = [c decodeObjectOfClasses:[NSSet setWithObjects:NSDictionary.class, NSString.class, MLFeatureValue.class, nil] forKey:@"dictionary"] ?: @{};
+  return [d isKindOfClass:NSDictionary.class] ? [self initWithDictionary:d error:NULL] : nil;
 }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_dictionary forKey:@"dictionary"]; }
 - (NSString *)description { return _dictionary.description; }

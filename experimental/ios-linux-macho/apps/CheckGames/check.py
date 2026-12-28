@@ -10,6 +10,8 @@ GAPS = {"GameKit: a match waits for another runner with the same --state that se
 ANSWERS = {
     "gamecenter scores high": "1 Bo 300; 2 Ada 260; 3 Cleo 200",
     "gamecenter match received": "Bo go",
+    "gamecenter turn play 2 alone Ada": "error",
+    "gamecenter turn list": "; 2 matching *Ada:active",
 }
 
 
@@ -29,7 +31,7 @@ def check(app):
                 elif command.startswith("wait-text "):
                     app.wait_text(command[10:])
                 else:
-                    answer = app.cmd(command)
+                    answer = app.raw(command)
                     app.expect(ANSWERS.get(command, "ok") in answer, f"{command}: {answer}")
             elif line.endswith("SECOND"):
                 other = App(app.ipa, "other", ARGS, env={"CHECK_ECHO": "1"})

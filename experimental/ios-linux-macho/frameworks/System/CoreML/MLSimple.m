@@ -99,7 +99,11 @@ static ApxMLRun linear(ApxPB m, BOOL classes, MLModelDescription *d, NSString **
     if (rows < n && n > 2 && after == 0) softmax(v, n);
     else {
       for (NSInteger r = 0; r < rows; r++) y[r] = after == 0 ? sigmoid(y[r]) : probit(y[r]);
-      if (rows < n && n == 2) v[0] = 1 - v[1];
+      if (rows < n) {  // UNDOCUMENTED for more than two classes: the class of reference has what the others leave
+        for (NSInteger r = 0; r < rows; r++) v[0] += y[r];
+        v[0] = MAX(1 - v[0], 0);
+        if (n > 2) share(v, n);
+      }
       else share(v, n);
     }
     return ApxMLClassified(d, labels, v);
@@ -356,13 +360,13 @@ static ApxMLRun neighbours(ApxPB m, MLModelDescription *d, NSDictionary<MLParame
 }
 
 // ---- Features of features ----
-static NSDictionary *map(ApxPB m) {  // field 1 of StringToInt64Map and the like: entries with a key and a value
+static NSDictionary *map(ApxPB m, BOOL texts, BOOL toTexts) {  // field 1 of StringToInt64Map and the like: entries with a key and a value, each of its kind
   NSMutableDictionary *all = [NSMutableDictionary dictionary];
   for (ApxPBField f; ApxPBNext(&m, &f);) {
     if (f.field != 1) continue;
-    id sides[2] = {@0, @0};
+    id sides[2] = {texts ? @"" : @0, toTexts ? @"" : @0};  // a side that is not there has the value of nothing
     for (ApxPBField side; ApxPBNext(&f.bytes, &side);)
-      if (side.field == 1 || side.field == 2) {
+      if ((side.field == 1 || side.field == 2) && (side.wire == 2) == (side.field == 1 ? texts : toTexts)) {
         double real = 0;
         if (side.wire == 1) memcpy(&real, &side.number, 8);
         sides[side.field - 1] = side.wire == 2 ? ([[NSString alloc] initWithBytes:side.bytes.at length:(NSUInteger)(side.bytes.end - side.bytes.at) encoding:NSUTF8StringEncoding] ?: @"") : side.wire == 1 ? @(real) : @((int64_t)side.number);
@@ -411,12 +415,13 @@ ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, NSDictio
         fill = whole;
       }
       NSString *text = ApxPBText(m, 3), *gone = ApxPBText(m, 13);
-      NSDictionary *entries = field >= 6 ? map(ApxPBSub(m, field)) : nil;
+      MLFeatureValue *entries = field >= 6 ? [MLFeatureValue featureValueWithDictionary:map(ApxPBSub(m, field), field == 6, NO) error:NULL] : nil;
+      if (!field || (field >= 6 && !entries) || (fill && !N(fill))) return bad(wrong, @"There is nothing to put in for a missing value");
       double lost = ApxPBHas(m, 12, NULL) ? (double)ApxPBInt(m, 12, 0) : ApxPBReal(m, 11, NAN);
       return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) {
         MLFeatureValue *v = in[from.name];
         if (field == 3) return @{name : !v || v.undefined || [v.stringValue isEqual:gone] ? [MLFeatureValue featureValueWithString:text] : v};
-        if (entries) return @{name : !v || v.undefined ? [MLFeatureValue featureValueWithDictionary:entries error:NULL] : v};
+        if (entries) return @{name : !v || v.undefined ? entries : v};
         if (!v || v.undefined) return made(fill);
         NSMutableData *x = (id)row(d, in, -1, why);
         if (N(fill) != 1 && N(fill) != N(x)) return none(why, @"There is not a value to put in for each place");
@@ -475,7 +480,7 @@ ApxMLRun ApxMLMakeSimple(uint32_t kind, ApxPB m, MLModelDescription *d, NSDictio
     }
     case 606: {
       BOOL texts = ApxPBHas(m, 1, NULL);
-      NSDictionary *all = map(ApxPBSub(m, texts ? 1 : 2));
+      NSDictionary *all = map(ApxPBSub(m, texts ? 1 : 2), texts, !texts);
       id other = ApxPBHas(m, 101, NULL) ? ApxPBText(m, 101) : ApxPBHas(m, 102, NULL) ? @(ApxPBInt(m, 102, 0)) : nil;
       return ^ApxMLFeatures *(ApxMLFeatures *in, NSString **why) {
         MLFeatureValue *v = in[from.name];

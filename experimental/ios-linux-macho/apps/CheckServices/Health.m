@@ -30,6 +30,9 @@ static void heartbeats(void) {
   for (int i = 0; i < 3; i++) [b addHeartbeatWithTimeIntervalSinceSeriesStartDate:at[i] precededByGap:i == 2 completion:^(BOOL ok, NSError *e) { added += ok; }];
   [b addHeartbeatWithTimeIntervalSinceSeriesStartDate:2 precededByGap:NO completion:^(BOOL ok, NSError *e) { refused = !ok && e; }];
   CHECK(waits(^{ return (BOOL)(added == 3 && refused); }));
+  __block NSInteger bad = 0;
+  [b addMetadata:@{@"key" : NSNull.null} completion:^(BOOL ok, NSError *e) { bad = ok ? -1 : e.code; }];  // or the whole series would be lost at its end
+  CHECK(waits(^{ return (BOOL)(bad != 0); }) && bad == HKErrorInvalidArgument);
   __block HKHeartbeatSeriesSample *made;
   [b finishSeriesWithCompletion:^(HKHeartbeatSeriesSample *s, NSError *e) { made = s; }];
   NEED(waits(^{ return (BOOL)(made != nil); }));
@@ -178,6 +181,13 @@ static void rings(void) {
   CHECK(colored(view, CGPointMake(163, 100), 1));   // all of the middle one
   CHECK(colored(view, CGPointMake(37, 100), 1));
   CHECK(!colored(view, CGPointMake(138, 100), 2));  // and none of the inner one
+  NSKeyedArchiver *archive = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+  [view encodeWithCoder:archive];
+  HKActivityRingView *unpacked = [[HKActivityRingView alloc] initWithCoder:[[NSKeyedUnarchiver alloc] initForReadingFromData:archive.encodedData error:NULL]];
+  unpacked.frame = view.frame;
+  unpacked.activitySummary = day;
+  [unpacked layoutIfNeeded];
+  CHECK(colored(unpacked, CGPointMake(188, 100), 0));
 }
 void checkHealth(void) {
   store = [HKHealthStore new];

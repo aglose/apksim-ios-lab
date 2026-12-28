@@ -21,8 +21,8 @@ static NSDictionary *pairs(NSDictionary *d, NSString *key) { return [d[key] isKi
 static NSString *formatted(NSDictionary *board, NSInteger value) {
   int decimals = (int)MIN(MAX(number(board, @"decimals"), 0), 9);
   if (number(board, @"time")) {
-    long s = labs((long)value);
-    return s >= 3600 ? [NSString stringWithFormat:@"%s%ld:%02ld:%02ld", value < 0 ? "-" : "", s / 3600, s / 60 % 60, s % 60] : [NSString stringWithFormat:@"%s%ld:%02ld", value < 0 ? "-" : "", s / 60, s % 60];
+    unsigned long s = value < 0 ? -(unsigned long)value : (unsigned long)value;
+    return s >= 3600 ? [NSString stringWithFormat:@"%s%lu:%02lu:%02lu", value < 0 ? "-" : "", s / 3600, s / 60 % 60, s % 60] : [NSString stringWithFormat:@"%s%lu:%02lu", value < 0 ? "-" : "", s / 60, s % 60];
   }
   NSNumberFormatter *f = [NSNumberFormatter new];
   f.numberStyle = NSNumberFormatterDecimalStyle;
@@ -207,7 +207,9 @@ static GKLeaderboardEntry *own(NSArray<GKLeaderboardEntry *> *entries) {
   s->_identifier = [identifier copy];
   s->_title = text(d, @"title") ?: identifier;
   s->_groupIdentifier = text(d, @"group");
-  s->_boards = [d[@"boards"] isKindOfClass:NSArray.class] ? d[@"boards"] : @[];
+  NSMutableArray *boards = [NSMutableArray array];
+  if ([d[@"boards"] isKindOfClass:NSArray.class]) for (id b in d[@"boards"]) if ([b isKindOfClass:NSString.class]) [boards addObject:b];
+  s->_boards = boards;
   return s;
 }
 - (instancetype)initWithCoder:(NSCoder *)c { return [GKLeaderboardSet _apxOf:[c decodeObjectOfClass:NSString.class forKey:@"identifier"] ?: @""]; }
@@ -468,7 +470,11 @@ void ApxGKBanner(NSString *title, NSString *message, double seconds, void (^done
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSSet *plain = [NSSet setWithArray:@[ NSDictionary.class, NSString.class, NSNumber.class, NSDate.class ]];
-  if ((self = [super init])) _kept = [c decodeObjectOfClasses:plain forKey:@"challenge"];
+  NSDictionary *kept = [c decodeObjectOfClasses:plain forKey:@"challenge"], *of = @{@"id" : NSString.class, @"from" : NSString.class, @"message" : NSString.class, @"board" : NSString.class,
+                                                                                   @"award" : NSString.class, @"value" : NSNumber.class, @"state" : NSNumber.class, @"date" : NSDate.class, @"done" : NSDate.class};
+  if (![kept isKindOfClass:NSDictionary.class]) return nil;
+  for (id k in kept) if (![kept[k] isKindOfClass:of[k] ?: NSNull.class]) return nil;
+  if ((self = [super init])) _kept = kept;
   return self;
 }
 - (void)encodeWithCoder:(NSCoder *)c { [c encodeObject:_kept forKey:@"challenge"]; }
@@ -538,8 +544,8 @@ static void meet(NSArray<GKChallenge *> *eligible, BOOL (^met)(NSDictionary *cha
 NSString *ApxGKChallenge(NSString *from, NSString *what, NSString *value, NSString *message) {
   long v = 0;
   if (value && !ApxInteger(value, LONG_MIN, LONG_MAX, &v)) return @"error: gamecenter challenge NAME BOARD SCORE, or NAME ACHIEVEMENT";
-  GKPlayer *who = ApxGKNamed(from);
-  NSMutableDictionary *d = [@{@"id" : NSUUID.UUID.UUIDString, @"from" : who.gamePlayerID, @"date" : NSDate.date, @"state" : @(GKChallengeStatePending), @"message" : message ?: @""} mutableCopy];
+  ApxGKNamed(from);
+  NSMutableDictionary *d = [@{@"id" : NSUUID.UUID.UUIDString, @"from" : ApxGKKey(from), @"date" : NSDate.date, @"state" : @(GKChallengeStatePending), @"message" : message ?: @""} mutableCopy];
   if (value) d[@"board"] = what, d[@"value"] = @(v);
   else d[@"award"] = what;
   ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) { [ApxGKArray(mine, @"challenges") addObject:d]; });

@@ -77,6 +77,7 @@ def check(app):
 
     # A record that says what nobody knows is left out, and the rest is there.
     before = app.cmd("health status")
+    expect(" Workout=" in f" {before}", before)
     app.quit()
     data = log.read_bytes()
     name = b"HKQuantityTypeIdentifierBodyMass"

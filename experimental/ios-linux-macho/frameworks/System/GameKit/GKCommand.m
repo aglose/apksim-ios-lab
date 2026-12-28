@@ -84,15 +84,17 @@ static NSString *run(NSArray<NSString *> *w, const char *raw) {
     if (p == me || (!adds && ![more[0] isEqual:@"remove"])) return usage;
     ApxGKWrite(^(NSMutableDictionary *all, NSMutableDictionary *mine) {
       NSMutableArray *friends = ApxGKArray(mine, @"friends");
-      [friends removeObject:p->_key];
-      if (adds) [friends addObject:p->_key];
+      NSString *key = p->_key;
+      [friends removeObject:key];
+      if (adds) [friends addObject:key];
     });
     return @"ok";
   }
   if ([verb isEqual:@"score"] && (more.count == 3 || more.count == 4)) {
     long score, context = 0;
     if (!ApxInteger(more[2], LONG_MIN, LONG_MAX, &score) || (more.count == 4 && !ApxInteger(more[3], 0, LONG_MAX, &context))) return @"error: gamecenter score BOARD NAME SCORE [CONTEXT], whole numbers";
-    ApxGKScore(more[0], ApxGKNamed(more[1]).gamePlayerID.length ? ApxGKKey(more[1]) : @"", score, (NSUInteger)context);
+    ApxGKNamed(more[1]);  // keeps the name; the player has no identifier yet when it is the local one and the game has not asked
+    ApxGKScore(more[0], ApxGKKey(more[1]), score, (NSUInteger)context);
     return @"ok";
   }
   if ([verb isEqual:@"scores"] && more.count == 1) {

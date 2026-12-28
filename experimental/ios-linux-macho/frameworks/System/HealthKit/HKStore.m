@@ -686,7 +686,10 @@ static char *status(void) {
   ready();
   for (NSString *id in [gSamples.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
     NSString *name = [id componentsSeparatedByString:@"TypeIdentifier"].lastObject;
-    if (gSamples[id].count) [parts addObject:[NSString stringWithFormat:@"%@=%lu", name.length ? name : @"Workout", gSamples[id].count]];
+    if ([id isEqual:HKWorkoutTypeIdentifier]) name = @"Workout";
+    else if ([id isEqual:HKVisionPrescriptionTypeIdentifier]) name = @"VisionPrescription";
+    else if (!name.length) name = id;
+    if (gSamples[id].count) [parts addObject:[NSString stringWithFormat:@"%@=%lu", name, gSamples[id].count]];
   }
   os_unfair_lock_unlock(&gLock);
   return strdup([parts componentsJoinedByString:@" "].UTF8String);

@@ -65,11 +65,13 @@
 - (UIView *)_apxPage:(NSData *)data {
   NSMutableString *html = [[NSMutableString alloc] initWithData:data encoding:_stringEncoding ?: NSUTF8StringEncoding];
   if (!html) return nil;
-  [_attachments enumerateKeysAndObjectsUsingBlock:^(NSString *name, QLPreviewReplyAttachment *a, BOOL *stop) {
+  // The longest names first: cid:img10 is not cid:img1 and a 0.
+  for (NSString *name in [_attachments.allKeys sortedArrayUsingComparator:^(NSString *a, NSString *b) { return [@(b.length) compare:@(a.length)]; }]) {
+    QLPreviewReplyAttachment *a = _attachments[name];
     NSString *url = [NSString stringWithFormat:@"data:%@;base64,%@", a.contentType.preferredMIMEType ?: @"application/octet-stream",
                                                [a.data base64EncodedStringWithOptions:0]];
     [html replaceOccurrencesOfString:[@"cid:" stringByAppendingString:name] withString:url options:NSLiteralSearch range:NSMakeRange(0, html.length)];
-  }];
+  }
   WKWebView *view = ApxBrowserView(CGRectZero, YES);
   [(id)view performSelector:@selector(loadHTMLString:baseURL:) withObject:html withObject:nil];
   return (UIView *)view;

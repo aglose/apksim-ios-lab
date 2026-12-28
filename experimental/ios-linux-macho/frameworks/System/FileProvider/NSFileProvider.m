@@ -53,7 +53,7 @@ static void nobody(void) { apx_gap("FileProvider: nothing runs an app's provider
 - (instancetype)_initApx:(NSString *)identifier name:(NSString *)name path:(NSString *)path {
   if ((self = [super init])) {
     _identifier = [identifier copy];
-    _displayName = [name copy];
+    _displayName = [name copy] ?: @"";
     _pathRelativeToDocumentStorage = [path copy] ?: @"";
     _replicated = !path;  // as documented: such a domain is one of a provider whose files the system keeps
     _userEnabled = YES;
@@ -69,9 +69,10 @@ static void nobody(void) { apx_gap("FileProvider: nothing runs an app's provider
 }
 + (NSFileProviderDomain *)_apxFromPlist:(NSDictionary *)d {
   if (![d isKindOfClass:[NSDictionary class]] || ![d[@"id"] isKindOfClass:[NSString class]]) return nil;
-  NSFileProviderDomain *o = [[self alloc] _initApx:d[@"id"] name:d[@"name"] path:d[@"path"]];
+  NSString *name = d[@"name"], *path = d[@"path"];
+  NSFileProviderDomain *o = [[self alloc] _initApx:d[@"id"] name:[name isKindOfClass:[NSString class]] ? name : nil path:[path isKindOfClass:[NSString class]] ? path : nil];
   o.hidden = [d[@"hidden"] boolValue], o.disconnected = [d[@"off"] boolValue], o.supportsSyncingTrash = [d[@"trash"] boolValue];
-  o.supportsStringSearchRequest = [d[@"search"] boolValue], o.userInfo = d[@"info"];
+  o.supportsStringSearchRequest = [d[@"search"] boolValue], o.userInfo = [d[@"info"] isKindOfClass:[NSDictionary class]] ? d[@"info"] : nil;
   return o;
 }
 - (NSString *)description { return [NSString stringWithFormat:@"<NSFileProviderDomain: %@ (%@)>", _identifier, _displayName]; }
@@ -119,6 +120,7 @@ static BOOL provided(void) {
   });
   return found;
 }
+static NSError *unknown(void) { return failure(NSFileProviderErrorProviderDomainNotFound, @"There is no such domain"); }
 static NSURL *storage(void) {
   NSURL *library = [[NSFileManager defaultManager] URLsForDirectory:NSLibraryDirectory inDomains:NSUserDomainMask].firstObject;
   NSURL *url = [library.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"File Provider Storage" isDirectory:YES];
@@ -154,6 +156,7 @@ static NSURL *placeholder(NSURL *url) {
 }
 + (void)addDomain:(NSFileProviderDomain *)domain completionHandler:(void (^)(NSError *))completion {
   if (!provided()) return answer(completion, failure(NSFileProviderErrorApplicationExtensionNotFound, @"The app has no file provider"));
+  if (!domain.identifier) return answer(completion, unknown());
   nobody();
   domains(^BOOL(NSMutableDictionary *all) {
     all[domain.identifier] = domain;
@@ -161,9 +164,9 @@ static NSURL *placeholder(NSURL *url) {
   });
   answer(completion, nil);
 }
-static NSError *unknown(void) { return failure(NSFileProviderErrorProviderDomainNotFound, @"There is no such domain"); }
+
 + (void)removeDomain:(NSFileProviderDomain *)domain completionHandler:(void (^)(NSError *))completion {
-  BOOL ok = domains(^BOOL(NSMutableDictionary *all) {
+  BOOL ok = domain.identifier && domains(^BOOL(NSMutableDictionary *all) {
     BOOL there = all[domain.identifier] != nil;
     [all removeObjectForKey:domain.identifier];
     return there;

@@ -14,6 +14,7 @@ GAPS = {
 
 def check(app):
     done = 0
+    app.cmd("permission allow passkeys")
 
     def result():
         nonlocal done
