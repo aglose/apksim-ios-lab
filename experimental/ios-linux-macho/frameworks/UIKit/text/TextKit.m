@@ -631,11 +631,14 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
 - (NSRange)glyphRangeForBoundingRect:(CGRect)bounds inTextContainer:(NSTextContainer *)container {
   ApxTextSlot *slot = [self _apxSlotOf:container];
   NSRange all = NSMakeRange(NSNotFound, 0);
+  CGFloat rowTop = NAN;
   for (ApxTextLine *line in slot.layout.lines) {
     if (line.rowTop >= CGRectGetMaxY(bounds)) break;
-    // All lines of a table's row that shows, and those that a cell has beside a later row.
+    // The lines that show, and the first one of each table's row that does: the row's colours and borders are drawn with it.
     BOOL shows = CGRectGetMaxY(line.rect) > CGRectGetMinY(bounds) && CGRectGetMinY(line.rect) < CGRectGetMaxY(bounds);
-    if (!shows && line.rowBottom <= CGRectGetMinY(bounds)) continue;
+    BOOL begins = line.rowTop != rowTop && line.rowBottom > CGRectGetMinY(bounds);
+    rowTop = line.rowTop;
+    if (!shows && !begins) continue;
     all = all.location == NSNotFound ? line.range : NSUnionRange(all, line.range);
   }
   if (all.location == NSNotFound) return NSMakeRange(slot ? NSMaxRange(slot.range) : 0, 0);
