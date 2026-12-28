@@ -92,10 +92,10 @@ BOOL ApxInteger(NSString *word, long low, long high, long *to) {
   *to = strtol(s, &end, 10);
   return !*end && !errno && *to >= low && *to <= high;
 }
-static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
+static struct { os_unfair_lock *lock; void (*load)(void); } gKept[32];
 static int gKeptCount;
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {
-  assert(gKeptCount < 16);
+  assert(gKeptCount < 32);
   gKept[gKeptCount].lock = lock;
   gKept[gKeptCount++].load = load;
 }

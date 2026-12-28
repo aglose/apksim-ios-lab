@@ -694,7 +694,7 @@ static char *status(void) {
 char *ApxHealthCommand(const char *raw) {
   ApxHealthBegin();  // what --health says came first
   static NSString *const usage = @"health status|steps N|heart-rate BPM|energy KCAL|distance M|grant|deny|"
-                                 @"add TYPE VALUE [UNIT] [START [END]]|workout ACTIVITY START END [KCAL [METERS]]|"
+                                 @"add TYPE VALUE [UNIT] [START [END]]|workout ACTIVITY START END [KCAL [METERS]]|ecg [BPM [CLASSIFICATION]]|"
                                  @"set biologicalSex|bloodType|skinType|wheelchairUse|dateOfBirth VALUE|clear";
   NSMutableArray<NSString *> *w = [[@(raw) componentsSeparatedByString:@" "] mutableCopy];
   [w removeObject:@""];
@@ -755,6 +755,13 @@ char *ApxHealthCommand(const char *raw) {
       sample = [HKWorkout workoutWithActivityType:w[1].integerValue startDate:start endDate:end
                                          duration:[end timeIntervalSinceDate:start] totalEnergyBurned:kcal totalDistance:meters
                                          metadata:nil];
+    } else if ([verb isEqual:@"ecg"] && w.count < 4) {
+      double rate = 64;
+      long classification = HKElectrocardiogramClassificationSinusRhythm;
+      if (w.count > 1 && (!ApxNumber(w[1], &rate) || rate < 20 || rate > 300)) return errorOf(@"a heart beats 20 to 300 times a minute");
+      if (w.count > 2 && !ApxInteger(w[2], HKElectrocardiogramClassificationNotSet, HKElectrocardiogramClassificationUnrecognized, &classification))
+        return errorOf(@"a classification is a number of HKElectrocardiogramClassification");
+      sample = ApxHKElectrocardiogram(rate, classification, now);
     } else
       return errorOf(usage);
   } @catch (NSException *e) {

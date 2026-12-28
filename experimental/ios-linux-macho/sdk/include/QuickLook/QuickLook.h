@@ -48,4 +48,5 @@ NS_SWIFT_UI_ACTOR
 - (void)refreshCurrentPreviewItem;
 @end
 NS_ASSUME_NONNULL_END
+#import <QuickLook/QLPreviewProvider.h>
 #endif

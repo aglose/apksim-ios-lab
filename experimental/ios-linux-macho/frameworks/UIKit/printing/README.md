@@ -35,8 +35,9 @@ The values of `MXError` are guesses. `mxSignpost` writes a signpost.
 
 ## HomeKit (`frameworks/System/HomeKit`)
 What a device without homes and without an iCloud account answers: it asks for access (`NSHomeKitUsageDescription`), then
-`homeManagerDidUpdateHomes:` with an empty list; `addHome` fails with `notSignedIntoiCloud`; the browser finds nothing. Cameras, event triggers
-except the timer, accessory setup, network profiles, and the constants of televisions and routers are gaps.
+`homeManagerDidUpdateHomes:` with an empty list; `addHome` fails with `notSignedIntoiCloud`; the browser finds nothing. Event triggers, their
+events and predicates, and the camera classes can be made and looked at; accessory setup ends with that same error. Network profiles, Matter payloads, and the
+constants of televisions and routers are gaps.
 
 ## CarPlay (`frameworks/System/CarPlay`, `overlays/CarPlay`)
 The templates of audio apps (tabs, lists, grids, now playing, information, alerts), the scene and its delegate. They keep what they are given; no car ever

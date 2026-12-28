@@ -3,7 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "apx.h"
 
-UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractionController.m
+#include "QLExtension.h"
 
 @implementation NSURL (QLPreviewConvenienceAdditions)
 - (NSURL *)previewItemURL { return self; }
@@ -14,6 +14,8 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractio
   UINavigationController *_nav;
   UIViewController *_page;
   UIView *_shown;
+  UIViewController *_extension;  // whose view that is, if it is one's
+  NSUInteger _asked;  // counts what was asked of extensions: an answer to anything but the last is late
   UIBarButtonItem *_share, *_back, *_forward;
 }
 + (BOOL)canPreviewItem:(id<QLPreviewItem>)item {
@@ -22,6 +24,7 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractio
   // What a phone shows, whether or not it can be shown here: that is what an app asks before it offers a preview.
   for (UTType *shown in @[ UTTypeImage, UTTypeText, UTTypePDF, UTTypeAudiovisualContent, UTTypeRTFD, UTTypeSpreadsheet, UTTypePresentation, UTTypeUSDZ, UTTypeZIP ])
     if ([type conformsToType:shown]) return YES;
+  if (ApxQLExtensionFor(url)) return YES;
   return [@[ @"doc", @"docx", @"xls", @"xlsx", @"ppt", @"pptx", @"pages", @"numbers", @"key" ] containsObject:url.pathExtension.lowercaseString ?: @""];
 }
 - (id<QLPreviewItem>)currentPreviewItem {
@@ -65,6 +68,10 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractio
 - (void)refreshCurrentPreviewItem {
   [_shown removeFromSuperview];
   _shown = nil;
+  [_extension willMoveToParentViewController:nil];
+  [_extension removeFromParentViewController];
+  _extension = nil;
+  NSUInteger asked = ++_asked;
   id<QLPreviewItem> item = self.currentPreviewItem;
   if (!item || !_page) return;
   NSString *title = [item respondsToSelector:@selector(previewItemTitle)] ? item.previewItemTitle : nil;
@@ -75,10 +82,26 @@ UIView *ApxFilePreviewView(NSURL *url, NSString *name);  // UIDocumentInteractio
   _share.enabled = item.previewItemURL != nil;
   _back.enabled = _currentPreviewItemIndex > 0;
   _forward.enabled = _currentPreviewItemIndex + 1 < count;
-  _shown = ApxFilePreviewView(item.previewItemURL, title);
+  _page.view.backgroundColor = UIColor.systemBackgroundColor;
+  NSBundle *extension = ApxQLExtensionFor(item.previewItemURL);
+  if (!extension) return [self _apxShow:ApxFilePreviewView(item.previewItemURL, title)];
+  [self _apxShow:[UIView new]];  // until it answers
+  __weak QLPreviewController *weak = self;
+  ApxQLExtensionShow(extension, item.previewItemURL, ^(UIViewController *controller, UIView *view, NSString *itsTitle, NSError *error) {
+    QLPreviewController *me = weak;
+    if (!me || me->_asked != asked) return;
+    if (error) apx_log([NSString stringWithFormat:@"QuickLook: a preview extension failed: %@", error].UTF8String);
+    if (controller) [me->_page addChildViewController:me->_extension = controller];
+    [me->_shown removeFromSuperview];
+    [me _apxShow:view ?: ApxFilePreviewView(item.previewItemURL, title)];
+    [controller didMoveToParentViewController:me->_page];
+    if (itsTitle && ![item respondsToSelector:@selector(previewItemTitle)]) me->_page.navigationItem.title = itsTitle;
+  });
+}
+- (void)_apxShow:(UIView *)view {
+  _shown = view;
   _shown.frame = _page.view.bounds;
   _shown.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  _page.view.backgroundColor = UIColor.systemBackgroundColor;
   [_page.view addSubview:_shown];
 }
 - (void)_apxBack { self.currentPreviewItemIndex--; }

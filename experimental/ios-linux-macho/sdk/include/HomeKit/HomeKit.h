@@ -820,4 +820,5 @@ typedef void (^HMErrorBlock)(NSError *_Nullable error);
 @end
 
 NS_ASSUME_NONNULL_END
+#import <HomeKit/HMEvents.h>
 #endif

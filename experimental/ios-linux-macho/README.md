@@ -444,6 +444,16 @@ The Objective-C checks need no Swift libraries.
   the two views of the framework and connections that an app arranges by itself. It goes over 127.0.0.1 and is not encrypted, whatever the session asks for, and peers get no certificate.
 - **CallKit and PushKit**: calls that an app reports or starts, with a banner while one rings, groups, holding, DTMF, the audio session's activation, and the directory's extensions (`call`, `push voip`). An app that
   gets a VoIP push and reports no call is ended, as documented. **CoreTelephony** knows no carrier. `apps/CheckCalls` covers them.
+- **GameKit** has a Game Center of one device: the player signs in by the control command `gamecenter` or on a sheet, and friends, leaderboards, achievements, challenges and
+  saved games are kept in the app's container. Matches in real time connect apps in several runners with the same `--state`, or players whom `gamecenter` plays; turn-based matches go on
+  with players whom it plays. The access point, the dashboard and the matchmakers have screens of ours. There is no voice chat. `apps/CheckGames` covers it.
+- **CoreML** runs models from public `.mlmodel` files on the CPU: linear models, vector machines, tree ensembles, nearest neighbours, feature transforms, pipelines and neural networks, recurrent ones and
+  weights of 16 and 8 bits included. **A `.mlmodelc` that Xcode compiled is refused**, as its form is not documented: an error and a gap that say so, so an app needs its `.mlmodel` beside it or downloaded. ML programs
+  (`.mlpackage`), models of Apple's own (sound, words, detectors), custom layers, loops and training are refused by name too. **ARKit** has its sessions, configurations, anchors, geometry and the arithmetic of a camera, and says that
+  no configuration is supported, as on a device that cannot. `apps/CheckModels` covers both.
+- **Siri's phrases, previews, file providers, cards**: `INUIAddVoiceShortcutViewController` and its button keep an app's phrases, which nobody listens for. `QLPreviewController` asks the preview extensions
+  in the app's own package for the types that they name (a view, a drawing, data or a file). `NSFileProviderManager` keeps domains, but nothing runs a provider. Wallet can add no card and has no identity documents. What a
+  password manager's extension is made of is there, with no keyboard that would start it. `apps/CheckServices` covers these, and Health's samples of several values.
 - **What this phone does not have**: ReplayKit records nothing, ExternalAccessory finds nothing, DeviceCheck, App Attest and AdServices are not supported, Social and MessageUI have no accounts, Safari has no reading list
   and no content blockers. Each answers with its documented error, and what an app waits for ends. `SLComposeServiceViewController`, `SLRequest`, `LARight` with its store and `LADomainState` work.
   Numbers of enumerations, texts of keys and error domains that the documentation does not give are in the order of the names or like them, in all of these.

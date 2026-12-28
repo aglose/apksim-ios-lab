@@ -864,4 +864,5 @@ typedef void (^HKObserverQueryCompletionHandler)(void);
 @interface HKStateOfMindType : HKSampleType
 @end
 NS_ASSUME_NONNULL_END
+#import <HealthKit/HKMoreSamples.h>
 #endif

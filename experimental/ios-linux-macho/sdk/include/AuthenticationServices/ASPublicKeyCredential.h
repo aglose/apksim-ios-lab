@@ -123,3 +123,4 @@ typedef NS_ENUM(NSInteger, ASAuthorizationPublicKeyCredentialAttachment) {
 - (ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest *)createCredentialAssertionRequestWithChallenge:(NSData *)challenge NS_SWIFT_NAME(createCredentialAssertionRequest(challenge:));
 @end
 NS_ASSUME_NONNULL_END
+#import <AuthenticationServices/ASCredentialProvider.h>  // here, as it needs what is above

@@ -446,6 +446,10 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameController", "_ApxGamepadCommand", true);
     return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameController");
   }
+  if (IS("gamecenter")) {
+    char *(*command)(int, char **, const char *) = apx_kit_part_symbol("GameKit", "_ApxGameCenterCommand", true);
+    return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no GameKit");
+  }
   if (IS("bluetooth") || IS("ble")) {
     char *(*command)(int, char **, const char *) = apx_kit_part_symbol("CoreBluetooth", "_ApxBluetoothCommand", true);
     return command ? command(argc, argv, argc > 2 ? rest(raw, 2) : "") : errorOf(@"this runner has no CoreBluetooth");

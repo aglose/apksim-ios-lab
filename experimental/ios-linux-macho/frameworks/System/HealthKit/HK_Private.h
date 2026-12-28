@@ -108,6 +108,7 @@ NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start,
 - (instancetype)_initApx:(NSArray<CLLocation *> *)locations device:(HKDevice *)device metadata:(NSDictionary *)metadata;
 - (NSArray<CLLocation *> *)_apxLocations;
 @end
+HKSample *ApxHKElectrocardiogram(double rate, NSInteger classification, NSDate *end);  // made up, of half a minute
 @interface HKDeletedObject () <ApxHKPlist>
 - (instancetype)_initApx:(HKObject *)object;
 - (HKObject *)_apxObject;

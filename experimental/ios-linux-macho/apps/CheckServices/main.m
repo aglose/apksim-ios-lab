@@ -1,0 +1,48 @@
+// Health samples of more than one value, voice shortcuts, preview extensions, file provider domains, and the rest of home, wallet and sign-in.
+#import "Check.h"
+
+static int passed, failed;
+void check(BOOL ok, const char *file, int line, NSString *what) {
+  if (ok) passed++;
+  else failed++, NSLog(@"FAIL %s:%d: %@", file, line, what);
+}
+BOOL waits(BOOL (^until)(void)) {
+  static BOOL vain;
+  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:vain ? .5 : 15]; !until() && end.timeIntervalSinceNow > 0;)
+    [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  BOOL done = until();
+  if (!done) vain = YES;
+  return done;
+}
+void checkHealth(void);
+void checkShortcuts(void);
+void checkPreviews(void);
+void checkFiles(void);
+void checkHome(void);
+void checkWallet(void);
+void checkSignIn(void);
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@property(strong, nonatomic) UIWindow *window;
+@end
+@implementation AppDelegate
+- (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o {
+  self.window = [UIWindow new];
+  self.window.rootViewController = [UIViewController new];
+  [self.window makeKeyAndVisible];
+  [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer *t) {  // no block of the main queue: checks run the loop
+    checkHealth();
+    checkShortcuts();
+    checkPreviews();
+    checkFiles();
+    checkHome();
+    checkWallet();
+    checkSignIn();
+    NSLog(@"CheckServices: %d passed, %d failed", passed, failed);
+  }];
+  return YES;
+}
+@end
+int main(int argc, char **argv) {
+  @autoreleasepool { return UIApplicationMain(argc, argv, nil, @"AppDelegate"); }
+}
