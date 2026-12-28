@@ -228,6 +228,11 @@ NSSet<NSString *> *ApxContactKeys(NSArray *descriptors) {
   c->_fetched = keys;
   return c;
 }
+- (CNContact *)_apxWhole {
+  CNContact *c = [self _apxAs:[CNContact class]];
+  c->_fetched = nil;
+  return c;
+}
 // `edited` over what is kept. What it was fetched without stays as it is.
 - (CNContact *)_apxChangedBy:(CNContact *)edited {
   CNContact *c = [self _apxAs:[CNContact class]];

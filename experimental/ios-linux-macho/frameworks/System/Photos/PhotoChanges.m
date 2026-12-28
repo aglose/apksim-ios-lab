@@ -7,6 +7,7 @@
 
 enum { kMostAssets = 20000, kMostImage = 128 << 20 };
 static const long long kMostVideo = 4LL << 30;
+enum { kSetDate = 1, kSetLocation = 2, kSetFavorite = 4, kSetHidden = 8 };
 static NSString *const kRequests = @"apksim.photos.requests";  // of the block that this thread runs
 
 static NSError *problem(PHPhotosError code, NSString *why) {
@@ -61,6 +62,7 @@ static NSUInteger placeOf(NSArray<NSDictionary *> *records, NSString *identifier
   NSURL *_url;
   PHAssetMediaType _type;
   PHAssetResourceCreationOptions *_options;
+  int _set;  // kSet…
 }
 + (instancetype)_apxNew:(PHAssetMediaType)type {
   PHAssetChangeRequest *r = [self new];
@@ -101,16 +103,23 @@ static NSUInteger placeOf(NSArray<NSDictionary *> *records, NSString *identifier
   r->_hidden = asset.hidden;
   return r;
 }
+// Only what the app sets is changed: the asset may be another by now than the one that it holds.
+- (void)setCreationDate:(NSDate *)date { _creationDate = date, _set |= kSetDate; }
+- (void)setLocation:(CLLocation *)location { _location = location, _set |= kSetLocation; }
+- (void)setFavorite:(BOOL)favorite { _favorite = favorite, _set |= kSetFavorite; }
+- (void)setHidden:(BOOL)hidden { _hidden = hidden, _set |= kSetHidden; }
 - (BOOL)_apxAdds { return _creates; }
 - (PHObjectPlaceholder *)placeholderForCreatedAsset {
   return _creates ? [[PHObjectPlaceholder alloc] _apxInitWithIdentifier:_identifier] : nil;
 }
 - (void)_apxDescribe:(NSMutableDictionary *)record {
-  record[@"created"] = _creationDate ?: record[@"created"];
-  record[@"favorite"] = @(_favorite);
-  record[@"hidden"] = @(_hidden);
-  record[@"latitude"] = _location ? @(_location.coordinate.latitude) : nil;
-  record[@"longitude"] = _location ? @(_location.coordinate.longitude) : nil;
+  if (_set & kSetDate) record[@"created"] = _creationDate ?: record[@"created"];
+  if (_set & kSetFavorite) record[@"favorite"] = @(_favorite);
+  if (_set & kSetHidden) record[@"hidden"] = @(_hidden);
+  if (_set & kSetLocation) {
+    record[@"latitude"] = _location ? @(_location.coordinate.latitude) : nil;
+    record[@"longitude"] = _location ? @(_location.coordinate.longitude) : nil;
+  }
 }
 // What the file itself says that it is. nil: nothing that the library takes.
 static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
@@ -185,7 +194,10 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
   if (_deleted) {
     NSSet *gone = [NSSet setWithArray:[_deleted valueForKey:@"localIdentifier"]];
     NSIndexSet *places = [edit->_assets indexesOfObjectsPassingTest:^BOOL(NSDictionary *r, NSUInteger i, BOOL *stop) { return [gone containsObject:r[@"id"]]; }];
-    for (NSDictionary *r in [edit->_assets objectsAtIndexes:places]) [edit->_gone addObject:[[PHAsset _apxWith:r] _apxURL]];
+    for (NSDictionary *r in [edit->_assets objectsAtIndexes:places]) {
+      NSURL *url = [[PHAsset _apxWith:r] _apxURL];
+      if (url) [edit->_gone addObject:url];
+    }
     [edit->_assets removeObjectsAtIndexes:places];
     for (NSUInteger i = 0; i < edit->_albums.count; i++) {
       NSMutableDictionary *album = [edit->_albums[i] mutableCopy];
@@ -230,8 +242,16 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
   NSString *_identifier;
   BOOL _creates;
   NSArray<PHAssetCollection *> *_deleted;
+  BOOL _renamed;
+  NSArray<NSString *> *_seen;  // the members that the app knows of, and as it wants them
   NSMutableArray<NSString *> *_members;
+  NSMutableSet<NSString *> *_added, *_removed;
 }
+- (instancetype)init {
+  if ((self = [super init])) _added = [NSMutableSet set], _removed = [NSMutableSet set];
+  return self;
+}
+- (void)setTitle:(NSString *)title { _title = [title copy], _renamed = YES; }
 + (instancetype)creationRequestForAssetCollectionWithTitle:(NSString *)title {
   PHAssetCollectionChangeRequest *r = [self new];
   r->_creates = YES;
@@ -254,7 +274,8 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
   PHAssetCollectionChangeRequest *r = [self new];
   r->_identifier = collection.localIdentifier;
   r->_title = collection.localizedTitle;
-  r->_members = [[[assets _apxAll] valueForKey:@"localIdentifier"] mutableCopy];
+  r->_seen = [[(assets ?: [PHAsset fetchAssetsInAssetCollection:collection options:nil]) _apxAll] valueForKey:@"localIdentifier"];
+  r->_members = [r->_seen mutableCopy];
   return r;
 }
 - (PHObjectPlaceholder *)placeholderForCreatedAssetCollection {
@@ -265,21 +286,48 @@ static NSMutableArray<NSString *> *identifiers(id<NSFastEnumeration> objects) {
   for (PHObject *o in objects) if (o.localIdentifier) [all addObject:o.localIdentifier];
   return all;
 }
-- (void)addAssets:(id<NSFastEnumeration>)assets {
+- (NSMutableArray<NSString *> *)_apxAdding:(id<NSFastEnumeration>)assets {
   NSMutableArray *new = identifiers(assets);
+  [_added addObjectsFromArray:new];
+  [_removed minusSet:[NSSet setWithArray:new]];
+  return new;
+}
+- (void)addAssets:(id<NSFastEnumeration>)assets {
+  NSMutableArray *new = [self _apxAdding:assets];
   [new removeObjectsInArray:_members];
   [_members addObjectsFromArray:new];
 }
-- (void)insertAssets:(id<NSFastEnumeration>)assets atIndexes:(NSIndexSet *)indexes { [_members insertObjects:identifiers(assets) atIndexes:indexes]; }
-- (void)removeAssets:(id<NSFastEnumeration>)assets { [_members removeObjectsInArray:identifiers(assets)]; }
+- (void)insertAssets:(id<NSFastEnumeration>)assets atIndexes:(NSIndexSet *)indexes { [_members insertObjects:[self _apxAdding:assets] atIndexes:indexes]; }
+- (void)removeAssets:(id<NSFastEnumeration>)assets {
+  NSArray *gone = identifiers(assets);
+  [_members removeObjectsInArray:gone];
+  [_removed addObjectsFromArray:gone];
+  [_added minusSet:[NSSet setWithArray:gone]];
+}
 - (void)removeAssetsAtIndexes:(NSIndexSet *)indexes { [_members removeObjectsAtIndexes:indexes]; }
 - (void)replaceAssetsAtIndexes:(NSIndexSet *)indexes withAssets:(id<NSFastEnumeration>)assets {
-  [_members replaceObjectsAtIndexes:indexes withObjects:identifiers(assets)];
+  [_members replaceObjectsAtIndexes:indexes withObjects:[self _apxAdding:assets]];
 }
 - (void)moveAssetsAtIndexes:(NSIndexSet *)from toIndex:(NSUInteger)to {  // as documented `to` counts without those that move
   NSArray *moved = [_members objectsAtIndexes:from];
   [_members removeObjectsAtIndexes:from];
   [_members insertObjects:moved atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(to, moved.count)]];
+}
+// What the album has now, with this request's changes. Members that the app did not see (hidden ones, or those that its fetch
+// left out) stay behind the member that they came after.
+- (NSArray<NSString *> *)_apxMembersOver:(NSArray<NSString *> *)now {
+  if (!_added.count && !_removed.count && [_members isEqual:_seen]) return now;
+  NSSet *there = [NSSet setWithArray:now], *seen = [NSSet setWithArray:_seen ?: @[]];
+  NSMutableOrderedSet<NSString *> *all = [NSMutableOrderedSet orderedSet];
+  for (NSString *one in _members)
+    if (![seen containsObject:one] || [there containsObject:one] || [_added containsObject:one]) [all addObject:one];
+  NSUInteger after = 0;
+  for (NSString *one in now) {
+    NSUInteger place = [all indexOfObject:one];
+    if (place != NSNotFound) after = place + 1;
+    else if (![seen containsObject:one] && ![_removed containsObject:one]) [all insertObject:one atIndex:after++];
+  }
+  return all.array;
 }
 - (NSError *)_apxApply:(ApxPhotoEdit *)edit {
   if (_deleted) {
@@ -290,12 +338,12 @@ static NSMutableArray<NSString *> *identifiers(id<NSFastEnumeration> objects) {
     return nil;
   }
   NSSet *there = [NSSet setWithArray:[edit->_assets valueForKey:@"id"]];
-  NSMutableOrderedSet *members = [NSMutableOrderedSet orderedSetWithArray:_members];
-  [members intersectSet:there];
   NSUInteger place = placeOf(edit->_albums, _identifier);
   if (!_creates && place == NSNotFound) return problem(PHPhotosErrorChangeNotSupported, @"The album is not in the library.");
   NSMutableDictionary *record = _creates ? [@{@"id" : _identifier, @"created" : [NSDate date]} mutableCopy] : [edit->_albums[place] mutableCopy];
-  record[@"title"] = _title ?: @"";
+  NSMutableOrderedSet *members = [NSMutableOrderedSet orderedSetWithArray:_creates ? _members : [self _apxMembersOver:record[@"assets"] ?: @[]]];
+  [members intersectSet:there];
+  if (_creates || _renamed) record[@"title"] = _title ?: @"";
   record[@"assets"] = members.array;
   if (_creates) [edit->_albums addObject:record];
   else edit->_albums[place] = record;
@@ -378,12 +426,13 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
     edit->_albums = [before[@"albums"] mutableCopy];
     edit->_made = [NSMutableArray array];
     edit->_gone = [NSMutableArray array];
-    for (PHChangeRequest *r in requests)
-      @autoreleasepool { if (!failed) failed = [r _apxApply:edit]; }
+    for (int others = 0; others < 2; others++)  // an album may take what is only made after it was asked to
+      for (PHChangeRequest *r in requests)
+        @autoreleasepool { if (!failed && r._apxAdds == !others) failed = [r _apxApply:edit]; }
     after = @{@"assets" : edit->_assets, @"albums" : edit->_albums};
     if (!failed) {
       os_unfair_lock_lock(&ApxPhotosLock);
-      ApxPhotosReplace(after);
+      if (!ApxPhotosReplace(after)) failed = problem(PHPhotosErrorInternalError, @"The library could not be saved.");
       os_unfair_lock_unlock(&ApxPhotosLock);
     }
   }

@@ -246,6 +246,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   NSMutableDictionary *_userInfo;
   NSUndoManager *_undo;
   NSMutableOrderedSet<NSManagedObject *> *_unpropagated;  // deleted, with their delete rules left to the save
+  NSMutableSet<NSManagedObject *> *_inaccessible;  // of the deleted, those that had no row: a save takes them away here and nowhere else
   NSMutableSet<NSManagedObject *> *_watched;  // unchanged objects whose conflicts matter to the next save
   BOOL _plain;
 }
@@ -271,6 +272,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   object._apxCommitted = @{};
   [_updated removeObject:object];
   [_deleted addObject:object];
+  [_inaccessible addObject:object];
 }
 - (void)assignObject:(id)object toPersistentStore:(NSPersistentStore *)store {
   if (![self._apxStores.persistentStores containsObject:store])
@@ -301,12 +303,16 @@ NSManagedObjectContext *ApxCurrentContext(void) {
     _deleted = [NSMutableSet set];
     _unpropagated = [NSMutableOrderedSet orderedSet];
     _watched = [NSMutableSet set];
+    _inaccessible = [NSMutableSet set];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(_apxSaved:)
                                                name:NSManagedObjectContextDidSaveNotification object:nil];
   }
   return self;
 }
-- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+- (void)dealloc {
+  [NSNotificationCenter.defaultCenter removeObserver:self];
+  for (NSManagedObject *o in _objects.allValues) [o _apxForget];  // what they fetched may be themselves
+}
 - (instancetype)init { return [self initWithConcurrencyType:NSPrivateQueueConcurrencyType]; }
 - (NSSet *)insertedObjects { return [_inserted copy]; }
 - (NSSet *)updatedObjects { return [_updated copy]; }
@@ -429,6 +435,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 }
 - (void)_apxDetach:(NSManagedObject *)o {
   [_objects removeObjectForKey:o.objectID._apxKey];
+  [o _apxForget];
   o.managedObjectContext = nil;
 }
 // The delete's relationship changes have their own undo actions. Reattach
@@ -493,12 +500,16 @@ NSManagedObjectContext *ApxCurrentContext(void) {
 - (void)reset {
   [_undo removeAllActionsWithTarget:self];
   NSSet *gone = self.registeredObjects;
-  for (NSManagedObject *o in gone) o.managedObjectContext = nil;
+  for (NSManagedObject *o in gone) {
+    [o _apxForget];
+    o.managedObjectContext = nil;
+  }
   [_objects removeAllObjects];
   [_inserted removeAllObjects];
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
   [_unpropagated removeAllObjects];
+  [_inaccessible removeAllObjects];
   [_watched removeAllObjects];
   if (_queryGenerationToken) _queryGenerationToken = [[NSQueryGenerationToken alloc] initApxStores:self._apxStores];
   [self _apxNotify:@{NSDeletedObjectsKey:gone}];
@@ -515,6 +526,7 @@ NSManagedObjectContext *ApxCurrentContext(void) {
   [_updated removeAllObjects];
   [_deleted removeAllObjects];
   [_unpropagated removeAllObjects];
+  [_inaccessible removeAllObjects];
   [self _apxNotify:changes(restored, changed, gone)];
 }
 - (NSManagedObject *)_apxObject:(NSString *)key row:(NSDictionary *)record {
@@ -905,6 +917,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     NSMutableArray *clashes = [NSMutableArray array];
     NSMutableDictionary *childEdits = _parentContext ? [NSMutableDictionary dictionary] : nil;
     for (NSManagedObject *o in affected) {
+      if ([_inaccessible containsObject:o]) continue;  // somebody may have saved a row for it since
       NSString *key = o.objectID._apxKey;
       [keys addObject:key];
       NSDictionary *stored = old[key][@"values"], *values = [deleted containsObject:o] ? nil : row(o)[@"values"];
@@ -970,7 +983,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
   [_watched removeAllObjects];
   NSMutableSet *merged = [NSMutableSet set];
   for (NSManagedObject *o in affected) {
-    NSDictionary *values = rows[o.objectID._apxKey][@"values"];
+    NSDictionary *values = [_inaccessible containsObject:o] ? nil : rows[o.objectID._apxKey][@"values"];
     if (!values) { [self _apxDetach:o]; continue; }
     o.objectID.temporaryID = NO;
     [self _apxPlace:o];
@@ -980,6 +993,7 @@ static NSDictionary *parentValues(NSManagedObject *object, NSDictionary *stored,
     if (!o.fault && !same(live, o._apxValues)) { [merged addObject:o]; [o _apxWillChange]; }
     o._apxValues = o._apxCommitted = live;
   }
+  [_inaccessible removeAllObjects];
   for (NSManagedObject *o in affected) [o didSave];
   if (merged.count) {
     [self _apxNotify:@{NSRefreshedObjectsKey:merged}];

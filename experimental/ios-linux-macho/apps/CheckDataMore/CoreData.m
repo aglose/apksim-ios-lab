@@ -299,6 +299,19 @@ static void contexts(void) {
   CHECK(one.deleted && [b save:&error]);
   b.shouldDeleteInaccessibleFaults = NO;
   SAME(thrown(^{ [two valueForKey:@"name"]; }), NSObjectInaccessibleException);
+  // One that was looked at before it was saved is deleted for this context alone.
+  b.shouldDeleteInaccessibleFaults = YES;
+  b.mergePolicy = NSOverwriteMergePolicy;
+  NSManagedObject *ed = add(a, @"Person", @{@"name" : @"Ed"});
+  CHECK([a obtainPermanentIDsForObjects:@[ ed ] error:NULL]);
+  NSManagedObject *early = [b objectWithID:ed.objectID];
+  SAME([early valueForKey:@"name"], nil);
+  CHECK(early.deleted && [b.deletedObjects containsObject:early]);
+  CHECK([a save:NULL] && [b save:&error]);
+  CHECK(!b.hasChanges && !early.managedObjectContext);
+  [a reset];
+  CHECK([[all(a, @"Person") valueForKey:@"name"] containsObject:@"Ed"]);
+  CHECK([[all(b, @"Person") valueForKey:@"name"] containsObject:@"Ed"]);
 }
 
 static void batches(void) {
@@ -311,7 +324,15 @@ static void batches(void) {
   address.name = @"address";
   address.elements = @[ attribute(@"street", NSStringAttributeType, nil), attribute(@"key", NSUUIDAttributeType, nil) ];
   NSEntityDescription *person = model.entities[0];
-  person.properties = [person.properties arrayByAddingObjectsFromArray:@[ rich, address ]];
+  NSFetchedPropertyDescription *everyone = [NSFetchedPropertyDescription new];
+  everyone.name = @"everyone";
+  everyone.fetchRequest = [NSFetchRequest fetchRequestWithEntityName:@"Person"];
+  person.properties = [person.properties arrayByAddingObjectsFromArray:@[ rich, address, everyone ]];
+  NSData *hash = person.versionHash;
+  address.elements = @[ attribute(@"street", NSStringAttributeType, nil), attribute(@"key", NSStringAttributeType, nil) ];
+  CHECK(![person.versionHash isEqual:hash]);
+  address.elements = @[ attribute(@"street", NSStringAttributeType, nil), attribute(@"key", NSUUIDAttributeType, nil) ];
+  SAME(person.versionHash, hash);
   [model setEntities:model.entities forConfiguration:@"One"];
   [model setEntities:model.entities forConfiguration:@"Two"];
   NSPersistentStoreCoordinator *c = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:model];
@@ -340,6 +361,14 @@ static void batches(void) {
   [a refreshObject:ada mergeChanges:YES];
   INT([[ada valueForKey:@"richer"] count], 2);
   [a rollback];
+  __weak NSManagedObject *left;
+  @autoreleasepool {
+    NSManagedObjectContext *brief = contextOf(c);
+    NSManagedObject *one = all(brief, @"Person").firstObject;
+    CHECK([[one valueForKey:@"everyone"] containsObject:one]);
+    left = one;
+  }
+  CHECK(!left);
   // Values worked out for each row, in both stores.
   NSBatchUpdateRequest *update = [NSBatchUpdateRequest batchUpdateRequestWithEntityName:@"Person"];
   update.propertiesToUpdate = @{@"cents" : [NSExpression expressionWithFormat:@"cents * 3 + 1"], @"town" : [NSExpression expressionForKeyPath:@"name"]};
@@ -360,7 +389,7 @@ static void batches(void) {
   NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:late requiringSecureCoding:YES error:NULL];
   SAME([NSKeyedUnarchiver unarchivedObjectOfClass:NSPersistentHistoryToken.class fromData:archive error:NULL], late);
   INT([[(NSPersistentHistoryResult *)[a executeRequest:[NSPersistentHistoryChangeRequest fetchHistoryAfterToken:late] error:NULL] result] count], 0);
-  INT([[(NSPersistentHistoryResult *)[a executeRequest:[NSPersistentHistoryChangeRequest fetchHistoryAfterToken:token] error:NULL] result] count], 1);
+  INT([[(NSPersistentHistoryResult *)[a executeRequest:[NSPersistentHistoryChangeRequest fetchHistoryAfterToken:token] error:NULL] result] count], 3);  // the second store was empty then
   NSFetchRequest *changes = NSPersistentHistoryChange.fetchRequest;
   changes.predicate = [NSPredicate predicateWithFormat:@"changeType == %d", NSPersistentHistoryChangeTypeInsert];
   NSPersistentHistoryChangeRequest *inserted = [NSPersistentHistoryChangeRequest fetchHistoryWithFetchRequest:changes];

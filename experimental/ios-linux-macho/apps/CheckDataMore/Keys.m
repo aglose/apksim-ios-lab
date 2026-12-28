@@ -82,10 +82,38 @@ void check_keys(void) {
   INT(SecKeyRawSign((__bridge SecKeyRef)rsa, kSecPaddingPKCS1SHA256, digest.bytes, digest.length, room, &n), errSecSuccess);
   INT(SecKeyRawVerify((__bridge SecKeyRef)public, kSecPaddingPKCS1SHA256, digest.bytes, digest.length, room, n), errSecSuccess);
 
+  // A number that is shorter than the key, without padding.
+  n = sizeof room;
+  INT(SecKeyRawSign((__bridge SecKeyRef)rsa, kSecPaddingNone, digest.bytes, digest.length, room, &n), errSecSuccess);
+  INT(SecKeyRawVerify((__bridge SecKeyRef)public, kSecPaddingNone, digest.bytes, digest.length, room, n), errSecSuccess);
+  room[5] ^= 1;
+  CHECK(SecKeyRawVerify((__bridge SecKeyRef)public, kSecPaddingNone, digest.bytes, digest.length, room, n) != errSecSuccess);
+
+  // Keys that nobody said the class of, and a symmetric one.
+  for (NSArray *one in @[ @[ S(kSecAttrKeyTypeRSA), external(public) ], @[ S(kSecAttrKeyTypeRSA), external(rsa) ], @[ S(kSecAttrKeyTypeEC), external(ec) ] ]) {
+    NSDictionary *item = @{S(kSecClass) : S(kSecClassKey), S(kSecAttrKeyType) : one[0], S(kSecValueData) : one[1], S(kSecAttrApplicationTag) : text(@"plain")};
+    INT(SecItemAdd(D(item), NULL), errSecSuccess);
+    SAME(copy(@{S(kSecClass) : S(kSecClassKey), S(kSecAttrApplicationTag) : text(@"plain"), S(kSecReturnData) : @YES}, errSecSuccess), one[1]);
+    INT(SecItemDelete(D((@{S(kSecClass) : S(kSecClassKey), S(kSecAttrApplicationTag) : text(@"plain")}))), errSecSuccess);
+  }
+  id secret = CFBridgingRelease(SecKeyCreateWithData(DATA(digest), D((@{S(kSecAttrKeyType) : @"2147483649", S(kSecAttrKeyClass) : S(kSecAttrKeyClassSymmetric)})), NULL));
+  NSDictionary *about = CFBridgingRelease(SecKeyCopyAttributes((__bridge SecKeyRef)secret));
+  INT([about[S(kSecAttrKeySizeInBits)] intValue], 256);
+  SAME(about[S(kSecAttrApplicationLabel)], nil);
+
   // In the keychain, by its tag.
   NSData *tag = text(@"dev.apksim.key");
   NSDictionary *query = @{S(kSecClass) : S(kSecClassKey), S(kSecAttrApplicationTag) : tag, S(kSecReturnRef) : @YES};
   id kept = newKey(S(kSecAttrKeyTypeEC), 256, @{S(kSecAttrIsPermanent) : @YES, S(kSecAttrApplicationTag) : tag});
+  SAME(copy(query, errSecSuccess), kept);
+  // What cannot be written has not happened.
+  unwritable(@"keychain", ^{
+    INT(SecItemAdd(D((@{S(kSecClass) : S(kSecClassGenericPassword), S(kSecAttrAccount) : @"lost", S(kSecValueData) : tag})), NULL), errSecIO);
+    INT(SecItemUpdate(D((@{S(kSecClass) : S(kSecClassKey), S(kSecAttrApplicationTag) : tag})), D(@{S(kSecAttrLabel) : @"lost"})), errSecIO);
+    INT(SecItemDelete(D((@{S(kSecClass) : S(kSecClassKey), S(kSecAttrApplicationTag) : tag}))), errSecIO);
+  });
+  copy(@{S(kSecClass) : S(kSecClassGenericPassword), S(kSecAttrAccount) : @"lost"}, errSecItemNotFound);
+  copy(@{S(kSecClass) : S(kSecClassKey), S(kSecAttrLabel) : @"lost"}, errSecItemNotFound);
   SAME(copy(query, errSecSuccess), kept);
   NSMutableDictionary *all = [query mutableCopy];
   all[S(kSecReturnAttributes)] = all[S(kSecReturnData)] = @YES;

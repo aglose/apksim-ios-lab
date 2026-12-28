@@ -77,7 +77,7 @@ static NSString *secure(NSArray *certificates) {
   return s;
 }
 
-@interface Asker : NSObject <NSURLSessionDelegate>
+@interface Asker : NSObject <NSURLSessionTaskDelegate>
 @end
 @implementation Asker {
  @public
@@ -91,23 +91,31 @@ static NSString *secure(NSArray *certificates) {
     NSURLCredential *own = [NSURLCredential credentialWithIdentity:(__bridge SecIdentityRef)_identity certificates:nil persistence:NSURLCredentialPersistenceForSession];
     SAME((__bridge id)own.identity, _identity);
     done(NSURLSessionAuthChallengeUseCredential, own);
+  } else if ([c.protectionSpace.authenticationMethod isEqual:NSURLAuthenticationMethodHTTPDigest] && !c.previousFailureCount) {
+    done(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialWithUser:@"ann" password:@"pass" persistence:NSURLCredentialPersistenceNone]);
   } else {
     done(NSURLSessionAuthChallengePerformDefaultHandling, nil);
   }
 }
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)c
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
+  [self URLSession:s didReceiveChallenge:c completionHandler:done];
+}
 @end
-static NSString *whoami(id identity, NSArray **asked) {
+static NSString *whoami(id identity, const char *server, NSArray<NSString *> *paths, NSArray **asked) {  // what the last of them answers
   Asker *a = [Asker new];
   a->_identity = identity;
   a->_asked = [NSMutableArray array];
   NSURLSession *s = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:a delegateQueue:nil];
   __block NSString *got = nil;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  [[s dataTaskWithURL:[NSURL URLWithString:F(@"https://localhost:%s/", getenv("DATA_MUTUAL"))] completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
-    got = e ? F(@"error %ld", (long)e.code) : [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-    dispatch_semaphore_signal(done);
-  }] resume];
-  dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+  for (NSString *path in paths) {
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [[s dataTaskWithURL:[NSURL URLWithString:F(@"https://localhost:%s/%@", getenv(server), path)] completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+      got = e ? F(@"error %ld", (long)e.code) : [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+      dispatch_semaphore_signal(done);
+    }] resume];
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+  }
   [s finishTasksAndInvalidate];
   *asked = a->_asked;
   return got;
@@ -132,7 +140,17 @@ void check_streams(void) {
   CHECK([secure(@[]) hasPrefix:NSOSStatusErrorDomain]);
 
   NSArray *asked;
-  SAME(whoami(identity_named("P12_NEW"), &asked), @"Ann");
+  id ann = identity_named("P12_NEW");
+  SAME(whoami(ann, "DATA_MUTUAL", @[ @"" ], &asked), @"Ann");
   SAME(asked, (@[ @"ServerTrust", @"ClientCertificate" ]));
-  SAME(whoami(nil, &asked), F(@"error %ld", (long)NSURLErrorClientCertificateRequired));
+  SAME(whoami(nil, "DATA_MUTUAL", @[ @"" ], &asked), F(@"error %ld", (long)NSURLErrorClientCertificateRequired));
+  // Each connection is asked about: the one that says who may come in, the one that brings its number, and the one with the answer.
+  SAME(whoami(ann, "DATA_MUTUAL", @[ @"digest" ], &asked), @"Ann by digest");
+  SAME(asked, (@[ @"ServerTrust", @"ClientCertificate", @"HTTPDigest", @"ServerTrust", @"ClientCertificate", @"ServerTrust", @"ClientCertificate" ]));
+  // A server with the certificate of another host does not hear who this is.
+  SAME(whoami(ann, "DATA_OTHER", @[ @"" ], &asked), F(@"error %ld", (long)NSURLErrorServerCertificateUntrusted));
+  CHECK(![asked containsObject:@"ClientCertificate"]);
+  // Nor can one ask on a connection that is open since an earlier request.
+  SAME(whoami(ann, "DATA_LATE", @[ @"open", @"open", @"private" ], &asked), @"cannot ask");
+  SAME(asked, @[ @"ServerTrust" ]);
 }

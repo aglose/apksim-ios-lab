@@ -6,6 +6,7 @@
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 #include <poll.h>
 #include <strings.h>
 #include <unistd.h>
@@ -176,9 +177,27 @@ static int use_identity(SSL *ssl, const ApxIdentity *own) {
   ERR_clear_error();
   return ok;
 }
+static int is_its_host(Transfer *t, X509 *certificate) {
+  char *url = NULL, *host = NULL;
+  int ok = 0;
+  CURLU *parts = curl_url();
+  curl_easy_getinfo(t->curl, CURLINFO_EFFECTIVE_URL, &url);
+  if (certificate && parts && url && !curl_url_set(parts, CURLUPART_URL, url, 0) && !curl_url_get(parts, CURLUPART_HOST, &host, 0)) {
+    size_t n = strlen(host);
+    if (n && host[n - 1] == (*host == '[' ? ']' : '.')) host[n - 1] = 0;
+    ok = X509_check_ip_asc(certificate, host + (*host == '['), 0) == 1 ||
+         X509_check_host(certificate, host, 0, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, NULL) == 1;
+  }
+  curl_free(host);
+  curl_url_cleanup(parts);
+  ERR_clear_error();
+  return ok;
+}
 // libssl asks here before it answers a server that wants a certificate. The app has to have taken the server's by then: an identity is not for anyone.
 static int on_identity(SSL *ssl, void *u) {
   Transfer *t = u;
+  // libcurl looks at the name after the handshake, and ends a connection to another host then. That one learns nothing of who this is.
+  if (!t->s->unverified && !is_its_host(t, SSL_get0_peer_certificate(ssl))) return 1;
   if (t->s->trust && !t->trusted) {
     STACK_OF(X509) *chain = SSL_get_peer_cert_chain(ssl);
     BIO *texts[16];
@@ -214,8 +233,12 @@ static int on_identity(SSL *ssl, void *u) {
 }
 static CURLcode on_context(CURL *curl, void *context, void *u) {
   (void)curl;
+  Transfer *t = u;
+  t->trusted = t->nobody = 0;  // this is a new connection, maybe to somebody else than the one before
   SSL_CTX_set_cert_cb(context, on_identity, u);
-  SSL_CTX_set_options(context, SSL_OP_NO_RENEGOTIATION);  // the connection outlives this request, and must not ask it again
+  // The connection outlives this request, and must not ask it again. UNDOCUMENTED: a server cannot ask for an identity after the handshake.
+  SSL_CTX_set_options(context, SSL_OP_NO_RENEGOTIATION);
+  SSL_CTX_set_post_handshake_auth(context, 0);
   return CURLE_OK;
 }
 
@@ -648,7 +671,7 @@ ApxTls *apx_ws_open(const ApxHttpRequest *req, const ApxHttpStream *s, volatile 
   curl_easy_setopt(c, CURLOPT_NOPROGRESS, 1L);
   curl_easy_setopt(c, CURLOPT_ERRORBUFFER, NULL);
   ApxTls *t = malloc(sizeof *t);
-  *t = (ApxTls){c, fd};
+  *t = (ApxTls){c, fd, NULL};
   return t;
 }
 

@@ -32,10 +32,15 @@ static NSArray *recordsOf(id kept) {
       if ([r isKindOfClass:[NSDictionary class]] && [r[@"id"] isKindOfClass:[NSString class]]) [good addObject:r];
   return good;
 }
+// The name of a file in the folder, and never the folder itself: the file of an asset goes when the asset does.
+static BOOL named(NSString *file) {
+  return [file isKindOfClass:[NSString class]] && file.length && ![file isEqual:@"."] && ![file isEqual:@".."] && ![file containsString:@"/"];
+}
 static void load(void) {  // with the lock held
   NSDictionary *kept = ApxStoreRead(@"photos");
   if (![kept isKindOfClass:[NSDictionary class]]) kept = nil;
-  gLibrary = @{@"assets" : recordsOf(kept[@"assets"]), @"albums" : recordsOf(kept[@"albums"])};
+  NSPredicate *whole = [NSPredicate predicateWithBlock:^BOOL(NSDictionary *r, NSDictionary *bindings) { return named(r[@"file"]); }];
+  gLibrary = @{@"assets" : [recordsOf(kept[@"assets"]) filteredArrayUsingPredicate:whole], @"albums" : recordsOf(kept[@"albums"])};
 }
 __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&ApxPhotosLock, load); }
 NSDictionary *ApxPhotos(void) {
@@ -45,9 +50,10 @@ NSDictionary *ApxPhotos(void) {
   os_unfair_lock_unlock(&ApxPhotosLock);
   return now;
 }
-void ApxPhotosReplace(NSDictionary *with) {  // with the lock held
+BOOL ApxPhotosReplace(NSDictionary *with) {  // with the lock held
+  if (!ApxStoreWrite(@"photos", with)) return NO;
   gLibrary = with;
-  ApxStoreWrite(@"photos", with);
+  return YES;
 }
 NSURL *ApxPhotosFolder(void) {
   return [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/.apksim/photos"] isDirectory:YES];
@@ -78,8 +84,7 @@ NSURL *ApxPhotosFolder(void) {
 }
 - (NSDictionary *)_apxRecord { return _record; }
 - (NSURL *)_apxURL {
-  NSString *file = [_record[@"file"] isKindOfClass:[NSString class]] ? [_record[@"file"] lastPathComponent] : @"";
-  return [ApxPhotosFolder() URLByAppendingPathComponent:file];
+  return named(_record[@"file"]) ? [ApxPhotosFolder() URLByAppendingPathComponent:_record[@"file"]] : nil;
 }
 static double number(NSDictionary *r, NSString *key) { return [r[key] isKindOfClass:[NSNumber class]] ? [r[key] doubleValue] : 0; }
 static NSDate *date(NSDictionary *r, NSString *key) { return [r[key] isKindOfClass:[NSDate class]] ? r[key] : nil; }

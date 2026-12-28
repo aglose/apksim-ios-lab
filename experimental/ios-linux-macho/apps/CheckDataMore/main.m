@@ -39,6 +39,16 @@ NSData *unhex(const char *text) {
   return d;
 }
 
+void unwritable(NSString *store, void (^block)(void)) {  // a folder with something in it is in the file's place
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSString *path = [NSHomeDirectory() stringByAppendingFormat:@"/Library/.apksim/%@.plist", store], *aside = [path stringByAppendingString:@".aside"];
+  CHECK([files moveItemAtPath:path toPath:aside error:NULL]);
+  CHECK([files createDirectoryAtPath:[path stringByAppendingPathComponent:@"full"] withIntermediateDirectories:YES attributes:nil error:NULL]);
+  block();
+  CHECK([files removeItemAtPath:path error:NULL]);
+  CHECK([files moveItemAtPath:aside toPath:path error:NULL]);
+}
+
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property(nonatomic) UIWindow *window;
 @end

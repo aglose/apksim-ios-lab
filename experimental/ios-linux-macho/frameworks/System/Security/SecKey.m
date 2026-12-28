@@ -202,7 +202,8 @@ __APXKey *ApxKeyPublic(__APXKey *k) {
 }
 SecKeyRef SecKeyCopyPublicKey(SecKeyRef k) { return k ? (SecKeyRef)CFBridgingRetain(ApxKeyPublic(KEY(k))) : NULL; }
 NSData *ApxKeyHash(__APXKey *k) {
-  NSData *public = k ? ApxKeyPublic(k)->_data : nil;
+  __APXKey *p = k ? ApxKeyPublic(k) : nil;  // a symmetric key has none
+  NSData *public = p ? p->_data : nil;
   uint8_t sha[CC_SHA1_DIGEST_LENGTH];
   if (!public) return nil;
   CC_SHA1(public.bytes, (CC_LONG)public.length, sha);
@@ -238,6 +239,7 @@ static __APXKey *made(NSDictionary *p, OSStatus *status) {
   }
   if (!k) return nil;
   k->_enclave = token != nil;
+  // As documented for iOS what is said of the keychain is in these two; next to them it is for a Mac's.
   *status = errSecSuccess;
   NSString *const names[] = {(__bridge id)kSecPrivateKeyAttrs, (__bridge id)kSecPublicKeyAttrs};
   for (int i = 0; i < 2 && !*status; i++) {

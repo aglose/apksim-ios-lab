@@ -8,6 +8,7 @@ NSArray<CNContact *> *ApxContactsAll(void);  // whoever asks: the store looks at
 @interface CNContact (Apx)
 - (id)_apxAs:(Class)type;
 - (CNContact *)_apxWithKeys:(NSSet<NSString *> *)keys as:(Class)type;
+- (CNContact *)_apxWhole;  // to be kept: what it was fetched without is empty
 - (CNContact *)_apxChangedBy:(CNContact *)edited;
 - (void)_apxSet:(id)value for:(NSString *)key;
 @end

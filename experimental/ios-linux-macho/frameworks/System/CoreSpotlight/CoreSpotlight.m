@@ -136,8 +136,8 @@ static void load(void) {  // with the lock held
 }
 __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
 static BOOL expired(NSDictionary *r) { return [r[@"expires"] isKindOfClass:[NSDate class]] && [r[@"expires"] timeIntervalSinceNow] < 0; }
-static void save(void) {  // with the lock held
-  ApxStoreWrite(@"spotlight", @{@"items" : gItems.allValues, @"states" : gStates});
+static BOOL save(void) {  // with the lock held
+  return ApxStoreWrite(@"spotlight", @{@"items" : gItems.allValues, @"states" : gStates});
 }
 NSArray<NSDictionary *> *ApxIndexed(void) {
   os_unfair_lock_lock(&gLock);
@@ -180,17 +180,19 @@ static NSError *perform(NSArray<BOOL (^)(void)> *changes, NSString *state, NSDat
   if (!gItems) load();
   NSMutableDictionary *before = [gItems mutableCopy];
   NSUInteger bytes = gBytes;
+  NSData *was = state ? gStates[state] : nil;
   BOOL fine = YES;
   for (BOOL (^change)(void) in changes) fine = fine && change();
-  if (fine) {
-    if (state) gStates[state] = data;
-    save();
-  } else {
+  CSIndexErrorCode code = fine ? 0 : CSIndexErrorCodeQuotaExceeded;
+  if (fine && state) gStates[state] = data;
+  if (fine && !save()) code = CSIndexErrorCodeIndexUnavailableError;
+  if (code) {
     gItems = before;
     gBytes = bytes;
+    if (state) gStates[state] = was;
   }
   os_unfair_lock_unlock(&gLock);
-  return fine ? nil : [NSError errorWithDomain:CSIndexErrorDomain code:CSIndexErrorCodeQuotaExceeded userInfo:nil];
+  return code ? [NSError errorWithDomain:CSIndexErrorDomain code:code userInfo:nil] : nil;
 }
 - (void)_apxChange:(BOOL (^)(void))change done:(ApxIndexCompletion)done {
   @synchronized(self) {

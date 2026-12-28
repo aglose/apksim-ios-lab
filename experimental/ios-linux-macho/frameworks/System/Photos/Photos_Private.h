@@ -7,7 +7,7 @@
 // replaced. A record of an asset: id, type (PHAssetMediaType), file, name, uti, width, height, duration, created,
 // modified, favorite, hidden, latitude and longitude. One of an album: id, title, created, assets (their ids).
 NSDictionary<NSString *, NSArray<NSDictionary *> *> *ApxPhotos(void);
-void ApxPhotosReplace(NSDictionary *with);  // and saves it
+BOOL ApxPhotosReplace(NSDictionary *with);  // saves it; NO: all is as it was
 NSURL *ApxPhotosFolder(void);
 extern os_unfair_lock ApxPhotosLock;  // around reading, changing and replacing it
 

@@ -43,7 +43,8 @@ def files():
     openssl("req", "-x509", "-newkey", *ec, "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "30", "-subj", "/CN=Data CA", "-addext", "basicConstraints=critical,CA:TRUE")
     for name, key, subject, more in (("ann", rsa, "/O=Example/CN=Ann", "extendedKeyUsage=clientAuth\nsubjectAltName=email:ann@example.com"),
                                      ("curve", ec, "/CN=Curve", "extendedKeyUsage=clientAuth"),
-                                     ("server", ec, "/CN=localhost", "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost")):
+                                     ("server", ec, "/CN=localhost", "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost"),
+                                     ("other", ec, "/CN=other.test", "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:other.test")):
         openssl("req", "-newkey", *key, "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.csr", "-subj", subject)
         (folder / "ext").write_text(more)
         openssl("x509", "-req", "-in", f"{name}.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", f"{name}.pem", "-days", "30", "-extfile", "ext")
@@ -99,6 +100,13 @@ class Who(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         subject = dict(pair for part in self.connection.getpeercert()["subject"] for pair in part)
         body = subject["commonName"].encode()
+        if self.path == "/digest":
+            body += b" by digest"
+            if not self.headers.get("Authorization", "").startswith("Digest "):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Digest realm="data", nonce="1", qop="auth"')
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -108,16 +116,45 @@ class Who(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class Late(Who):
+    """Keeps its connections open, and wants to know who asks for /private when that is asked for."""
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        body = b"open"
+        if self.path == "/private":
+            try:
+                self.connection.verify_client_post_handshake()
+                body = b"asked"
+            except ssl.SSLError:
+                body = b"cannot ask"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 class Mutual(http.server.ThreadingHTTPServer):
+    name, late = "server", False
+
     def finish_request(self, request, address):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(folder / "server.pem", folder / "server.key")
+        context.load_cert_chain(folder / f"{self.name}.pem", folder / f"{self.name}.key")
         context.load_verify_locations(folder / "ca.pem")
         context.verify_mode = ssl.CERT_REQUIRED
+        context.post_handshake_auth = self.late
         super().finish_request(context.wrap_socket(request, server_side=True), address)
 
     def handle_error(self, *args):
         pass
+
+
+class Other(Mutual):
+    name = "other"
+
+
+class LateServer(Mutual):
+    late = True
 
 
 def served(server):
@@ -127,7 +164,8 @@ def served(server):
 
 
 CLIP = pathlib.Path(__file__).parents[1] / "CheckPlayer/Resources/short.mp4"
-ENV = {**files(), "DATA_CLIP": base64.b64encode(CLIP.read_bytes()).decode(), "DATA_SOCKS": served(socketserver.ThreadingTCPServer(("127.0.0.1", 0), Socks)), "DATA_MUTUAL": served(Mutual(("127.0.0.1", 0), Who)), "TRUSTED": "1"}
+ENV = {**files(), "DATA_CLIP": base64.b64encode(CLIP.read_bytes()).decode(), "DATA_SOCKS": served(socketserver.ThreadingTCPServer(("127.0.0.1", 0), Socks)), "DATA_MUTUAL": served(Mutual(("127.0.0.1", 0), Who)),
+       "DATA_OTHER": served(Other(("127.0.0.1", 0), Who)), "DATA_LATE": served(LateServer(("127.0.0.1", 0), Late)), "TRUSTED": "1"}
 ARGS = ["--ios-ca-cert", str(folder / "ca.pem"), "--permissions", "allow contacts, allow calendar, allow reminders, allow photos"]
 
 

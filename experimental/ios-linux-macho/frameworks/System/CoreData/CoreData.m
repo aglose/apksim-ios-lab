@@ -107,12 +107,18 @@ BOOL ApxDataError(NSError **error, NSInteger code, NSString *message) {
 
 // Schema records describe the stored values only. A change of class or property
 // order needs no migration. Never interpret a different SQLite format as ours.
+static NSArray *attributeSchema(NSAttributeDescription *a) {  // of a composite one with its elements
+  if (![a isKindOfClass:NSCompositeAttributeDescription.class]) return @[@(a.attributeType), @(a.optional)];
+  NSMutableDictionary *elements = [NSMutableDictionary dictionary];
+  for (NSAttributeDescription *one in [(NSCompositeAttributeDescription *)a elements]) if (one.name) elements[one.name] = attributeSchema(one);
+  return @[@(a.attributeType), @(a.optional), elements];
+}
 NSDictionary *ApxEntitySchema(NSEntityDescription *e) {
   NSMutableDictionary *columns = [NSMutableDictionary dictionary];
   for (NSPropertyDescription *p in e.properties) {
     if (p.transient || !p.name) continue;
     if ([p isKindOfClass:NSAttributeDescription.class])
-      columns[p.name] = @[@([e.attributesByName[p.name] attributeType]), @(p.optional)];
+      columns[p.name] = attributeSchema((NSAttributeDescription *)p);
     else {
       NSRelationshipDescription *r = e.relationshipsByName[p.name];
       columns[p.name] = @[r.destinationEntity.name ?: @"", @(r.toMany), @(r.ordered), @(p.optional), @(r.minCount), @(r.maxCount)];
@@ -134,7 +140,8 @@ static BOOL wellFormed(NSDictionary *rows, NSDictionary *schema) {
     if (![name isKindOfClass:NSString.class] || ![schema[name] isKindOfClass:NSDictionary.class]) return NO;
     for (NSString *key in schema[name]) {
       NSArray *field = schema[name][key];
-      if (![field isKindOfClass:NSArray.class] || (field.count != 2 && field.count != 6)) return NO;
+      if (![field isKindOfClass:NSArray.class] || (field.count != 2 && field.count != 3 && field.count != 6) ||
+          (field.count == 3 && ![field[2] isKindOfClass:NSDictionary.class])) return NO;
     }
   }
   for (NSString *key in rows) {
@@ -176,8 +183,10 @@ static BOOL wellFormed(NSDictionary *rows, NSDictionary *schema) {
 
 // The changes that need no mapping model: properties and entities that are new, gone or renamed, and other cardinalities.
 static BOOL converts(NSArray *from, NSArray *to) {
-  if (from.count != to.count) return NO;
-  return [from[0] isEqual:to[0]] && (from.count == 2 || [to[1] boolValue] || ![from[1] boolValue]);  // to-many to to-one drops objects
+  if (![from isKindOfClass:NSArray.class] || from.count != to.count || from.count < 2) return NO;
+  if (from.count == 3)  // UNDOCUMENTED: a composite attribute may get more elements
+    for (NSString *name in from[2]) if (!to[2][name] || !converts(from[2][name], to[2][name])) return NO;
+  return [from[0] isEqual:to[0]] && (from.count != 6 || [to[1] boolValue] || ![from[1] boolValue]);  // to-many to to-one drops objects
 }
 NSString *ApxSourceEntity(NSEntityDescription *e, NSDictionary *old) {
   if (old[e.name]) return e.name;
@@ -613,7 +622,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 - (NSPersistentHistoryToken *)currentPersistentHistoryTokenFromStores:(NSArray *)stores {
   NSMutableDictionary *numbers = [NSMutableDictionary dictionary];
   for (NSPersistentStore *s in stores.count ? stores : self.persistentStores)
-    if (s._apxHistory.count) numbers[s.identifier] = s._apxHistory.lastObject[@"number"];
+    if (s._apxHistory) numbers[s.identifier] = s._apxHistory.lastObject[@"number"] ?: @0;  // 0: all that is still to come
   return ApxHistoryTokenOf(numbers);
 }
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store { return store.URL; }

@@ -102,6 +102,29 @@ void check_contacts(void) {
   [save deleteContact:bob];
   CHECK(![store executeSaveRequest:save error:&error]);
   INT(error.code, CNErrorCodeRecordDoesNotExist);
+
+  // One that was fetched in part, taken away and added again is whole, with only that part.
+  part = [[store unifiedContactWithIdentifier:ada.identifier keysToFetch:@[ CNContactGivenNameKey ] error:&error] mutableCopy];
+  save = [CNSaveRequest new];
+  [save deleteContact:part];
+  CHECK([store executeSaveRequest:save error:&error]);
+  save = [CNSaveRequest new];
+  [save addContact:part toContainerWithIdentifier:nil];
+  CHECK([store executeSaveRequest:save error:&error]);
+  SAME(thrown(^{ SAME(sorted(store, CNContactSortOrderGivenName), @"Ada Zoë"); }), nil);
+  SAME(thrown(^{ SAME(FOUND(predicateForContactsMatchingName:@"ada"), @"Zoë Ada"); }), nil);
+  save = [CNSaveRequest new];
+  [save deleteContact:part];
+  CHECK([store executeSaveRequest:save error:&error]);
+  save = [CNSaveRequest new];
+  [save addContact:ada toContainerWithIdentifier:nil];
+  unwritable(@"contacts", ^{
+    NSError *failed = nil;
+    CHECK(![store executeSaveRequest:save error:&failed]);
+    INT(failed.code, CNErrorCodeDataAccessError);
+  });
+  SAME(sorted(store, CNContactSortOrderNone), @"Zoë");
+  CHECK([store executeSaveRequest:save error:&error]);
   [NSNotificationCenter.defaultCenter removeObserver:seen];
 }
 
@@ -172,6 +195,21 @@ void check_calendar(void) {
   SAME(titles(ON(0, 100, nil)), @"Lunch");
   CHECK(![meeting refresh]);
   SAME(thrown(^{ [[EKEventStore new] saveEvent:lunch span:EKSpanThisEvent error:NULL]; }), NSInvalidArgumentException);
+
+  EKEvent *nothing = nil;
+  CHECK(![store saveEvent:nothing span:EKSpanThisEvent error:&error]);
+  INT(error.code, EKErrorInternalFailure);
+  EKEvent *tea = event(@"Tea", 16, 17, usual), *supper = event(@"Supper", 19, 20, usual);
+  CHECK([store saveEvent:tea span:EKSpanThisEvent commit:NO error:&error]);
+  unwritable(@"calendar", ^{
+    NSError *failed = nil;
+    CHECK(![store saveEvent:supper span:EKSpanThisEvent error:&failed] && failed);
+  });
+  CHECK(supper.isNew && !supper.eventIdentifier);
+  SAME(titles(ON(0, 100, nil)), @"Lunch");
+  CHECK([store commit:&error]);  // the one that waited
+  SAME(titles(ON(0, 100, nil)), @"Lunch Tea");
+  CHECK([store removeEvent:tea span:EKSpanThisEvent error:&error]);
 
   EKReminder *milk = [EKReminder reminderWithEventStore:store], *tax = [EKReminder reminderWithEventStore:store];
   milk.title = @"Milk";
@@ -315,7 +353,68 @@ void check_photos(void) {
   NSString *folder = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/.apksim/photos"];
   INT([NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL].count, 2);
 
+  [library unregisterChangeObserver:watcher];
+  // An album asks for a picture that is only made after it, and keeps what the app does not see of it.
+  __block NSString *green;
+  PHAsset *(^fetched)(NSString *) = ^(NSString *identifier) {
+    PHFetchOptions *every = [PHFetchOptions new];
+    every.includeHiddenAssets = YES;
+    return [PHAsset fetchAssetsWithLocalIdentifiers:@[ identifier ] options:every].firstObject;
+  };
+  NSArray *(^members)(void) = ^{
+    PHFetchOptions *every = [PHFetchOptions new];
+    every.includeHiddenAssets = YES;
+    PHAssetCollection *now = [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[ trip ] options:nil].firstObject;
+    NSMutableArray *all = [NSMutableArray array];
+    for (PHAsset *one in [PHAsset fetchAssetsInAssetCollection:now options:every])
+      [all addObject:[one.localIdentifier isEqual:red] ? @"red" : [one.localIdentifier isEqual:blue] ? @"blue" : @"green"];
+    return all;
+  };
+#define CHANGE(...) CHECK([library performChangesAndWait:^{ __VA_ARGS__; } error:&error])
+  PHAssetCollection *mine = [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[ trip ] options:nil].firstObject;
+  CHANGE(PHAssetCollectionChangeRequest *c = [PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine];
+         PHAssetChangeRequest *g = [PHAssetChangeRequest creationRequestForAssetFromImage:painted(UIColor.greenColor, 5, 5)];
+         green = g.placeholderForCreatedAsset.localIdentifier;
+         [c insertAssets:@[ g.placeholderForCreatedAsset ] atIndexes:[NSIndexSet indexSetWithIndex:1]]);
+  SAME(members(), (@[ @"red", @"green", @"blue" ]));
+  PHAsset *early = fetched(green);
+  CHANGE([PHAssetChangeRequest changeRequestForAsset:early].favorite = YES);
+  CHANGE([PHAssetChangeRequest changeRequestForAsset:early].hidden = YES);  // the object is of before it was a favorite
+  CHECK(fetched(green).favorite && fetched(green).hidden);
+  INT([PHAsset fetchAssetsInAssetCollection:mine options:nil].count, 2);
+  CHANGE([PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine].title = @"Trip 2");
+  SAME(members(), (@[ @"red", @"green", @"blue" ]));
+  CHANGE([[PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine] moveAssetsAtIndexes:[NSIndexSet indexSetWithIndex:1] toIndex:0]);
+  SAME(members(), (@[ @"blue", @"red", @"green" ]));
+  o = [PHFetchOptions new];
+  o.predicate = [NSPredicate predicateWithFormat:@"favorite == YES"];
+  CHANGE([[PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine assets:[PHAsset fetchAssetsInAssetCollection:mine options:o]] removeAssetsAtIndexes:[NSIndexSet indexSetWithIndex:0]]);
+  SAME(members(), (@[ @"red", @"green" ]));
+  CHANGE([[PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine] removeAssets:@[ early ]];
+         [[PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine] addAssets:@[ sea ]]);
+  SAME(members(), (@[ @"red", @"blue" ]));
+  CHANGE([PHAssetCollectionChangeRequest changeRequestForAssetCollection:mine].title = @"Trip");
+
+  // What cannot be written has not happened, and no file is gone.
+  NSURL *moved = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"moved.png"]];
+  [UIImagePNGRepresentation(painted(UIColor.redColor, 5, 5)) writeToURL:moved atomically:YES];
+  unwritable(@"photos", ^{
+    NSError *failed = nil;
+    CHECK(![library performChangesAndWait:^{
+      PHAssetResourceCreationOptions *move = [PHAssetResourceCreationOptions new];
+      move.shouldMoveFile = YES;
+      [[PHAssetCreationRequest creationRequestForAsset] addResourceWithType:PHAssetResourceTypePhoto fileURL:moved options:move];
+      [PHAssetChangeRequest deleteAssets:@[ sea ]];
+    } error:&failed]);
+    INT(failed.code, PHPhotosErrorInternalError);
+  });
+  CHECK([NSFileManager.defaultManager fileExistsAtPath:moved.path] && fetched(blue));
+  INT([NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL].count, 3);
+  CHANGE([PHAssetChangeRequest deleteAssets:@[ early ]]);
+  INT([NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL].count, 2);
+
   // Changes and deletions
+  [library registerChangeObserver:watcher];
   watcher.result = [PHAsset fetchAssetsWithOptions:nil];
   watcher.told = 0;
   PHAssetCollection *album = [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[ trip ] options:nil].firstObject;
@@ -350,6 +449,13 @@ void check_photos(void) {
   [PHImageManager.defaultManager requestAVAssetForVideo:video options:nil resultHandler:^(AVAsset *asset, AVAudioMix *mix, NSDictionary *info) { movie = asset; }];
   WAIT(movie);
   INT([movie tracksWithMediaType:AVMediaTypeVideo].count, 1);
+  // The second launch finds an index with assets that have no file of their own: they are none.
+  NSString *index = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/.apksim/photos.plist"];
+  NSMutableDictionary *kept = [NSMutableDictionary dictionaryWithContentsOfFile:index];
+  NSArray *damaged = @[ @{@"id" : @"1", @"type" : @1, @"file" : @""}, @{@"id" : @"2", @"type" : @1}, @{@"id" : @"3", @"type" : @1, @"file" : @".."},
+                        @{@"id" : @"4", @"type" : @1, @"file" : @"/"} ];
+  kept[@"assets"] = [kept[@"assets"] arrayByAddingObjectsFromArray:damaged];
+  CHECK([kept writeToFile:index atomically:YES]);
 }
 
 // ---- The search index ----
@@ -396,6 +502,9 @@ void check_search(void) {
   __block int done = 0;
   [index indexSearchableItems:items completionHandler:^(NSError *e) { done += e ? 100 : 1; }];
   WAIT(done == 1);
+  __block NSInteger failed = 0;
+  unwritable(@"spotlight", ^{ [index deleteAllSearchableItemsWithCompletionHandler:^(NSError *e) { failed = e.code; }]; });
+  WAIT(failed == CSIndexErrorCodeIndexUnavailableError);
   SAME(found(@"title == \"Paris\""), @"Paris");
   SAME(found(@"title == 'paris'"), @"");
   SAME(found(@"title == \"paris\"wc"), @"I love Paris|Paris");

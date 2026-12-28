@@ -153,7 +153,7 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why, NSArray *re
       else if (all.count >= kMostContacts) code = CNErrorCodePolicyViolation, why = @"There are too many contacts.";
       else {
         places[c.identifier] = @(all.count);
-        [all addObject:[c copy]];
+        [all addObject:[c _apxWhole]];
       }
     } else if (!place) code = CNErrorCodeRecordDoesNotExist, why = @"Updated Record Does Not Exist";
     else if ([what isEqual:@"update"]) all[place.unsignedIntegerValue] = [all[place.unsignedIntegerValue] _apxChangedBy:c];
@@ -177,10 +177,8 @@ static BOOL refuse(NSError **error, CNErrorCode code, NSString *why, NSArray *re
       }
       [kept addObject:d];
     }
-  if (!code) {
-    gAll = all;
-    ApxStoreWrite(@"contacts", kept);
-  }
+  if (!code && !ApxStoreWrite(@"contacts", kept)) code = CNErrorCodeDataAccessError, why = @"The contacts could not be saved.";
+  if (!code) gAll = all;
   os_unfair_lock_unlock(&gLock);
   if (code) return refuse(error, code, why, @[ who ]);
   ApxOnMain(^{ [NSNotificationCenter.defaultCenter postNotificationName:CNContactStoreDidChangeNotification object:nil]; });

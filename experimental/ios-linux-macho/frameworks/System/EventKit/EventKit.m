@@ -485,17 +485,23 @@ static BOOL between(NSDate *d, NSDate *start, NSDate *end) {
 
 // ---- Changes ----
 static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
-  if (o->_store && o->_store != store)
+  if (o && o->_store && o->_store != store)
     [NSException raise:NSInvalidArgumentException format:@"%@ belongs to another event store", o.class];
   if (o) return YES;
   return refuse(error, EKErrorInternalFailure, @"There is nothing to save or remove.");
 }
 // A change waits for `commit:`, which writes all that wait at once. `record` nil: goes away.
 - (BOOL)_apxChange:(NSString *)kind of:(EKObject *)object id:(NSString *)identifier to:(NSDictionary *)record commit:(BOOL)commit error:(NSError **)error {
-  @synchronized(_waiting) { [_waiting addObject:record ? @[ kind, identifier, record ] : @[ kind, identifier ]]; }
+  NSArray *change = record ? @[ kind, identifier, record ] : @[ kind, identifier ];
+  NSDictionary *kept = object->_kept;
+  @synchronized(_waiting) { [_waiting addObject:change]; }
   object->_kept = record;
-  return !commit || [self commit:error];
+  if (!commit || [self commit:error]) return YES;
+  @synchronized(_waiting) { [_waiting removeObjectIdenticalTo:change]; }
+  object->_kept = kept;
+  return NO;
 }
+// UNDOCUMENTED: changes that could not be saved wait on, for another `commit:` or a `reset`.
 - (BOOL)commit:(NSError **)error {
   NSArray<NSArray *> *changes;
   @synchronized(_waiting) {
@@ -515,12 +521,13 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
         if ([all[kind][key][@"calendar"] isEqual:c[1]]) all[kind][key] = nil;
   }
   BOOL full = [all[@"events"] count] + [all[@"reminders"] count] + [all[@"calendars"] count] > kMostItems;
-  if (!full) {
-    gAll = all;
-    ApxStoreWrite(@"calendar", all);
-  }
+  BOOL saved = !full && ApxStoreWrite(@"calendar", all);
+  if (saved) gAll = all;
   os_unfair_lock_unlock(&gLock);
-  if (full) return refuse(error, EKErrorInternalFailure, @"There are too many events and reminders.");
+  if (!saved) {
+    @synchronized(_waiting) { [_waiting insertObjects:changes atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, changes.count)]]; }
+    return refuse(error, EKErrorInternalFailure, full ? @"There are too many events and reminders." : @"The calendar could not be saved.");
+  }
   ApxOnMain(^{
     NSArray *told;
     @synchronized(stores()) { told = stores().allObjects; }

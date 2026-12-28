@@ -93,7 +93,7 @@ static NSMutableArray<NSMutableDictionary *> *items(void) {
   if (!gItems) load();
   return gItems;
 }
-static void save(void) { ApxStoreWrite(@"keychain", @{@"next" : @(gNextRow), @"items" : gItems}); }
+static BOOL save(void) { return ApxStoreWrite(@"keychain", @{@"next" : @(gNextRow), @"items" : gItems}); }
 static NSString *group(void) {
   return [@"APKSIM0000." stringByAppendingString:[NSBundle mainBundle].bundleIdentifier ?: @"app"];
 }
@@ -426,8 +426,8 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
     id certificate = CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)q.data));
     item[@"labl"] = certificate ? CFBridgingRelease(SecCertificateCopySubjectSummary((__bridge SecCertificateRef)certificate)) : nil;
   }
-  if (!q.object && [q.kind isEqual:@"keys"] && q.data) {  // what a key's own data says goes before
-    __APXKey *k = ApxKeyMake(item[@"type"], item[@"kcls"] ?: @"", q.data);
+  if (!q.object && [q.kind isEqual:@"keys"] && q.data && item[@"kcls"]) {  // what a key's own data says goes before
+    __APXKey *k = ApxKeyMake(item[@"type"], item[@"kcls"], q.data);
     Query of = {.attributes = item};
     if (k && ![k->_kind isEqual:@"2"]) fromObject(k, &of);
   }
@@ -452,8 +452,10 @@ OSStatus SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
   } else {
     item[@"rowid"] = @(gNextRow++);
     [items() addObject:item];
-    save();
-    if (returns(&q)) out = resultFor(&q, item);
+    if (!save()) {
+      [items() removeLastObject];
+      status = errSecIO;
+    } else if (returns(&q)) out = resultFor(&q, item);
   }
   os_unfair_lock_unlock(&gLock);
   if (result && !status) *result = out ? CFBridgingRetain(out) : NULL;
@@ -541,9 +543,9 @@ OSStatus SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate
       if (!u.attributes[@"mdat"]) item[@"mdat"] = [NSDate date];
     }
     for (NSMutableDictionary *item in found) if (!status && collides(item)) status = errSecDuplicateItem;
-    if (status == errSecDuplicateItem)
+    if (!status && !save()) status = errSecIO;
+    if (status)
       for (NSUInteger i = 0; i < found.count; i++) [found[i] setDictionary:before[i]];
-    if (!status) save();
   });
   return status;
 }
@@ -556,10 +558,11 @@ OSStatus SecItemDelete(CFDictionaryRef query) {
   found(&q, ^(NSArray<NSMutableDictionary *> *found) {
     NSMutableArray *gone = [NSMutableArray array];
     for (NSDictionary *item in found) for (int i = 0; i < 2; i++) [gone addObject:stored(item, i) ?: item];
-    for (id item in gone) [items() removeObjectIdenticalTo:item];
     if (!found.count) return;
-    save();
-    status = errSecSuccess;
+    NSArray *before = [items() copy];
+    for (id item in gone) [items() removeObjectIdenticalTo:item];
+    status = save() ? errSecSuccess : errSecIO;
+    if (status) [items() setArray:before];
   });
   return status;
 }
@@ -575,6 +578,7 @@ CFStringRef SecCopyErrorMessageString(OSStatus status, void *reserved) {
   static const struct { OSStatus status; __unsafe_unretained NSString *text; } texts[] = {
       {errSecSuccess, @"No error."},
       {errSecUnimplemented, @"Function or operation not implemented."},
+      {errSecIO, @"I/O error."},
       {errSecParam, @"One or more parameters passed to a function were not valid."},
       {errSecAllocate, @"Failed to allocate memory."},
       {errSecUserCanceled, @"User canceled the operation."},

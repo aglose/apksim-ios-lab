@@ -17,7 +17,7 @@ void ApxCancel(id token);  // any thread, any number of times, nil too
 // ---- Files ----
 // A property list in <container>/Library/.apksim, which goes away with the app's data.
 id ApxStoreRead(NSString *name);
-void ApxStoreWrite(NSString *name, id plist);  // nil removes it
+BOOL ApxStoreWrite(NSString *name, id plist);  // nil removes it; NO: what was there still is
 // For who keeps a store in memory, from a constructor: import-data puts other files there while it holds the lock, and
 // then calls `load`, still under the lock, to read them again.
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void));

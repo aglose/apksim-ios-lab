@@ -29,3 +29,4 @@ void check_result(BOOL ok, const char *file, int line, NSString *what);
 NSString *thrown(void (^block)(void));  // the name of the exception it raises, or nil
 NSString *hex(const void *bytes, size_t n);
 NSData *unhex(const char *text);
+void unwritable(NSString *store, void (^block)(void));  // runs it while that store's file cannot be written

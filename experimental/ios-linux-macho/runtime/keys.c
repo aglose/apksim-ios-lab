@@ -73,6 +73,13 @@ int apx_rsa(int what, int padding, const char *hash, ApxBytes key, ApxBytes data
   EVP_PKEY_CTX *ctx = k ? EVP_PKEY_CTX_new(k, NULL) : NULL;
   const EVP_MD *md = hash ? EVP_get_digestbyname(hash) : NULL;
   const unsigned char *in = data.len ? data.bytes : (const unsigned char *)"";
+  size_t size = k ? (size_t)EVP_PKEY_get_size(k) : 0;
+  unsigned char *whole = NULL;
+  if (padding == APX_RSA_RAW && data.len < size && (whole = OPENSSL_zalloc(size))) {  // a number with fewer digits
+    memcpy(whole + size - data.len, in, data.len);
+    in = whole;
+    data.len = size;
+  }
   int ok = ctx && (!hash || md) && begin[what](ctx) == 1 && EVP_PKEY_CTX_set_rsa_padding(ctx, paddings[padding]) == 1;
   if (ok && padding == APX_RSA_OAEP) ok = md && EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 && EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1;
   else if (ok && md) ok = EVP_PKEY_CTX_set_signature_md(ctx, md) == 1;
@@ -80,19 +87,14 @@ int apx_rsa(int what, int padding, const char *hash, ApxBytes key, ApxBytes data
   if (ok && what == APX_RSA_VERIFY) {
     ok = signature.len && signature.len <= MOST_KEY && EVP_PKEY_verify(ctx, signature.bytes, signature.len, in, data.len) == 1;
   } else if (ok) {
-    size_t size = (size_t)EVP_PKEY_get_size(k), n = size;
-    unsigned char *room = OPENSSL_zalloc(size), *whole = NULL;
-    if (padding == APX_RSA_RAW && data.len < size && (whole = OPENSSL_zalloc(size))) {  // a number with fewer digits
-      memcpy(whole + size - data.len, in, data.len);
-      in = whole;
-      data.len = size;
-    }
+    size_t n = size;
+    unsigned char *room = OPENSSL_zalloc(size);
     int (*run)(EVP_PKEY_CTX *, unsigned char *, size_t *, const unsigned char *, size_t) =
         what == APX_RSA_SIGN ? EVP_PKEY_sign : what == APX_RSA_ENCRYPT ? EVP_PKEY_encrypt : EVP_PKEY_decrypt;
     ok = room && out && run(ctx, room, &n, in, data.len) == 1 && n <= size && give(room, n, out);
     OPENSSL_clear_free(room, size);
-    OPENSSL_clear_free(whole, whole ? size : 0);
   }
+  OPENSSL_clear_free(whole, whole ? size : 0);
   EVP_PKEY_CTX_free(ctx);
   EVP_PKEY_free(k);
   ERR_clear_error();

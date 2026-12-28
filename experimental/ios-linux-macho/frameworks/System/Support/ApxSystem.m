@@ -61,20 +61,21 @@ id ApxStoreRead(NSString *name) {
                                                          error:NULL]
            : nil;
 }
-void ApxStoreWrite(NSString *name, id plist) {
+BOOL ApxStoreWrite(NSString *name, id plist) {
   NSString *path = storePath(name);
   NSFileManager *files = [NSFileManager defaultManager];
   if (!plist) {
     [files removeItemAtPath:path error:NULL];
-    return;
+    return YES;
   }
   [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil
                             error:NULL];
   NSError *error;
   NSData *d = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0
                                                           error:&error];
-  if (!d || ![d writeToFile:path options:NSDataWritingAtomic error:&error])
-    apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
+  if (d && [d writeToFile:path options:NSDataWritingAtomic error:&error]) return YES;
+  apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
+  return NO;
 }
 static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
 static int gKeptCount;
