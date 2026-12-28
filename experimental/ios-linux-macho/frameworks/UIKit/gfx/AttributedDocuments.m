@@ -55,7 +55,7 @@ NSAttributedStringDocumentReadingOptionKey const NSDocumentTypeDocumentOption = 
   BOOL _broken;   // after a br
  @package
   NSString *_folder;  // of the document, nil: it is no file
-  NSMutableDictionary<NSString *, id> *_pictures;  // by their src; NSNull: there is none
+  NSMutableDictionary<NSString *, id> *_pictures;  // by their src: the image and its file; NSNull: there is none
   unsigned long long _room;                        // bytes that its files may still have
 }
 
@@ -392,19 +392,20 @@ static bool one_of(NSString *t, NSString *list) {
 - (void)image:(NSDictionary *)a {
   NSString *src = a[@"src"] ?: @"";
   if (!_pictures) _pictures = [NSMutableDictionary dictionary], _room = 64 << 20;
-  id known = _pictures[src];  // one that stands there a thousand times is read once
+  NSArray *known = _pictures[src];  // one that stands there a thousand times is read once
   if (!known) {
     NSData *data = [self source:src];
-    known = _pictures[src] = (data ? [UIImage imageWithData:data] : nil) ?: (id)NSNull.null;
+    UIImage *read = data ? [UIImage imageWithData:data] : nil;
+    known = _pictures[src] = read ? @[ read, data ] : (id)NSNull.null;
   }
-  UIImage *image = known == NSNull.null ? nil : known;
+  UIImage *image = known == (id)NSNull.null ? nil : known[0];
   CGSize own = image.size, size = own;
   if (own.width <= 0 || own.height <= 0) return;
   double w = [a[@"width"] doubleValue], h = [a[@"height"] doubleValue];
   if (w > 0 && h > 0) size = CGSizeMake(w, h);
   else if (w > 0) size = CGSizeMake(w, own.height * w / own.width);
   else if (h > 0) size = CGSizeMake(own.width * h / own.height, h);
-  NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithData:data ofType:nil];
+  NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithData:known[1] ofType:nil];
   attachment.image = image;
   attachment.bounds = CGRectMake(0, 0, fmin(size.width, 4096), fmin(size.height, 4096));
   NSMutableDictionary *how = [[self attributesFor:_stack.lastObject] mutableCopy];
