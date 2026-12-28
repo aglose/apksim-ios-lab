@@ -74,16 +74,17 @@ static const char BARS[3][929 * 3 + 1] = {
      "0EB0URGVAGV90UA1UQ0U91UPOVL"},
 };
 static uint16_t word_of[3][1 << 15];  // one more than the codeword; 0: none
+int apx_stacked_bars(int row, int word) {
+  int bits = 0;
+  for (int i = 0; i < 3; i++) {
+    char d = BARS[row % 3][word * 3 + i];
+    bits = bits << 5 | (d > '9' ? d - 'A' + 10 : d - '0');
+  }
+  return bits;
+}
 static void learn(void) {
   for (int c = 0; c < 3; c++)
-    for (int v = 0; v < 929; v++) {
-      int bits = 0;
-      for (int i = 0; i < 3; i++) {
-        char d = BARS[c][v * 3 + i];
-        bits = bits << 5 | (d > '9' ? d - 'A' + 10 : d - '0');
-      }
-      word_of[c][bits] = (uint16_t)(v + 1);
-    }
+    for (int v = 0; v < 929; v++) word_of[c][apx_stacked_bars(c, v)] = (uint16_t)(v + 1);
 }
 
 // ---- Correction, over the numbers modulo 929 ----

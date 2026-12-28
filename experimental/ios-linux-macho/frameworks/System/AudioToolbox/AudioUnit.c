@@ -18,12 +18,3 @@ OSStatus AudioUnitSetProperty(AudioUnit u, AudioUnitPropertyID id, AudioUnitScop
 OSStatus AudioUnitRender(AudioUnit u, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32 bus, UInt32 frames, AudioBufferList *data) { return kAudio_ParamError; }
 OSStatus AudioOutputUnitStart(AudioUnit u) { return kAudio_ParamError; }
 OSStatus AudioOutputUnitStop(AudioUnit u) { return kAudio_ParamError; }
-
-OSStatus AudioFormatGetPropertyInfo(AudioFormatPropertyID id, UInt32 size, const void *specifier, UInt32 *out) {
-  apx_gap("AudioToolbox: AudioFormatGetProperty");
-  return kAudioFormatUnsupportedPropertyError;
-}
-OSStatus AudioFormatGetProperty(AudioFormatPropertyID id, UInt32 size, const void *specifier, UInt32 *outSize, void *out) {
-  apx_gap("AudioToolbox: AudioFormatGetProperty");
-  return kAudioFormatUnsupportedPropertyError;
-}

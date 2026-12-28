@@ -15,6 +15,11 @@ typedef void (^Fill)(F4 *out, Tile t);
 
 float apx_ci_linear(float v);   // from sRGB
 float apx_ci_encoded(float v);  // to it
+const uint8_t *apx_ci_bytes(void);  // the same for 65536 steps, in bytes
+Tile apx_ci_tile(CGRect r);
+BOOL apx_has_planes(OSType format);  // YCbCr with 8 bits that can be read and written here
+// Puts opaque pixels, red green blue x, into such a buffer that is locked, with the first at x, y from the upper left.
+void apx_fill_planes(CVPixelBufferRef b, const uint8_t *pixels, long x, long y, long w, long h);
 F4 apx_ci_color(CIColor *c);    // premultiplied, linear
 CIImage *apx_ci_blur(CIImage *image, double sigma, BOOL box);
 // c = f(color), on colors that are not premultiplied.

@@ -1,5 +1,6 @@
 #import <ImageIO/ImageIO.h>
 #import "CoreGraphics/CGPrivate.h"
+#import "Flat.h"
 #import "Gif.h"
 #import "ImageIO_Private.h"
 #include "apx.h"
@@ -61,7 +62,7 @@ KEY(kCGImagePropertyHEICSDictionary, "{HEICS}");
 KEY(kCGImagePropertyWebPDictionary, "{WebP}");
 KEY(kCGImagePropertyTIFFOrientation, "Orientation");
 
-typedef enum { UNKNOWN, PNG, JPEG, GIF, PDF } Kind;
+typedef enum { UNKNOWN, PNG, JPEG, GIF, TIFF, BMP, PDF } Kind;
 static Kind kind_of(NSData *d) {
   const uint8_t *b = d.bytes;
   NSUInteger n = d.length;
@@ -71,6 +72,8 @@ static Kind kind_of(NSData *d) {
   if (n > 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) apx_gap("ImageIO: WebP");
   if (n > 12 && !memcmp(b + 4, "ftyphei", 7)) apx_gap("ImageIO: HEIC");
   if (n > 4 && !memcmp(b, "%PDF", 4)) return PDF;
+  if (n > 8 && (!memcmp(b, "II*\0", 4) || !memcmp(b, "MM\0*", 4))) return TIFF;
+  if (n > 26 && b[0] == 'B' && b[1] == 'M' && (b[14] == 12 || b[14] >= 40) && !b[15] && !b[16] && !b[17]) return BMP;
   return UNKNOWN;
 }
 
@@ -102,6 +105,10 @@ static int jpeg_orientation(const uint8_t *b, size_t n) {
   return 1;
 }
 
+static ApxFlatResult flat_info(NSData *d, Kind kind, int page, ApxFlat *f) {
+  return kind == TIFF ? apx_tiff_info(d.bytes, d.length, page, f) : apx_bmp_info(d.bytes, d.length, f);
+}
+
 // The size from the first bytes of a file: known before the picture is, and without decoding it. passes: the picture comes
 // in several of them, each finer than the one before.
 static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
@@ -124,6 +131,10 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
     }
   } else if (kind == GIF && n >= 10) {
     width = b[6] | (uint32_t)b[7] << 8, height = b[8] | (uint32_t)b[9] << 8;
+  } else if (kind == TIFF || kind == BMP) {
+    ApxFlat f = {0};
+    flat_info(data, kind, 0, &f);
+    width = f.width, height = f.height;
   }
   if (!width || !height || width > INT32_MAX || height > INT32_MAX) return false;
   *w = (int)width, *h = (int)height;
@@ -131,7 +142,8 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
 }
 
 // In the order of Kind.
-static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif"), CFSTR("com.adobe.pdf")};
+static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif"),
+                                    CFSTR("public.tiff"), CFSTR("com.microsoft.bmp"), CFSTR("com.adobe.pdf")};
 
 static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   if (!m || i >= m->count) return NULL;
@@ -152,7 +164,30 @@ static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   return image;
 }
 
+static CGImageRef flat(NSData *data, Kind kind, int page) CF_RETURNS_RETAINED {
+  ApxFlat f = {0};
+  ApxFlatResult known = flat_info(data, kind, page, &f);
+  CGImageRef image = NULL;
+  if (!known && (f.width > APX_PICTURE_SIDE || f.height > APX_PICTURE_SIDE || (size_t)f.width * f.height > APX_PICTURE_AREA)) {
+    apx_gap("image: a side of more than 32767 pixels, or more than 100 million of them");
+    return NULL;
+  }
+  if (!known) {
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)f.width, (int)f.height);
+    uint32_t *to = (uint32_t *)cairo_image_surface_get_data(s);
+    if (to) known = kind == TIFF ? apx_tiff_read(data.bytes, data.length, page, to) : apx_bmp_read(data.bytes, data.length, to);
+    if (to && !known) {
+      cairo_surface_mark_dirty(s);
+      image = ApxCGImageCreateDecoded(s, TYPES[kind], !f.alpha);
+    }
+    cairo_surface_destroy(s);
+  }
+  if (known == APX_FLAT_OTHER) apx_gap("ImageIO: a TIFF or BMP file with compressed pixels, tiles, planes, floats or colours that are not RGB");
+  return image;
+}
+
 static CGImageRef decode(NSData *data, Kind kind) CF_RETURNS_RETAINED {
+  if (kind == TIFF || kind == BMP) return flat(data, kind, 0);
   CGDataProviderRef p = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
   CGImageRef image = kind == PNG    ? CGImageCreateWithPNGDataProvider(p, NULL, true, kCGRenderingIntentDefault)
                      : kind == JPEG ? CGImageCreateWithJPEGDataProvider(p, NULL, true, kCGRenderingIntentDefault)
@@ -193,11 +228,26 @@ static CGImageRef draw_page(CGPDFPageRef page, size_t most) CF_RETURNS_RETAINED 
   return image;
 }
 
+// UNDOCUMENTED: that a PDF file gives its first page. With `scale` pixels for each point.
+CGImageRef ApxImagePage(NSData *data, CGFloat scale) {
+  if (kind_of(data) != PDF) return NULL;
+  CGDataProviderRef from = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+  CGPDFDocumentRef document = CGPDFDocumentCreateWithProvider(from);
+  CGPDFPageRef page = CGPDFDocumentGetPage(document, 1);
+  CGSize s = page ? page_size(page) : CGSizeZero;
+  CGImageRef image = page ? draw_page(page, (size_t)fmin(fmax(1, round(fmax(s.width, s.height) * scale)), 1 << 20)) : NULL;
+  CGPDFDocumentRelease(document);
+  CGDataProviderRelease(from);
+  return image;
+}
+static int orientation_of(NSData *data, Kind kind, int page) {
+  ApxFlat f;
+  return kind == JPEG ? jpeg_orientation(data.bytes, data.length) : kind == TIFF && !flat_info(data, kind, page, &f) ? f.turn : 1;
+}
 CGImageRef ApxImageDecode(NSData *data, int *orientation) {
   Kind kind = kind_of(data);
-  if (kind == PDF) apx_gap("UIImage: the pages of a PDF, which CGImageSource and CGContextDrawPDFPage draw");
-  if (orientation) *orientation = kind == JPEG ? jpeg_orientation(data.bytes, data.length) : 1;
-  return kind && kind != PDF ? decode(data, kind) : NULL;
+  if (orientation) *orientation = orientation_of(data, kind, 0);
+  return kind == PDF ? ApxImagePage(data, 1) : kind ? decode(data, kind) : NULL;
 }
 
 NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orientation) {
@@ -240,7 +290,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
 }
 - (CFTypeID)_cfTypeID { return CGImageSourceGetTypeID(); }
 - (BOOL)moving { return kind == GIF || (movie && movie->animated); }
-- (int)count { return !kind ? 0 : kind == PDF ? (int)CGPDFDocumentGetNumberOfPages(document) : [self moving] ? movie ? movie->count : 0 : 1; }
+- (int)count { return !kind ? 0 : kind == PDF ? (int)CGPDFDocumentGetNumberOfPages(document) : kind == TIFF ? apx_tiff_pages(data.bytes, data.length) : [self moving] ? movie ? movie->count : 0 : 1; }
 - (void)forget:(NSNumber *)i {
   [images removeObjectForKey:i];
   [kept removeObject:i];
@@ -282,9 +332,14 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     if (kind == PDF && !page) return nil;
     if (page) w = (int)fmin(fmax(1, page_size(page).width), 1 << 20), h = (int)fmin(fmax(1, page_size(page).height), 1 << 20);
     else size_of(data, kind, &w, &h, &passes);
+    if (kind == TIFF) {
+      ApxFlat f;
+      if (flat_info(data, kind, (int)i, &f)) f.width = f.height = 1;
+      w = (int)MIN(f.width, 1u << 20), h = (int)MIN(f.height, 1u << 20);
+    }
     size_t area = (size_t)w * (size_t)h, fit = area < KEEP ? KEEP / area : 1;
     while (kept.count >= fit) [self forget:kept[0]];
-    image = (__bridge_transfer id)(page ? draw_page(page, 0) : [self moving] ? frame(movie, (int)i) : decode(data, kind));
+    image = (__bridge_transfer id)(page ? draw_page(page, 0) : kind == TIFF ? flat(data, kind, (int)i) : [self moving] ? frame(movie, (int)i) : decode(data, kind));
     if (image) images[@(i)] = image, [kept addObject:@(i)];
     return image;
   }
@@ -294,7 +349,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
 static ApxCGImageSource *src(CGImageSourceRef s) { return (__bridge ApxCGImageSource *)s; }
 CFTypeID CGImageSourceGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCGImageSource class]; }
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {
-  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"com.adobe.pdf" ];
+  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"public.tiff", @"com.microsoft.bmp", @"com.adobe.pdf" ];
 }
 CGImageSourceRef CGImageSourceCreateWithData(CFDataRef data, CFDictionaryRef options) {
   if (!data) return NULL;
@@ -377,6 +432,22 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
       (__bridge id)kCGImagePropertyDPIHeight : @72,
     };
   }
+  if (o->kind == TIFF || o->kind == BMP) {
+    ApxFlat a = {0};
+    if (flat_info(o->data, o->kind, (int)index, &a) == APX_FLAT_BROKEN) return nil;
+    NSMutableDictionary *d = [@{
+      (__bridge id)kCGImagePropertyPixelWidth : @(a.width),
+      (__bridge id)kCGImagePropertyPixelHeight : @(a.height),
+      (__bridge id)kCGImagePropertyDepth : @8,
+      (__bridge id)kCGImagePropertyColorModel : (__bridge id)(a.gray ? kCGImagePropertyColorModelGray : kCGImagePropertyColorModelRGB),
+      (__bridge id)kCGImagePropertyHasAlpha : @(a.alpha),
+    } mutableCopy];
+    if (o->kind == TIFF) {
+      d[(__bridge id)kCGImagePropertyOrientation] = @(a.turn);
+      d[(__bridge id)kCGImagePropertyTIFFDictionary] = @{(__bridge id)kCGImagePropertyTIFFOrientation : @(a.turn)};
+    }
+    return [d copy];
+  }
   int w, h;
   bool passes = false;
   bool alpha = f && !f->opaque;  // whether the format has room for it: nothing is decoded to answer this
@@ -434,9 +505,7 @@ CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef s, size_t index,
          max = [o[(__bridge id)kCGImageSourceThumbnailMaxPixelSize] unsignedIntegerValue];
   CGFloat k = max && max < (w > h ? w : h) ? (CGFloat)max / (w > h ? w : h) : 1;
   size_t tw = fmax(1, round(w * k)), th = fmax(1, round(h * k));
-  int turn = src(s)->kind == JPEG && [o[(__bridge id)kCGImageSourceCreateThumbnailWithTransform] boolValue]
-                 ? jpeg_orientation(src(s)->data.bytes, src(s)->data.length)
-                 : 1;
+  int turn = [o[(__bridge id)kCGImageSourceCreateThumbnailWithTransform] boolValue] ? orientation_of(src(s)->data, src(s)->kind, (int)index) : 1;
   bool aside = turn >= 5;
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
   CGContextRef c = CGBitmapContextCreate(NULL, aside ? th : tw, aside ? tw : th, 8, 0, space,
@@ -473,15 +542,15 @@ CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef s, size_t index,
 @end
 static ApxCGImageDestination *dst(CGImageDestinationRef d) { return (__bridge ApxCGImageDestination *)d; }
 CFTypeID CGImageDestinationGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCGImageDestination class]; }
-static NSArray *written(void) { return @[ @"public.png", @"public.jpeg", @"com.compuserve.gif" ]; }  // in the order of Kind
+static NSArray *written(void) { return @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"public.tiff", @"com.microsoft.bmp" ]; }  // in the order of Kind
 CFArrayRef CGImageDestinationCopyTypeIdentifiers(void) { return (__bridge_retained CFArrayRef)written(); }
 static CGImageDestinationRef destination(NSMutableData *data, NSURL *url, NSString *type, size_t count) CF_RETURNS_RETAINED {
   NSUInteger at = [written() indexOfObject:type];
   if (at == NSNotFound) {
-    apx_gap("CGImageDestination: only PNG, JPEG and GIF are written");
+    apx_gap("CGImageDestination: only PNG, JPEG, GIF, TIFF and BMP are written");
     return NULL;
   }
-  if (!count || (count > 1 && at + 1 == JPEG)) return NULL;
+  if (!count || (count > 1 && (at + 1 == JPEG || at + 1 == BMP))) return NULL;
   ApxCGImageDestination *d = [[ApxCGImageDestination alloc] init];
   d->out = data;
   d->url = url;
@@ -562,6 +631,30 @@ static NSData *animation(ApxCGImageDestination *o) {
   return bytes ? [NSData dataWithBytesNoCopy:bytes length:n freeWhenDone:YES] : nil;
 }
 
+static NSData *flat_file(ApxCGImageDestination *o) {
+  uint8_t *file = NULL;
+  size_t n = 0;
+  bool fine = true;
+  for (NSUInteger i = 0; i < o->images.count && fine; i++) {
+    CGImageRef image = (__bridge CGImageRef)o->images[i];
+    CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
+    CGColorSpaceRef space = CGImageGetColorSpace(image);
+    int turn = [o->properties[i][(__bridge id)kCGImagePropertyOrientation] intValue];
+    ApxFlat f = {(uint32_t)CGImageGetWidth(image), (uint32_t)CGImageGetHeight(image), turn >= 1 && turn <= 8 ? turn : 1,
+                 a != kCGImageAlphaNone && a != kCGImageAlphaNoneSkipLast && a != kCGImageAlphaNoneSkipFirst, space && CGColorSpaceGetModel(space) == kCGColorSpaceModelMonochrome};
+    uint32_t *pixels = pixels_of(image, f.width, f.height);
+    if (!pixels) fine = false;
+    else if (o->kind == TIFF) fine = apx_tiff_add(&file, &n, pixels, &f);
+    else fine = (file = apx_bmp_make(pixels, &f, &n)) != NULL;
+    free(pixels);
+  }
+  if (!fine) {
+    free(file);
+    return nil;
+  }
+  return [NSData dataWithBytesNoCopy:file length:n freeWhenDone:YES];
+}
+
 bool CGImageDestinationFinalize(CGImageDestinationRef d) {
   ApxCGImageDestination *o = dst(d);
   if (!o || !o->images.count) return false;
@@ -569,7 +662,8 @@ bool CGImageDestinationFinalize(CGImageDestinationRef d) {
   NSNumber *quality = own[(__bridge id)kCGImageDestinationLossyCompressionQuality]
                           ?: o->common[(__bridge id)kCGImageDestinationLossyCompressionQuality];
   NSNumber *turn = own[(__bridge id)kCGImagePropertyOrientation];
-  NSData *file = o->kind == GIF || o->images.count > 1
+  NSData *file = o->kind == TIFF || o->kind == BMP ? flat_file(o)
+                 : o->kind == GIF || o->images.count > 1
                      ? animation(o)
                      : ApxImageEncode((__bridge CGImageRef)o->images[0], o->kind == JPEG, quality ? quality.doubleValue : 0.8, turn ? turn.intValue : 1);
   if (!file) return false;

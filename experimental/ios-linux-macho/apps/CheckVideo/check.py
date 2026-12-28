@@ -26,7 +26,7 @@ GAPS.add("AVSampleBufferAudioRenderer: sound is not heard (its time goes by)")
 if THERE:
     GAPS.add("AVFoundation: protected media (no FairPlay and no other keys)")
     GAPS.add("AVFoundation: a file of the device that a playlist from elsewhere names (it is not read)")
-    GAPS.add("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)")
+    GAPS.add("VideoToolbox: B-frames without kVTDecodeFrame_EnableTemporalProcessing (their pictures come later than their data, as with it)")
 RED, GREEN, BLUE, GREY = (255, 0, 0), (0, 255, 0), (0, 0, 255), (128, 128, 128)
 
 

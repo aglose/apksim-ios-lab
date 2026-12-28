@@ -78,7 +78,9 @@
                                              UIImageOrientationRightMirrored,
                                              UIImageOrientationLeft};
   int turn = 1;
-  CGImageRef cg = data.length ? ApxImageDecode(data, &turn) : NULL;
+  CGImageRef cg = data.length ? ApxImagePage(data, ApxScreenScale()) : NULL;
+  if (cg) scale = ApxScreenScale();  // a page has points of its own and is as sharp as the screen
+  else cg = data.length ? ApxImageDecode(data, &turn) : NULL;
   self = [self initWithCGImage:cg scale:scale orientation:turns[turn - 1]];
   CGImageRelease(cg);
   return self;
@@ -100,7 +102,7 @@ static NSString *variant(NSString *path) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     known =
-        [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", nil];
+        [NSSet setWithObjects:@"png", @"jpg", @"jpeg", @"gif", @"PNG", @"JPG", @"JPEG", @"GIF", @"heic", @"webp", @"tif", @"tiff", @"bmp", @"pdf", nil];
   });
   if ([known containsObject:type]) base = path.stringByDeletingPathExtension; else type = @"png";
   int own = (int)ApxScreenScale();

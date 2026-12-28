@@ -121,7 +121,7 @@ static void queueKey(void) {}
   [_sent removeObjectsInRange:NSMakeRange(0, n)];
   _open = 0;
 }
-- (void)decode:(CMSampleBufferRef)sample context:(void *)context show:(BOOL)show later:(BOOL)later {
+- (void)decode:(CMSampleBufferRef)sample context:(void *)context show:(BOOL)show later:(BOOL)later ordered:(BOOL)ordered {
   size_t size = CMSampleBufferGetTotalSampleSize(sample);
   CMBlockBufferRef data = CMSampleBufferGetDataBuffer(sample);
   size_t length = data ? CMBlockBufferGetDataLength(data) : 0;
@@ -177,7 +177,8 @@ static void queueKey(void) {}
     [_waiting removeObjectForKey:@(tag)];
     [self tell:f status:kVTVideoDecoderBadDataErr picture:NULL];
   }
-  if (_waiting[@(tag)]) apx_gap("VideoToolbox: a stream with B-frames (its pictures come later than their data, in the order in which they are shown)");
+  // The decoder gives pictures in the order in which they are shown. An app that has not allowed that expects each one at once.
+  if (_waiting[@(tag)] && !ordered) apx_gap("VideoToolbox: B-frames without kVTDecodeFrame_EnableTemporalProcessing (their pictures come later than their data, as with it)");
   // What never came: a decoder keeps no more than 16 pictures back.
   for (NSNumber *n in _waiting.allKeys) {
     if (n.longLongValue > tag - 32) continue;
@@ -250,8 +251,16 @@ OSStatus VTDecompressionSessionDecodeFrame(VTDecompressionSessionRef session, CM
   if (!b) return kVTParameterErr;
   BOOL later = (flags & kVTDecodeFrame_EnableAsynchronousDecompression) != 0, show = !(flags & kVTDecodeFrame_DoNotOutputFrame);
   if (out) *out = later ? kVTDecodeInfo_Asynchronous : 0;
+  BOOL ordered = (flags & kVTDecodeFrame_EnableTemporalProcessing) != 0;
   id keep = ns(b);
-  dispatch_block_t work = ^{ [s decode:(__bridge CMSampleBufferRef)keep context:context show:show later:later]; };
+  dispatch_block_t work = ^{
+    CMSampleBufferRef all = (__bridge CMSampleBufferRef)keep;
+    OSStatus wrong = CMSampleBufferGetNumSamples(all) < 2 ? kCMSampleBufferError_CannotSubdivide : CMSampleBufferCallBlockForEachSample(all, ^OSStatus(CMSampleBufferRef one, CMItemCount i) {
+      [s decode:one context:context show:show later:later ordered:ordered];
+      return 0;
+    });
+    if (wrong) [s decode:all context:context show:show later:later ordered:ordered];  // one picture, or nothing says where each one begins
+  };
   if (later) dispatch_async(s->_queue, work);
   else [s now:work];
   return 0;

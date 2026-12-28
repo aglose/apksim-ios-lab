@@ -78,8 +78,103 @@ static char *after(char *line, const char *tag) {
   return strncmp(line, tag, n) ? NULL : line + n;
 }
 
+// ---- EXT-X-DEFINE: {$name} stands for what was defined above it (RFC 8216bis, 4.3) ----
+enum { MOST_NAMES = 256, MOST_VALUE = 1 << 16, MOST_TEXT = 128 << 20 };
+static char *copy(const char *s, size_t n) {
+  char *c = malloc(n + 1);
+  if (c) memcpy(c, s, n), c[n] = 0;
+  return c;
+}
+static int define(ApxPlaylist *p, const char *name, const char *value, size_t n) {  // -1: it cannot be
+  if (!name || !*name || !value || n > MOST_VALUE || p->nameCount >= MOST_NAMES) return -1;
+  for (int i = 0; i < p->nameCount; i++) if (!strcmp(p->names[i].name, name)) return -1;  // only once
+  if (!p->names && !(p->names = calloc(MOST_NAMES, sizeof *p->names))) return -1;
+  ApxPlaylistName one = {copy(name, strlen(name)), copy(value, n)};
+  if (!one.name || !one.value) {
+    free((void *)one.name);
+    free((void *)one.value);
+    return -1;
+  }
+  p->names[p->nameCount++] = one;
+  return 0;
+}
+static int definition(ApxPlaylist *p, char *list, const ApxPlaylistName *given, int count, const char *query) {
+  char *name, *value, *own = NULL, *says = NULL;
+  while (attribute(&list, &name, &value)) {
+    if (!strcmp(name, "NAME")) own = value;
+    if (!strcmp(name, "VALUE")) says = value;
+    if (!strcmp(name, "IMPORT")) {
+      for (int i = 0; i < count; i++) if (!strcmp(given[i].name, value)) return define(p, value, given[i].value, strlen(given[i].value));
+      return -1;
+    }
+    if (!strcmp(name, "QUERYPARAM")) {
+      size_t n = strlen(value);
+      for (const char *q = query; q && *q; q = strchr(q, '&') ? strchr(q, '&') + 1 : NULL)
+        if (!strncmp(q, value, n) && q[n] == '=') return define(p, value, q + n + 1, strcspn(q + n + 1, "&#"));
+      return -1;
+    }
+  }
+  return define(p, own, says, says ? strlen(says) : 0);
+}
+// The text anew with what the names stand for. A name that is not defined makes it no playlist, as the RFC wants it.
+static int substitute(ApxPlaylist *p, size_t *size, const ApxPlaylistName *given, int count, const char *query) {
+  size_t room = *size + 4096, n = 0;
+  char *out = malloc(room);
+  if (!out) return -1;
+  for (char *at = p->text, *end = at + *size; at < end;) {
+    size_t line = strcspn(at, "\r\n");
+    if (!strncmp(at, "#EXT-X-DEFINE:", 14)) {
+      char *list = copy(at + 14, line - 14);
+      int wrong = !list || definition(p, list, given, count, query);
+      free(list);
+      if (wrong) goto fail;
+      at += line + (at + line < end);
+      continue;
+    }
+    for (size_t i = 0; i <= line;) {  // with the end of the line
+      const char *more = at + i;
+      size_t length = 1, used = 1;
+      if (at[i] == '{' && at[i + 1] == '$') {
+        size_t name = strcspn(at + i + 2, "}\r\n");
+        if (at[i + 2 + name] == '}') {
+          more = NULL;
+          for (int k = 0; k < p->nameCount; k++) if (strlen(p->names[k].name) == name && !strncmp(p->names[k].name, at + i + 2, name)) more = p->names[k].value;
+          if (!more) goto fail;
+          length = strlen(more);
+          used = name + 3;
+        }
+      }
+      if (n + length + 2 > room) {
+        if (room > MOST_TEXT) goto fail;
+        room = (room + length) * 2;
+        char *grown = realloc(out, room);
+        if (!grown) goto fail;
+        out = grown;
+      }
+      memcpy(out + n, more, length);
+      n += length;
+      i += used;
+    }
+    at += line + 1;
+  }
+  out[n] = 0;
+  free(p->text);
+  p->text = out;
+  *size = n;
+  return 0;
+fail:
+  free(out);
+  return -1;
+}
+
 void ApxPlaylistFree(ApxPlaylist *p) {
   if (!p) return;
+  for (int i = 0; i < p->nameCount; i++) {
+    free((void *)p->names[i].name);
+    free((void *)p->names[i].value);
+  }
+  free(p->names);
+  free(p->choices);
   free(p->variants);
   free(p->segments);
   free(p->maps);
@@ -87,7 +182,8 @@ void ApxPlaylistFree(ApxPlaylist *p) {
   free(p->text);
   free(p);
 }
-int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
+int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) { return ApxPlaylistReadWith(bytes, size, NULL, 0, NULL, out); }
+int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *names, int count, const char *query, ApxPlaylist **out) {
   *out = NULL;
   if (size >= 3 && !memcmp(bytes, "\xef\xbb\xbf", 3)) bytes += 3, size -= 3;
   if (size < 7 || memcmp(bytes, "#EXTM3U", 7)) return -1;
@@ -95,8 +191,9 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
   if (!p || !(p->text = malloc(size + 1))) goto fail;
   memcpy(p->text, bytes, size);
   p->text[size] = 0;
+  if (strstr(p->text, "\n#EXT-X-DEFINE:") && substitute(p, &size, names, count, query)) goto fail;
   p->begin = NAN;
-  List variants = {0}, segments = {0}, maps = {0}, keys = {0};
+  List variants = {0}, segments = {0}, maps = {0}, keys = {0}, choices = {0};
   int64_t sequence = 0, turn = 0, partAt = 0, partLength = 0;
   int map = -1, key = -1, missing = 0, partSays = 0, wantsVariant = 0, inside = 0, full = 0;
   double seconds = 0, start = 0;
@@ -149,8 +246,6 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
       p->independent = 1;
     } else if ((v = after(line, "#EXT-X-PLAYLIST-TYPE:"))) {
       p->event = !strcmp(v, "EVENT");
-    } else if (after(line, "#EXT-X-DEFINE:")) {
-      p->variables = 1;
     } else if ((v = after(line, "#EXT-X-START:"))) {
       while (attribute(&v, &name, &value)) if (!strcmp(name, "TIME-OFFSET")) p->begin = number(value);
     } else if ((v = after(line, "#EXT-X-MAP:"))) {
@@ -195,6 +290,7 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
         if (!strcmp(name, "CODECS")) a->codecs = value;
         if (!strcmp(name, "AUDIO")) a->audio = value;
         if (!strcmp(name, "SUBTITLES")) a->subtitles = value;
+        if (!strcmp(name, "CLOSED-CAPTIONS") && strcmp(value, "NONE")) a->captions = value;
         if (!strcmp(name, "RESOLUTION")) {
           const char *x = strchr(value, 'x');
           a->width = (int)fmin(65536, fmax(0, number(value)));
@@ -202,8 +298,24 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
         }
       }
       wantsVariant = 1;
-    } else if (after(line, "#EXT-X-MEDIA:")) {
-      p->renditions++;
+    } else if ((v = after(line, "#EXT-X-MEDIA:"))) {
+      ApxMediaChoice *c = more(&choices, sizeof *c);
+      if (!c) {
+        full = 1;
+        break;
+      }
+      while (attribute(&v, &name, &value)) {
+        int yes = !strcmp(value, "YES");
+        if (!strcmp(name, "TYPE")) c->kind = !strcmp(value, "AUDIO") ? 'soun' : !strcmp(value, "SUBTITLES") ? 'sbtl' : !strcmp(value, "CLOSED-CAPTIONS") ? 'clcp' : 0;
+        if (!strcmp(name, "URI")) c->uri = value;
+        if (!strcmp(name, "GROUP-ID")) c->group = value;
+        if (!strcmp(name, "NAME")) c->name = value;
+        if (!strcmp(name, "LANGUAGE")) c->language = value;
+        if (!strcmp(name, "CHARACTERISTICS")) c->characteristics = value;
+        if (!strcmp(name, "DEFAULT")) c->preferred = yes;
+        if (!strcmp(name, "AUTOSELECT")) c->automatic = yes;
+        if (!strcmp(name, "FORCED")) c->forced = yes;
+      }
     }
   }
   if (wantsVariant) variants.count--;  // without a place
@@ -211,6 +323,7 @@ int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out) {
   p->segments = segments.p, p->segmentCount = segments.count;
   p->maps = maps.p, p->mapCount = maps.count;
   p->keys = keys.p, p->keyCount = keys.count;
+  p->choices = choices.p, p->choiceCount = choices.count;
   p->master = variants.count > 0;
   p->seconds = start;
   *out = p;

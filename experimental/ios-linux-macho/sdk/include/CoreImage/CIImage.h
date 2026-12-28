@@ -7,7 +7,10 @@
 @class CIColor, CIFilter;
 NS_ASSUME_NONNULL_BEGIN
 typedef int CIFormat NS_TYPED_EXTENSIBLE_ENUM;
-FOUNDATION_EXPORT CIFormat kCIFormatARGB8, kCIFormatBGRA8, kCIFormatRGBA8, kCIFormatABGR8;
+FOUNDATION_EXPORT CIFormat kCIFormatARGB8, kCIFormatBGRA8, kCIFormatRGBA8, kCIFormatABGR8, kCIFormatRGBX8, kCIFormatA8, kCIFormatA16, kCIFormatAh,
+    kCIFormatAf, kCIFormatR8, kCIFormatR16, kCIFormatRh, kCIFormatRf, kCIFormatRG8, kCIFormatRG16, kCIFormatRGh, kCIFormatRGf, kCIFormatL8, kCIFormatL16,
+    kCIFormatLh, kCIFormatLf, kCIFormatLA8, kCIFormatLA16, kCIFormatLAh, kCIFormatLAf, kCIFormatRGBA16, kCIFormatRGBAh, kCIFormatRGBAf, kCIFormatRGBX16,
+    kCIFormatRGBXh, kCIFormatRGBXf;
 typedef NSString *CIImageOption NS_TYPED_ENUM;
 FOUNDATION_EXPORT CIImageOption const kCIImageColorSpace, kCIImageProperties, kCIImageApplyOrientationProperty;
 

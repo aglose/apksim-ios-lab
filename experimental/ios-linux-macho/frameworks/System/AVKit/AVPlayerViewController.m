@@ -20,18 +20,69 @@
 }
 @end
 
+@interface AVPlayerViewController ()
+- (void)_apxLayOut;
+- (void)_apxStageBegins:(BOOL)begins coordinator:(id<UIViewControllerTransitionCoordinator>)coordinator;
+- (void)_apxStageGone;
+@end
+// The film with all that is over it: in the player's own view, or on the stage while a player from inside another view fills the screen.
+@interface ApxFilmContent : UIView {
+ @package
+  __weak AVPlayerViewController *_owner;
+}
+@end
+@implementation ApxFilmContent
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  [_owner _apxLayOut];
+}
+- (void)safeAreaInsetsDidChange {
+  [super safeAreaInsetsDidChange];
+  [self setNeedsLayout];
+}
+@end
+@interface ApxFilmStage : UIViewController {
+ @package
+  __weak AVPlayerViewController *_owner;
+  ApxFilmContent *_content;
+}
+@end
+@implementation ApxFilmStage
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.blackColor;
+  _content.frame = self.view.bounds;
+  [self.view addSubview:_content];
+}
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  if (self.isBeingPresented) [_owner _apxStageBegins:YES coordinator:self.transitionCoordinator];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+  [super viewWillDisappear:animated];
+  if (self.isBeingDismissed) [_owner _apxStageBegins:NO coordinator:self.transitionCoordinator];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+  [super viewDidDisappear:animated];
+  if (self.isBeingDismissed) [_owner _apxStageGone];
+}
+- (BOOL)prefersStatusBarHidden { return YES; }
+@end
+
 static NSString *clockText(double seconds) {
   long s = seconds > 0 && seconds < 1e9 ? (long)seconds : 0;
   return s >= 3600 ? [NSString stringWithFormat:@"%ld:%02ld:%02ld", s / 3600, s / 60 % 60, s % 60] : [NSString stringWithFormat:@"%ld:%02ld", s / 60, s % 60];
 }
 
 @implementation AVPlayerViewController {
+  ApxFilmContent *_content;
+  __weak ApxFilmStage *_stage;
   ApxFilmView *_film;
   UIView *_overlay;
   ApxFilmControls *_controls;
-  UIButton *_close, *_play, *_back, *_forward, *_mute;
+  UIButton *_close, *_play, *_back, *_forward, *_mute, *_full;
   UISlider *_place;
-  UILabel *_gone, *_left;
+  UILabel *_gone, *_left, *_title;
   UIImageView *_broken;
   AVPlayer *_watched;  // whose changes the controls follow
   id _time, _end;
@@ -85,14 +136,6 @@ static NSString *clockText(double seconds) {
   _canStartPictureInPictureAutomaticallyFromInline = can;
   if (can) apx_gap("AVPlayerViewController: picture in picture");
 }
-- (void)setEntersFullScreenWhenPlaybackBegins:(BOOL)enters {
-  _entersFullScreenWhenPlaybackBegins = enters;
-  if (enters) apx_gap("AVPlayerViewController: full screen for a player inside another view");
-}
-- (void)setDelegate:(id<AVPlayerViewControllerDelegate>)delegate {
-  _delegate = delegate;
-  if (delegate) apx_gap("AVPlayerViewController: its delegate (it is told nothing)");
-}
 - (void)setPixelBufferAttributes:(NSDictionary *)attributes {
   _pixelBufferAttributes = [attributes copy];
   if (attributes) apx_gap("AVPlayerViewController: pixelBufferAttributes (they change nothing)");
@@ -126,17 +169,20 @@ static NSString *clockText(double seconds) {
   [super viewDidLoad];
   self.view.backgroundColor = UIColor.blackColor;
   [self willChangeValueForKey:@"_apxLayer"];  // who observes readyForDisplay since before there was a view
+  _content = [[ApxFilmContent alloc] initWithFrame:self.view.bounds];
+  _content->_owner = self;
   _film = [[ApxFilmView alloc] initWithFrame:self.view.bounds];
   [self didChangeValueForKey:@"_apxLayer"];
   _overlay = [[UIView alloc] initWithFrame:self.view.bounds];
   _controls = [[ApxFilmControls alloc] initWithFrame:self.view.bounds];
-  for (UIView *v in @[ _film, _overlay, _controls ]) {
+  for (UIView *v in @[ _content, _film, _overlay, _controls ]) {
     v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:v];
+    [v == _content ? self.view : _content addSubview:v];
   }
   self._apxLayer.videoGravity = _videoGravity;
   self._apxLayer.player = _player;
   _close = [self _apxButton:@"xmark" size:17 label:@"Close" action:@selector(_apxClose)];
+  _full = [self _apxButton:@"arrow.up.left.and.arrow.down.right" size:15 label:@"Full Screen" action:@selector(_apxFull)];
   _mute = [self _apxButton:@"speaker.wave.2.fill" size:17 label:@"Mute" action:@selector(_apxMute)];
   _back = [self _apxButton:@"gobackward.10" size:26 label:@"Skip Backward 10 Seconds" action:@selector(_apxBack)];
   _play = [self _apxButton:@"play.fill" size:36 label:@"Play" action:@selector(_apxPlay)];
@@ -149,6 +195,8 @@ static NSString *clockText(double seconds) {
   [_controls addSubview:_place];
   _gone = [self _apxLabel:NSTextAlignmentLeft];
   _left = [self _apxLabel:NSTextAlignmentRight];
+  _title = [self _apxLabel:NSTextAlignmentCenter];
+  _title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
   _broken = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"play.slash"]];
   _broken.tintColor = UIColor.grayColor;
   [_controls addSubview:_broken];
@@ -157,14 +205,18 @@ static NSString *clockText(double seconds) {
 }
 - (void)viewWillAppear:(BOOL)animated {
   [super viewWillAppear:animated];
+  if (self.isBeingPresented && !self.parentViewController) [self _apxStageBegins:YES coordinator:self.transitionCoordinator];
   [self _apxShow];
 }
-- (void)viewDidLayoutSubviews {
-  [super viewDidLayoutSubviews];
-  UIEdgeInsets safe = self.view.safeAreaInsets;
-  CGRect r = UIEdgeInsetsInsetRect(self.view.bounds, safe);
+- (void)viewWillDisappear:(BOOL)animated {
+  [super viewWillDisappear:animated];
+  if (self.isBeingDismissed && !self.parentViewController) [self _apxStageBegins:NO coordinator:self.transitionCoordinator];
+}
+- (void)_apxLayOut {
+  CGRect r = UIEdgeInsetsInsetRect(_content.bounds, _content.safeAreaInsets);
   double w = r.size.width, h = r.size.height, x = CGRectGetMidX(r), y = CGRectGetMidY(r), bottom = CGRectGetMaxY(r) - 30;
-  _close.frame = CGRectMake(r.origin.x + 8, r.origin.y + 4, 44, 44);
+  _close.frame = _full.frame = CGRectMake(r.origin.x + 8, r.origin.y + 4, 44, 44);
+  _title.frame = CGRectMake(r.origin.x + 56, r.origin.y + 4, MAX(0, w - 112), 44);
   _mute.frame = CGRectMake(CGRectGetMaxX(r) - 52, r.origin.y + 4, 44, 44);
   _play.frame = CGRectMake(x - 30, y - 30, 60, 60);
   _back.frame = CGRectMake(x - 30 - 74, y - 25, 50, 50);
@@ -204,6 +256,7 @@ static NSString *clockText(double seconds) {
   __weak AVPlayerViewController *weak = self;
   ApxOnMainNow(^{ [weak _apxShow]; });
 }
+- (BOOL)_apxFills { return _stage || (!self.parentViewController && (self.presentingViewController || self.view.window.rootViewController == self)); }
 - (void)_apxShow {
   AVPlayerItem *item = _player.currentItem;
   BOOL failed = item.status == AVPlayerItemStatusFailed, runs = _player.rate != 0, ready = item._apxReady;
@@ -215,8 +268,20 @@ static NSString *clockText(double seconds) {
   _mute.hidden = _play.hidden || !_mutes;
   _broken.hidden = !failed;
   _back.hidden = _forward.hidden = !_skips || !ready || CMTIME_IS_INDEFINITE(item.duration) || _requiresLinearPlayback;
-  _close.hidden = self.parentViewController || !self.presentingViewController;  // embedded there is nothing to close
+  BOOL fills = self._apxFills;
+  _close.hidden = !_stage && (self.parentViewController || !self.presentingViewController);  // embedded there is nothing to close
+  _full.hidden = fills || !_mutes || !item || failed;
+  _title.text = fills ? [self _apxTitle] : nil;
+  _title.hidden = !_title.text.length;
   [self _apxShowTime];
+}
+// What the app says of the item goes before what the film says of itself. UNDOCUMENTED: where it stands, and that a player inside another view shows none.
+- (NSString *)_apxTitle {
+  AVPlayerItem *item = _player.currentItem;
+  for (NSArray<AVMetadataItem *> *all in @[ item.externalMetadata ?: @[], item._apxReady ? item.asset.commonMetadata : @[] ])
+    for (AVMetadataItem *m in all)
+      if ([m.identifier isEqual:AVMetadataCommonIdentifierTitle] || [m.commonKey isEqual:AVMetadataCommonKeyTitle]) return m.stringValue;
+  return nil;
 }
 - (void)_apxShowTime {
   AVPlayerItem *item = _player.currentItem;
@@ -236,8 +301,46 @@ static NSString *clockText(double seconds) {
   ApxCAEndless(-endless);
 }
 - (void)_apxEnded:(AVPlayerItem *)item {
-  if (item == _player.currentItem && _exitsFullScreenWhenPlaybackEnds && !self.parentViewController && self.presentingViewController)
-    [self dismissViewControllerAnimated:YES completion:nil];
+  if (item != _player.currentItem || !_exitsFullScreenWhenPlaybackEnds) return;
+  if (_stage) [self _apxLeave];
+  else if (!self.parentViewController && self.presentingViewController) [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+// ---- Full screen ----
+- (void)_apxFull {
+  if (_stage || !self.view.window) return;
+  UIViewController *from = self;  // or, for one whose view alone is somewhere, the controller of that place
+  if (!self.parentViewController) {
+    UIResponder *r = self.view.superview;
+    while (r && ![r isKindOfClass:UIViewController.class]) r = r.nextResponder;
+    from = (UIViewController *)r ?: self.view.window.rootViewController;
+  }
+  if (!from || from.presentedViewController) return;
+  ApxFilmStage *stage = [ApxFilmStage new];
+  stage->_owner = self;
+  stage->_content = _content;
+  stage.modalPresentationStyle = UIModalPresentationFullScreen;
+  _stage = stage;
+  [from presentViewController:stage animated:YES completion:nil];
+  [self _apxShow];
+}
+- (void)_apxLeave {
+  if ([_delegate respondsToSelector:@selector(playerViewController:restoreUserInterfaceForFullScreenExitWithCompletionHandler:)])
+    [_delegate playerViewController:self restoreUserInterfaceForFullScreenExitWithCompletionHandler:^(BOOL restored) {}];  // nothing here waits for it
+  [_stage.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)_apxStageBegins:(BOOL)begins coordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+  id<AVPlayerViewControllerDelegate> d = _delegate;
+  if (begins && [d respondsToSelector:@selector(playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:)])
+    [d playerViewController:self willBeginFullScreenPresentationWithAnimationCoordinator:coordinator];
+  if (!begins && [d respondsToSelector:@selector(playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:)])
+    [d playerViewController:self willEndFullScreenPresentationWithAnimationCoordinator:coordinator];
+}
+- (void)_apxStageGone {
+  _stage = nil;
+  _content.frame = self.view.bounds;
+  [self.view addSubview:_content];
+  [self _apxShow];
 }
 
 // ---- What they do ----
@@ -248,6 +351,7 @@ static NSString *clockText(double seconds) {
     AVPlayer *player = _player;
     [player seekToTime:kCMTimeZero completionHandler:^(BOOL finished) { if (finished) [player play]; }];
   } else [_player play];
+  if (_player.rate && _entersFullScreenWhenPlaybackBegins && !self._apxFills) [self _apxFull];
 }
 - (void)_apxSkip:(double)seconds {
   double length = CMTimeGetSeconds(_player.currentItem.duration), to = CMTimeGetSeconds(_player.currentTime) + seconds;
@@ -258,6 +362,10 @@ static NSString *clockText(double seconds) {
 - (void)_apxMove { [_player seekToTime:CMTimeMakeWithSeconds(_place.value, 1000)]; }
 - (void)_apxMute { _player.muted = !_player.muted; }
 - (void)_apxClose {
+  if (_stage) {
+    [self _apxLeave];  // UNDOCUMENTED: whether it stops. Here it goes on where it was.
+    return;
+  }
   [_player pause];
   if (self.presentingViewController) [self dismissViewControllerAnimated:YES completion:nil];
 }

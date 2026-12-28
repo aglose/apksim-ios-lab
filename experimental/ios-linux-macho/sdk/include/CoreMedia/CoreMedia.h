@@ -108,6 +108,8 @@ OSStatus CMVideoFormatDescriptionCreateForImageBuffer(CFAllocatorRef _Nullable a
                                                       CMVideoFormatDescriptionRef CF_RETURNS_RETAINED _Nullable *_Nonnull formatDescriptionOut);
 Boolean CMVideoFormatDescriptionMatchesImageBuffer(CMVideoFormatDescriptionRef videoDesc, CVImageBufferRef imageBuffer);
 CMVideoDimensions CMVideoFormatDescriptionGetDimensions(CMVideoFormatDescriptionRef videoDesc);
+CGRect CMVideoFormatDescriptionGetCleanAperture(CMVideoFormatDescriptionRef videoDesc, Boolean originIsAtTopLeft)
+    CF_SWIFT_NAME(CMVideoFormatDescriptionGetCleanAperture(_:originIsAtTopLeft:));
 CGSize CMVideoFormatDescriptionGetPresentationDimensions(CMVideoFormatDescriptionRef videoDesc, Boolean usePixelAspectRatio, Boolean useCleanAperture)
     CF_SWIFT_NAME(CMVideoFormatDescriptionGetPresentationDimensions(_:usePixelAspectRatio:useCleanAperture:));
 OSStatus CMVideoFormatDescriptionCreateFromH264ParameterSets(CFAllocatorRef _Nullable allocator, size_t parameterSetCount,
@@ -117,9 +119,10 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
                                                             const uint8_t *_Nullable *_Nullable parameterSetPointerOut, size_t *_Nullable parameterSetSizeOut,
                                                             size_t *_Nullable parameterSetCountOut, int *_Nullable NALUnitHeaderLengthOut);
 OSStatus CMAudioFormatDescriptionCreate(CFAllocatorRef _Nullable allocator, const AudioStreamBasicDescription *asbd, size_t layoutSize,
-                                        const void *_Nullable layout, size_t magicCookieSize, const void *_Nullable magicCookie,
+                                        const AudioChannelLayout *_Nullable layout, size_t magicCookieSize, const void *_Nullable magicCookie,
                                         CFDictionaryRef _Nullable extensions, CMAudioFormatDescriptionRef CF_RETURNS_RETAINED _Nullable *_Nonnull formatDescriptionOut);
 const AudioStreamBasicDescription *_Nullable CMAudioFormatDescriptionGetStreamBasicDescription(CMAudioFormatDescriptionRef desc);
+const AudioChannelLayout *_Nullable CMAudioFormatDescriptionGetChannelLayout(CMAudioFormatDescriptionRef desc, size_t *_Nullable sizeOut);
 const void *_Nullable CMAudioFormatDescriptionGetMagicCookie(CMAudioFormatDescriptionRef desc, size_t *_Nullable sizeOut);
 
 // ---- Sample buffers ----
@@ -141,6 +144,10 @@ OSStatus CMSampleBufferCreateForImageBuffer(CFAllocatorRef _Nullable allocator, 
 OSStatus CMSampleBufferCreateReadyWithImageBuffer(CFAllocatorRef _Nullable allocator, CVImageBufferRef imageBuffer, CMVideoFormatDescriptionRef formatDescription,
                                                   const CMSampleTimingInfo *sampleTiming, CMSampleBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull sampleBufferOut);
 OSStatus CMSampleBufferCreateCopy(CFAllocatorRef _Nullable allocator, CMSampleBufferRef sbuf, CMSampleBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull sampleBufferOut);
+OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef _Nullable allocator, CMSampleBufferRef sbuf, CFRange sampleRange,
+                                                CMSampleBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull sampleBufferOut);
+OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf, OSStatus (*callback)(CMSampleBufferRef sampleBuffer, CMItemCount index, void *_Nullable refcon), void *_Nullable refcon);
+OSStatus CMSampleBufferCallBlockForEachSample(CMSampleBufferRef sbuf, OSStatus (^handler)(CMSampleBufferRef sampleBuffer, CMItemCount index));
 OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef _Nullable allocator, CMSampleBufferRef originalSBuf, CMItemCount numSampleTimingEntries,
                                                const CMSampleTimingInfo *_Nullable sampleTimingArray,
                                                CMSampleBufferRef CF_RETURNS_RETAINED _Nullable *_Nonnull sampleBufferOut);

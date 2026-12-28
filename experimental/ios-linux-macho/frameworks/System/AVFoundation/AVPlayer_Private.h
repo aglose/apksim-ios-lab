@@ -4,7 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import "ApxSystem_Private.h"
 #include "MediaFile.h"
-@class ApxMediaSource, ApxFilmScreen, ApxStream;
+@class ApxMediaSource, ApxFilmScreen, ApxStream, ApxRendition, ApxTexts, ApxCue;
 
 NSError *ApxMediaError(NSInteger code, NSString *what, NSString *why);  // in AVFoundationErrorDomain
 NSError *ApxMediaRaised(NSException *e);  // for the threads of its own, where nobody else would catch it: a bad film ends no app
@@ -47,6 +47,7 @@ void apx_av_change(id object, const char *key, BOOL will);
 - (void)_apxEnd:(AVKeyValueStatus)state error:(NSError *)error;
 - (ApxMediaSource *)_apxSource;  // one more, for whoever reads samples; nil when there is nothing to read them from
 - (ApxStream *)_apxStream;     // of HTTP Live Streaming, or nil
+- (void)_apxWithin:(double)peak size:(CGSize)size;  // limits for the variant of a stream that is not read so far; 0: none
 - (AVAssetTrack *)_apxPicture;  // the first track with pictures
 - (NSString *)_apxPictureName;  // "H.264 1280x720" of the first track with pictures, nil when there is none
 - (CGSize)_apxPictureSize;      // as it is shown
@@ -59,6 +60,10 @@ void apx_av_change(id object, const char *key, BOOL will);
 - (int)_apxGroup;  // tracks of one number are alternatives, 0: of none
 @end
 NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace keySpace);  // nil: that of iTunes or QuickTime
+@interface AVMediaSelectionOption ()
+- (AVAssetTrack *)_apxTrack;          // one of the two is there
+- (ApxRendition *)_apxRendition;
+@end
 @interface AVMediaSelection ()
 - (instancetype)_initApxWithAsset:(AVAsset *)asset;
 @end
@@ -78,6 +83,7 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
   ApxFilmScreen *_screen;           // its pictures, once somebody wants to see them
   NSMutableArray<AVPlayerItemOutput *> *_outputs;
   BOOL _told;                       // of the end that it stands at; only an end that was played to is told
+  BOOL _stalled;                    // a stream that still grows has no more segments for now
 }
 - (ApxFilmScreen *)_apxScreen;         // nil when there is nothing to see, or no decoder for it; the gap is told
 - (void)_apxCoverChanged;
@@ -90,6 +96,10 @@ NSArray<AVMetadataItem *> *ApxMetadataOf(const ApxMedia *m, AVMetadataKeySpace k
 - (void)_apxDropScreen;                // when nobody plays it any more
 - (double)_apxStop;                    // where it stops in the direction that it goes in; INFINITY when it does not
 - (BOOL)_apxReady;
+- (double)_apxShore;                   // up to where there is something to play: a stream that still grows; else INFINITY
+- (void)_apxStall;                     // it has come there, and waits
+- (NSArray<ApxCue *> *)_apxTexts;      // the subtitles of now, or nil; the same object as long as they stay
+- (BOOL)_apxTextsWork;                 // they are on their way
 - (BOOL)_apxCatchUp;                   // before it runs: YES when its place was gone from its stream, and it stands somewhere else now
 - (void)_apxPut:(double)place exactly:(CMTime)time;  // a jump; the main thread's
 - (void)_apxRun:(double)speed from:(double)when;     // 0: stops

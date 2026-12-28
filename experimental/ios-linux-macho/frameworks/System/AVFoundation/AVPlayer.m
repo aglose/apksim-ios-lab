@@ -262,6 +262,9 @@ static void enlist(AVPlayer *player) {
   } else if (!item._apxReady) {
     now = AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
     why = item && item.status == AVPlayerItemStatusUnknown ? AVPlayerWaitingWhileEvaluatingBufferingRateReason : AVPlayerWaitingWithNoItemToPlayReason;
+  } else if (item->_stalled && rate > 0) {
+    now = AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate;
+    why = AVPlayerWaitingToMinimizeStallsReason;
   }
   if (_reasonForWaitingToPlay != why) {
     SET_KEY(self, "reasonForWaitingToPlay", _reasonForWaitingToPlay = why);
@@ -319,7 +322,7 @@ static void enlist(AVPlayer *player) {
   AVPlayerItem *item = _currentItem;
   double speed = _running;
   if (!item || !speed || item->_ended) return;
-  double place = item._apxPlace, next = item._apxStop;
+  double place = item._apxPlace, next = speed > 0 ? MIN(item._apxStop, item._apxShore) : item._apxStop;
   for (ApxTimeObserver *o in _observers) {
     if (o->_periodic) {
       if (isnan(o->_next)) [o aimFrom:place speed:speed];
@@ -351,6 +354,7 @@ static void enlist(AVPlayer *player) {
   }
   double stop = item._apxStop;
   if (speed > 0 ? place >= stop - APX_NEAR : place <= stop + APX_NEAR) [self _apxOver:item forward:speed > 0];
+  else if (speed > 0 && place >= item._apxShore - APX_NEAR) [item _apxStall];
   else [self _apxPlan];
 }
 // UNDOCUMENTED: that the action comes before the notification. An app that starts again from there needs it that way.

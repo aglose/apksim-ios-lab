@@ -64,7 +64,7 @@ BOOL ApxSoundCanDecode(const ApxMediaTrack *t) {
       _error = _file->_error;
       return nil;
     }
-    NSUInteger bytes = _pcm.mBitsPerChannel / 8, n = d.length / _pcm.mBytesPerFrame * _pcm.mChannelsPerFrame;
+    NSUInteger bytes = ApxPCMBytes(&_pcm), n = d.length / _pcm.mBytesPerFrame * _pcm.mChannelsPerFrame;
     NSMutableData *out = [NSMutableData dataWithLength:n * sizeof(float)];
     float *to = out.mutableBytes;
     for (NSUInteger i = 0; i < n; i++) to[i] = (float)ApxPCMLoad((const uint8_t *)d.bytes + i * bytes, &_pcm);

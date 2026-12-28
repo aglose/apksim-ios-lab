@@ -174,6 +174,7 @@ static BOOL knowsSound(UInt32 format) {
   for (dispatch_block_t block in _waiting) block();
 }
 - (void)_apxBegin { [self _apxEnd:AVKeyValueStatusLoaded error:nil]; }
+- (void)_apxWithin:(double)peak size:(CGSize)size {}
 - (void)_apxLoad:(dispatch_block_t)done {
   [_change lock];
   BOOL over = _state > AVKeyValueStatusLoading, begin = _state == AVKeyValueStatusUnknown;
@@ -427,7 +428,31 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   [loader cancel];
   if (!part) return wrong ?: cannotOpen(YES);
   _tracks = part->_tracks;
+  if (part->_count || !isnan(part->_soundFirst)) _stream->_zero = (part->_count ? part->_first : part->_soundFirst) - first->_start;
+  [self readSounds];
   return nil;
+}
+// The sound of a stream may lie beside its pictures: then the variant's own segments have none, and the track is that of the rendition which is played
+// when nobody chooses. One that cannot be read is left out, and the film plays without it.
+- (void)readSounds {
+  for (AVAssetTrack *t in _tracks) if ([t.mediaType isEqual:AVMediaTypeAudio]) return;
+  NSArray<ApxRendition *> *all = [_stream renditionsOf:'soun'];
+  ApxRendition *one = all.firstObject;
+  for (ApxRendition *r in all) if (r->_preferred) { one = r; break; }
+  if (!one->_stream.ready || one->_stream->_locked) return;
+  ApxStreamLoader *loader = [[ApxStreamLoader alloc] initWithStream:one->_stream asset:_asset];
+  @synchronized(self) {
+    _loader = loader;
+    if (_cancelled) [loader cancel];
+  }
+  NSError *wrong;
+  ApxStreamSegment *first = [one->_stream segmentAt:_stream.begin];
+  if (first->_missing) first = [one->_stream behind:first->_number];
+  ApxStreamPart *part = first ? [loader part:first error:&wrong] : nil;
+  [loader cancel];
+  NSMutableArray *tracks = [_tracks mutableCopy];
+  for (AVAssetTrack *t in part->_tracks) if ([t.mediaType isEqual:AVMediaTypeAudio]) [tracks addObject:t];
+  _tracks = tracks;
 }
 - (void)cancel {
   ApxStreamLoader *loader;
@@ -449,6 +474,8 @@ static BOOL isPlaylist(ApxMediaSource *s) {
   ApxMediaSource *_source;
   ApxStream *_stream;
   __weak ApxReading *_reading;
+  double _wishPeak;
+  CGSize _wishSize;
   AVAssetResourceLoader *_loader;
 }
 - (AVAssetResourceLoader *)resourceLoader {
@@ -463,11 +490,18 @@ static BOOL isPlaylist(ApxMediaSource *s) {
     return _stream;
   }
 }
+- (void)_apxWithin:(double)peak size:(CGSize)size {
+  @synchronized(self) {
+    _wishPeak = peak;
+    _wishSize = size;
+  }
+}
 - (ApxStream *)_apxStreamAt:(NSURL *)url {
   NSDictionary *options = _options;
   AVAssetResourceLoader *loader = self.resourceLoader;
   ApxStream *s = [[ApxStream alloc] initWithURL:url source:^(NSURL *place) { return ApxMediaSourceOf(place, options, loader); }];
   @synchronized(self) {
+    [s within:_wishPeak size:_wishSize];  // which only keeps them, as nothing was read so far
     _stream = s;
   }
   [_change lock];

@@ -14,6 +14,8 @@
 //                                                for, 0 when there is nothing to see of it
 //   noroom FILE                                  draws all frames and writes them, with the first allocation failing,
 //                                                the second, ... : how many there are
+//   flat SEED COUNT                              writes TIFF and BMP files, reads them again, and damages them
+//   codes SEED COUNT                             draws barcodes of random texts and random codewords
 //   fuzz SEED COUNT FILE...                      damages the files in memory and parses them
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +24,8 @@
 #include <time.h>
 #include <zlib.h>
 
+#include "../frameworks/CoreImage/Barcodes.h"
+#include "../frameworks/ImageIO/Flat.h"
 #include "../frameworks/ImageIO/Gif.h"
 #include "../frameworks/System/AVFoundation/MediaFile.h"
 #include "../frameworks/System/AVFoundation/Playlist.h"
@@ -240,13 +244,19 @@ static int stream(const uint8_t *b, size_t n, bool text) {
     if (ApxPlaylistRead((const char *)b, n, &p)) return quiet ? 1 : (puts("no playlist"), 1);
     if (!quiet)
       printf("%s %d segments %g s, %d maps, %d keys, %d renditions%s%s%s target %g begin %g\n", p->master ? "master" : "media", p->segmentCount, p->seconds, p->mapCount, p->keyCount,
-             p->renditions, p->ended ? " ended" : "", p->event ? " event" : "", p->independent ? " independent" : "", p->target, p->begin);
+             p->choiceCount, p->ended ? " ended" : "", p->event ? " event" : "", p->independent ? " independent" : "", p->target, p->begin);
     for (int i = 0; i < p->variantCount; i++) {
       ApxVariant *v = p->variants + i;
       if (!v->uri) abort();
       use(v->uri), use(v->codecs), use(v->audio), use(v->subtitles);
       if (!quiet) printf("  %s %g/%g %dx%d %g %s\n", v->uri, v->peak, v->average, v->width, v->height, v->rate, v->codecs ? v->codecs : "-");
     }
+    for (int i = 0; i < p->choiceCount; i++) {
+      ApxMediaChoice *c = p->choices + i;
+      use(c->uri), use(c->group), use(c->name), use(c->language), use(c->characteristics);
+      if (!quiet) printf("  %s of %s: %s %s%s\n", c->name ? c->name : "-", c->group ? c->group : "-", c->language ? c->language : "-", c->uri ? c->uri : "inside", c->preferred ? " first" : "");
+    }
+    for (int i = 0; i < p->nameCount; i++) use(p->names[i].name), use(p->names[i].value);
     for (int i = 0; i < p->segmentCount; i++) {
       ApxSegment *s = p->segments + i;
       if (s->map >= p->mapCount || s->key >= p->keyCount || s->map < -1 || s->key < -1 || !(s->seconds >= 0) || s->place.at < 0 || s->place.length < 0) abort();
@@ -541,6 +551,82 @@ static void keep_small(uint8_t *b, size_t n) {
   else if (!is_png(b, n) && n >= 10) b[7] &= 3, b[9] &= 3;
 }
 
+static int flat(int count) {
+  int parsed = 0;
+  for (int i = 0; i < count; i++) {
+    uint8_t *file = NULL;
+    size_t n = 0;
+    ApxFlat f[3];
+    uint32_t *pixels[3], pages = rnd() % 4 ? 1 + rnd() % 3 : 0;  // 0: a BMP
+    for (uint32_t k = 0; k < (pages ? pages : 1); k++) {
+      f[k] = (ApxFlat){1 + rnd() % 20, 1 + rnd() % 20, pages ? 1 + (int)(rnd() % 8) : 1, rnd() % 2, pages && rnd() % 2};
+      size_t area = (size_t)f[k].width * f[k].height;
+      pixels[k] = malloc(area * 4);
+      for (size_t j = 0; j < area; j++) {
+        uint32_t a = f[k].alpha && rnd() % 2 ? rnd() % 256 : 255, g = rnd() % (a + 1);
+        pixels[k][j] = a << 24 | (f[k].gray ? g : rnd() % (a + 1)) << 16 | g << 8 | (f[k].gray ? g : rnd() % (a + 1));
+      }
+      if (pages ? !apx_tiff_add(&file, &n, pixels[k], f + k) : !(file = apx_bmp_make(pixels[k], f + k, &n))) wrong("was not written", (int)k);
+    }
+    if (pages && apx_tiff_pages(file, n) != (int)pages) wrong("is not the last one", (int)pages);
+    for (uint32_t k = 0; k < (pages ? pages : 1); k++) {
+      ApxFlat got;
+      size_t area = (size_t)f[k].width * f[k].height;
+      uint32_t *back = malloc(area * 4);
+      if ((pages ? apx_tiff_info(file, n, (int)k, &got) : apx_bmp_info(file, n, &got)) || got.width != f[k].width || got.height != f[k].height || got.turn != f[k].turn ||
+          got.alpha != f[k].alpha || (pages && got.gray != f[k].gray))
+        wrong("is told to be another one", (int)k);
+      if (pages ? apx_tiff_read(file, n, (int)k, back) : apx_bmp_read(file, n, back)) wrong("cannot be read again", (int)k);
+      look(back, area, (int)k);
+      for (size_t j = 0; j < area * 4; j++)
+        if (abs(((uint8_t *)back)[j] - ((uint8_t *)pixels[k])[j]) > !pages) wrong("is another picture", (int)k);
+      free(back), free(pixels[k]);
+    }
+    for (int times = 0; times < 40; times++) {
+      size_t size = rnd() % 4 ? n : rnd() % (n + 1);
+      uint8_t *m = malloc(size ? size : 1);
+      memcpy(m, file, size);
+      for (uint32_t k = 1 + rnd() % 6; k && size; k--) {
+        size_t at = !pages ? rnd() % (size < 122 ? size : 122) : size > 250 ? size - 1 - rnd() % 250 : rnd() % size;
+        m[at] = rnd() % 2 ? (uint8_t)rnd() : rnd() % 2 ? 0 : 0xff;
+      }
+      int there = pages ? apx_tiff_pages(m, size) : 1;
+      for (int k = 0; k < there && k < 4; k++) {
+        ApxFlat got;
+        if ((pages ? apx_tiff_info(m, size, k, &got) : apx_bmp_info(m, size, &got)) || (uint64_t)got.width * got.height > 1 << 20) continue;
+        uint32_t *back = malloc((size_t)got.width * got.height * 4);
+        if (!(pages ? apx_tiff_read(m, size, k, back) : apx_bmp_read(m, size, back))) look(back, (size_t)got.width * got.height, k), parsed++;
+        free(back);
+      }
+      free(m);
+    }
+    free(file);
+  }
+  return printf("%d pages of %d damaged files read\n", parsed, count * 40), 0;
+}
+static int codes(int count) {
+  int made = 0, w, h;
+  for (int i = 0; i < count; i++) {
+    size_t n = rnd() % 8 ? rnd() % 200 : rnd() % 3000;
+    uint8_t *text = malloc(n ? n : 1), *code[5];
+    uint32_t mask = rnd() % 2 ? 127 : 255;
+    for (size_t k = 0; k < n; k++) text[k] = (uint8_t)(rnd() & mask);
+    ApxStackedRules r = {(int)(rnd() % 12) - 2, (int)(rnd() % 95), (int)(rnd() % 32), (rnd() % 100 + 1) / 10.0, (int)(rnd() % 300), (int)(rnd() % 600), (int)(rnd() % 100), (int)(rnd() % 400),
+                         3, (int)(rnd() % 4), rnd() % 2, rnd() % 2};
+    if (rnd() % 2) r.rows = r.columns = r.least_width = r.most_width = r.least_height = r.most_height = 0;
+    int words[928];
+    for (int k = 0; k < 928; k++) words[k] = (int)(rnd() % (rnd() % 100 ? 929 : 70000));
+    code[0] = apx_code128_make(text, n, &w);
+    code[1] = apx_aztec_make(text, n, (int)(rnd() % 120) - 5, (int)(rnd() % 40) - 3, (int)(rnd() % 3) - 1, &w);
+    code[2] = apx_aztec_words(text, n, (int)(rnd() % 2000) - 5, (int)(rnd() % 40) - 3, rnd() % 2, &w);
+    code[3] = apx_stacked_make(text, n, &r, &w, &h);
+    code[4] = apx_stacked_words(words, (int)(rnd() % 928), (int)(rnd() % 100) - 3, (int)(rnd() % 40) - 3, rnd() % 2, &w);
+    for (int k = 0; k < 5; k++) made += code[k] != NULL, free(code[k]);
+    free(text);
+  }
+  return printf("%d of %d codes drawn\n", made, count * 5), 0;
+}
+
 int main(int argc, char **argv) {
   size_t n;
   if (argc >= 3 && !strcmp(argv[1], "car")) {
@@ -648,6 +734,10 @@ int main(int argc, char **argv) {
     fails = 0;
     free(b);
     return rc;
+  }
+  if (argc == 4 && (!strcmp(argv[1], "flat") || !strcmp(argv[1], "codes"))) {
+    state = strtoull(argv[2], NULL, 10);
+    return (argv[1][0] == 'f' ? flat : codes)(atoi(argv[3]));
   }
   if (argc >= 5 && !strcmp(argv[1], "fuzz")) {
     quiet = 1;

@@ -81,7 +81,10 @@ static NSError *failure(OSStatus status) { return [NSError errorWithDomain:NSOSS
   @synchronized (self) { AudioConverterGetProperty(_converter, kAudioConverterPrimeInfo, &size, &info); }
   return (AVAudioConverterPrimeInfo){info.leadingFrames, info.trailingFrames};
 }
-- (void)setPrimeInfo:(AVAudioConverterPrimeInfo)info { apx_gap("AVAudioConverter: setting primeInfo"); }
+- (void)setPrimeInfo:(AVAudioConverterPrimeInfo)info {
+  AudioConverterPrimeInfo it = {info.leadingFrames, info.trailingFrames};
+  @synchronized (self) { AudioConverterSetProperty(_converter, kAudioConverterPrimeInfo, sizeof it, &it); }
+}
 - (NSInteger)maximumOutputPacketSize { return [self _apxNumber:kAudioConverterPropertyMaximumOutputPacketSize]; }
 // Of encoders.
 - (NSArray *)availableEncodeBitRates { return nil; }

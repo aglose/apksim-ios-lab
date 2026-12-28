@@ -73,7 +73,7 @@ layout looked at them, and counts as any other round.
   smaller system frameworks. Apps bind to it as they would to Apple's. Those that few apps use (`PARTS` in build.py) are
   libraries of their own, `ApksimKit-HealthKit.dylib`, loaded with what is linked with them or by `dlopen`. `UIKit/resources/` reads asset catalogs
   (`ApxCar.c`), nibs (`ApxNib.c`, `NibDecoder.m`) and storyboards, `ImageIO/` GIF and PNG files, whose frames are
-  decoded when they are asked for, `CoreGraphics/CGPDF*` PDF files; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
+  decoded when they are asked for, and TIFF and BMP files, `CoreGraphics/CGPDF*` PDF files; `tests/resources.py` feeds these readers damaged files and small ones that ask for much.
 - `cxx/`: LLVM's libc++ and libc++abi, compiled for arm64 iOS into one `libc++.1.dylib` with Apple's ABI (its
   `std::string` layout, 64-bit `long double`). `fetch.py` gets the sources from Ubuntu's package archive and checks them;
   they are not in this repository. The runner loads the library, from beside its executable, for the first image that links
@@ -361,7 +361,7 @@ The Objective-C checks need no Swift libraries.
   built with them. With it `AVPlayerLayer`, `AVPlayerViewController` and SwiftUI's `VideoPlayer` show the picture of the time that the player is at, turned, cut
   to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
   they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
-  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, `supportsRandomAccess`, pixel formats other
+  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, pixel formats other
   than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
 - **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track (file playback, HLS transport-stream/fMP4/packed audio, and `AVSampleBufferAudioRenderer`) to the default ALSA device in stereo at 48 kHz.
@@ -375,10 +375,10 @@ The Objective-C checks need no Swift libraries.
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
   of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Local films use positional reads from an open descriptor. A truncated file fails the read safely. An asset that is dropped or cancelled ends its request. A station
   that never ends counts as live. Titles, artists and covers are
-  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s; subtitles are a gap. Access and error logs have one entry.
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s. Subtitles that are chosen (text tracks, WebVTT of a stream) are drawn at the lower edge of the picture; captions inside of pictures are a gap. Access and error logs have one entry.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
-  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; there is no picture in picture, no full screen out of a view
-  and nothing for its delegate or the lock screen's titles, and how they look is a guess, as is which of them a small player leaves out. An item
+  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; one inside of a view has a button for the whole
+  screen, where the title of the item's `externalMetadata` or the film's is shown, and tells its delegate; there is no picture in picture and nothing for the lock screen, and how they look is a guess, as is which of them a small player leaves out. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off` holds a film where a
   screenshot is to be taken; `settle` does not wait for one that plays, but it does for a label that an app changes more often than
@@ -387,16 +387,17 @@ The Objective-C checks need no Swift libraries.
   and tags, with limits for memory and time.
 - **HTTP Live Streaming** plays from playlists (RFC 8216) with segments as transport streams or fragmented MPEG-4, open or locked with AES-128, also as parts of one file, over
   discontinuities, and while they still grow; with the plugin `video` its pictures are seen. The first variant of the main playlist that can be read, and whose `CODECS` name
-  pictures that can be decoded here, is played to the end, whatever the network does and whatever bit rate or size an item prefers. Three segments are kept. When the next one is late the picture stands
-  while the time goes on (a gap: such a stall is not told). A growing stream is played from three segments before its end, also after a seek to its end, and
+  pictures that can be decoded here, and that is within `preferredPeakBitRate` and `preferredMaximumResolution`, is played, whatever the network does. Other sounds and subtitles
+  (`EXT-X-MEDIA`) are in the media selection groups and are streams beside it, and variables (`EXT-X-DEFINE`) are filled in. Three segments are kept. When the next one is late the player waits and
+  `AVPlayerItemPlaybackStalledNotification` is posted. A growing stream is played from three segments before its end, also after a seek to its end, and
   after a pause that was longer than the stream keeps its segments. A playlist from a server names no files of the device (a gap), and lengths, keys, headers and
   playlists have limits: what is beyond them fails as damaged. UNDOCUMENTED, so guesses: that `asset.tracks` is empty and only the item has tracks, where the time of a growing stream begins, how a segment's clock
-  becomes the film's time. Not there: other sounds and subtitles to choose from (`EXT-X-MEDIA`) and variables (`EXT-X-DEFINE`), each with a gap, keys of FairPlay and SAMPLE-AES
+  becomes the film's time. Not there: keys of FairPlay and SAMPLE-AES
   (the item fails as protected), low latency parts, dates, and reading or exporting a stream's samples. `tests/resources.py` feeds damaged playlists and transport streams.
 - **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
   `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
-  plugin, compressed pictures and compressed audio with `video`, and audio plays over ALSA under `--audio on`. Not there, each with a gap: a time that runs backwards; the clean aperture of a
-  buffer's format; several pictures in one buffer. iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
+  plugin, compressed pictures and compressed audio with `video`, and audio plays over ALSA under `--audio on`. A time may run backwards, a buffer may have several pictures, and one is cut to the clean aperture of its
+  format. `VTDecompressionSession` gives B-frames later than their data only when it may (`kVTDecodeFrame_EnableTemporalProcessing`; without the flag it does the same, with a gap). iOS 27's receivers and Swift's own names for `CMTimebase` are not there. UNDOCUMENTED, so guesses: how many
   buffers are enough, when the app is asked again, on which queues it is called, and that a damaged picture makes the renderer fail until it is flushed.
   `apps/CheckVideo` covers it.
 - **Media buffers.** Core Video's pixel buffers and pools and Core Media's block buffers, format descriptions (with the
@@ -422,6 +423,10 @@ The Objective-C checks need no Swift libraries.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
+- **Core Image and files of pictures.** A `CIContext` renders to bitmaps, images, pixel buffers and PNG, JPEG or TIFF data in the formats with 8 and 16 bits, half and full floats and in RGB and
+  gray color spaces; filters always work on linear sRGB (another working space is a gap), and drawing needs a `CGContext`. `CGImageDestination` writes PNG, JPEG, GIF, TIFF (several pages, uncompressed)
+  and BMP; of these two only files without compression or in PackBits are read. `UIImage` takes the first page of a PDF. `vImageConverter` goes between the RGB and gray spaces that Core Graphics
+  has here. CheckMediaMore covers it.
 - **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again (with passwords in any
   letters and smaller pictures, if asked), and the view with its finger's work, finding and
   thumbnails. The fixture CheckPDFKit covers it.
@@ -460,11 +465,12 @@ The Objective-C checks need no Swift libraries.
 - **[JavaScriptCore](javascriptcore/README.md)** is there with its Objective-C, Swift and C interfaces. `Intl`, `WebAssembly` and the names that `JSExportAs`
   gives in apps built by Xcode are gaps. A **web view** runs the app's scripts with it (user scripts, `evaluateJavaScript`, messages, content worlds) and loads pages of its own schemes. Whole pages need the plugin `web`
   ([more](webengine/README.md)). Without it there is no page engine: what they want of the document beyond its title, text, source, address and size throws and is a gap with its name, and the page's own scripts do not run.
-- **AVFAudio** supports planar and interleaved PCM buffers, sample conversion at the same rate and channel count,
-  audio node connections and silent player completion. CheckAudioEngine checks the buffers and scheduling. Completion
-  time is approximate. CheckDeviceAudio repeats the format, conversion and graph checks with Xcode. Mute state
-  is local. EQ defaults and limits are estimates. There is no device I/O, rendering, explicit start time, effects
-  processing or file decoding. CheckAudioMessages targets iOS 27 using the local compiler. Activating or
+- **AVFAudio** has an engine that mixes: `AVAudioEngine` pulls source, player, mixer, effect and sink nodes, in time with the ALSA device under `--audio on` (with a clock when it is closed) or by
+  hand (`enableManualRenderingMode`). Player nodes keep to start times, loops, interrupts and their completion types; volume, pan, rate, taps and nodes that go to
+  several others work. Effects are the EQ (biquads), delay, varispeed and time pitch; reverb is a plain one of our own, and distortion bends loud parts, the same way for all its presets (a gap). Buffers convert between all PCM layouts,
+  rates and channel layouts, and `AudioFormatGetProperty` answers about formats, layouts and decoders. The numbers of its properties are UNDOCUMENTED and our own: an app
+  that Xcode built asks with others, and a gap names them. Not there: input, voice processing, audio units by their description, the environment node, MIDI. CheckAudioEngine and CheckMediaMore cover it.
+  CheckAudioMessages targets iOS 27 using the local compiler. Activating or
   deactivating a session sends one typed message per transition on the main queue. That timing is a runner
   choice. There are no system interruptions.
 - **XCTest on Linux** (`ApksimKit-XCTest.dylib` + `overlays/XCTest`): `--xctest [--only FILTER] [--skip FILTER] [--junit FILE.xml]`

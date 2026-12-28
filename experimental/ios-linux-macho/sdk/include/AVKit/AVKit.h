@@ -5,6 +5,22 @@
 NS_ASSUME_NONNULL_BEGIN
 @class AVPlayerViewController;
 @protocol AVPlayerViewControllerDelegate <NSObject>
+@optional
+- (void)playerViewController:(AVPlayerViewController *)playerViewController
+    willBeginFullScreenPresentationWithAnimationCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator;
+- (void)playerViewController:(AVPlayerViewController *)playerViewController
+    willEndFullScreenPresentationWithAnimationCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator;
+- (void)playerViewController:(AVPlayerViewController *)playerViewController
+    restoreUserInterfaceForFullScreenExitWithCompletionHandler:(void (^)(BOOL restored))completionHandler;
+// Never called, as there is no picture in picture here.
+- (BOOL)playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart:(AVPlayerViewController *)playerViewController;
+- (void)playerViewControllerWillStartPictureInPicture:(AVPlayerViewController *)playerViewController;
+- (void)playerViewControllerDidStartPictureInPicture:(AVPlayerViewController *)playerViewController;
+- (void)playerViewController:(AVPlayerViewController *)playerViewController failedToStartPictureInPictureWithError:(NSError *)error;
+- (void)playerViewControllerWillStopPictureInPicture:(AVPlayerViewController *)playerViewController;
+- (void)playerViewControllerDidStopPictureInPicture:(AVPlayerViewController *)playerViewController;
+- (void)playerViewController:(AVPlayerViewController *)playerViewController
+    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL restored))completionHandler;
 @end
 @interface AVPlayerViewController : UIViewController  // with controls; the film itself is black
 @property (nonatomic, nullable) AVPlayer *player;

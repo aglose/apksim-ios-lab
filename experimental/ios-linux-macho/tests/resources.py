@@ -378,6 +378,17 @@ STREAMS = [
             "  2 turn 0 c 0+0 at 2 for 1 map 1 locked by k1",
         ],
     ),
+    (
+        b'#EXTM3U\n#EXT-X-DEFINE:NAME="host",VALUE="//far/a"\n#EXT-X-DEFINE:NAME="tail",VALUE=""\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="g",NAME="Deutsch",LANGUAGE="de",DEFAULT=YES,URI="{$host}/de"\n'
+        b'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="t",NAME="{x",URI="t"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="g"\n{$host}/v{$tail}{$tail}.m3u8',
+        [
+            "master 0 segments 0 s, 0 maps, 0 keys, 2 renditions target 0 begin nan",
+            "  //far/a/v.m3u8 1/-1 0x0 0 -",
+            "  Deutsch of g: de //far/a/de first",
+            "  {x of t: - t",
+        ],
+    ),
+    (b"#EXTM3U\n#EXT-X-DEFINE:NAME=\"a\",VALUE=\"b\"\n#EXTINF:1,\n{$c}.ts\n", ["no playlist"]),
     (b"#EXTM3U", [
             "media 0 segments 0 s, 0 maps, 0 keys, 0 renditions target 0 begin nan",
         ]),
@@ -764,6 +775,8 @@ def main():
             IMAGES / "Movie.c",
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
+            IMAGES / "Flat.c",
+            *sorted((HERE.parent / "frameworks/CoreImage").glob("*.c")),
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
             MEDIA / "MediaSamples.c",
@@ -950,11 +963,14 @@ def main():
                 f"{len(file)} bytes with {there} frames cost {cost}, at most {MOST}; asked {asked} times, not {asks}",
             )
         parsed.append(run("fuzz", 3, count // 2, *whole)[1])  # there are many, and each is drawn several times
+        flat = run("flat", 6, count // 4, what="TIFF and BMP files")[1]
+        codes = run("codes", 7, count // 4, what="barcodes")[1]
     if failed:
         sys.exit(f"resources: {failed} failed")
     print(f"resources: {images} images, {len(written)} nibs, damaged catalogs: {parsed[0]}, damaged nibs: {parsed[1]}")
     print(f"pictures: {len(drawn)}, hostile ones: {len(bad)}, damaged ones: {parsed[3]}")
     print(f"films: {len(shot)}, damaged ones: {parsed[2]}")
+    print(f"TIFF and BMP: {flat}; barcodes: {codes}")
     print(f"streams: {len(streams)}, damaged ones: {damaged}")
 
 

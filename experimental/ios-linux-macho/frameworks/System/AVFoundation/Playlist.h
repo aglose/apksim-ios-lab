@@ -30,10 +30,16 @@ typedef struct {
   int missing;            // EXT-X-GAP
 } ApxSegment;
 typedef struct {
-  const char *uri, *codecs, *audio, *subtitles;  // NULL: it does not say it
+  const char *uri, *codecs, *audio, *subtitles, *captions;  // NULL: it does not say it
   double peak, average, rate;                    // bits a second (-1: unknown), pictures a second (0: unknown)
   int width, height;
 } ApxVariant;
+typedef struct {          // EXT-X-MEDIA: another sound or text for the same time
+  uint32_t kind;          // 'soun', 'sbtl' or 'clcp'; 0: something else
+  const char *uri, *group, *name, *language, *characteristics;  // uri NULL: it is in the variant itself
+  int preferred, automatic, forced;
+} ApxMediaChoice;
+typedef struct { const char *name, *value; } ApxPlaylistName;  // EXT-X-DEFINE
 typedef struct {
   int master;             // `variants` count, else `segments`
   int variantCount, segmentCount, mapCount, keyCount;
@@ -41,14 +47,17 @@ typedef struct {
   ApxSegment *segments;
   ApxPlaylistMap *maps;
   ApxPlaylistKey *keys;
-  int renditions;         // sounds and texts to choose from
-  int variables;          // EXT-X-DEFINE, which is not looked at
+  int choiceCount, nameCount;
+  ApxMediaChoice *choices;
+  ApxPlaylistName *names;  // each a string of its own
   int ended, event, independent;
   double target, seconds;
   double begin;           // EXT-X-START, from the end when it is negative; NAN: not there
   char *text;
 } ApxPlaylist;
 int ApxPlaylistRead(const char *bytes, size_t size, ApxPlaylist **out);  // 0: fine; it is none, or has nothing in it
+// The same with the names that it may import from the playlist before it, and with what stands behind the ? of its URL (or NULL).
+int ApxPlaylistReadWith(const char *bytes, size_t size, const ApxPlaylistName *names, int count, const char *query, ApxPlaylist **out);
 void ApxPlaylistFree(ApxPlaylist *p);
 
 // ---- Transport streams: Transport.c ----

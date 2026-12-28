@@ -12,18 +12,40 @@ static int power(const Field *f, long e) {
 }
 static int inverse(const Field *f, int a) { return power(f, -(long)f->log[a]); }
 
-int apx_rs_correct(uint16_t *words, int count, int checks, int bits, int poly, int first) {
+static Field field(int bits, int poly) {
   Field f = {.size = 1 << bits};
-  if (checks < 1 || checks >= count || count >= f.size) return -1;
   f.power = calloc((size_t)f.size * 2, sizeof *f.power);
-  int *work = calloc((size_t)(checks + 1) * 5, sizeof *work);
-  if (!f.power || !work) abort();
+  if (!f.power) abort();
   f.log = f.power + f.size;
   for (int i = 0, v = 1; i < f.size - 1; i++) {
     f.power[i] = (uint16_t)v;
     f.log[v] = (uint16_t)i;
     v = v << 1 ^ (v >> (bits - 1)) * poly;
   }
+  return f;
+}
+void apx_rs_append(uint16_t *words, int count, int checks, int bits, int poly) {
+  Field f = field(bits, poly);
+  uint16_t *by = calloc((size_t)checks + 1, sizeof *by), *rest = words + count - checks;
+  if (!by) abort();
+  by[0] = 1;  // the product of (x - 2^1) to (x - 2^checks), the highest power first
+  for (int i = 1; i <= checks; i++)
+    for (int k = i; k > 0; k--) by[k] ^= (uint16_t)times(&f, by[k - 1], power(&f, i));
+  memset(rest, 0, (size_t)checks * sizeof *rest);
+  for (int i = 0; i < count - checks; i++) {  // the remainder of the message by it
+    int top = words[i] ^ rest[0];
+    memmove(rest, rest + 1, (size_t)(checks - 1) * sizeof *rest);
+    rest[checks - 1] = 0;
+    for (int k = 0; k < checks; k++) rest[k] ^= (uint16_t)times(&f, top, by[k + 1]);
+  }
+  free(by), free(f.power);
+}
+
+int apx_rs_correct(uint16_t *words, int count, int checks, int bits, int poly, int first) {
+  if (checks < 1 || checks >= count || count >= 1 << bits) return -1;
+  Field f = field(bits, poly);
+  int *work = calloc((size_t)(checks + 1) * 5, sizeof *work);
+  if (!work) abort();
   int *sums = work, *places = work + checks + 1, *before = places + checks + 1, *kept = before + checks + 1, *sizes = kept + checks + 1;
   int fixed = 0, any = 0;
   for (int i = 0; i < checks; i++) {

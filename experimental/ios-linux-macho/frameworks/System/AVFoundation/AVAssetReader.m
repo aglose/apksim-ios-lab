@@ -3,10 +3,18 @@
 #import "SoundReader.h"
 #import "AudioFile_Private.h"
 
+@interface AVAssetReader ()
+- (CMSampleBufferRef)_apxCopyNextOf:(AVAssetReaderOutput *)output;
+- (void)_apxReset:(AVAssetReaderOutput *)output to:(NSArray<NSValue *> *)ranges;
+- (void)_apxFinal:(AVAssetReaderOutput *)output;
+@end
+
 // ---- Outputs ----
 @implementation AVAssetReaderOutput {
  @package
   __weak AVAssetReader *_reader;
+  NSMutableArray<NSValue *> *_ranges;  // that come after the present one
+  BOOL _dry, _final;                   // nothing more to read of the ranges so far; there will be no others
 }
 - (instancetype)init {
   if ((self = [super init])) _alwaysCopiesSampleData = YES;
@@ -14,11 +22,14 @@
 }
 - (AVMediaType)mediaType { return AVMediaTypeVideo; }
 - (void)setSupportsRandomAccess:(BOOL)supports {
+  AVAssetReader *r = _reader;
+  if (r && r.status != AVAssetReaderStatusUnknown)
+    [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReaderOutput setSupportsRandomAccess:] cannot be called after reading has started"];
   _supportsRandomAccess = supports;
-  if (supports) apx_gap("AVAssetReaderOutput: supportsRandomAccess (resetForReadingTimeRanges: does nothing)");
 }
-- (void)resetForReadingTimeRanges:(NSArray<NSValue *> *)ranges {}
-- (void)markConfigurationAsFinal {}
+- (void)resetForReadingTimeRanges:(NSArray<NSValue *> *)ranges { [_reader _apxReset:self to:ranges]; }
+- (void)markConfigurationAsFinal { [_reader _apxFinal:self]; }
+- (void)_apxRewind {}
 - (NSError *)_apxStart:(CMTimeRange)range { return nil; }
 - (CMSampleBufferRef)_apxCopyNext:(NSError **)error { return NULL; }
 - (void)_apxCancel {}
@@ -79,10 +90,17 @@ enum { MOST_FRAMES = 1 << 16 };  // of one buffer: what a film says of its rate 
   }
   [_lock unlock];
 }
+- (void)_apxRewind {
+  if (_format) CFRelease(_format);
+  _format = NULL;
+  _sound = nil;
+  _rest = nil;
+  _given = 0;
+}
 - (NSError *)_apxStart:(CMTimeRange)range {
   AVAsset *asset = _reader.asset;
   _from = MAX(0, CMTimeGetSeconds(range.start));
-  _until = CMTIME_IS_NUMERIC(range.duration) ? _from + CMTimeGetSeconds(range.duration) : INFINITY;
+  _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
   BOOL seen = [_track.mediaType isEqual:AVMediaTypeVideo], heard = [_track.mediaType isEqual:AVMediaTypeAudio];
   if (_outputSettings && seen) {
     [self _apxFilm:[[ApxFilm alloc] initWithAsset:asset track:_track] file:nil];
@@ -246,7 +264,7 @@ static float channelOf(const float *frame, int channels, int wanted, int c) {
     if (_position < end) count = MIN(most, (int64_t)ceil((end - _position) / step - 1e-9));
     BOOL more = count > MOST_FRAMES;
     count = MIN(count, MOST_FRAMES);
-    size_t bytes = _wanted.mBitsPerChannel / 8;
+    size_t bytes = ApxPCMBytes(&_wanted);
     BOOL apart = (_wanted.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
     NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)MAX(0, count) * (NSUInteger)wanted * bytes];
     uint8_t *to = out.mutableBytes;
@@ -447,10 +465,20 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   for (ApxTrackSamples *f in _files) [f cancel];
   [_lock unlock];
 }
+- (void)_apxRewind {
+  if (_format) CFRelease(_format);
+  _format = NULL;
+  _lines = nil;
+  _params = nil;
+  _given = 0;
+  [_lock lock];
+  _files = nil;
+  [_lock unlock];
+}
 - (NSError *)_apxStart:(CMTimeRange)range {
   AVAsset *asset = _reader.asset;
   _from = MAX(0, CMTimeGetSeconds(range.start));
-  _until = CMTIME_IS_NUMERIC(range.duration) ? _from + CMTimeGetSeconds(range.duration) : INFINITY;
+  _until = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(CMTimeRangeGetEnd(range)) : INFINITY;
   NSMutableArray<ApxTrackSamples *> *opened = [NSMutableArray array];
   NSMutableArray<AVAssetTrack *> *activeTracks = [NSMutableArray array];
   int baseChannels = 0;
@@ -518,7 +546,7 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
     }
   }
   if (!got) return NULL;
-  size_t bytes = _wanted.mBitsPerChannel / 8;
+  size_t bytes = ApxPCMBytes(&_wanted);
   BOOL apart = (_wanted.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
   NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)got * ch * bytes];
   uint8_t *to = out.mutableBytes;
@@ -609,20 +637,63 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
 - (CMSampleBufferRef)_apxCopyNextOf:(AVAssetReaderOutput *)output {
   @synchronized(self) {
     if (_status == AVAssetReaderStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReaderOutput copyNextSampleBuffer] cannot copy next sample buffer before the reader is started"];
-    if (_status != AVAssetReaderStatusReading || ![_open containsObject:output]) return NULL;
+    if (_status != AVAssetReaderStatusReading || output->_dry || ![_open containsObject:output]) return NULL;
   }
   NSError *wrong = nil;
-  CMSampleBufferRef b;
+  CMSampleBufferRef b = NULL;
   @synchronized(output) {
-    b = [output _apxCopyNext:&wrong];
+    while (!(b = [output _apxCopyNext:&wrong]) && !wrong && output->_ranges.count) {
+      CMTimeRange next = output->_ranges[0].CMTimeRangeValue;
+      [output->_ranges removeObjectAtIndex:0];
+      [output _apxRewind];
+      if ((wrong = [output _apxStart:next])) break;
+    }
+    if (!b) output->_dry = YES;
   }
   if (b) return b;
   if (wrong) [self _apxFail:wrong];
+  if (!output.supportsRandomAccess || output->_final) [self _apxDone:output];
+  return NULL;
+}
+- (void)_apxDone:(AVAssetReaderOutput *)output {
   @synchronized(self) {
     [_open removeObject:output];
     if (!_open.count && _status == AVAssetReaderStatusReading) _status = AVAssetReaderStatusCompleted;
   }
-  return NULL;
+}
+- (void)_apxReset:(AVAssetReaderOutput *)output to:(NSArray<NSValue *> *)ranges {
+  NSString *wrong = nil;
+  AVAssetReaderStatus status = self.status;
+  @synchronized(output) {
+    if (!output.supportsRandomAccess) wrong = @"supportsRandomAccess is NO";
+    else if (output->_final) wrong = @"the configuration was marked as final";
+    else if (status == AVAssetReaderStatusUnknown) wrong = @"reading has not started";
+    else if (status == AVAssetReaderStatusReading && !output->_dry) wrong = @"there is still media data to read";
+    CMTime end = kCMTimeNegativeInfinity;
+    for (NSValue *v in wrong ? @[] : ranges) {
+      CMTimeRange r = v.CMTimeRangeValue;
+      if (!CMTIME_IS_NUMERIC(r.start) || !(CMTIME_IS_NUMERIC(r.duration) || CMTIME_IS_POSITIVE_INFINITY(r.duration))) wrong = @"a time range is not numeric";
+      else if (CMTimeCompare(r.start, end) < 0) wrong = @"the time ranges overlap or are not in order";
+      end = CMTIME_IS_NUMERIC(r.duration) ? CMTimeRangeGetEnd(r) : kCMTimePositiveInfinity;
+    }
+    if (!wrong && status == AVAssetReaderStatusReading) {
+      output->_ranges = [ranges mutableCopy];
+      [output _apxRewind];
+      output->_dry = NO;
+      CMTimeRange none = {kCMTimeZero, kCMTimeZero};
+      NSError *error = [output _apxStart:none];  // the first of them begins with the next sample that is asked for
+      if (error) [self _apxFail:error];
+    }
+  }
+  if (wrong) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetReaderOutput resetForReadingTimeRanges:] %@", wrong];
+}
+- (void)_apxFinal:(AVAssetReaderOutput *)output {
+  BOOL dry;
+  @synchronized(output) {
+    output->_final = YES;
+    dry = output->_dry;
+  }
+  if (dry) [self _apxDone:output];
 }
 - (void)cancelReading {
   @synchronized(self) {

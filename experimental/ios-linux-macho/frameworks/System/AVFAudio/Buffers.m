@@ -1,5 +1,7 @@
 #import <AVFAudio/AVFAudio.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import "AVFAudio_Private.h"
+#include "Layout.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,8 +10,37 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
   if (floating) return bits == 32 ? AVAudioPCMFormatFloat32 : bits == 64 ? AVAudioPCMFormatFloat64 : AVAudioOtherFormat;
   return bits == 16 ? AVAudioPCMFormatInt16 : bits == 32 ? AVAudioPCMFormatInt32 : AVAudioOtherFormat;
 }
+@implementation AVAudioChannelLayout { NSData *_bytes; }
+- (instancetype)initWithLayoutTag:(AudioChannelLayoutTag)tag {
+  UInt32 channels = AudioChannelLayoutTag_GetNumberOfChannels(tag);
+  if (!channels || channels > 1024 || !(self = [super init])) return nil;  // the two that name no channels among them
+  AudioChannelLayout l = {.mChannelLayoutTag = tag};
+  _bytes = [NSData dataWithBytes:&l length:sizeof l];
+  return self;
+}
+- (instancetype)initWithLayout:(const AudioChannelLayout *)layout {
+  if (!layout) return nil;
+  AudioChannelLayoutTag tag = layout->mChannelLayoutTag;
+  UInt32 size = sizeof tag;
+  if (tag == kAudioChannelLayoutTag_UseChannelDescriptions && !AudioFormatGetProperty(kAudioFormatProperty_TagForChannelLayout, (UInt32)ApxLayoutSize(layout), layout, &size, &tag)) return [self initWithLayoutTag:tag];
+  if ((self = [super init])) _bytes = [NSData dataWithBytes:layout length:ApxLayoutSize(layout)];
+  return self;
+}
+- (const AudioChannelLayout *)layout { return _bytes.bytes; }
+- (AudioChannelLayoutTag)layoutTag { return self.layout->mChannelLayoutTag; }
+- (AVAudioChannelCount)channelCount { return ApxLayoutChannels(self.layout); }
+- (BOOL)isEqual:(AVAudioChannelLayout *)other { return [other isKindOfClass:AVAudioChannelLayout.class] && [_bytes isEqual:other->_bytes]; }
+- (NSUInteger)hash { return _bytes.hash; }
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:_bytes forKey:@"layout"]; }
+- (instancetype)initWithCoder:(NSCoder *)coder {
+  NSData *d = [coder decodeObjectOfClass:NSData.class forKey:@"layout"];
+  return d.length >= APX_LAYOUT_HEAD && ApxLayoutSize(d.bytes) <= d.length ? [self initWithLayout:d.bytes] : nil;
+}
+@end
 @implementation AVAudioFormat {
   AudioStreamBasicDescription _asbd;
+  AVAudioChannelLayout *_layout;
   CMAudioFormatDescriptionRef _description;
   NSData *_magicCookie;
 }
@@ -40,7 +71,7 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
   if (!desc || !desc->mFormatID || !desc->mChannelsPerFrame || desc->mChannelsPerFrame > 1024 || !isfinite(desc->mSampleRate) || desc->mSampleRate <= 0) return nil;
   BOOL raw = desc->mFormatID == kAudioFormatLinearPCM, floating = (desc->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
   BOOL interleaved = !(desc->mFormatFlags & kAudioFormatFlagIsNonInterleaved);
-  UInt32 bytes = desc->mBitsPerChannel / 8 * (interleaved ? desc->mChannelsPerFrame : 1);
+  UInt32 bytes = (desc->mBitsPerChannel + 7) / 8 * (interleaved ? desc->mChannelsPerFrame : 1);
   if (raw && (!bytes || desc->mBytesPerFrame < bytes || desc->mFramesPerPacket != 1 || desc->mBytesPerPacket != desc->mBytesPerFrame)) return nil;
   AVAudioCommonFormat common = AVAudioOtherFormat;
   if (raw && !(desc->mFormatFlags & kAudioFormatFlagIsBigEndian) && (floating || desc->mFormatFlags & kAudioFormatFlagIsSignedInteger) && desc->mBytesPerFrame == bytes)
@@ -54,15 +85,33 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
   _asbd.mReserved = 0;
   return self;
 }
+// UNDOCUMENTED: that a layout of another number of channels than the format's gives nothing.
+- (instancetype)_apxInitWithDescription:(const AudioStreamBasicDescription *)d layout:(AVAudioChannelLayout *)layout __attribute__((objc_method_family(init))) {
+  if (!d || (layout ? layout.channelCount != d->mChannelsPerFrame : d->mChannelsPerFrame > 2)) return nil;
+  if ((self = [self initWithStreamDescription:d])) _layout = layout;
+  return self;
+}
+- (instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)d channelLayout:(AVAudioChannelLayout *)layout { return [self _apxInitWithDescription:d layout:layout]; }
+- (instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)rate interleaved:(BOOL)interleaved channelLayout:(AVAudioChannelLayout *)layout {
+  if (!layout || !(self = [self initWithCommonFormat:format sampleRate:rate channels:layout.channelCount interleaved:interleaved])) return nil;
+  _layout = layout;
+  return self;
+}
+- (instancetype)initStandardFormatWithSampleRate:(double)rate channelLayout:(AVAudioChannelLayout *)layout {
+  return [self initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:rate interleaved:NO channelLayout:layout];
+}
+- (AVAudioChannelLayout *)channelLayout { return _layout; }
 - (instancetype)initWithCMAudioFormatDescription:(CMAudioFormatDescriptionRef)d {
   size_t size = 0;
   const void *cookie = d ? CMAudioFormatDescriptionGetMagicCookie(d, &size) : NULL;
   if ((self = [self initWithStreamDescription:d ? CMAudioFormatDescriptionGetStreamBasicDescription(d) : NULL]) && cookie && size) _magicCookie = [NSData dataWithBytes:cookie length:size];
+  const AudioChannelLayout *layout = self ? CMAudioFormatDescriptionGetChannelLayout(d, NULL) : NULL;
+  if (layout) _layout = [[AVAudioChannelLayout alloc] initWithLayout:layout];
   return self;
 }
 - (CMAudioFormatDescriptionRef)formatDescription {
   @synchronized (self) {
-    if (!_description) CMAudioFormatDescriptionCreate(NULL, &_asbd, 0, NULL, _magicCookie.length, _magicCookie.bytes, NULL, &_description);
+    if (!_description) CMAudioFormatDescriptionCreate(NULL, &_asbd, ApxLayoutSize(_layout.layout), _layout.layout, _magicCookie.length, _magicCookie.bytes, NULL, &_description);
     return _description;
   }
 }
@@ -106,7 +155,7 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
 - (BOOL)isEqual:(AVAudioFormat *)other {
   if (![other isKindOfClass:AVAudioFormat.class]) return NO;
   NSData *mine = self.magicCookie, *its = other.magicCookie;
-  return !memcmp(&_asbd, other.streamDescription, sizeof _asbd) && (mine == its || [mine isEqual:its]);
+  return !memcmp(&_asbd, other.streamDescription, sizeof _asbd) && (_layout.layoutTag == other->_layout.layoutTag || !_layout || !other->_layout || [_layout isEqual:other->_layout]) && (mine == its || [mine isEqual:its]);
 }
 @end
 
@@ -144,7 +193,7 @@ static AVAudioCommonFormat pcm(BOOL floating, UInt32 bits) {
     _mutableAudioBufferList->mBuffers[i].mDataByteSize = (UInt32)bytes;
   }
   for (UInt32 c = 0; c < channels; ++c)
-    _channels[c] = (char *)_data + c * (format.interleaved ? format.streamDescription->mBitsPerChannel / 8 : bytes);
+    _channels[c] = (char *)_data + c * (format.interleaved ? format.streamDescription->mBytesPerFrame / channels : bytes);
   return self;
 }
 - (void)dealloc {

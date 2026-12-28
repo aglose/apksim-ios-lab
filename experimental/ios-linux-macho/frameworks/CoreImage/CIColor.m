@@ -1,4 +1,5 @@
 #import "CoreImage_Private.h"
+#import "CoreGraphics/CGPrivate.h"
 
 @implementation CIColor {
   CGFloat _c[4];
@@ -10,11 +11,10 @@
 }
 - (instancetype)initWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue { return [self initWithRed:red green:green blue:blue alpha:1]; }
 - (instancetype)initWithCGColor:(CGColorRef)color {
-  const CGFloat *c = CGColorGetComponents(color);
-  size_t n = CGColorGetNumberOfComponents(color);
-  if (n == 2) return [self initWithRed:c[0] green:c[0] blue:c[0] alpha:c[1]];
-  if (n != 4) apx_gap("CIColor from a color that is neither gray nor RGB");
-  return n >= 4 ? [self initWithRed:c[0] green:c[1] blue:c[2] alpha:c[n - 1]] : [self initWithRed:0 green:0 blue:0 alpha:1];
+  // UNDOCUMENTED: components here are those of sRGB, whatever the space of the color was.
+  CGFloat c[4];
+  ApxCGColorGetRGBA(color, c);
+  return [self initWithRed:c[0] green:c[1] blue:c[2] alpha:c[3]];
 }
 + (instancetype)colorWithCGColor:(CGColorRef)color { return [[self alloc] initWithCGColor:color]; }
 + (instancetype)colorWithRed:(CGFloat)r green:(CGFloat)g blue:(CGFloat)b { return [[self alloc] initWithRed:r green:g blue:b alpha:1]; }

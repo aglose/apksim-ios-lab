@@ -2,6 +2,7 @@
 #import "Film.h"
 #import "Stream.h"
 #import "SoundReader.h"
+#import "Subtitles.h"
 #import "SoundOutput.h"
 
 #define K(type, name) type const name = @ #name;
@@ -23,6 +24,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
  @package
   ApxTrackSamples *_file;   // of a film in a file, or
   ApxStreamSound *_stream;  // of a stream
+  ApxStream *_beside;       // the rendition that has it, if it is not in the variant
   __weak AVPlayer *_player;
   double _from, _until, _when, _rate;
   _Atomic int _stopped;
@@ -38,6 +40,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 }
 - (ApxSoundSource)source {  // nil: there is nothing to play
   ApxStreamSound *stream = _stream;
+  if (stream && _beside && !_beside.ready) return nil;
   if (stream) return ^UInt32(int16_t *samples, UInt32 most, BOOL *failed) { return [stream give:samples most:most failed:failed]; };
   if (![_file open] || _stopped) return nil;
   // A changed speed changes pitch too. Resample to the number of output
@@ -107,7 +110,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 
 // ---- Logs ----
 @interface AVPlayerItemAccessLogEvent ()
-@property (nonatomic, readwrite) NSInteger numberOfMediaRequests;
+@property (nonatomic, readwrite) NSInteger numberOfMediaRequests, numberOfStalls;
 @property (nonatomic, readwrite, nullable) NSDate *playbackStartDate;
 @property (nonatomic, readwrite, nullable) NSString *URI, *playbackSessionID, *playbackType;
 @property (nonatomic, readwrite) NSTimeInterval durationWatched, startupTime, segmentsDownloadedDuration;
@@ -120,7 +123,6 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (NSString *)serverAddress { return [NSURL URLWithString:_URI ?: @""].host; }
 - (NSInteger)numberOfServerAddressChanges { return 0; }
 - (NSTimeInterval)playbackStartOffset { return 0; }
-- (NSInteger)numberOfStalls { return 0; }
 - (NSTimeInterval)transferDuration { return -1; }
 - (double)observedBitrate { return -1; }
 - (instancetype)init {
@@ -174,7 +176,10 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   BOOL _unseen;  // there is no decoder for its pictures
   AVPlayerItemErrorLog *_errorLog;
   ApxPlaybackSound *_sound;
-  dispatch_queue_t _soundQueue;
+  dispatch_queue_t _soundQueue, _variantQueue;
+  ApxTexts *_texts;
+  BOOL _textsLooked;  // whether one was chosen
+  int _stalls;
 }
 @synthesize status = _status, error = _error, tracks = _tracks, duration = _duration,
             presentationSize = _presentationSize, loadedTimeRanges = _loadedTimeRanges,
@@ -210,6 +215,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     e.playbackStartDate = _firstPlayed;
     e.URI = [_asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)_asset).URL.absoluteString : nil;
     e.playbackSessionID = _session;
+    e.numberOfStalls = _stalls;
     ApxStream *stream = _asset._apxStream;
     e.playbackType = !stream ? @"FILE" : stream.ended ? @"VOD" : @"LIVE";
     if (stream) {
@@ -232,16 +238,101 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewErrorLogEntryNotification object:self];
 }
 - (void)setExternalMetadata:(NSArray *)metadata {
-  _externalMetadata = [metadata copy];
-  if (metadata.count) apx_gap("AVPlayerItem: externalMetadata (the player's controls show no titles)");
+  _externalMetadata = [metadata copy] ?: @[];
 }
 - (AVMediaSelection *)currentMediaSelection { return [_selection copy]; }
 - (void)_apxSelectIn:(AVMediaSelectionGroup *)group by:(void (^)(AVMutableMediaSelection *))change {
   AVMediaSelectionOption *before = [_selection selectedMediaOptionInMediaSelectionGroup:group];
   change(_selection);
   AVMediaSelectionOption *after = [_selection selectedMediaOptionInMediaSelectionGroup:group];
-  if (before != after && ![before isEqual:after])
-    [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
+  if (before == after || [before isEqual:after]) return;
+  ApxOnMainNow(^{
+    if ([after ?: before hasMediaCharacteristic:AVMediaCharacteristicAudible]) {
+      [self _apxSoundAnew];
+    } else {
+      [self _apxDropTexts];
+      [self _apxCame];
+    }
+  });
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemMediaSelectionDidChangeNotification object:self];
+}
+- (AVMediaSelectionOption *)_apxChosen:(AVMediaCharacteristic)c {  // of a loaded asset; nil: nothing, or there is nothing to choose
+  AVMediaSelectionGroup *group = [_asset mediaSelectionGroupForMediaCharacteristic:c];
+  AVMediaSelectionOption *one = group ? [_selection selectedMediaOptionInMediaSelectionGroup:group] : nil;
+  if (!one || [group.options containsObject:one]) return one;
+  // Another variant of a stream has renditions of its own: the one with the same name.
+  for (AVMediaSelectionOption *o in group.options) if ([o.displayName isEqual:one.displayName]) return o;
+  return group.defaultOption;
+}
+- (void)_apxSoundAnew {  // the same place with another sound
+  double speed;
+  @synchronized(self) { speed = _speed; }
+  if (!speed) return;
+  double now = apx_now();
+  [self _apxRun:0 from:now];
+  [self _apxRun:speed from:now];
+}
+
+// ---- Subtitles ----
+- (ApxTexts *)_apxTextsNow {
+  if (!self._apxReady) return nil;
+  @synchronized(self) {
+    if (_textsLooked) return _texts;
+    _textsLooked = YES;
+    AVMediaSelectionOption *one = [self _apxChosen:AVMediaCharacteristicLegible];
+    if (!one) return nil;
+    __weak AVPlayerItem *weak = self;
+    dispatch_block_t changed = ^{ ApxOnMain(^{ [weak _apxCame]; }); };
+    ApxRendition *r = one._apxRendition;
+    _texts = r ? [[ApxTexts alloc] initWithRendition:r->_stream of:_asset._apxStream asset:_asset changed:changed] : [[ApxTexts alloc] initWithAsset:_asset track:one._apxTrack changed:changed];
+    return _texts;
+  }
+}
+- (NSArray<ApxCue *> *)_apxTexts { return [self._apxTextsNow cuesAt:self._apxPlace]; }
+- (BOOL)_apxTextsWork {
+  @synchronized(self) {
+    return _texts.works;
+  }
+}
+- (void)_apxDropTexts {
+  @synchronized(self) {
+    [_texts stop];
+    _texts = nil;
+    _textsLooked = NO;
+  }
+}
+
+// ---- Which variant of a stream ----
+// UNDOCUMENTED: how soon another one comes, and that the limits for expensive networks never count: there is no such network here.
+- (void)setPreferredPeakBitRate:(double)rate {
+  _preferredPeakBitRate = rate;
+  [self _apxLimit];
+}
+- (void)setPreferredMaximumResolution:(CGSize)size {
+  _preferredMaximumResolution = size;
+  [self _apxLimit];
+}
+- (void)_apxLimit {
+  double peak = _preferredPeakBitRate;
+  CGSize size = _preferredMaximumResolution;
+  [_asset _apxWithin:peak size:size];
+  if (!self._apxReady) return;
+  ApxStream *s = _asset._apxStream;
+  if (!s) return;
+  __weak AVPlayerItem *weak = self;
+  if (!_variantQueue) _variantQueue = dispatch_queue_create("apksim.stream.variant", NULL);
+  dispatch_async(_variantQueue, ^{
+    if ([s within:peak size:size]) ApxOnMain(^{ [weak _apxOtherVariant]; });
+  });
+}
+- (void)_apxOtherVariant {
+  ApxStream *s = _asset._apxStream;
+  [self _apxDropScreen];
+  [self _apxSoundAnew];
+  if (s->_size.width > 0 && !CGSizeEqualToSize(s->_size, _presentationSize)) SET_KEY(self, "presentationSize", _presentationSize = s->_size);
+  [_player _apxItemChanged:self];
+  [self _apxCame];
+  if (s->_peak >= 0) [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemNewAccessLogEntryNotification object:self];
 }
 - (void)selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group {
   [self _apxSelectIn:group by:^(AVMutableMediaSelection *s) { [s selectMediaOption:option inMediaSelectionGroup:group]; }];
@@ -298,6 +389,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
 - (void)dealloc {
   [_screen stop];
   [_sound stop];
+  [_texts stop];
   [self _apxDropSeek];
 }
 
@@ -367,6 +459,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     return;
   }
   AVAsset *asset = _asset;
+  if (_preferredPeakBitRate > 0 || _preferredMaximumResolution.width > 0) [asset _apxWithin:_preferredPeakBitRate size:_preferredMaximumResolution];
   __weak AVPlayerItem *weak = self;
   [asset _apxLoad:^{ ApxOnMain(^{ [weak _apxLoaded]; }); }];
 }
@@ -401,6 +494,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   SET("playbackBufferFull", _playbackBufferFull, YES);
   SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
   if (_place > self._apxEnd) [self _apxPut:_place exactly:_duration];
+  _stalled = NO;
   double begin = stream ? stream.begin : 0;
   if (begin > 0 && !_sought && !_place) [self _apxPut:begin exactly:CMTimeMakeWithSeconds(begin, FINE)];
   SET("status", _status, AVPlayerItemStatusReadyToPlay);
@@ -420,12 +514,7 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   double from = s.from;
   return @[ [NSValue valueWithCMTimeRange:CMTimeRangeMake(CMTimeMakeWithSeconds(from, 90000), CMTimeMakeWithSeconds(s.until - from, 90000))] ];
 }
-- (void)_apxFollow {
-  if (_asset._apxStream && (_preferredPeakBitRate > 0 || _preferredMaximumResolution.width > 0))
-    apx_gap("AVPlayerItem: preferredPeakBitRate and preferredMaximumResolution (a stream's first variant is played)");
-  [self _apxFollowOn];
-}
-- (void)_apxFollowOn {  // RFC 8216, 6.3.4: the playlist is read again after the length of a segment
+- (void)_apxFollow {  // RFC 8216, 6.3.4: the playlist is read again after the length of a segment
   ApxStream *s = _asset._apxStream;
   if (!s || s.ended) return;
   __weak AVPlayerItem *weak = self;
@@ -444,12 +533,18 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     SET("seekableTimeRanges", _seekableTimeRanges, ranges);
     SET("loadedTimeRanges", _loadedTimeRanges, ranges);
   }
+  if (_stalled && (s.ended || s.until >= _place + MIN(1, s->_target / 2))) {  // UNDOCUMENTED: how much is enough to go on
+    _stalled = NO;
+    SET("playbackBufferEmpty", _playbackBufferEmpty, NO);
+    SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
+    [_player _apxItemChanged:self];
+  }
   if (self._apxRuns) {
     [_player _apxItemLeaves:self];
     if ([self _apxCatchUp]) [_player _apxItem:self jumped:NO];
   }
   if (!s.ended) {
-    [self _apxFollowOn];
+    [self _apxFollow];
     return;
   }
   @synchronized(self) {
@@ -471,6 +566,21 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   [self._apxScreen jumped];
   [self _apxTellJump];
   return YES;
+}
+- (double)_apxShore {
+  ApxStream *s = _asset._apxStream;
+  return s && !s.ended ? s.until : INFINITY;
+}
+- (void)_apxStall {
+  double shore = self._apxShore;
+  [self _apxRun:0 from:0];
+  if (_place > shore) [self _apxPut:shore exactly:CMTimeMakeWithSeconds(shore, FINE)];
+  _stalled = YES;
+  _stalls++;
+  SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, NO);
+  SET("playbackBufferEmpty", _playbackBufferEmpty, YES);
+  [_player _apxItemChanged:self];
+  [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemPlaybackStalledNotification object:self];
 }
 - (void)_apxTellJump {
   for (AVPlayerItemOutput *o in self.outputs) if ([o isKindOfClass:AVPlayerItemVideoOutput.class]) [(AVPlayerItemVideoOutput *)o _apxFlushed];
@@ -549,14 +659,20 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
     _sound = nil;
     if (speed > 0 && ApxSoundWanted() && isfinite(place)) {
       ApxStream *stream = _asset._apxStream;
-      for (AVPlayerItemTrack *t in _tracks) {
-        if (!t.enabled || ![t.assetTrack.mediaType isEqual:AVMediaTypeAudio]) continue;
+      AVMediaSelectionOption *chosen = [self _apxChosen:AVMediaCharacteristicAudible];
+      if (chosen._apxRendition) stream = chosen._apxRendition->_stream ?: stream;
+      BOOL off = NO;  // an app has turned the sound off
+      for (AVPlayerItemTrack *t in _tracks) off |= !t.enabled && [t.assetTrack.mediaType isEqual:AVMediaTypeAudio] && t.assetTrack.isEnabled;
+      for (AVPlayerItemTrack *t in off ? @[] : _tracks) {
+        if (![t.assetTrack.mediaType isEqual:AVMediaTypeAudio]) continue;
+        if (chosen._apxTrack ? chosen._apxTrack != t.assetTrack : !t.enabled) continue;
         if (speed < 0.125 || speed > 8) { apx_gap("AVPlayer: audio rate outside 1/8 to 8"); break; }
         ApxPlaybackSound *sound = [ApxPlaybackSound new];
         if (stream) sound->_stream = [[ApxStreamSound alloc] initWithStream:stream asset:_asset from:place until:self._apxStop speed:speed];
         else sound->_file = [[ApxTrackSamples alloc] initWithAsset:_asset track:t.assetTrack];
         if (!sound->_file && !sound->_stream) break;
         sound->_player = _player;
+        sound->_beside = stream != _asset._apxStream ? stream : nil;
         sound->_from = place;
         sound->_until = self._apxStop;
         sound->_when = when;
@@ -666,6 +782,11 @@ static const double SEEK_SECONDS = 0.03;  // UNDOCUMENTED: a seek is never over 
   [_player _apxItemLeaves:self];
   [self _apxRun:0 from:0];
   [self _apxPut:place exactly:time];
+  if (_stalled && place < self._apxShore - 0.1) {
+    _stalled = NO;
+    SET("playbackBufferEmpty", _playbackBufferEmpty, NO);
+    SET("playbackLikelyToKeepUp", _playbackLikelyToKeepUp, YES);
+  }
   [self._apxScreen jumped];
   __weak AVPlayerItem *weak = self;
   _seeking = ApxAfter(SEEK_SECONDS, ^{ [weak _apxSeekOver:YES]; });

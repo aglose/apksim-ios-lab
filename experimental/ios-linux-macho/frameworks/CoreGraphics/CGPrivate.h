@@ -28,6 +28,9 @@ CGImageRef ApxCGImageCreateWithSurface(cairo_surface_t *surface);
 CGImageRef ApxCGImageCreateDecoded(cairo_surface_t *surface, CFStringRef type, bool opaque);
 // Colour as unpremultiplied sRGB. A pattern colour gives its average as an opaque grey and returns false.
 bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]);
+// Components of a space with their alpha behind them to unpremultiplied sRGB, and back; false: there is no way back into that space.
+void ApxColorToSRGB(CGColorSpaceRef space, const CGFloat *c, CGFloat rgba[4]);
+bool ApxColorFromSRGB(CGColorSpaceRef space, const CGFloat rgba[4], CGFloat c[5]);
 // Sets cr's source to the colour or pattern.
 void ApxCairoSetSource(cairo_t *cr, CGColorRef color);
 // Appends path to cr's current path.

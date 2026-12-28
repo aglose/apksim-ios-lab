@@ -154,7 +154,7 @@ void busy(BOOL (^until)(void)) {
 - (void)full {
   AVPlayerViewController *vc = [AVPlayerViewController new];
   vc.player = [AVPlayer playerWithURL:clip(@"film.mp4")];
-  vc.canStartPictureInPictureAutomaticallyFromInline = vc.entersFullScreenWhenPlaybackBegins = YES;  // gaps, all four
+  vc.canStartPictureInPictureAutomaticallyFromInline = vc.entersFullScreenWhenPlaybackBegins = YES;
   vc.delegate = (id)self;
   vc.pixelBufferAttributes = @{@"PixelFormatType" : @0};
   vc.player.defaultRate = 0.3;  // ten seconds, for check.py to look around in

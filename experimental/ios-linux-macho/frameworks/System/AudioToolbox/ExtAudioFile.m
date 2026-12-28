@@ -26,6 +26,7 @@ typedef AudioStreamBasicDescription Format;
   AudioFileTypeID _type;
   uint64_t _head;      // the header's bytes
   uint64_t _written;   // of sound
+  uint64_t _place;     // where the next bytes of it go: _written, but behind a seek
   ApxMix _mix;
   OSStatus _failed;
 }
@@ -43,6 +44,8 @@ static OSStatus codeOf(NSError *e) {
   if (e.code == AVErrorOutOfMemory) return kAudio_MemFullError;
   return kAudioFileUnspecifiedError;
 }
+
+static OSStatus flush(ApxExtFile *f);
 
 // ---- Reading ----
 OSStatus ExtAudioFileOpenURL(CFURLRef where, ExtAudioFileRef *out) {
@@ -92,16 +95,25 @@ OSStatus ExtAudioFileRead(ExtAudioFileRef ref, UInt32 *frames, AudioBufferList *
 OSStatus ExtAudioFileTell(ExtAudioFileRef ref, SInt64 *out) {
   if (!ref || !out) return kAudio_ParamError;
   ApxExtFile *f = file(ref);
-  if (f->_writes) *out = (SInt64)(f->_written / f->_file.mBytesPerFrame);
+  if (f->_writes) *out = (SInt64)(f->_place / f->_file.mBytesPerFrame);
   else *out = f->_given ? MIN(f->_length, f->_begins + llround((double)f->_given * (f->_file.mSampleRate / f->_client.mSampleRate))) : f->_begins;
   return 0;
 }
 OSStatus ExtAudioFileSeek(ExtAudioFileRef ref, SInt64 to) {
   if (!ref) return kAudio_ParamError;
   ApxExtFile *f = file(ref);
-  if (f->_writes) {
-    apx_gap("AudioToolbox: ExtAudioFileSeek in a file that is written");
-    return kAudioFileOperationNotSupportedError;
+  if (f->_writes) {  // the documentation leaves open what it does. Here what is written next goes over what is there.
+    if (f->_failed) return f->_failed;
+    if (f->_mix.in) {
+      f->_mix.ended = true;
+      f->_failed = flush(f);
+      ApxMixEnd(&f->_mix);
+      f->_mix = (ApxMix){0};  // the next sound begins anew
+      if (f->_failed) return f->_failed;
+    }
+    if (to < 0 || (uint64_t)to > f->_written / f->_file.mBytesPerFrame) return kExtAudioFileError_InvalidSeek;
+    f->_place = (uint64_t)to * f->_file.mBytesPerFrame;
+    return 0;
   }
   if (to < 0 || to > f->_length) return kExtAudioFileError_InvalidSeek;
   f->_line = nil;
@@ -174,7 +186,7 @@ static OSStatus canWrite(AudioFileTypeID type, const Format *a) {
   }
   UInt32 flags = a->mFormatFlags, bits = a->mBitsPerChannel;
   BOOL big = (flags & kAudioFormatFlagIsBigEndian) != 0, real = (flags & kAudioFormatFlagIsFloat) != 0, sign = real || (flags & kAudioFormatFlagIsSignedInteger);
-  if (!ApxPCMKnown(a) || (flags & kAudioFormatFlagIsNonInterleaved && a->mChannelsPerFrame > 1)) return kAudioFileUnsupportedDataFormatError;
+  if (!ApxPCMKnown(a) || bits % 8 || ApxPCMBytes(a) * 8 != bits || (flags & kAudioFormatFlagIsNonInterleaved && a->mChannelsPerFrame > 1)) return kAudioFileUnsupportedDataFormatError;
   if (type == kAudioFileWAVEType) return (!big || bits == 8) && sign == (bits != 8) ? 0 : kAudioFileUnsupportedDataFormatError;
   if (!sign) return kAudioFileUnsupportedDataFormatError;
   if (type == kAudioFileAIFFType) return !real && (big || bits == 8) ? 0 : kAudioFileUnsupportedDataFormatError;
@@ -208,9 +220,10 @@ static OSStatus flush(ApxExtFile *f) {  // what the mix has ready
     AudioBufferList list = {1, {{f->_file.mChannelsPerFrame, room * each, bytes}}};
     UInt32 n = ApxMixGive(&f->_mix, &f->_file, &list, 0, room);
     if (!n) return 0;
-    if (f->_type != kAudioFileCAFType && f->_written + (uint64_t)n * each > UINT32_MAX - 128) return kAudioFileDoesNotAllow64BitDataSizeError;
-    if (!put(f->_fd, bytes, (size_t)n * each, f->_head + f->_written)) return kAudioFileUnspecifiedError;
-    f->_written += (uint64_t)n * each;
+    if (f->_type != kAudioFileCAFType && f->_place + (uint64_t)n * each > UINT32_MAX - 128) return kAudioFileDoesNotAllow64BitDataSizeError;
+    if (!put(f->_fd, bytes, (size_t)n * each, f->_head + f->_place)) return kAudioFileUnspecifiedError;
+    f->_place += (uint64_t)n * each;
+    f->_written = MAX(f->_written, f->_place);
   }
 }
 OSStatus ExtAudioFileWrite(ExtAudioFileRef ref, UInt32 frames, const AudioBufferList *list) {
@@ -229,7 +242,7 @@ OSStatus ExtAudioFileWrite(ExtAudioFileRef ref, UInt32 frames, const AudioBuffer
     double *to = ApxMixRoom(&f->_mix, n);
     if (!to) return kAudio_MemFullError;
     for (UInt32 c = 0; c < channels; c++) {
-      const uint8_t *p = (const uint8_t *)list->mBuffers[apart ? c : 0].mData + (apart ? 0 : c * a->mBitsPerChannel / 8);
+      const uint8_t *p = (const uint8_t *)list->mBuffers[apart ? c : 0].mData + (apart ? 0 : c * ApxPCMBytes(a));
       for (UInt32 i = 0; i < n; i++) to[(size_t)i * channels + c] = ApxPCMLoad(p + (size_t)(at + i) * a->mBytesPerFrame, a);
     }
     ApxMixAdd(&f->_mix, n);

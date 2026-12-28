@@ -3,6 +3,7 @@
 #import "../../CoreGraphics/CGPrivate.h"
 #import "Film.h"
 #import "AVSampleBufferRenderer.h"
+#import "Subtitles.h"
 
 AVLayerVideoGravity const AVLayerVideoGravityResize = @"AVLayerVideoGravityResize", AVLayerVideoGravityResizeAspect = @"AVLayerVideoGravityResizeAspect",
                           AVLayerVideoGravityResizeAspectFill = @"AVLayerVideoGravityResizeAspectFill";
@@ -27,6 +28,9 @@ CGRect ApxVideoRect(CGSize film, CGRect b, AVLayerVideoGravity gravity) {
   AVLayerVideoGravity _gravity;
   NSString *_film;  // "H.264 1280x720" of the item that is ready, or nil
   CGSize _size;
+  NSArray<ApxCue *> *_cues;  // the subtitles that it showed when it was looked at last
+  unsigned _cuesRender;      // how often the screen was drawn when they came
+  BOOL _cuesNew;
 }
 static NSHashTable<AVPlayerLayer *> *gShown;  // those with a player; the main thread's
 + (AVPlayerLayer *)playerLayerWithPlayer:(AVPlayer *)player {
@@ -94,6 +98,15 @@ static ApxFilmScreen *seen(AVPlayerLayer *l) {  // what it shows, if somebody ma
   for (CALayer *up = l; up; up = up->_superlayer) if (up->_v.hidden) return nil;
   return screen;
 }
+static BOOL says(AVPlayerLayer *l, AVPlayerItem *item, unsigned render) {  // other subtitles, which were not drawn so far
+  NSArray *cues = item._apxTexts;
+  if (cues != l->_cues) {
+    l->_cues = cues;
+    l->_cuesRender = render;
+    l->_cuesNew = YES;
+  }
+  return l->_cuesNew && (l->_cuesNew = l->_cuesRender == render);
+}
 // For QuartzCore's clock: 0, nothing plays where somebody could see it; 1, something does; 2, and there is a new picture of it. A film is as
 // endless as an animation that repeats: nobody waits for it. One that has failed may go on at the next key picture, or when it is read again.
 int ApxFilmsState(unsigned render) {
@@ -102,6 +115,7 @@ int ApxFilmsState(unsigned render) {
     ApxFilmScreen *screen = seen(l);
     AVPlayerItem *item = l->_player.currentItem;
     if (screen && (item._apxRuns || screen.retries) && ![screen rests:item._apxPlace]) state = MAX(state, [screen turns:item._apxPlace render:render] ? 2 : 1);
+    if (screen && item._apxRuns && says(l, item, render)) state = 2;
   }
   return state;
 }
@@ -110,12 +124,30 @@ BOOL ApxFilmsLate(void) {  // a picture of the screen would not have the picture
   return ApxSampleLayersLate();
 }
 BOOL ApxFilmsWork(void) {  // a film that stands still waits for its picture
-  for (AVPlayerLayer *l in gShown.allObjects) if (!l->_player.currentItem._apxRuns && seen(l).works) return YES;
+  for (AVPlayerLayer *l in gShown.allObjects) {
+    AVPlayerItem *item = l->_player.currentItem;
+    if (!item._apxRuns && (seen(l).works || (seen(l) && item._apxTextsWork))) return YES;
+  }
   return ApxSampleLayersWork();
 }
 - (CGRect)videoRect { return _film ? ApxVideoRect(_size, self.bounds, self.videoGravity) : CGRectZero; }
 - (BOOL)_apxHasOwnContent { return _film != nil; }
 - (void)_apxDrawContentInCairo:(cairo_t *)cr alpha:(double)alpha {
+  cairo_save(cr);
+  [self _apxDrawFilmInCairo:cr alpha:alpha];
+  cairo_restore(cr);
+  AVPlayerItem *item = _player.currentItem;
+  CGRect film = self.videoRect, part = CGRectIntersection(film, self.bounds);
+  if (!_film || CGRectIsEmpty(part) || item._apxCovered) return;
+  NSArray *cues = item._apxTexts;
+  if (!cues) return;
+  CGContextRef ctx = ApxCGContextCreateWithCairo(cr, self.contentsScale);
+  UIGraphicsPushContext(ctx);
+  ApxCuesDraw(cues, film, part, alpha);
+  UIGraphicsPopContext();
+  CGContextRelease(ctx);
+}
+- (void)_apxDrawFilmInCairo:(cairo_t *)cr alpha:(double)alpha {
   CGRect b = self.bounds, whole = self.videoRect, r = CGRectIntersection(whole, b);
   if (!_film || CGRectIsEmpty(r)) return;
   double x1, y1, x2, y2;

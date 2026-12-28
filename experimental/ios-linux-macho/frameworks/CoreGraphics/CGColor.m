@@ -291,6 +291,8 @@ bool ApxCGColorGetRGBA(CGColorRef color, CGFloat rgba[4]) {
 }
 
 void ApxCGColorSpaceToSRGB(ApxCGColorSpace *s, const CGFloat *c, CGFloat out[4]) { to_srgb(s, c, out); }
+void ApxColorToSRGB(CGColorSpaceRef s, const CGFloat *c, CGFloat rgba[4]) { to_srgb((ApxCGColorSpace *)s, c, rgba); }
+bool ApxColorFromSRGB(CGColorSpaceRef s, const CGFloat rgba[4], CGFloat c[5]) { return ApxCGColorSpaceFromSRGB((ApxCGColorSpace *)s, rgba, c); }
 bool ApxCGColorSpaceFromSRGB(ApxCGColorSpace *s, const CGFloat rgba[4], CGFloat c[5]) {
   memcpy(c, rgba, 4 * sizeof *c);
   switch (s->model) {

@@ -164,6 +164,7 @@ static id newBase(CMTime time, double rate) {
   id _pixels;       // nil: from then on nothing is seen
   CGImageRef _image;
   CGSize _size;     // as it is shown
+  CGRect _clean;    // the part of the pixels that is; null: all of them
   NSUInteger _round;
 }
 @end
@@ -460,11 +461,27 @@ static void came(void *me, void *context, OSStatus status, VTDecodeInfoFlags fla
   [r _apxGot:p status:status];
 }
 static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pixels) {
-  CGSize s = format ? CMVideoFormatDescriptionGetPresentationDimensions(format, true, false) : CGSizeZero;
+  CGSize s = format ? CMVideoFormatDescriptionGetPresentationDimensions(format, true, true) : CGSizeZero;
   if (s.width > 0 && s.height > 0) return s;
   return pixels ? CGSizeMake(CVPixelBufferGetWidth(pixels), CVPixelBufferGetHeight(pixels)) : CGSizeZero;
 }
+static CGRect cleanPart(CMVideoFormatDescriptionRef format) {
+  CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(format);
+  CGRect r = CMVideoFormatDescriptionGetCleanAperture(format, true);
+  return CGRectEqualToRect(r, CGRectMake(0, 0, d.width, d.height)) ? CGRectNull : r;
+}
 - (void)_apxTake:(CMSampleBufferRef)b round:(NSUInteger)round {
+  CMItemCount n = CMSampleBufferGetNumSamples(b);
+  if (n > 1 && !CMSampleBufferMakeDataReady(b)) {
+    // What the buffer says as a whole of the decoder counts before its first picture, and behind its last one.
+    BOOL anew = marked(b, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding), drain = marked(b, kCMSampleBufferAttachmentKey_DrainAfterDecoding);
+    if (!CMSampleBufferCallBlockForEachSample(b, ^OSStatus(CMSampleBufferRef one, CMItemCount i) {
+          if (anew && !i) CMSetAttachment(one, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, kCFBooleanTrue, kCMAttachmentMode_ShouldNotPropagate);
+          if (drain && i == n - 1) CMSetAttachment(one, kCMSampleBufferAttachmentKey_DrainAfterDecoding, kCFBooleanTrue, kCMAttachmentMode_ShouldNotPropagate);
+          [self _apxTake:one round:round];
+          return 0;
+        })) return;
+  }
   CMTime at = CMSampleBufferGetOutputPresentationTimeStamp(b);
   ApxSamplePicture *p = [ApxSamplePicture new];
   p->_round = round;
@@ -477,6 +494,7 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
   CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(b);
   CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(b);
   p->_size = shownSize(format, pixels);
+  p->_clean = format ? cleanPart(format) : CGRectNull;
   [_change lock];
   if (!p->_hidden) _metrics->_all++;
   [_change unlock];
@@ -489,8 +507,6 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
     [self _apxFail:ApxMediaError(AVErrorDecodeFailed, @"Cannot Decode", @"The media data could not be decoded. It may be damaged.") sample:YES];
     return;
   }
-  if (CMSampleBufferGetNumSamples(b) > 1) apx_gap("AVSampleBufferVideoRenderer: a sample buffer with several pictures (its bytes are taken for one)");
-  if (CMFormatDescriptionGetExtension(format, kCVImageBufferCleanApertureKey)) apx_gap("AVSampleBufferVideoRenderer: a clean aperture (the whole picture is shown)");
   BOOL anew = marked(b, kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding);
   if (_session && (anew || !CMFormatDescriptionEqual((__bridge CMFormatDescriptionRef)_format, format))) {
     VTDecompressionSessionFinishDelayedFrames(_session);
@@ -513,11 +529,18 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
   if (round == _round) [_owed addObject:@(p->_at)];
   [_change unlock];
   [_inside addObject:p];
-  VTDecompressionSessionDecodeFrame(_session, b, p->_hidden ? kVTDecodeFrame_DoNotOutputFrame : 0, (__bridge void *)p, NULL);
+  VTDecompressionSessionDecodeFrame(_session, b, kVTDecodeFrame_EnableTemporalProcessing | (p->_hidden ? kVTDecodeFrame_DoNotOutputFrame : 0), (__bridge void *)p, NULL);
   if (_session && marked(b, kCMSampleBufferAttachmentKey_DrainAfterDecoding)) VTDecompressionSessionFinishDelayedFrames(_session);
 }
 - (void)_apxGot:(ApxSamplePicture *)p status:(OSStatus)status {
   if (!status && p->_pixels && !p->_hidden) p->_image = apx_image_of_pixels((__bridge CVPixelBufferRef)p->_pixels);
+  if (p->_image && !CGRectIsNull(p->_clean)) {
+    CGImageRef part = CGImageCreateWithImageInRect(p->_image, p->_clean);
+    if (part) {
+      CGImageRelease(p->_image);
+      p->_image = part;
+    }
+  }
   [_change lock];
   BOOL fine = p->_round == _round;
   NSUInteger i = [_owed indexOfObject:@(p->_at)];
@@ -550,18 +573,28 @@ static CGSize shownSize(CMVideoFormatDescriptionRef format, CVPixelBufferRef pix
 - (void)_apxPass {
   [_passes lock];
   double now = _clock.now, rate = _clock.rate;
-  if (rate < 0) apx_gap("AVSampleBufferVideoRenderer: a timebase that runs backwards");
   [_change lock];
   ApxSamplePicture *before = _now;
   // A timer may come a little early.
-  while (_ready.count && _ready[0]->_at <= now + 1e-6) {
+  // Backwards, the picture of a time is still the latest one that is not behind it; those behind it are over, and the ones before it are to come.
+  if (rate < 0) {
+    NSUInteger n = _ready.count, all = n;
+    while (n && _ready[n - 1]->_at > now + 1e-6) n--;
+    BOOL none = !_now || isinf(_now->_at);
+    ApxSamplePicture *best = n && (none || _now->_at > now + 1e-6 || _ready[n - 1]->_at > _now->_at) ? _ready[n - 1] : !n && all && (none || _now->_at > _ready[0]->_at) ? _ready[0] : nil;
+    NSUInteger from = best && n ? n - 1 : n;
+    [_ready removeObjectsInRange:NSMakeRange(from, all - from)];
+    _metrics->_dropped += (NSInteger)(all - from) - (best != nil);
+    if (best) _now = best;
+  } else while (_ready.count && _ready[0]->_at <= now + 1e-6) {
     if (_now != before && _now->_pixels) _metrics->_dropped++;
     _now = _ready[0];
     [_ready removeObjectAtIndex:0];
   }
   if (_now != before && _now && !isinf(_now->_at) && rate > 0) _metrics->_late += MAX(0, (now - _now->_at) / rate);
   BOOL other = _now != before || _now != _drawn;
-  double next = _ready.count ? _ready[0]->_at : NAN;
+  double next = !_ready.count ? NAN : rate < 0 ? _ready.lastObject->_at : _ready[0]->_at;
+  if (rate < 0 && _now && !isinf(_now->_at)) next = _now->_at - 2e-6 < now ? _now->_at - 2e-6 : NAN;  // else the next picture that comes looks at the clock
   [_change broadcast];
   [_change unlock];
   [_clock aim:next];
@@ -996,7 +1029,7 @@ enum { MOST_FRAMES = 1 << 22 };               // of one buffer: what has more is
   float *to = out.mutableBytes;
   for (size_t f = 0; f < (size_t)frames; f++)
     for (size_t c = 0; c < channels; c++)
-      to[f * channels + c] = (float)ApxPCMLoad(from + (apart ? c * plane + f * stride : f * stride + c * (d->mBitsPerChannel / 8)), d);
+      to[f * channels + c] = (float)ApxPCMLoad(from + (apart ? c * plane + f * stride : f * stride + c * ApxPCMBytes(d)), d);
   s->_pcm = out;
   s->_channels = (int)channels;
   s->_rate = d->mSampleRate;

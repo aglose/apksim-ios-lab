@@ -55,6 +55,42 @@ static BOOL eight_bit_planes(OSType f, BOOL *full, BOOL *pairs) {
   return *full || *pairs || f == kCVPixelFormatType_420YpCbCr8Planar;
 }
 
+// The factors of red and blue in luma: ITU-R BT.601, or BT.709 when the buffer says so.
+static void factors(CVPixelBufferRef b, double *kr, double *kb) {
+  BOOL hd = [(__bridge_transfer id)CVBufferCopyAttachment(b, kCVImageBufferYCbCrMatrixKey, NULL) isEqual:(__bridge id)kCVImageBufferYCbCrMatrix_ITU_R_709_2];
+  *kr = hd ? 0.2126 : 0.299, *kb = hd ? 0.0722 : 0.114;
+}
+BOOL apx_has_planes(OSType f) {
+  BOOL full, pairs;
+  return eight_bit_planes(f, &full, &pairs);
+}
+void apx_fill_planes(CVPixelBufferRef b, const uint8_t *pixels, long x0, long y0, long w, long h) {
+  BOOL full, pairs;
+  eight_bit_planes(CVPixelBufferGetPixelFormatType(b), &full, &pairs);
+  double kr, kb, sy = full ? 1 : 219 / 255.0, sc = full ? 1 : 224 / 255.0;
+  factors(b, &kr, &kb);
+  double kg = 1 - kr - kb, low = full ? 0 : 16;
+  uint8_t *p = CVPixelBufferGetBaseAddressOfPlane(b, 0), *u = CVPixelBufferGetBaseAddressOfPlane(b, 1), *v = pairs ? u + 1 : CVPixelBufferGetBaseAddressOfPlane(b, 2);
+  size_t row = CVPixelBufferGetBytesPerRowOfPlane(b, 0), half = CVPixelBufferGetBytesPerRowOfPlane(b, 1), step = pairs ? 2 : 1;
+  for (long y = 0; y < h; y++)
+    for (long x = 0; x < w; x++) {
+      const uint8_t *c = pixels + (y * w + x) * 4;
+      p[(size_t)(y0 + y) * row + (size_t)(x0 + x)] = (uint8_t)lround(low + sy * (kr * c[0] + kg * c[1] + kb * c[2]));
+    }
+  // A color is the mean of those of its four pixels that are drawn.
+  for (long y = y0 / 2; y <= (y0 + h - 1) / 2; y++)
+    for (long x = x0 / 2; x <= (x0 + w - 1) / 2; x++) {
+      double sum[3] = {0}, n = 0;
+      for (long py = MAX(2 * y, y0); py < MIN(2 * y + 2, y0 + h); py++)
+        for (long px = MAX(2 * x, x0); px < MIN(2 * x + 2, x0 + w); px++, n++)
+          for (int k = 0; k < 3; k++) sum[k] += pixels[((py - y0) * w + px - x0) * 4 + k];
+      double r = sum[0] / n, g = sum[1] / n, bl = sum[2] / n, l = kr * r + kg * g + kb * bl;
+      size_t at = (size_t)y * half + (size_t)x * step;
+      u[at] = (uint8_t)MIN(255, MAX(0, lround(128 + sc * (bl - l) / (2 * (1 - kb)))));
+      v[at] = (uint8_t)MIN(255, MAX(0, lround(128 + sc * (r - l) / (2 * (1 - kr)))));
+    }
+}
+
 // Opaque pixels, or premultiplied ones: red, green, blue, alpha. nil for other formats.
 static NSData *colours(CVPixelBufferRef b, long *w, long *h) {
   OSType f = CVPixelBufferGetPixelFormatType(b);
@@ -69,9 +105,9 @@ static NSData *colours(CVPixelBufferRef b, long *w, long *h) {
   uint8_t *q = d.mutableBytes;
   CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
   if (planes) {
-    // ITU-R BT.601, or BT.709 when the buffer says so.
-    BOOL hd = [(__bridge_transfer id)CVBufferCopyAttachment(b, kCVImageBufferYCbCrMatrixKey, NULL) isEqual:(__bridge id)kCVImageBufferYCbCrMatrix_ITU_R_709_2];
-    double kr = hd ? 0.2126 : 0.299, kb = hd ? 0.0722 : 0.114, kg = 1 - kr - kb, sy = full ? 1 : 255 / 219.0, sc = full ? 1 : 255 / 224.0;
+    double kr, kb;
+    factors(b, &kr, &kb);
+    double kg = 1 - kr - kb, sy = full ? 1 : 255 / 219.0, sc = full ? 1 : 255 / 224.0;
     int rv = (int)lround(2 * (1 - kr) * sc * 65536), bu = (int)lround(2 * (1 - kb) * sc * 65536), gu = (int)lround(2 * (1 - kb) * kb / kg * sc * 65536),
         gv = (int)lround(2 * (1 - kr) * kr / kg * sc * 65536), yy = (int)lround(sy * 65536);
     const uint8_t *p = CVPixelBufferGetBaseAddressOfPlane(b, 0), *u = CVPixelBufferGetBaseAddressOfPlane(b, 1), *v = pairs ? u + 1 : CVPixelBufferGetBaseAddressOfPlane(b, 2);

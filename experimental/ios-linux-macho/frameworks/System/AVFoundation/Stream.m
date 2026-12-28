@@ -12,6 +12,8 @@ static NSError *lockedError(void) { return ApxMediaError(AVErrorContentIsProtect
 
 @implementation ApxStreamSegment
 @end
+@implementation ApxRendition
+@end
 
 // ---- Variants: what the first playlist says of them ----
 @interface AVAssetVariantVideoAttributes ()
@@ -64,12 +66,24 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
   ApxMediaSource *_now;
   int _requests;
   int64_t _transferred;
+  ApxPlaylist *_master;  // the first playlist, when it has variants
+  NSURL *_masterURL;
+  NSArray<ApxRendition *> *_renditions;  // all of them
+  int _variant;          // of _master; -1: none so far
+  double _wishPeak;
+  CGSize _wishSize;
+  __weak ApxStream *_parent;  // of a rendition: the stream that it belongs to
+  NSLock *_opening;           // of a rendition, for the next two
+  int _opened;                // 1: fine, -1: not
+  double _renewed;
 }
+- (void)dealloc { ApxPlaylistFree(_master); }
 - (instancetype)initWithURL:(NSURL *)url source:(ApxMediaSource *(^)(NSURL *))source {
   if ((self = [super init])) {
     _url = url;
     _source = [source copy];
-    _begin = NAN;
+    _begin = _zero = NAN;
+    _variant = -1;
     _peak = _average = -1;
     _variants = @[];
   }
@@ -88,8 +102,14 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
 }
 - (int)requests:(int64_t *)bytes {
   @synchronized(self) {
+    int all = _requests;
     *bytes = _transferred;
-    return _requests;
+    for (ApxRendition *r in _renditions) {
+      int64_t more = 0;
+      all += [r->_stream requests:&more];
+      *bytes += more;
+    }
+    return all;
   }
 }
 - (void)cancel {
@@ -99,6 +119,7 @@ static AVAssetVariant *variantOf(const ApxVariant *v) {
     s = _now;
   }
   [s cancel];
+  for (ApxRendition *r in _renditions) [r->_stream cancel];
 }
 - (BOOL)ended {
   @synchronized(self) {
@@ -171,7 +192,6 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
 
 // Takes over a playlist of segments. Those that are known already keep their places in the film.
 - (NSError *)take:(const ApxPlaylist *)p base:(NSURL *)base {
-  if (p->variables) apx_gap("AVFoundation: variables in a playlist (EXT-X-DEFINE; what they stand for is not put in)");
   if (!p->segmentCount) return unreadable();
   size_t room = MOST_NAMES;
   NSArray *places = urlsOf(p->segmentCount, base, &room, ^(int i) { return p->segments[i].place.uri; });
@@ -179,8 +199,11 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   NSArray *keys = urlsOf(p->keyCount, base, &room, ^(int i) { return p->keys[i].uri; });
   if (!places || !maps || !keys) return unreadable();
   NSMutableArray<ApxStreamSegment *> *all = [NSMutableArray array];
+  ApxStream *parent = _parent;
+  double end = parent.until;  // before the lock: this one is asked for its numbers under the parent's
   @synchronized(self) {
     double start = 0;
+    if (parent && !_segments && !p->ended) start = MAX(0, end - p->seconds);  // what still grows is taken to end together with the film
     ApxStreamSegment *old = _segments.firstObject, *last = _segments.lastObject;
     int64_t first = p->segments[0].number, end = p->segments[p->segmentCount - 1].number;
     BOOL same = old && first <= last->_number && end >= old->_number;  // there are segments in both
@@ -258,9 +281,16 @@ static NSData *ivOf(const ApxPlaylistKey *k, int64_t number) {
   [s close];
   return all;
 }
+- (ApxPlaylist *)parse:(NSData *)text from:(NSURL *)url {  // NULL: it is none
+  ApxStream *parent = _parent;
+  const ApxPlaylist *names = _master ?: parent ? parent->_master : NULL;
+  ApxPlaylist *p = NULL;
+  ApxPlaylistReadWith(text.bytes, text.length, names ? names->names : NULL, names ? names->nameCount : 0, url.query.UTF8String, &p);
+  return p;
+}
 - (NSError *)takeText:(NSData *)text base:(NSURL *)base {
-  ApxPlaylist *p;
-  if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
+  ApxPlaylist *p = [self parse:text from:base];
+  if (!p) return unreadable();
   NSError *wrong = p->master ? unreadable() : [self take:p base:base];
   if (!wrong) _begin = p->begin;
   ApxPlaylistFree(p);
@@ -284,41 +314,157 @@ static BOOL plays(const ApxVariant *v) {
   }
   return !seen || fine;
 }
-- (NSError *)open:(NSData *)text {
-  if ((int64_t)text.length > ApxStreamMostText) return unreadable();
-  ApxPlaylist *p;
-  if (ApxPlaylistRead(text.bytes, text.length, &p)) return unreadable();
-  if (!p->master) {
-    ApxPlaylistFree(p);
-    return [self takeText:text base:_url];
+// In which order variants are tried. The first one is what a phone begins with, as Apple's rules for authors say; the next one is for when that cannot
+// be read. Limits are the app's: when the first one is beyond them it is the best within, and when none is, the smallest. Those that say themselves
+// that their pictures are of a kind which is not played here come last.
+- (NSArray<NSNumber *> *)order {
+  double peak;
+  CGSize size;
+  @synchronized(self) {
+    peak = _wishPeak;
+    size = _wishSize;
   }
-  if (p->renditions) apx_gap("AVFoundation: other sounds and texts of a stream (EXT-X-MEDIA; there is nothing to choose from)");
-  NSError *wrong = nil;
-  NSMutableArray *variants = [NSMutableArray array];
-  for (int i = 0; i < p->variantCount; i++) [variants addObject:variantOf(p->variants + i)];
-  _variants = variants;
-  // The first one is what a phone begins with, as Apple's rules for authors say. The next one is for when that cannot be read, and those that say
-  // themselves that their pictures are of a kind which is not played here come last.
-  NSURL *main = _url;
-  for (int n = 0; n < p->variantCount * 2; n++) {
-    int i = n % p->variantCount;
-    if (plays(p->variants + i) != (n < p->variantCount)) continue;
-    NSURL *url = urlOf(p->variants[i].uri, main);
-    NSError *its = url ? nil : unreadable();
-    NSData *own = url ? [self read:&url error:&its] : nil;
-    if (own) its = [self takeText:own base:url];
-    if (!its) {
+  const ApxPlaylist *p = _master;
+  BOOL (^fits)(int) = ^BOOL(int i) {
+    const ApxVariant *v = p->variants + i;
+    return (peak <= 0 || v->peak <= peak) && (size.width <= 0 || v->width <= size.width) && (size.height <= 0 || v->height <= size.height);
+  };
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [all addObject:@(i)];
+  int (^class)(int) = ^int(int i) { return !plays(p->variants + i) ? 3 : !fits(i) ? 2 : i && !fits(0) ? 1 : 0; };
+  NSMutableArray *classes = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [classes addObject:@(class(i))];
+  [all sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+    int x = a.intValue, y = b.intValue, first = [classes[(NSUInteger)x] intValue], second = [classes[(NSUInteger)y] intValue];
+    if (first != second) return first < second ? NSOrderedAscending : NSOrderedDescending;
+    double one = p->variants[x].peak, other = p->variants[y].peak;
+    if (first == 1) return one > other ? NSOrderedAscending : one < other ? NSOrderedDescending : NSOrderedSame;
+    if (first == 2) return one < other ? NSOrderedAscending : one > other ? NSOrderedDescending : NSOrderedSame;
+    return NSOrderedSame;
+  }];
+  return all;
+}
+- (NSError *)takeVariant:(int)i afresh:(BOOL)afresh {
+  const ApxVariant *v = _master->variants + i;
+  NSURL *url = urlOf(v->uri, _masterURL);
+  NSError *wrong = url ? nil : unreadable();
+  NSData *own = url ? [self read:&url error:&wrong] : nil;
+  if (!own) return wrong ?: unreadable();
+  ApxPlaylist *p = [self parse:own from:url];
+  wrong = !p || p->master || !p->segmentCount ? unreadable() : nil;
+  if (!wrong) {
+    // A film that is whole has its beginning in each variant. What still grows keeps the places of the segments that both have.
+    if (afresh && p->ended) @synchronized(self) { _segments = nil; }
+    wrong = [self take:p base:url];
+  }
+  if (!wrong) {
+    _begin = p->begin;
+    @synchronized(self) {
       _url = url;
-      _peak = p->variants[i].peak;
-      _average = p->variants[i].average;
-      wrong = nil;
-      break;
+      _peak = v->peak;
+      _average = v->average;
+      _size = CGSizeMake(v->width, v->height);
+      _variant = i;
     }
-    if (!wrong) wrong = its;
-    if (_cancelled) break;
   }
   ApxPlaylistFree(p);
   return wrong;
+}
+static NSString *stringOf(const char *s) { return s ? @(s) : nil; }
+- (void)readRenditions {
+  NSMutableArray *all = [NSMutableArray array];
+  for (int i = 0; i < _master->choiceCount && i < 1000; i++) {
+    const ApxMediaChoice *c = _master->choices + i;
+    if (!c->kind || !c->group) continue;
+    ApxRendition *r = [ApxRendition new];
+    r->_kind = c->kind;
+    r->_group = stringOf(c->group);
+    r->_name = stringOf(c->name);
+    r->_language = stringOf(c->language);
+    r->_characteristics = [stringOf(c->characteristics) componentsSeparatedByString:@","] ?: @[];
+    r->_preferred = c->preferred;
+    r->_automatic = c->automatic || c->preferred;
+    r->_forced = c->forced;
+    NSURL *url = c->uri ? urlOf(c->uri, _masterURL) : nil;
+    if (url) {
+      r->_stream = [[ApxStream alloc] initWithURL:url source:_source];
+      r->_stream->_parent = self;
+      r->_stream->_opening = [NSLock new];
+    } else if (c->uri) {
+      continue;
+    }
+    [all addObject:r];
+  }
+  @synchronized(self) {
+    _renditions = all;
+  }
+}
+- (NSArray<ApxRendition *> *)renditionsOf:(uint32_t)kind {
+  NSMutableArray *all = [NSMutableArray array];
+  @synchronized(self) {
+    if (_variant < 0) return all;
+    const ApxVariant *v = _master->variants + _variant;
+    const char *group = kind == 'soun' ? v->audio : kind == 'sbtl' ? v->subtitles : v->captions;
+    for (ApxRendition *r in _renditions) if (group && r->_kind == kind && [r->_group isEqual:@(group)]) [all addObject:r];
+  }
+  return all;
+}
+- (NSError *)open:(NSData *)text {
+  if ((int64_t)text.length > ApxStreamMostText) return unreadable();
+  ApxPlaylist *p = [self parse:text from:_url];
+  if (!p) return unreadable();
+  if (!p->master || _parent) {
+    ApxPlaylistFree(p);
+    return [self takeText:text base:_url];
+  }
+  _master = p;
+  _masterURL = _url;
+  [self readRenditions];
+  NSMutableArray *variants = [NSMutableArray array];
+  for (int i = 0; i < p->variantCount; i++) [variants addObject:variantOf(p->variants + i)];
+  _variants = variants;
+  NSError *wrong = nil;
+  for (NSNumber *i in self.order) {
+    NSError *its = [self takeVariant:i.intValue afresh:NO];
+    if (!its) return nil;
+    if (!wrong) wrong = its;
+    if (_cancelled) break;
+  }
+  return wrong;
+}
+- (BOOL)within:(double)peak size:(CGSize)size {
+  BOOL open;
+  @synchronized(self) {
+    _wishPeak = peak;
+    _wishSize = size;
+    open = _variant >= 0;
+  }
+  if (!open) return NO;
+  int wanted = self.order.firstObject.intValue;
+  return wanted != _variant && ![self takeVariant:wanted afresh:YES];
+}
+- (BOOL)ready {
+  [_opening lock];
+  if (!_opened) {
+    NSError *wrong = nil;
+    NSURL *url = _url;
+    NSData *text = [self read:&url error:&wrong];
+    _url = url;
+    if (text) wrong = [self open:text];
+    _opened = wrong || !text ? -1 : 1;
+    _renewed = apx_now();
+    if (_opened < 0) apx_log("a sound or a text of a stream cannot be read");
+  }
+  BOOL fine = _opened > 0;
+  [_opening unlock];
+  return fine;
+}
+- (void)renew {
+  [_opening lock];
+  BOOL due = _opened > 0 && !self.ended && apx_now() - _renewed > MAX(0.5, _target);
+  if (due) _renewed = apx_now();
+  [_opening unlock];
+  if (due) [self refresh];
 }
 - (BOOL)refresh {
   if (self.ended) return YES;
@@ -326,8 +472,8 @@ static BOOL plays(const ApxVariant *v) {
   @try {
     NSURL *url = _url;
     NSData *text = [self read:&url error:&error];
-    ApxPlaylist *p;
-    if (!text || ApxPlaylistRead(text.bytes, text.length, &p)) return NO;
+    ApxPlaylist *p = text ? [self parse:text from:url] : NULL;
+    if (!p) return NO;
     if (!p->master) [self take:p base:url];
     ApxPlaylistFree(p);
     return YES;
@@ -633,10 +779,13 @@ enum { PARTS = 3 };  // that are kept: the one that is played, the next one, and
   open.length = n;
   return open;
 }
+- (NSData *)raw:(ApxStreamSegment *)s error:(NSError **)error {
+  return [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
+}
 - (ApxStreamPart *)load:(ApxStreamSegment *)s error:(NSError **)error {
   NSData *map = s->_map ? [self small:s->_map at:s->_mapAt length:s->_mapLength most:MOST_MAP error:error] : nil;
   if (s->_map && !(map = [self open:map with:s->_mapKey iv:s->_mapIV error:error])) return nil;
-  NSData *bytes = [self open:[self bytesOf:s->_url at:s->_at length:s->_length most:MOST_SEGMENT error:error] with:s->_key iv:s->_iv error:error];
+  NSData *bytes = [self raw:s error:error];
   if (!bytes) return nil;
   ApxStreamPart *part = [ApxStreamPart new];
   part->_segment = s;
@@ -773,7 +922,7 @@ static const double SOUND_HOLE = 10;  // seconds: more silence than that is not 
   if (!_segment && s && s->_missing) s = [_stream behind:s->_number];
   if (!s) {
     if (_stream.ended) [self finish];
-    else [NSThread sleepForTimeInterval:0.05];  // the next segment of what still grows is late
+    else [NSThread sleepForTimeInterval:0.05], [_stream renew];  // the next segment of what still grows is late
     return;
   }
   if (s->_start >= _until) {
@@ -1067,7 +1216,6 @@ enum { SENT = 64 };                       // more than a decoder keeps back
       }
       NSError *wrong = s ? nil : ApxMediaError(AVErrorUnknown, @"Cannot Open", @"The stream has no more segments so far.");
       ApxStreamPart *part = s ? [_loader part:s error:&wrong] : nil;
-      if (!s) apx_gap("AVFoundation: a stream whose next segment is late (its time goes on, and no stall is told)");
       if (!part) {
         if (best) _last = best, _lastShown = bestShown, _lastEnd = bestEnd;
         return [self failed:wrong best:best at:seconds];
