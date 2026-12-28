@@ -3,6 +3,23 @@
 #import <Metal/Metal.h>
 
 static UIImage *now(SCNRenderer *r, double t) { return [r snapshotAtTime:t withSize:CGSizeMake(200, 200) antialiasingMode:SCNAntialiasingModeNone]; }
+@interface Counter : NSObject <SCNSceneRendererDelegate>
+@property int pictures;
+@end
+@implementation Counter
+- (void)renderer:(id<SCNSceneRenderer>)r didRenderScene:(SCNScene *)s atTime:(NSTimeInterval)t { self.pictures++; }
+@end
+static void runs(double seconds) {
+  NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
+  while (until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
+}
+static BOOL rests(SCNScene *s) {  // the view stops drawing it
+  Counter *c = [Counter new];
+  stage.scene = s, stage.delegate = c, stage.playing = NO;
+  BOOL done = waits(^BOOL { int before = c.pictures; runs(.4); return before && c.pictures == before; });
+  stage.scene = nil, stage.delegate = nil;
+  return done;
+}
 static SCNRenderer *of(SCNScene *s) {
   SCNRenderer *r = [SCNRenderer rendererWithDevice:nil options:nil];
   r.scene = s;
@@ -62,7 +79,24 @@ static void motion(void) {
   eye.position = SCNVector3Make(1, 0, 20);
   p = now(r, 1.3);
   CHECK(light(p, 87, 140) > .1 && light(p, 87, 140) < .95 && light(p, 73, 140) > .02);
-  eye.camera.motionBlurIntensity = 0, eye.position = SCNVector3Make(0, 0, 20);
+  eye.position = SCNVector3Make(0, 0, 20);
+  // in a view the last picture is one of what stands still
+  Counter *count = [Counter new];
+  stage.scene = s, stage.delegate = count, stage.playing = NO;
+  CHECK(waits(^BOOL { return count.pictures > 0; }));
+  int seen = count.pictures;
+  moving.position = SCNVector3Make(0, 2, 0);
+  CHECK(waits(^BOOL { return count.pictures > seen; }));
+  moving.position = SCNVector3Make(-2, 2, 0);
+  CHECK(waits(^BOOL { return count.pictures > seen + 1; }));
+  CHECK(waits(^BOOL {
+    CGImageRef i = (__bridge CGImageRef)stage.layer.contents;
+    double k = CGImageGetWidth(i) / 200.;
+    UIImage *p = [UIImage imageWithCGImage:i];
+    return light(p, 60 * k, 60 * k) > .99 && light(p, 73 * k, 60 * k) < .01 && light(p, 90 * k, 60 * k) < .01;
+  }));
+  stage.scene = nil, stage.delegate = nil, moving.position = SCNVector3Make(1, 2, 0);
+  eye.camera.motionBlurIntensity = 0;
   DOT(now(r, 1.4), 85, 140, UIColor.blackColor);
 }
 static void openness(void) {
@@ -99,6 +133,17 @@ static void colors(void) {
   CHECK(first > .7 && later < first && later > .47);
   for (int i = 0; i < 20; i++) now(r, 2.5 + i);
   NEAR(light(now(r, 30), 100, 100), .461, .02);
+  // held where it is: nothing goes on, so a view may rest
+  c.exposureAdaptationDarkeningSpeedFactor = c.exposureAdaptationBrighteningSpeedFactor = 0;
+  now(r, 31), all.geometry.firstMaterial.diffuse.contents = gray, now(r, 32);
+  __block UIColor *shade = gray;
+  Counter *count = [Counter new];
+  stage.scene = s, stage.delegate = count, stage.playing = NO;
+  CHECK(waits(^BOOL { return count.pictures > 0; }));
+  shade = [UIColor colorWithWhite:.6 alpha:1], all.geometry.firstMaterial.diffuse.contents = shade;
+  CHECK(waits(^BOOL { int before = count.pictures; runs(.4); return count.pictures == before; }));
+  stage.scene = nil, stage.delegate = nil;
+  c.exposureAdaptationDarkeningSpeedFactor = c.exposureAdaptationBrighteningSpeedFactor = 1;
   c.wantsExposureAdaptation = NO;
   all.geometry.firstMaterial.diffuse.contents = gray;
   NEAR(light(taken(s, 0), 100, 100), .151, .02);
@@ -168,6 +213,25 @@ static void probes(void) {
   CHECK(part(p, 78, 100, 0) > .4 && part(p, 78, 100, 2) < part(p, 78, 100, 0) / 2 && part(p, 122, 100, 2) > .4 && part(p, 122, 100, 0) < part(p, 122, 100, 2) / 2);
   const float *f = probe.light.sphericalHarmonicsCoefficients.bytes;
   CHECK(f[0] > .1 && f[18] > .1 && fabsf(f[9]) < .01 && f[3] < -.1 && f[21] > .1);  // red comes from the left, blue from the right, no green
+  probe.light.intensity = 0;
+  DOT(taken(s, 0), 85, 100, UIColor.blackColor);
+  probe.light.intensity = 1000;
+  // surroundings that change give another light
+  id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+  if (device) {
+    id<MTLTexture> t = [device newTextureWithDescriptor:[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:4 height:2 mipmapped:NO]];
+    SCNScene *lone = dark(NULL);
+    [lone.rootNode addChildNode:lit([SCNSphere sphereWithRadius:1.5], UIColor.whiteColor)];
+    lone.rootNode.childNodes[1].geometry.firstMaterial.lightingModelName = SCNLightingModelPhysicallyBased;
+    for (int k = 0; k < 2; k++) {
+      uint8_t cells[32];
+      for (int i = 0; i < 8; i++) cells[4 * i] = k ? 0 : 255, cells[4 * i + 1] = 0, cells[4 * i + 2] = k ? 255 : 0, cells[4 * i + 3] = 255;
+      [t replaceRegion:MTLRegionMake2D(0, 0, 4, 2) mipmapLevel:0 withBytes:cells bytesPerRow:16];
+      if (!k) lone.lightingEnvironment.contents = t;
+      p = taken(lone, 0);
+      CHECK(part(p, 100, 100, k ? 2 : 0) > .4 && part(p, 100, 100, k ? 0 : 2) < .05);
+    }
+  }
   // one that is always up to date
   probe.light.probeUpdateType = SCNLightProbeUpdateTypeRealtime;
   s.rootNode.childNodes[1].hidden = YES;
@@ -289,6 +353,13 @@ static void finer(void) {
   SCNGeometry *copy = [NSKeyedUnarchiver unarchivedObjectOfClass:SCNGeometry.class fromData:[NSKeyedArchiver archivedDataWithRootObject:cube(3, YES, NO) requiringSecureCoding:YES error:NULL] error:NULL];
   CHECK(copy.edgeCreasesElement.primitiveCount == 12 && copy.edgeCreasesSource.vectorCount == 12);
 }
+static void mute(void) {  // a film that cannot come does not keep a view busy
+  SCNScene *s = dark(NULL);
+  SCNNode *n = plain([SCNPlane planeWithWidth:8 height:4], UIColor.redColor);
+  n.geometry.firstMaterial.diffuse.contents = [AVPlayer playerWithURL:[NSURL fileURLWithPath:@"/no/such/film.mp4"]];
+  [s.rootNode addChildNode:n];
+  CHECK(rests(s));
+}
 static void film(void) {  // needs the plugin "video"
   if (getenv("NO_VIDEO")) return;
   NSURL *url = [NSBundle.mainBundle URLForResource:@"numbers" withExtension:@"mp4"];
@@ -353,6 +424,11 @@ static void passages(void) {
   [stage presentScene:b withTransition:[SKTransition revealWithDirection:SKTransitionDirectionUp duration:.2] incomingPointOfView:nil completionHandler:^{ done++; }];
   CHECK(waits(^BOOL { return done == 4; }));
   DOT([stage snapshot], 100, 100, UIColor.blueColor);
+  // and one that nobody sees
+  stage.scene = a, stage.hidden = YES;
+  [stage presentScene:b withTransition:[SKTransition crossFadeWithDuration:.1] incomingPointOfView:nil completionHandler:^{ done++; }];
+  CHECK(waits(^BOOL { return done == 5; }));
+  stage.hidden = NO;
   stage.scene = nil;
 }
-void cameras(void) { focus(), motion(), openness(), colors(), probes(), profiles(), finer(), film(), passages(); }
+void cameras(void) { focus(), motion(), openness(), colors(), probes(), profiles(), finer(), mute(), film(), passages(); }

@@ -13,6 +13,7 @@ static NSString *const functions = @"#include <metal_stdlib>\nusing namespace me
   "struct Colors { float4 first; float4 second; };\n"
   "fragment float4 two(Out in [[stage_in]], constant Colors &colors [[buffer(2)]]) { return in.uv.y < 0.5 ? colors.first : colors.second; }\n"
   "fragment float4 facts(Out in [[stage_in]]) { return float4(in.normal.z, in.box.x / 4, in.box.y / 4, 1); }\n"
+  "struct Params { float time; float4 tint; };\nfragment float4 timed(Out in [[stage_in]], constant Params &params [[buffer(0)]]) { return float4(params.time, 0, 0, 0) + params.tint; }\n"
   "fragment float4 half_red(Out in [[stage_in]]) { return float4(0.5, 0, 0, 0.5); }\n"
   "fragment float4 shown(Out in [[stage_in]], texture2d<float> image [[texture(0)]], sampler s [[sampler(0)]]) { return image.sample(s, in.uv); }\n"
   "struct Quad { float4 at [[position]]; float2 uv; };\n"
@@ -88,6 +89,18 @@ static void programs(void) {
   p = taken(s, 0);
   DOT(p, 100, 80, UIColor.cyanColor), DOT(p, 100, 120, UIColor.magentaColor);
   CHECK(asked == 1 && of == (id)m);
+  // values of the app at a place where those of the scene usually are, with a name that both have
+  m.program = program(l, @"place", @"timed");
+  simd_float4 own_[2] = {{.5, 0, 0, 0}, {0, 1, 0, 1}};
+  [m setValue:[NSData dataWithBytes:own_ length:sizeof own_] forKey:@"params"];
+  DOT(taken(s, 7), 100, 100, ([UIColor colorWithRed:.735 green:1 blue:0 alpha:1]));
+  [m setValue:nil forKey:@"params"], [m setValue:[NSValue valueWithSCNVector4:SCNVector4Make(0, 0, 1, 1)] forKey:@"params.tint"];
+  DOT(taken(s, 0), 100, 100, UIColor.blueColor);
+  m.program = program(l, @"place", @"two");
+  [m.program handleBindingOfBufferNamed:@"colors" frequency:SCNBufferFrequencyPerShadable usingBlock:^(id<SCNBufferStream> b, SCNNode *node, id<SCNShadable> shadable, SCNRenderer *r) {
+    simd_float4 c[2] = {{0, 1, 1, 1}, {1, 0, 1, 1}};
+    [b writeBytes:c length:32];
+  }];
   // depths: something of SceneKit's in front, something behind
   SCNNode *front = plain([SCNPlane planeWithWidth:1 height:1], UIColor.whiteColor), *back = plain([SCNPlane planeWithWidth:6 height:1], UIColor.orangeColor);
   front.position = SCNVector3Make(0, 0, 1), back.position = SCNVector3Make(0, 0, -1);
@@ -198,6 +211,9 @@ static void modifiers(void) {
   ring.hidden = YES, n.hidden = NO;
   m.shaderModifiers = @{SCNShaderModifierEntryPointFragment : @"this is not a shader"}, m.diffuse.contents = UIColor.greenColor;
   DOT(taken(s, 0), 100, 100, UIColor.greenColor);
+  CHECK([m valueForKey:@"neverSet"] == nil);
+  m.shaderModifiers = @{@"no such place" : @"_output.color = vec4(1.0);", SCNShaderModifierEntryPointFragment : @"this is none either"};
+  CHECK([m valueForKey:@"neverSet"] == nil && taken(s, 0) != nil);
   // animated by its name, and kept in an archive
   m.shaderModifiers = @{SCNShaderModifierEntryPointFragment : @"uniform float part = 0.0;\n_output.color = vec4(part, 0.0, 0.0, 1.0);"};
   CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"part"];
@@ -324,6 +340,25 @@ static void techniques(void) {
     @"a" : @{@"draw" : @"DRAW_NODE", @"node" : @"other", @"metalVertexShader" : @"only", @"metalFragmentShader" : @"yellow", @"outputs" : @{@"color" : @"none"}, @"stencilStates" : mark},
     @"b" : @{@"draw" : @"DRAW_QUAD", @"metalVertexShader" : @"whole", @"metalFragmentShader" : @"yellow", @"outputs" : @{@"color" : @"COLOR"}, @"colorStates" : @{@"clear" : @NO}, @"stencilStates" : test}}});
   DOT(p, 20, 100, UIColor.yellowColor), DOT(p, 100, 100, UIColor.redColor), DOT(p, 20, 20, UIColor.blackColor);
+  // what a node's delegate draws belongs to the pass that draws the node
+  Listener *painter = [Listener new];
+  __block int size = 0;
+  painter.node = ^(SCNNode *n, SCNRenderer *who, NSDictionary *a) {
+    id<MTLRenderCommandEncoder> e = who.currentRenderCommandEncoder;
+    size = (int)who.currentRenderPassDescriptor.colorAttachments[0].texture.width;
+    MTLRenderPipelineDescriptor *q = [MTLRenderPipelineDescriptor new];
+    q.vertexFunction = [l newFunctionWithName:@"raw"], q.fragmentFunction = [l newFunctionWithName:@"blue"], q.colorAttachments[0].pixelFormat = who.colorPixelFormat, q.depthAttachmentPixelFormat = who.depthPixelFormat;
+    simd_float4 at[4] = {{-1, .5, 0, 1}, {1, .5, 0, 1}, {-1, 1, 0, 1}, {1, 1, 0, 1}};
+    [e setRenderPipelineState:[device newRenderPipelineStateWithDescriptor:q error:NULL]], [e setVertexBytes:at length:sizeof at atIndex:0], [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+  };
+  SCNNode *drawn = [SCNNode node];
+  drawn.rendererDelegate = painter, [s.rootNode addChildNode:drawn];
+  p = now(@{@"targets" : @{@"one" : @{@"type" : @"color", @"size" : @"100x100"}}, @"sequence" : @[@"a", @"b"], @"passes" : @{
+    @"a" : @{@"draw" : @"DRAW_SCENE", @"outputs" : @{@"color" : @"one"}, @"colorStates" : @{@"clear" : @YES, @"clearColor" : @"1 1 1 1"}},
+    @"b" : @{@"draw" : @"DRAW_QUAD", @"metalVertexShader" : @"whole", @"metalFragmentShader" : @"beside", @"inputs" : @{@"a" : @"one", @"b" : @"one"}, @"outputs" : @{@"color" : @"COLOR"}}}});
+  DOT(p, 100, 20, UIColor.blueColor), DOT(p, 100, 100, UIColor.redColor);
+  CHECK(size == 100);
+  [drawn removeFromParentNode];
   // nonsense draws the scene
   for (NSDictionary *d in @[@{}, @{@"sequence" : @7}, @{@"sequence" : @[@"a"], @"passes" : @{@"a" : @3}}, @{@"sequence" : @[@"a"], @"passes" : @{@"a" : @{@"draw" : @"DRAW_QUAD", @"metalVertexShader" : @"no", @"metalFragmentShader" : @"no", @"outputs" : @{@"color" : @"COLOR"}}}}])
     DOT(now(d), 100, 100, UIColor.redColor);

@@ -204,7 +204,7 @@ float apx_exposure(const ApxEffects *e, const V4 *picture, size_t count) {  // m
   if (area > 0) {
     float want = clampf(log2f(0.18f / fmaxf((float)(sum / area), 1e-6f)), e->exposure_least, e->exposure_most), now = *e->exposure;
     *e->exposure = isnan(now) ? want : now + (want - now) * clampf(want > now ? e->brightens : e->darkens, 0, 1);
-    *e->adapting = fabsf(want - *e->exposure) > 0.01f;
+    *e->adapting = fabsf(want - *e->exposure) > 0.01f && (want > *e->exposure ? e->follows_up : e->follows_down);
   }
   return isnan(*e->exposure) ? 0 : *e->exposure;
 }

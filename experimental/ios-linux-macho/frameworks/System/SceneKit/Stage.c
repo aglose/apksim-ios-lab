@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { DEEPEST = 128, BLOCK_SIZE = 1 << 16 };
+enum { DEEPEST = 128, BLOCK_SIZE = 1 << 16, MOST_FIELDS = 4096, LONGEST_NAME = 4096 };  // of a part: each is looked for in a list
 static const size_t MOST_MEMORY = (size_t)512 << 20;
 typedef struct Block { struct Block *next; size_t used, size; _Alignas(16) uint8_t bytes[]; } Block;
 struct ApxLayer {
@@ -227,7 +227,8 @@ static int words_of(ApxLayer *l, Bytes *b, int type, uint64_t count, const char 
 }
 static uint64_t entry(Bytes *b) {  // of a dictionary, after its name: how far away the value is, which may have its parts before it; the next entry is behind it
   uint64_t from = b->at, by = next64(b);
-  *b = b->bad ? *b : bytes_at(b->l, from + by);
+  if (b->bad || by < 8 || by > b->end - from) return b->bad = 1, 0;  // it only goes on: one that goes back would never end
+  b->at = from + by;
   return next64(b);
 }
 static int arcs_of(ApxLayer *l, Bytes *b, int type, uint64_t count, ApxArc **to, uint32_t *have) {
@@ -245,7 +246,10 @@ static int arcs_of(ApxLayer *l, Bytes *b, int type, uint64_t count, ApxArc **to,
       const uint8_t *p = next(b, 16);
       if (p) a->offset = number(p, F64), a->scale = number(p + 8, F64);
     }
-    if (type == REFERENCES) for (uint64_t n = next64(b); n && !b->bad; n--) next32(b), entry(b);  // data of its own, which means nothing
+    if (type != REFERENCES) continue;
+    uint64_t own = next64(b);  // data of its own, which means nothing
+    if (own > (b->end - b->at) / 12) b->bad = 1;
+    for (; own && !b->bad; own--) next32(b), entry(b);
   }
   return *to = now, *have += count, 1;
 }
@@ -381,6 +385,7 @@ const ApxDatum *apx_entry(ApxLayer *l, const ApxDatum *d, const char *key) {
   for (const ApxField *f = d && d->kind == APX_FIELDS ? d->fields : NULL; f; f = f->next) if (!strcmp(f->name, key)) return known(l, f->datum);
   return NULL;
 }
+const ApxDatum *apx_said(ApxLayer *l, const ApxField *f) { return known(l, f->datum); }
 const ApxDatum *apx_sample(ApxLayer *l, const ApxDatum *d, uint32_t i) { return d && d->kind == APX_SAMPLES && i < d->count ? known(l, d->samples.at + i) : NULL; }
 
 static int section(ApxLayer *l, const char *name, Bytes *b) {
@@ -411,7 +416,7 @@ static int paths(ApxLayer *l, const int64_t *index, const int64_t *element, cons
       const char *n = token(l, e < 0 ? -e : e), *equals;
       size_t length = strlen(n);
       s->kind = e < 0 ? APX_PROPERTY : APX_PRIM, s->name = n, s->parent = in, s->depth = in->depth + 1;
-      if (s->depth > DEEPEST || length > 4096) { done = fail(l, "it is too deep"); break; }
+      if (s->depth > DEEPEST || length > LONGEST_NAME) { done = fail(l, "it is too deep"); break; }
       if (e >= 0 && n[0] == '{' && length > 2 && n[length - 1] == '}' && (equals = strchr(n, '='))) {
         s->kind = equals + 2 == n + length ? APX_CHOICES : APX_CHOICE;
         s->name = s->kind == APX_CHOICES ? word(l, n + 1, length - 3) : word(l, n + 1, length - 2);  // a choice is "set=choice" until it is with its set
@@ -466,8 +471,9 @@ static int binary(ApxLayer *l) {
   }
   if (done && section(l, "FIELDSETS", &b)) {
     in_sets = next64(&b), sets = integers(&b, in_sets, 4), done = sets && (of = take(l, in_sets, sizeof *of));
-    for (uint64_t i = 0; done && i < in_sets; i++) {
-      if (sets[i] < 0 || (uint64_t)sets[i] >= fields) continue;
+    for (uint64_t i = 0, run = 0; done && i < in_sets; i++) {
+      if (sets[i] < 0 || (uint64_t)sets[i] >= fields) { run = 0; continue; }
+      if (++run > MOST_FIELDS) done = fail(l, "a part of it has too many fields");
       of[i] = (ApxField){token(l, names[sets[i]]), data + sets[i], i + 1 < in_sets && sets[i + 1] >= 0 && (uint64_t)sets[i + 1] < fields ? of + i + 1 : NULL};
     }
   }
@@ -675,6 +681,7 @@ static int value(Text *t, ApxDatum *to) {
   int list = to->list = look(t) == '[';
   if (list ? !(t->p++, items(t, ']', 0, &count, &each, &even)) : !item(t, 0)) return 0;
   size_t n = t->numbers - numbers, w = t->words - words;
+  if (!n && !w) count = 0, each = 1;  // nothing, or brackets with nothing in them
   if (n && w) return wrong(t, "a value has numbers and words in it");
   if (!list) each = n + w;
   if (!even || each > 16) count = (uint32_t)(n + w), each = 1;  // nothing that a scene knows looks like this
@@ -725,7 +732,9 @@ static int over(Text *t) {  // passes by what is within a pair of brackets
   return 1;
 }
 static ApxDatum *field(Text *t, ApxSpec *s, const char *name) {  // of that name, made if need be
-  for (ApxField *f = s->fields; f; f = f->next) if (!strcmp(f->name, name)) return f->datum;
+  int count = 0;
+  for (ApxField *f = s->fields; f; f = f->next, count++) if (!strcmp(f->name, name)) return f->datum;
+  if (count >= MOST_FIELDS) return wrong(t, "a part has too many fields"), NULL;
   ApxField *f = take(t->l, 1, sizeof *f);
   if (!f || !(f->datum = take(t->l, 1, sizeof *f->datum))) return NULL;
   return f->name = name, f->next = s->fields, s->fields = f, f->datum;
@@ -802,6 +811,7 @@ static ApxSpec *part(Text *t, ApxSpec *in, int kind, const char *name) {
   if (!name) return NULL;
   const ApxSpec *is_ = apx_child(t->l, in, kind, name);
   if (is_) return (ApxSpec *)is_;
+  if (strlen(name) > LONGEST_NAME) return wrong(t, "a name is too long"), NULL;
   ApxSpec *s = take(t->l, 1, sizeof *s);
   if (!s) return NULL;
   *s = (ApxSpec){.name = name, .kind = kind, .depth = in->depth + 1, .parent = in};

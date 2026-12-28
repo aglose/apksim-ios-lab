@@ -195,4 +195,87 @@ static void packed(void) {
     CHECK(s ? !named(s, @"M").geometry : e != nil);
   }
 }
-void layers(void) { places(), surfaces(), arcs(), moving(), packed(); }
+static SCNScene *of(NSData *d) {
+  NSError *e = nil;
+  SCNScene *s = [[SCNSceneSource sceneSourceWithData:d options:nil] sceneWithOptions:nil error:&e];
+  if (!s && !e) CHECK(e != nil);
+  return s;
+}
+static NSString *const seeds[] = {  // each is one thing that a careless reader falls over, with what it needs around it
+  @"def Mesh \"M\" { point3f[] points = [(0, 0, 0)]\n int[] faceVertexCounts = [(), (), (), ()]\n int[] faceVertexIndices = [0] }\n",
+  @"def Mesh \"N\" { point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n int[] faceVertexCounts = [3]\n int[] faceVertexIndices = [(), (), ()]\n texCoord2f[] primvars:st = [(0, 0)] ( interpolation = \"faceVarying\" )\n int[] primvars:st:indices = [(), (), ()]\n"
+   "def GeomSubset \"S\" { int[] indices = [(), ()]\n token elementType = \"face\" } }\n",
+  @"def SkelRoot \"R\" { def Skeleton \"K\" { uniform token[] joints = [\"/Root\", \"/Root/Tip\", \"/\", \"\", \"a//b\"]\n uniform matrix4d[] restTransforms = [()] }\n"
+   "def Mesh \"B\" { rel skel:skeleton = </R/K>\n point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n int[] faceVertexCounts = [3]\n int[] faceVertexIndices = [0, 1, 2]\n"
+   "int[] primvars:skel:jointIndices = [0, 1, 2] ( interpolation = \"vertex\" elementSize = 1 )\n float[] primvars:skel:jointWeights = [1, 1, 1] ( interpolation = \"vertex\" elementSize = 1 ) } }\n",
+  @"def Xform \"caf\u00a4\" { def Sphere \"\u00a4\" { double radius = 2 } }\n",  // the sign becomes a byte that is no text
+  @"def Material \"P\" { token outputs:surface.connect = </P/S.outputs:surface>\n def Shader \"S\" { uniform token info:id = \"UsdPreviewSurface\"\n color3f inputs:diffuseColor.connect = </P/T.outputs:rgb>\n color3f inputs:emissiveColor.connect = </P/U.outputs:rgb>\n token outputs:surface }\n"
+   "def Shader \"T\" { uniform token info:id = \"UsdUVTexture\"\n asset inputs:file = None\n asset inputs:file.timeSamples = { 0: @a.png@ }\n float3 outputs:rgb }\n"
+   "def Shader \"U\" { uniform token info:id = \"UsdUVTexture\"\n asset inputs:file.connect = </Nope.outputs:x>\n float3 outputs:rgb } }\n"
+   "def Sphere \"D\" { rel material:binding = </P> }\n",
+  @"def Xform \"Q\" { quatf xformOp:orient.timeSamples = { 0: (1, 0, 0, 0), 48: (0, 1, 0, 0) }\n quatf xformOp:orient = (1, 0, 0, 0) ( typeName = 5 )\n quatf xformOp:orient:b.timeSamples = { 0: (1, 0, 0, 0), 48: (0, 0, 1, 0) }\n quatf xformOp:orient:b ( typeName = [] )\n uniform token[] xformOpOrder = [\"xformOp:orient\", \"xformOp:orient:b\"] }\n",
+  @"def Xform \"W\" { double xformOp:rotateY.timeSamples = { 0: 0, 10000000: 360 }\n uniform token[] xformOpOrder = [\"xformOp:rotateY\"] }\n def \"W2\" ( references = </W> ) { }\n def \"W3\" ( references = [</W>, </W2>, </Nope>, @bad.usda@, @bad.usda@, @@] ) { }\n",
+};
+static const int seedCount = sizeof seeds / sizeof *seeds;
+static NSData *bytes(NSString *text) {  // with bytes that are no text for that sign
+  NSMutableData *d = [[@"#usda 1.0\n" stringByAppendingString:text] dataUsingEncoding:NSUTF8StringEncoding].mutableCopy;
+  uint8_t *p = d.mutableBytes;
+  for (NSUInteger i = 0; i + 1 < d.length; i++) if (p[i] == 0xc2 && p[i + 1] == 0xa4) p[i] = 0xe9, p[i + 1] = '_';
+  return d;
+}
+static void damaged(void) {
+  NSDate *from = NSDate.date;
+  of([NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"damaged" withExtension:@"usdc"]]);
+  for (int i = 0; i < seedCount; i++) @autoreleasepool { of(bytes(seeds[i])); }
+  SCNScene *s = of(bytes(seeds[0]));
+  CHECK(s && !named(s, @"M").geometry);
+  NSMutableString *empty = [NSMutableString new];
+  for (int i = 0; i < 300000; i++) [empty appendString:@"(), "];
+  s = of(bytes([NSString stringWithFormat:@"def Mesh \"M\" { point3f[] points = [(0, 0, 0)]\n int[] faceVertexCounts = [%@]\n int[] faceVertexIndices = [0] }\n", empty]));
+  CHECK(s && !named(s, @"M").geometry);
+  s = of(bytes(seeds[6]));
+  CHECK(named(s, @"W").animationKeys.count == 1 && named(s, @"W2").animationKeys.count == 1);
+  // the same bad file, or the same long movement, many times: it is read once, and what it may take has an end
+  NSMutableString *bad = [@"#usda 1.0\n" mutableCopy], *many = [NSMutableString new], *arcs = [NSMutableString new], *header = [@"( " mutableCopy], *choices = [NSMutableString new];
+  for (int i = 0; i < 20000; i++) [bad appendFormat:@"def Xform \"X%d\" { }\n", i];
+  put(@"bad.usda", [bad stringByAppendingString:@"def ("]);
+  for (int i = 0; i < 3000; i++) [arcs appendString:@"@bad.usda@, "], [many appendFormat:@"def \"T%d\" ( references = </W> ) { }\n", i];
+  CHECK(named(loaded([NSString stringWithFormat:@"def Xform \"A\" ( references = [%@] ) { }\n", arcs]), @"A") != nil);
+  CHECK(named(loaded([seeds[6] stringByAppendingString:many]), @"T2999") != nil);
+  for (int i = 0; i < 60000; i++) [header appendFormat:@"a%d=1 ", i], [choices appendFormat:@"string b%d = \"c\" ", i];
+  CHECK(!of(bytes([header stringByAppendingString:@")\ndef Xform \"A\" { }\n"])));
+  CHECK(named(of(bytes([NSString stringWithFormat:@"def Xform \"A\" ( variants = { %@ } ) { }\n", choices])), @"A") != nil);
+  // layers that lie under each other
+  put(@"a.usda", @"#usda 1.0\n( subLayers = [@b.usda@] )\ndef Xform \"InA\" { }\n"), put(@"b.usda", @"#usda 1.0\n( subLayers = [@a.usda@, @b.usda@] )\ndef Xform \"InB\" { }\n");
+  s = loaded(@"( subLayers = [@a.usda@] )\n");
+  CHECK(named(s, @"InA") && named(s, @"InB"));
+  CHECK(-from.timeIntervalSinceNow < 30 * MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue));
+  // pieces of all of these, in any order and with things in wrong places
+  static NSString *const odd[] = {@"()", @"[]", @"None", @"-1", @"nan", @"1e300", @"{}", @"\"/\"", @"</Nope>", @"\u00a4", @"@bad2.usda@", @"5", @"[()]", @"[(), 1]", @"\"\"", @".timeSamples = { 0: () }", @"</W>", @"\"/Root\"", @"(1, 2, 3, 4)", @"[None]"};
+  NSUInteger rounds = MAX(150, NSProcessInfo.processInfo.environment[@"CHECK_ROUNDS"].integerValue);
+  uint32_t r = NSProcessInfo.processInfo.environment[@"CHECK_SEED"].intValue ?: 1;
+#define ANY(n) ((r = r * 1664525 + 1013904223) >> 8) % (uint32_t)(n)
+  for (NSUInteger k = 0; k < rounds; k++) @autoreleasepool {
+    NSMutableString *t = [NSMutableString new];
+    for (int n = 1 + ANY(3); n; n--) [t appendString:seeds[ANY(seedCount)]];
+    NSMutableArray<NSString *> *words = [[t stringByReplacingOccurrencesOfString:@"\n" withString:@" \n "] componentsSeparatedByString:@" "].mutableCopy;
+    for (int n = ANY(5); n; n--) {
+      NSUInteger at = ANY(words.count);
+      switch (ANY(4)) {
+        case 0: words[at] = odd[ANY(20)]; break;
+        case 1: words[at] = words[ANY(words.count)]; break;
+        case 2: [words insertObject:odd[ANY(20)] atIndex:at]; break;
+        default: {  // the value behind an equals sign
+          NSUInteger i = [words indexOfObject:@"=" inRange:NSMakeRange(at, words.count - at)];
+          if (i != NSNotFound && i + 1 < words.count) words[i + 1] = odd[ANY(20)];
+        }
+      }
+    }
+    NSString *text = [words componentsJoinedByString:@" "];
+    if (getenv("CHECK_ROUNDS")) put(@"last.usda", text);
+    NSDate *begin = NSDate.date;
+    of(bytes(text));
+    if (-begin.timeIntervalSinceNow > 5 * MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue)) { CHECK(!"a small file took long"); NSLog(@"%@", text); break; }
+  }
+}
+void layers(void) { places(), surfaces(), arcs(), moving(), packed(), damaged(); }

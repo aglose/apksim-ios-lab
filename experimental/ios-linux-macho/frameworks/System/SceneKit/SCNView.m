@@ -138,6 +138,7 @@ APX_SCENE_RENDERER
   _coarse = part < 1 || samples < most;
   double start = CACurrentMediaTime();
   CGImageRef i = [_r picture:self.bounds.size scale:scale * part samples:samples at:_time];
+  _coarse |= _r->_smeared;
   double took = (CACurrentMediaTime() - start) / (part * part);
   double *cost = samples == 1 ? &_cost : &_full, before = *cost;
   *cost = before > 0 ? before * 0.8 + took * 0.2 : took;

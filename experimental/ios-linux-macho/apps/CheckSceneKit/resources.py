@@ -110,6 +110,13 @@ class Crate:
             times = self.rep(48, self.put(struct.pack("<Q", len(v)) + b"".join(struct.pack("<d", t) for t in v)))
             values = b"".join(struct.pack("<Q", self.value(x)) for x in v.values())
             return self.rep(46, self.put(struct.pack("<qQqQ", 8, times, 8, len(v)) + values))
+        if kind in ("dictionary", "references"):  # an entry is a name, the way to its value, and that
+            entries = lambda d: struct.pack("<Q", len(d)) + b"".join(struct.pack("<IqQ", self.string(k), 8, r) for k, r in [(k, self.value(x)) for k, x in d.items()])
+            if kind == "dictionary":
+                return self.rep(31, self.put(entries(v)))
+            return self.rep(35, self.put(struct.pack("<BQ", 3, len(v)) + b"".join(struct.pack("<IIdd", self.string(a), self.path(p), 0, 1) + e for a, p, e in [(a, p, entries(d)) for a, p, d in v])))
+        if kind == "loop":  # a reference whose own data goes on for ever: each entry jumps back to where it began
+            return self.rep(35, self.put(struct.pack("<BQIIddQIq", 3, 1, self.string(""), self.path(v), 0, 1, 1 << 62, 0, -12) + bytes(64)))
         raise ValueError(kind)
 
     def spec(self, path, form, **fields):
@@ -205,6 +212,13 @@ def scene():
     return c.finish()
 
 
+def damaged():
+    c = Crate()
+    c.spec("/", 7, primChildren=("tokens", ["Loop"]))
+    c.spec("/Loop", 6, specifier=("specifier", 0), typeName=("token", "Xform"), references=("loop", "/Loop"))
+    return c.finish()
+
+
 def png(rows):
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]) // 3, len(rows), 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes(r) for r in rows))) + chunk(b"IEND", b"")
@@ -228,5 +242,6 @@ def build(stage, *tools):
     stage = pathlib.Path(stage)
     shutil.copy(pathlib.Path(__file__).parent.parent / "CheckVideo/Resources/numbers.mp4", stage)
     layer = scene()
+    (stage / "damaged.usdc").write_bytes(damaged())
     (stage / "binary.usdc").write_bytes(layer)
     (stage / "whole.usdz").write_bytes(package([("scene.usdc", layer), ("pictures/two.png", png([(0, 255, 0) * 8] * 4 + [(0, 0, 255) * 8] * 4))]))

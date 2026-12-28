@@ -3,7 +3,7 @@
 // Not read, and said so once: curves, points and patches, blend shapes, splines as animations, MaterialX.
 #import "Files_Private.h"
 #import "Stage.h"
-enum { MOST_SITES = 500000, MOST_ARCS = 24, MOST_CORNERS = 30000000 };
+enum { MOST_SITES = 500000, MOST_ARCS = 24, MOST_CORNERS = 30000000, MOST_UNDER = 1000, MOST_KEYS = 3000000, MOST_BONED = 30000000 };
 
 static NSString *text(const char *s) { return [NSString stringWithUTF8String:s ?: ""] ?: [NSString stringWithCString:s encoding:NSISOLatin1StringEncoding] ?: @""; }
 static NSString *straight(NSString *path) {  // without . and ..
@@ -106,9 +106,10 @@ static NSString *straight(NSString *path) {  // without . and ..
     if (!p) continue;
     const ApxDatum *t = apx_field(s->_sheet->_layer, p, "timeSamples"), *d = apx_field(s->_sheet->_layer, p, "default");
     if (t && t->kind == APX_SAMPLES && t->count) *samples = t;
-    if (d && d->kind == APX_BLOCK) return NULL;
+    if (*samples) return *plain = d, s;
+    if (d && d->kind == APX_BLOCK) return nil;
     *plain = d;
-    if (*samples || d) return s;
+    if (d) return s;
     for (const ApxField *f = p->fields; f; f = f->next) if (!strcmp(f->name, "spline")) apx_gap("SceneKit: splines of OpenUSD files do not animate");
   }
   return nil;
@@ -125,7 +126,8 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   NSMutableArray<NSMutableData *> *_numbers;        // that were made between two samples
   ApxSCNSheet *_top;
   ApxSCNPrim *_root;
-  int _count, _arcs;
+  int _count, _arcs, _logged;
+  long _keys, _boned;  // samples that were looked at and keys that were made; points that were given bones
   double _start, _rate, _now, _end;
 }
 + (BOOL)reads:(NSData *)data {
@@ -135,6 +137,14 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   if ((n > 8 && !memcmp(b, "PXR-USDC", 8)) || (n > 5 && !memcmp(b, "#usda", 5))) return YES;
   return apx_package_next(b, n, &at, &name, &length, &file, &count) && ((count > 8 && !memcmp(file, "PXR-USDC", 8)) || (count > 5 && !memcmp(file, "#usda", 5)));
 }
+
+- (void)dealloc { [self close]; }
+- (void)close {  // layers that lie under each other would hold each other
+  for (ApxSCNSheet *s in _sheets.allValues) if ([s isKindOfClass:ApxSCNSheet.class]) [s->_under removeAllObjects];
+  _sheets = nil, _packages = nil, _made = nil, _placed = nil, _skins = nil, _numbers = nil, _top = nil, _root = nil;
+}
+- (void)log:(NSString *)what { if (_logged++ < 100) NSLog(@"SCNSceneSource: %@", what); }  // a file can be wrong a million times
+- (ApxSCNSheet *)known:(NSString *)key { id s = _sheets[key]; return [s isKindOfClass:ApxSCNSheet.class] ? s : nil; }
 
 // ---- Files ----
 - (NSDictionary<NSString *, NSData *> *)unpacked:(NSData *)data first:(NSString **)first {
@@ -174,11 +184,12 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return found;
 }
 - (ApxSCNSheet *)sheet:(NSData *)data folder:(NSString *)folder package:(NSDictionary *)package key:(NSString *)key depth:(int)depth {
-  if (_sheets[key]) return _sheets[key];
+  if (_sheets[key]) return [self known:key];  // or one that could not be read
   char why[160] = "there is nothing in it";
   ApxLayer *l = data.length ? apx_layer_new(data.bytes, data.length, why) : NULL;
   if (!l) {
-    NSLog(@"SCNSceneSource: the layer %@ cannot be read: %s", _top ? key : @"of the scene", why);
+    [self log:[NSString stringWithFormat:@"the layer %@ cannot be read: %s", _top ? key : @"of the scene", why]];
+    _sheets[key] = (id)NSNull.null;
     if (!_top) _error = ApxSCNFailure(SCNConsistencyInvalidArgumentError, [NSString stringWithFormat:@"The file cannot be read: %s.", why], nil, nil, 0);
     return nil;
   }
@@ -188,7 +199,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   const ApxSpec *root = apx_layer_root(l);
   const ApxDatum *under = apx_field(l, root, "subLayers"), *times = apx_field(l, root, "subLayerOffsets");
   BOOL arcs = under && under->kind == APX_ARCS;
-  for (uint32_t i = 0; under && (arcs || under->kind == APX_WORDS) && i < under->count && depth < 8; i++) {
+  for (uint32_t i = 0; under && (arcs || under->kind == APX_WORDS) && i < under->count && depth < 8 && s->_under.count < MOST_UNDER; i++) {
     ApxSCNSheet *u = [self open:text(arcs ? under->arcs[i].file : under->words[i]) from:s depth:depth + 1];
     double offset = arcs ? under->arcs[i].offset : 0, scale = arcs ? under->arcs[i].scale : 1;
     if (times && times->kind == APX_NUMBERS && times->sides == 2 && i < times->count) offset = times->numbers[i * 2], scale = times->numbers[i * 2 + 1];
@@ -200,14 +211,14 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   NSDictionary *package = nil;
   NSString *folder = nil;
   id found = [self named:name from:sheet package:&package folder:&folder];
-  if (!found) { NSLog(@"SCNSceneSource: the layer %@ was not found", name); return nil; }
+  if (!found) { [self log:[NSString stringWithFormat:@"the layer %@ was not found", name]]; return nil; }
   NSString *key = package ? [NSString stringWithFormat:@"%p/%@/%@", package, folder, name.lastPathComponent] : [found path];
-  if (_sheets[key]) return _sheets[key];
+  if (_sheets[key]) return [self known:key];
   NSData *d = [found isKindOfClass:NSURL.class] ? [NSData dataWithContentsOfURL:found options:NSDataReadingMappedIfSafe error:NULL] : found;
   if (d.length > 4 && !memcmp(d.bytes, "PK\3\4", 4)) {  // a whole package: its first file
     NSString *first = nil;
     package = [self unpacked:d first:&first];
-    if (!first) return nil;
+    if (!first) return _sheets[key] = (id)NSNull.null, nil;
     d = package[first], folder = first.stringByDeletingLastPathComponent, _packages[key] = package;
   }
   return [self sheet:d folder:folder package:package key:key depth:depth];
@@ -222,7 +233,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   const ApxDatum *choices = [s field:"variantSelection"] ?: [s field:"variants"];
   if (choices && choices->kind == APX_FIELDS)
     for (const ApxField *f = choices->fields; f; f = f->next) {
-      const ApxDatum *d = apx_entry(l, choices, f->name);
+      const ApxDatum *d = apx_said(l, f);
       if (d && d->kind == APX_WORDS && d->count && !chosen[text(f->name)]) chosen[text(f->name)] = text(d->words[0]);
     }
   [self arcs:[s field:"inheritPaths"] ?: [s field:"inherits"] of:s to:all chosen:chosen];
@@ -240,7 +251,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
 }
 - (void)arcs:(const ApxDatum *)d of:(ApxSCNSite *)s to:(NSMutableArray<ApxSCNSite *> *)all chosen:(NSMutableDictionary<NSString *, NSString *> *)chosen {
   if (!d || (d->kind != APX_ARCS && d->kind != APX_WORDS) || _arcs >= MOST_ARCS) return;
-  for (uint32_t i = 0; i < d->count && _count <= MOST_SITES; i++) {
+  for (uint32_t i = 0; i < d->count && ++_count <= MOST_SITES; i++) {
     ApxArc a = d->kind == APX_ARCS ? d->arcs[i] : (ApxArc){"", d->words[i], 0, 1};
     BOOL inside = !a.file[0];
     ApxSCNSheet *to = inside ? s->_stack : [self open:text(a.file) from:s->_sheet depth:0];
@@ -249,13 +260,13 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
     if (!path.length || [path isEqual:@"/"]) {
       const ApxDatum *first = apx_field(to->_layer, apx_layer_root(to->_layer), "defaultPrim");
       path = first && first->kind == APX_WORDS && first->count ? text(first->words[0]) : nil;
-      if (!path.length) { NSLog(@"SCNSceneSource: %s does not say which of its prims is meant", a.file); continue; }
+      if (!path.length) { [self log:[NSString stringWithFormat:@"%s does not say which of its prims is meant", a.file]]; continue; }
       if (![path hasPrefix:@"/"]) path = [@"/" stringByAppendingString:path];
     } else if (![path hasPrefix:@"/"]) path = straight([[s path] stringByAppendingFormat:@"/%@", path]);
     // What refers to itself, or to what it is in, would never end.
     BOOL again = NO;
     for (ApxSCNRoad *r = s->_road; r && !again; r = r->_next) again = r->_sheet == to && [r->_from isEqual:path];
-    if (again || (inside && [[[s path] stringByAppendingString:@"/"] hasPrefix:[path stringByAppendingString:@"/"]])) { NSLog(@"SCNSceneSource: %@ refers to itself", [s path]); continue; }
+    if (again || (inside && [[[s path] stringByAppendingString:@"/"] hasPrefix:[path stringByAppendingString:@"/"]])) { [self log:[NSString stringWithFormat:@"%@ refers to itself", [s path]]]; continue; }
     ApxSCNRoad *road = [ApxSCNRoad new];
     road->_sheet = to, road->_from = path, road->_to = [s path], road->_inside = inside, road->_next = s->_road;
     _arcs++;
@@ -272,7 +283,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return all;
 }
 - (void)stack:(ApxSCNSheet *)sheet on:(ApxSCNSheet *)top road:(ApxSCNRoad *)road offset:(double)offset scale:(double)scale to:(NSMutableArray *)all depth:(int)depth {
-  if (depth > 8 || all.count > 1000) return;
+  if (depth > 8 || all.count > MOST_UNDER) return;
   ApxSCNSite *s = [ApxSCNSite new];
   s->_sheet = sheet, s->_stack = top, s->_spec = apx_layer_root(sheet->_layer), s->_road = road, s->_offset = offset, s->_scale = scale;
   [all addObject:s];
@@ -342,7 +353,8 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
       double k = (at - t[i]) / (t[i + 1] - t[i]);
       NSMutableData *mixed = [NSMutableData dataWithLength:n * sizeof(double) + 1];
       double *to = mixed.mutableBytes;
-      BOOL turns = a->sides == 4 && [[p note:"typeName" of:name] ? text([p note:"typeName" of:name]->words[0]) : @"" hasPrefix:@"quat"];
+      const ApxDatum *type = a->sides == 4 ? [p note:"typeName" of:name] : NULL;
+      BOOL turns = type && type->kind == APX_WORDS && type->count && !strncmp(type->words[0], "quat", 4);
       for (size_t j = 0; j < n; j += a->sides) {
         double sign = 1;
         if (turns) sign = a->numbers[j] * b->numbers[j] + a->numbers[j + 1] * b->numbers[j + 1] + a->numbers[j + 2] * b->numbers[j + 2] + a->numbers[j + 3] * b->numbers[j + 3] < 0 ? -1 : 1;
@@ -373,7 +385,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
 - (void)times:(NSString *)name of:(ApxSCNPrim *)p to:(NSMutableIndexSet *)all {  // of its samples, as milliseconds from the start
   const ApxDatum *samples, *d;
   ApxSCNSite *s = [p says:name samples:&samples plain:&d];
-  for (uint32_t i = 0; s && samples && samples->count > 1 && i < samples->count && all.count < 20000; i++) {
+  for (uint32_t i = 0; s && samples && samples->count > 1 && i < samples->count && all.count < 20000 && ++_keys < MOST_KEYS; i++) {
     double t = (samples->samples.times[i] * s->_scale + s->_offset - _start) / _rate * 1000;
     if (t >= 0 && t < 1e9) [all addIndex:(NSUInteger)lround(t)];
   }
@@ -412,6 +424,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return m;
 }
 - (void)move:(SCNNode *)node as:(NSString *)name times:(NSMutableIndexSet *)times turns:(BOOL)turns with:(M4 (^)(double))place {
+  if (_keys + (long)MAX(2, times.count) * 4 > MOST_KEYS) { apx_gap("SceneKit: a file of OpenUSD moves too much: some of it stands still"); return; }
   if (times.count < 2) return;
   NSMutableArray<NSNumber *> *keys = [NSMutableArray new];
   NSMutableArray<NSValue *> *values = [NSMutableArray new];
@@ -419,9 +432,10 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   [times addIndex:0];
   for (NSUInteger i = times.firstIndex; i != NSNotFound && values.count < 20000; i = [times indexGreaterThanIndex:i]) {
     double t = i / 1000.0;
-    if (turns && last >= 0) for (double x = last + 1 / 30.0; x < t - 1 / 60.0 && values.count < 20000; x += 1 / 30.0) [keys addObject:@(x / end)], [values addObject:[NSValue valueWithSCNMatrix4:M4To(place(x))]];
+    if (turns && last >= 0) for (double x = last + 1 / 30.0; x < t - 1 / 60.0 && values.count < 20000 && _keys + (long)values.count * 4 < MOST_KEYS; x += 1 / 30.0) [keys addObject:@(x / end)], [values addObject:[NSValue valueWithSCNMatrix4:M4To(place(x))]];
     [keys addObject:@(t / end)], [values addObject:[NSValue valueWithSCNMatrix4:M4To(place(t))]], last = t;
   }
+  _keys += (long)values.count * 4;
   CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
   a.values = values, a.keyTimes = keys, a.duration = end, a.removedOnCompletion = NO;
   [self enter:a as:name], [_moves addObject:@[node, a, name]];
@@ -442,6 +456,8 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return nil;
 }
 - (UIImage *)picture:(id)from channel:(int)channel scale:(float)scale bias:(float)bias least:(float)least {  // whose alpha is one of its colors
+  NSString *key = [NSString stringWithFormat:@"part %d %g %g %g of %@", channel, scale, bias, least, [from isKindOfClass:NSURL.class] ? [from path] : [NSString stringWithFormat:@"%p", from]];
+  if (_made[key]) return _made[key];
   UIImage *i = [from isKindOfClass:NSURL.class] ? [UIImage imageWithContentsOfFile:[from path]] : from;
   CGImageRef c = i.CGImage;
   size_t w = CGImageGetWidth(c), h = CGImageGetHeight(c);
@@ -462,6 +478,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
     CGImageRelease(c), CGContextRelease(g);
   }
   CGColorSpaceRelease(space);
+  if (i) _made[key] = i;
   return i;
 }
 // Fills a property from an input; NO if the input says nothing. `alone`: the property is a number, not a color.
@@ -485,10 +502,11 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   NSString *kind = [self word:@"info:id" of:p];
   if (![kind isEqual:@"UsdUVTexture"]) { if (![kind hasPrefix:@"UsdPrimvarReader"]) apx_gap("SceneKit: of the shaders of OpenUSD, UsdPreviewSurface and those that read pictures for it are known"); return NO; }
   // the file, from the layer that names it
-  const ApxDatum *samples, *plain;
+  const ApxDatum *samples = NULL, *plain = NULL;
   NSString *file = nil, *from = nil;
   ApxSCNPrim *holder = [self source:@"inputs:file" of:p output:&from];
   ApxSCNSite *site = [holder says:from ?: @"" samples:&samples plain:&plain];
+  if (!site) return NO;
   if (samples) plain = apx_sample(site->_sheet->_layer, samples, 0);
   if (plain && plain->kind == APX_WORDS && plain->count) file = text(plain->words[0]);
   if (!file.length) return NO;
@@ -498,12 +516,12 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   id found = [self named:file from:site->_sheet package:&package folder:&folder];
   if ([found isKindOfClass:NSData.class]) {
     NSString *key = [NSString stringWithFormat:@"picture %p %@/%@", package, folder, file.lastPathComponent];
-    UIImage *i = _made[key] ?: [UIImage imageWithData:found];
-    if (i) _made[key] = i;
-    found = i;
+    id i = _made[key];
+    if (!i) i = _made[key] = [UIImage imageWithData:found] ?: (id)NSNull.null;
+    found = [i isKindOfClass:UIImage.class] ? i : nil;
   }
   if (!found) {
-    NSLog(@"SCNSceneSource: the picture %@ was not found", file);
+    [self log:[NSString stringWithFormat:@"the picture %@ was not found", file]];
     Said other = [self what:@"inputs:fallback" of:p];
     if (other.n && other.sides >= 3) to.contents = alone ? @(other.n[0]) : [UIColor colorWithRed:other.n[0] green:other.n[1] blue:other.n[2] alpha:1];
     return other.n != NULL;
@@ -641,13 +659,15 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   NSString *bound = [self boundTo:p];
   NSMutableString *key = [NSMutableString stringWithFormat:@"mesh %@", bound];  // the same layers say the same: a prim that is there many times has one geometry
   for (ApxSCNSite *s in p->_sites) [key appendFormat:@" %p", s->_spec];
-  if (_made[key]) { *made = _made[key][1]; return _made[key][0]; }
+  id known = _made[key];
+  if (known) return [known isKindOfClass:NSArray.class] ? *made = known[1], known[0] : nil;
+  _made[key] = NSNull.null;  // if it is damaged, it is so at each place
   NSData *points = [self floats:[self what:@"points" of:p] sides:3];
   Said sides = [self what:@"faceVertexCounts" of:p], at = [self what:@"faceVertexIndices" of:p];
   size_t pointCount = points.length / 12, faces = sides.count, all = 0;
   if (!pointCount || !sides.n || !at.n) return nil;
   for (size_t f = 0; f < faces; f++) {
-    if (!(sides.n[f] >= 0 && sides.n[f] <= at.count - all)) { NSLog(@"SCNSceneSource: the faces of %@ have corners that are not there", p->_path); return nil; }
+    if (!(sides.n[f] >= 0 && sides.n[f] <= at.count - all)) { [self log:[NSString stringWithFormat:@"the faces of %@ have corners that are not there", p->_path]]; return nil; }
     all += (size_t)sides.n[f];
   }
   if (all > MOST_CORNERS) return nil;
@@ -655,7 +675,7 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   NSMutableArray *keep = [NSMutableArray new];
   NSData *sidesKept = [NSData dataWithBytes:sides.n length:faces * 8], *atKept = [NSData dataWithBytes:at.n length:all * 8];
   const double *side = sidesKept.bytes, *corner = atKept.bytes;
-  for (size_t i = 0; i < all; i++) if (!(corner[i] >= 0 && corner[i] < pointCount)) { NSLog(@"SCNSceneSource: a face of %@ has a point that is not there", p->_path); return nil; }
+  for (size_t i = 0; i < all; i++) if (!(corner[i] >= 0 && corner[i] < pointCount)) { [self log:[NSString stringWithFormat:@"a face of %@ has a point that is not there", p->_path]]; return nil; }
   NSString *mainPath = bound;
   SCNMaterial *material = [self material:mainPath sets:&sets];
   // which material each face has
@@ -847,9 +867,9 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
     silent = [NSSet setWithObjects:@"Material", @"Shader", @"NodeGraph", @"GeomSubset", @"SkelAnimation", @"BlendShape", @"Preliminary_Trigger", @"Preliminary_Action", @"Preliminary_Behavior", nil];
     unread = [NSSet setWithObjects:@"BasisCurves", @"NurbsCurves", @"NurbsPatch", @"HermiteCurves", @"Points", @"TetMesh", @"Volume", nil];
   });
-  NSString *type = p.type;
-  if (depth > MOST_DEPTH || _count > MOST_SITES || ++_nodes > MOST_NODES) { _error = _error ?: ApxSCNFailure(SCNConsistencyInvalidCountError, @"The file has too many nodes.", type, p->_path, 0); return nil; }
-  if (![self defines:p] || [silent containsObject:type] || [self hides:p]) return nil;
+  NSString *type = p.type;  // p: nil if its name is no text
+  if (depth > MOST_DEPTH || _count > MOST_SITES || ++_nodes > MOST_NODES) { _error = _error ?: ApxSCNFailure(SCNConsistencyInvalidCountError, @"The file has too many nodes.", type, p ? p->_path : nil, 0); return nil; }
+  if (!p || ![self defines:p] || [silent containsObject:type] || [self hides:p]) return nil;
   SCNNode *n = [SCNNode node];
   BOOL turns = NO;
   n.name = p->_name, n.transform = M4To([self place:p at:_now turns:&turns]);
@@ -930,7 +950,8 @@ static M4 matrix(const double *n) {
     SCNNode *b = [SCNNode node], *in = nil;
     b.name = joints[i].lastPathComponent;
     if (rest.n && rest.sides == 16 && i < rest.count) b.simdTransform = matrix(rest.n + i * 16);
-    for (NSString *up = joints[i].stringByDeletingLastPathComponent; up.length && !in; up = up.stringByDeletingLastPathComponent) in = _placed[[NSString stringWithFormat:@"%@|%@", p->_path, up]];
+    int steps = 0;
+    for (NSString *up = joints[i].stringByDeletingLastPathComponent; up.length && ![up isEqual:@"/"] && !in && ++steps < 200; up = up.stringByDeletingLastPathComponent) in = _placed[[NSString stringWithFormat:@"%@|%@", p->_path, up]];
     [in ?: n addChildNode:b], _placed[[NSString stringWithFormat:@"%@|%@", p->_path, joints[i]]] = b;
   }
 }
@@ -945,6 +966,7 @@ static M4 matrix(const double *n) {
   if ([self words:@"blendShapes" of:moves].count) apx_gap("SceneKit: blend shapes of OpenUSD files are not read");
   // all bones of a time at once: the lists are long
   NSUInteger count = joints.count;
+  if (count * (times.count + 1) > 2000000) apx_gap("SceneKit: a file of OpenUSD moves too much: some of it stands still"), [times removeAllIndexes];
   NSMutableDictionary<NSNumber *, NSData *> *known = [NSMutableDictionary new];
   NSData *(^all)(double) = ^NSData *(double t) {
     NSNumber *key = @(lround(t * 1000));
@@ -958,8 +980,7 @@ static M4 matrix(const double *n) {
       M4 m = ApxSCNCompose(at.length / 12 > i ? (V3){a[i * 3], a[i * 3 + 1], a[i * 3 + 2]} : (V3){0, 0, 0}, simd_normalize(r), size.length / 12 > i ? (V3){s[i * 3], s[i * 3 + 1], s[i * 3 + 2]} : (V3){1, 1, 1});
       memcpy((uint8_t *)d.mutableBytes + i * sizeof m, &m, sizeof m);
     }
-    if (known.count * count < 2000000) known[key] = d;
-    return d;
+    return known[key] = d;
   };
   for (NSUInteger i = 0; i < count; i++) {
     SCNNode *b = _placed[[NSString stringWithFormat:@"%@|%@", skeleton->_path, joints[i]]];
@@ -989,14 +1010,15 @@ static M4 matrix(const double *n) {
       if (!b || i == NSNotFound) break;
       [bones addObject:b], [back addObject:[NSValue valueWithSCNMatrix4:M4To(bind.n && bind.sides == 16 && i < bind.count ? simd_inverse(matrix(bind.n + i * 16)) : matrix_identity_float4x4)]];
     }
-    if (!bones.count || bones.count != own.count) { NSLog(@"SCNSceneSource: a bone of %@ was not found", p->_path); continue; }
+    if (!bones.count || bones.count != own.count) { [self log:[NSString stringWithFormat:@"a bone of %@ was not found", p->_path]]; continue; }
     NSData *joint = [self floats:[self what:@"primvars:skel:jointIndices" of:p] sides:1], *weight = [self floats:[self what:@"primvars:skel:jointWeights" of:p] sides:1];
     const ApxDatum *each = [p note:"elementSize" of:@"primvars:skel:jointIndices"], *how = [p note:"interpolation" of:@"primvars:skel:jointIndices"];
     size_t per = each && each->kind == APX_NUMBERS && each->count && each->numbers[0] >= 1 && each->numbers[0] < 1000 ? (size_t)each->numbers[0] : 1;
     BOOL same = how && how->kind == APX_WORDS && how->count && !strcmp(how->words[0], "constant");
     size_t points = 0, given = MIN(joint.length, weight.length) / 4 / per;
     for (int i = 0; i < corners->_count; i++) points = MAX(points, (size_t)corners->_keys[(size_t)i * corners->_parts] + 1);
-    if (!given || (!same && given < points)) { NSLog(@"SCNSceneSource: the weights of %@ do not fit its points", p->_path); continue; }
+    if (!given || (!same && given < points)) { [self log:[NSString stringWithFormat:@"the weights of %@ do not fit its points", p->_path]]; continue; }
+    if ((_boned += points) > MOST_BONED) { apx_gap("SceneKit: a file of OpenUSD has too many points with bones"); break; }
     // the four strongest of each point
     NSMutableData *strong = [NSMutableData dataWithLength:points * 16], *which = [NSMutableData dataWithLength:points * 16];
     for (size_t q = 0; q < points; q++) {
@@ -1053,7 +1075,7 @@ static M4 matrix(const double *n) {
   }
   [self dress];
   [self turned];
-  _sheets = nil, _packages = nil, _made = nil, _placed = nil, _skins = nil, _numbers = nil, _top = nil, _root = nil;
+  [self close];
   return YES;
 }
 @end

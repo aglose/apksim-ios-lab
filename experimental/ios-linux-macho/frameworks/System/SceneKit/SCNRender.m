@@ -224,6 +224,13 @@ static BOOL inside(ApxBox b, M4 m) {  // NO: all of it is beyond one side of wha
     old->_owner = _owner, old->_scene = _scene, old->_pointOfView = _pointOfView, old->_ownCamera = _ownCamera, old->_defaultLight = _defaultLight, old->_playing = _playing, old->_loops = _loops, old->_clamps = _clamps;
     old->_sceneTime = _sceneTime, old->_background = _background, old->_overlay = _overlay, old->_first = _first, old->_exposure = _exposure;
     _leaving = old, _passage = passage, _since = NAN, _passed = [done copy], done = nil;
+    // Nothing draws a view that is hidden or in no window: its transition ends all the same. One of a renderer that is asked for pictures follows their times.
+    BOOL view = [(id)_owner isKindOfClass:SCNView.class];
+    __weak ApxSCNRender *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((MIN(3600, passage._apxSeconds) + 0.25) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      ApxSCNRender *me = weak;
+      if (me && me->_passage == passage && (view || isnan(me->_since))) [me passOver];
+    });
   }
   _owner.scene = scene, _owner.pointOfView = eye;
   if (done) dispatch_async(dispatch_get_main_queue(), done);
@@ -471,7 +478,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     if (l.probeType == SCNLightProbeTypeRadiance) {
       V3 p = simd_abs(simd_determinant(at) != 0 ? apx_point(simd_inverse(at), place) - l.probeOffset : (V3){INFINITY, 0, 0}), half = l.probeExtents / 2;
       ApxSCNAround *around = far < nearest && p.x <= half.x && p.y <= half.y && p.z <= half.z ? [ApxSCNAround of:l.probeEnvironment] : nil;
-      if (around) [_keep addObject:around], item->mirrored = &around->s, nearest = far;
+      if (around) around->s.intensity *= simd_reduce_add(l._apxLinear) / 3, [_keep addObject:around], item->mirrored = &around->s, nearest = far;
       continue;
     }
     int i = count < 4 ? count++ : 4;
@@ -485,7 +492,10 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   float all = 0;
   static const float weaker[9] = {1, 2 / 3.f, 2 / 3.f, 2 / 3.f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f};  // as a matte surface turns light from everywhere into its own
   for (int i = 0; i < count; i++) all += 1 / (near[i].far + 1e-6f);
-  for (int i = 0; i < count; i++) for (int k = 0; k < 9; k++) s->light[k] += near[i].light->_apxSeen->light[k] * (weaker[k] / (near[i].far + 1e-6f) / all);
+  for (int i = 0; i < count; i++) {
+    V3 color = near[i].light._apxLinear;  // it can be dimmed like other lights
+    for (int k = 0; k < 9; k++) s->light[k] += near[i].light->_apxSeen->light[k] * color * (weaker[k] / (near[i].far + 1e-6f) / all);
+  }
   [_keep addObject:[NSData dataWithBytesNoCopy:s length:sizeof *s freeWhenDone:YES]];
   item->probes = s, item->probes_replace = 1;
 }
@@ -746,6 +756,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     // UNDOCUMENTED: the mean of what is seen, or the number for it that the app gives, becomes a gray of 0.18; the speeds are parts of the way in a fifth of a second
     if (camera.wantsExposureAdaptation) {
       e->exposure = &_exposure, e->adapting = &_adapting, e->exposure_least = camera.minimumExposure, e->exposure_most = MAX(camera.minimumExposure, camera.maximumExposure), some = YES;
+      e->follows_up = camera.exposureAdaptationBrighteningSpeedFactor > 0, e->follows_down = camera.exposureAdaptationDarkeningSpeedFactor > 0;
       e->brightens = 1 - exp(-dt * 5 * MAX(0, camera.exposureAdaptationBrighteningSpeedFactor)), e->darkens = 1 - exp(-dt * 5 * MAX(0, camera.exposureAdaptationDarkeningSpeedFactor));
       f->exposure = exp2(camera.exposureOffset);
     } else f->exposure = exp2(camera.exposureOffset + MIN(camera.maximumExposure, MAX(camera.minimumExposure, log2(0.18 / MAX(1e-6, camera.averageGray)))));
@@ -846,6 +857,12 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (!_metal && (_metal = [self samples]) && _phase == 3) [_done into:_metal owner:self];  // drawn once more, now to go on with it
   return _metal;
 }
+- (void)using:(ApxSCNMetal *)target do:(void (^)(void))block {
+  ApxSCNMetal *own = _metal;
+  _metal = target;
+  block();
+  [target close], _metal = own;
+}
 - (id<MTLRenderCommandEncoder>)encoder { return [NSThread.currentThread isEqual:_thread] ? [[self metal] encoder] : nil; }
 - (MTLRenderPassDescriptor *)pass { return [NSThread.currentThread isEqual:_thread] ? [[self metal] pass] : nil; }
 - (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time {
@@ -892,7 +909,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     id<SCNTechniqueSupport> own = (id<SCNTechniqueSupport>)me;
     if (own.technique) [techniques addObject:own.technique];
   }];
-  shot->f.samples_x = _shape[2], shot->f.samples_y = _shape[3], _live = ApxSCNVideoRuns;
+  shot->f.samples_x = _shape[2], shot->f.samples_y = _shape[3], _live = ApxSCNVideoRuns, _smeared = shot->motion != NULL;
   BOOL done;
   if (_metal || shot->mixed || techniques.count) {
     if (!_metal) _metal = [self samples];
@@ -986,7 +1003,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     }
     if (!l || !done) continue;
     if (l->draw) [l->draw drawIn:m.encoder];
-    else [self ask:l->asks owner:owner];
+    else [owner using:m do:^{ [self ask:l->asks owner:owner]; }];
   }
   [m close];
   free(items);

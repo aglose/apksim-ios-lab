@@ -65,9 +65,18 @@ static ApxSCNPicture *ofTexture(id<MTLTexture> t) {
 BOOL ApxSCNVideoRuns;
 static ApxSCNPicture *ofVideo(AVPlayer *player) {  // what it shows now
   static char outputs, pictures;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{  // one that stood still starts: the views that rest have to look again
+    [NSNotificationCenter.defaultCenter addObserverForName:AVPlayerRateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+      AVPlayerItem *i = [n.object isKindOfClass:AVPlayer.class] ? [n.object currentItem] : nil;
+      if (i && objc_getAssociatedObject(i, &outputs)) ApxSCNChanged();
+    }];
+  });
   AVPlayerItem *item = player.currentItem;
-  if (player.rate != 0) ApxSCNVideoRuns = YES;
   if (!item) return nil;
+  // only something that has pictures, or may turn out to have some, is worth waiting for
+  BOOL gives = item.status == AVPlayerItemStatusUnknown || (item.status == AVPlayerItemStatusReadyToPlay && item.presentationSize.width > 0);
+  if (player.rate != 0 && gives) ApxSCNVideoRuns = YES;
   AVPlayerItemVideoOutput *out = objc_getAssociatedObject(item, &outputs);
   if (!out) {
     out = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)}];
@@ -78,7 +87,7 @@ static ApxSCNPicture *ofVideo(AVPlayer *player) {  // what it shows now
   CMTime now = item.currentTime;
   if (last && ![out hasNewPixelBufferForItemTime:now]) return last;
   CVPixelBufferRef pixels = [out copyPixelBufferForItemTime:now itemTimeForDisplay:NULL];
-  if (!pixels) { if (!last) ApxSCNVideoRuns = YES; return last; }  // the first one may still come
+  if (!pixels) { if (!last && gives) ApxSCNVideoRuns = YES; return last; }  // the first one may still come
   size_t w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels);
   CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
   const uint8_t *from = CVPixelBufferGetBaseAddress(pixels);
@@ -138,40 +147,41 @@ static CGImageRef imageOf(id v) {  // of contents that do not change; not retain
 @end
 
 @implementation ApxSCNAround {
-  NSArray<ApxSCNPicture *> *_pictures;
+  NSArray<ApxSCNPicture *> *_from, *_faces;
 }
 + (ApxSCNAround *)of:(SCNMaterialProperty *)property {
   id v = property.contents;
+  if (!v || ([v isKindOfClass:NSArray.class] && [v count] != 6)) return nil;
   static char tie;
-  ApxSCNAround *a = v ? objc_getAssociatedObject(v, &tie) : nil;
-  if (!a) {
-    NSMutableArray *all = [NSMutableArray new];
-    a = [self new];
-    if ([v isKindOfClass:NSArray.class]) {
-      if ([v count] != 6) return nil;
-      for (id one in v) {
-        ApxSCNPicture *p = [ApxSCNPicture of:one];
-        if (!p) return nil;
-        a->s.face[all.count] = &p->image, [all addObject:p];
+  NSMutableArray<ApxSCNPicture *> *from = [NSMutableArray new];
+  for (id one in [v isKindOfClass:NSArray.class] ? v : @[v]) {
+    ApxSCNPicture *p = [ApxSCNPicture of:one];
+    if (!p) return nil;
+    [from addObject:p];
+  }
+  ApxSCNAround *a = objc_getAssociatedObject(v, &tie);
+  BOOL same = a && a->_from.count == from.count;
+  for (NSUInteger i = 0; same && i < from.count; i++) same = a->_from[i] == from[i];  // a film or a scene gives another picture when it goes on
+  if (!same) {
+    a = [self new], a->_from = from;
+    ApxImage *first = &from[0]->image;
+    int w = first->width, h = first->height;
+    if (from.count == 6) for (int f = 0; f < 6; f++) a->s.face[f] = &from[f]->image;
+    else if (h == 6 * w || w == 6 * h) {  // the six in one picture, beside or below each other
+      int n = MIN(w, h);
+      NSMutableArray *faces = [NSMutableArray new];
+      for (int f = 0; f < 6; f++) {
+        uint8_t *rgba = malloc((size_t)n * n * 4);
+        for (int y = 0; rgba && y < n; y++) memcpy(rgba + (size_t)y * n * 4, first->level[0] + 4 * ((size_t)(h > w ? y + f * n : y) * w + (h > w ? 0 : f * n)), n * 4);
+        ApxSCNPicture *one = [ApxSCNPicture new];
+        if (!apx_image_make(&one->image, n, n, rgba)) return nil;
+        a->s.face[f] = &one->image, [faces addObject:one];
       }
-    } else {
-      ApxSCNPicture *p = [ApxSCNPicture of:v];
-      if (!p) return nil;
-      int w = p->image.width, h = p->image.height;
-      if (h == 6 * w || w == 6 * h) {  // the six in one picture, beside or below each other
-        int n = MIN(w, h);
-        for (int f = 0; f < 6; f++) {
-          uint8_t *rgba = malloc((size_t)n * n * 4);
-          for (int y = 0; rgba && y < n; y++) memcpy(rgba + (size_t)y * n * 4, p->image.level[0] + 4 * ((size_t)(h > w ? y + f * n : y) * w + (h > w ? 0 : f * n)), n * 4);
-          ApxSCNPicture *one = [ApxSCNPicture new];
-          if (!apx_image_make(&one->image, n, n, rgba)) return nil;
-          a->s.face[f] = &one->image, [all addObject:one];
-        }
-      } else a->s.sphere = &p->image, [all addObject:p];
-    }
-    a->_pictures = all, a->s.intensity = 1;
+      a->_faces = faces;
+    } else a->s.sphere = first;
+    a->s.intensity = 1;
     apx_surroundings_light(&a->s);
-    if (![v isKindOfClass:CALayer.class] && ![v isKindOfClass:NSString.class] && ![v isKindOfClass:NSMutableArray.class]) objc_setAssociatedObject(v, &tie, a, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(v, &tie, a, OBJC_ASSOCIATION_RETAIN);
   }
   a->s.intensity = property.intensity;
   return a;

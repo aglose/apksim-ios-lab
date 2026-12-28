@@ -274,6 +274,7 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 @end
 
 // ---- Drawing ----
+@class ApxSCNMetal;
 @interface ApxSCNRender : NSObject {  // what SCNView and SCNRenderer share
  @public
   __weak id<SCNSceneRenderer> _owner;
@@ -293,6 +294,7 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
   float _exposure;  // that follows what is seen, a power of two; NAN: nothing was seen yet
   int _adapting;
   BOOL _live;       // a video is in the last picture
+  BOOL _smeared;    // the last picture is blurred by what moved
 }
 - (SCNNode *)eye;                                       // the point of view, the first camera of the scene, or one that sees everything
 - (M4)view;                                             // from the scene to the camera
@@ -301,6 +303,7 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 - (CGImageRef)picture:(CGSize)size scale:(double)scale samples:(int)samples at:(double)time CF_RETURNS_RETAINED;
 - (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time;  // tells the delegate before and after it
 - (void)present:(SCNScene *)scene with:(ApxSKPassage *)passage eye:(SCNNode *)eye done:(void (^)(void))done;
+- (void)using:(ApxSCNMetal *)target do:(void (^)(void))block;  // what the app draws meanwhile goes there
 - (void)updateProbes:(NSArray<SCNNode *> *)nodes at:(double)time;
 - (id<MTLRenderCommandEncoder>)encoder;                  // only while a picture is drawn; nil at other times
 - (MTLRenderPassDescriptor *)pass;

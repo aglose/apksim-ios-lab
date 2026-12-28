@@ -121,6 +121,7 @@ typedef struct {
   int grading_size;
   // the exposure that follows the picture: a power of two, NAN before the first; kept by who draws
   float *exposure, exposure_least, exposure_most, brightens, darkens;  // the last two: how much of the way it goes in this picture
+  int follows_up, follows_down;  // whether it goes that way at all
   int *adapting;
 } ApxEffects;
 typedef struct { float intensity, radius, bias, threshold, soft; } ApxOcclusion;

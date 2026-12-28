@@ -435,7 +435,8 @@ static void tangents(const ApxMesh *m, V4 **out) {  // along u of the first pict
       MTLStructType *t = a.bufferStructType;
       BOOL scenes = [a.name isEqualToString:@"scn_frame"] || [a.name isEqualToString:@"scn_node"];
       if (given) memcpy(d.mutableBytes, given.bytes, given.length);
-      else if (!(t && (a.index < 2 || scenes) && fill(t, d.mutableBytes, d.length, f, n)) && !scenes) {
+      else if (t && (a.index < 2 || scenes)) fill(t, d.mutableBytes, d.length, f, n);
+      if (!given && !scenes) {  // what the app says wins over what the scene knows by the same name
         id v = value(a.name);
         if ([v isKindOfClass:NSData.class] && [v length] > d.length) d.length = [v length];
         if (!v || !ApxSCNPut(v, a.bufferDataType, d.mutableBytes, d.length))
@@ -757,6 +758,7 @@ id ApxSCNUsual(NSDictionary *modifiers, NSString *key) {  // the value that the 
   for (NSString *entry in modifiers) {
     int stage = stageOf(entry);
     ApxSCNSnippet *s = stage < 0 ? nil : [ApxSCNSnippet of:modifiers[entry] stage:stage];
+    if (!s) continue;  // it does not compile
     for (ApxSCNArgument *a in s->_arguments) if ([a->_name isEqual:key]) return a->_usual;
   }
   return nil;
