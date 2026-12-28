@@ -389,9 +389,9 @@ The Objective-C checks need no Swift libraries.
   asked for (`Range`, a megabyte at a time), or all of it when the server knows no ranges, with an asset's own header fields, user agent and cookies, each
   of which goes only where it belongs; URLs with a scheme of the app's own go to its `AVAssetResourceLoader`, and on to where it redirects. Local films use positional reads from an open descriptor. A truncated file fails the read safely. An asset that is dropped or cancelled ends its request. A station
   that never ends counts as live. Titles, artists and covers are
-  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s. Subtitles that are chosen (text tracks, WebVTT of a stream) are drawn at the lower edge of the picture; captions inside of pictures are a gap. Access and error logs have one entry.
+  `AVMetadataItem`s, from ID3 and FLAC too, languages are `AVMediaSelectionGroup`s. Subtitles that are chosen (text tracks, WebVTT of a stream) are drawn at the lower edge of the picture; captions inside of pictures are a gap. Access logs have an entry for each variant that was played, error logs one for each failed request.
   Swift's `asset.load(.duration, .tracks)`, `status(of:)` and `images(for:)` are in `overlays/AVFoundation` (CheckMedia).
-  `AVPlayerViewController` has play, skip, mute, a scrubber and Close, which do not fade away; one inside of a view has a button for the whole
+  `AVPlayerViewController` has play, skip, mute, a scrubber, a menu for speeds, subtitles and languages, and Close, which do not fade away; one inside of a view has a button for the whole
   screen, where the title of the item's `externalMetadata` or the film's is shown, and tells its delegate; there is no picture in picture and nothing for the lock screen, and how they look is a guess, as is which of them a small player leaves out. An item
   fails, each with a gap of its own, for protected tracks, for VP9 and AV1 video (with the plugin too, as phones do not play those files) and for sounds of unknown kinds alone; pictures from
   `AVAssetImageGenerator` fail with `AVErrorDecoderNotFound` without the plugin. The control command `media [N] state|play|pause|seek SECONDS|volume 0..1|mute on|off` holds a film where a
@@ -411,6 +411,8 @@ The Objective-C checks need no Swift libraries.
   streams, fMP4's event messages) and **date ranges** (`EXT-X-DATERANGE`) reach `AVPlayerItemMetadataOutput` and `AVPlayerItemMetadataCollector`, and `currentDate` and `seekToDate:` follow the playlist's dates. **Interstitials**
   come from the playlist (`X-ASSET-URI`, `X-ASSET-LIST`, cues, limits) or from an app's `AVPlayerInterstitialEventController`. `AVAssetDownloadTask` and its configurations save a stream as a folder
   `Library/Media Downloads/*.movpkg` that plays without a network; its keys lie beside it, and interstitials are not saved with it. A **playback coordinator** keeps the players of one `AVPlaybackCoordinationMedium` together; there is nobody to share with outside the app.
+  **What a player tells**: an `AVMetricEventStream` hears of requests (playlists, segments, keys), the first moment that is likely to keep up, waits, seeks, variants, and the sums at the end, also of a download.
+  A resource loader's delegate is asked for sign-in and renewals, and `sendsCommonMediaClientDataAsHTTPHeaders` sends what is known. UNDOCUMENTED, so guesses: when a session of these events ends, and what of an event is archived.
   `tests/resources.py` feeds damaged playlists and transport streams.
 - **Films and sounds that an app reads by itself.** `AVSampleBufferDisplayLayer`, its `sampleBufferRenderer`, `AVSampleBufferAudioRenderer` and
   `AVSampleBufferRenderSynchronizer` take sample buffers, ask for more, and go by a `CMTimebase` or `CMClock` as documented. Pixel buffers are shown without a
@@ -423,7 +425,10 @@ The Objective-C checks need no Swift libraries.
   the app's, a block with a `CIImage` filter, and layers with their animations; an `AVAudioMix` sets volumes and ramps. `AVAssetWriter` writes `.mp4`, `.m4v`, `.m4a`, `.mov`, `.wav`, `.aiff`, `.aifc` and `.caf` from
   sample buffers and pixel buffers, and `AVAssetExportSession` copies a film's samples when it can and encodes them when it must. A film is written in fragments that
   can be read before it is complete (`movieFragmentInterval`), or given to a delegate as segments with their reports, on a grid or by `flushSegment`. The video encoder is our own (`H264Encoder.c`: H.264 Constrained
-  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no tracks of texts, metadata or timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
+  Baseline, a key frame and predicted ones, up to 4096 pixels). Limits: HEVC is asked for and H.264 written, AAC is asked for and PCM written, each with a gap; no tracks of timecode, no ProRes, no second pass. Reading compressed parts needs the plugin `video`. CheckCompose and CheckWriter cover it.
+- **More in a film than pictures and sound.** Tracks of metadata (`mebx`) are written with `AVAssetWriterInputMetadataAdaptor` and read as groups. `AVMovie`, `AVMutableMovie` and `AVFragmentedMovie` open a film, move, scale and remove parts of
+  its tracks, and write a new header into the file or into one of its own that refers to it; the old header stays in the file as free space. `AVCaption`s have styles, regions and times, are written and read as tracks of 3GPP timed text and WebVTT and as files of iTunes timed text, and are drawn.
+  Limits: samples of one track in several files, sounds at another speed and references to servers are refused; ruby and backgrounds are lost in tracks, each with a gap; no SCC, no captions of CEA-608 in films. CheckMovies covers it.
 - **Beside the film.** `AVPlayerItemLegibleOutput` gives the texts as attributed strings, `AVSynchronizedLayer` keeps an item's time. The phone has no camera and no microphone: the types for formats, ports, several cameras, sound and film outputs are there,
   no device is found, and recording raises as without a connection. There is no picture in picture. **Speech** asks for permission and has a recognizer that is not available: a task ends with an error.
   **SoundAnalysis** has no classifier: making a request fails. Both say so in a gap.
