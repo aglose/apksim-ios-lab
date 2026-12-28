@@ -257,7 +257,7 @@ static void changed(void) {
 }
 
 @implementation PKToolPicker {
-  NSHashTable *_observers;
+  NSPointerArray *_observers;  // weak, in the order in which they came: a canvas that was added first has the tool when the app hears of it
   NSHashTable<UIResponder *> *_responders;
   _ApxToolBar *_bar;
   __weak UIResponder *_first;
@@ -299,7 +299,7 @@ static char kShared;
         break;
       }
     }
-    _observers = [NSHashTable weakObjectsHashTable];
+    _observers = [NSPointerArray weakObjectsPointerArray];
     _responders = [NSHashTable weakObjectsHashTable];
     _showsDrawingPolicyControls = YES;
     _maximumSupportedContentVersion = PKContentVersionLatest;
@@ -315,9 +315,14 @@ static char kShared;
   if (bar) dispatch_async(dispatch_get_main_queue(), ^{ [bar removeFromSuperview]; });
 }
 - (void)addObserver:(id<PKToolPickerObserver>)observer {
-  if (observer) [_observers addObject:observer];
+  if (observer && ![_observers.allObjects containsObject:observer]) [_observers addPointer:(__bridge void *)observer];
 }
-- (void)removeObserver:(id<PKToolPickerObserver>)observer { [_observers removeObject:observer]; }
+- (void)removeObserver:(id<PKToolPickerObserver>)observer {
+  for (NSUInteger i = _observers.count; i-- > 0;) {
+    id o = (__bridge id)[_observers pointerAtIndex:i];
+    if (!o || o == observer) [_observers removePointerAtIndex:i];
+  }
+}
 - (void)_apxTell:(SEL)what {
   for (id<PKToolPickerObserver> o in _observers.allObjects) {
     if (![o respondsToSelector:what]) continue;
