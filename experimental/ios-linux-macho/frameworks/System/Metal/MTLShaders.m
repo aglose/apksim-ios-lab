@@ -28,7 +28,7 @@ static void size_of(MTLDataType t, NSUInteger *size, NSUInteger *align) {  // of
   RUN(MTLDataTypeChar, 4, 1) RUN(MTLDataTypeUChar, 4, 1) RUN(MTLDataTypeBool, 4, 1) RUN(MTLDataTypeLong, 4, 8) RUN(MTLDataTypeULong, 4, 8)
   if (t >= MTLDataTypeFloat2x2 && t <= MTLDataTypeFloat4x4) each = 4, columns = (t - MTLDataTypeFloat2x2) / 3 + 2, n = (t - MTLDataTypeFloat2x2) % 3 + 2;
   if (t >= MTLDataTypeHalf2x2 && t <= MTLDataTypeHalf4x4) each = 2, columns = (t - MTLDataTypeHalf2x2) / 3 + 2, n = (t - MTLDataTypeHalf2x2) % 3 + 2;
-  if (t == MTLDataTypePointer || t == MTLDataTypeTexture || t == MTLDataTypeSampler) each = 8;
+  if (t == MTLDataTypePointer || t == MTLDataTypeTexture || t == MTLDataTypeSampler || t == MTLDataTypeRenderPipeline || t == MTLDataTypeComputePipeline || t == MTLDataTypeIndirectCommandBuffer) each = 8;
   if (n == 3) n = 4;
   *align = each * n;
   *size = each * n * columns;
@@ -410,13 +410,16 @@ static void put(uint8_t *at, uint64_t v) { memcpy(at, &v, 8); }
 - (void)setBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypePointer slot:NULL], b ? b.gpuAddress + offset : 0); }
 - (void)setTexture:(id<MTLTexture>)t atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypeTexture slot:NULL], t.gpuResourceID._impl); }
 - (void)setSamplerState:(id<MTLSamplerState>)s atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypeSampler slot:NULL], s.gpuResourceID._impl); }
-- (void)setRenderPipelineState:(id<MTLRenderPipelineState>)p atIndex:(NSUInteger)i { apx_gap("Metal: pipelines in argument buffers"); }
-- (void)setComputePipelineState:(id<MTLComputePipelineState>)p atIndex:(NSUInteger)i { apx_gap("Metal: pipelines in argument buffers"); }
+// No shader that the compiler takes can use these three: they only have their place.
+- (void)setRenderPipelineState:(id<MTLRenderPipelineState>)p atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypeRenderPipeline slot:NULL], p.gpuResourceID._impl); }
+- (void)setComputePipelineState:(id<MTLComputePipelineState>)p atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypeComputePipeline slot:NULL], p.gpuResourceID._impl); }
+- (void)setIndirectCommandBuffer:(id<MTLIndirectCommandBuffer>)b atIndex:(NSUInteger)i { put([self _apxAt:i type:MTLDataTypeIndirectCommandBuffer slot:NULL], b.gpuResourceID._impl); }
 - (void)setBuffers:(id<MTLBuffer> const[])b offsets:(const NSUInteger[])offsets withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setBuffer:b[k] offset:offsets[k] atIndex:r.location + k]; }
 - (void)setTextures:(id<MTLTexture> const[])t withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setTexture:t[k] atIndex:r.location + k]; }
 - (void)setSamplerStates:(id<MTLSamplerState> const[])s withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setSamplerState:s[k] atIndex:r.location + k]; }
-- (void)setRenderPipelineStates:(id<MTLRenderPipelineState> const[])p withRange:(NSRange)r { apx_gap("Metal: pipelines in argument buffers"); }
-- (void)setComputePipelineStates:(id<MTLComputePipelineState> const[])p withRange:(NSRange)r { apx_gap("Metal: pipelines in argument buffers"); }
+- (void)setRenderPipelineStates:(id<MTLRenderPipelineState> const[])p withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setRenderPipelineState:p[k] atIndex:r.location + k]; }
+- (void)setComputePipelineStates:(id<MTLComputePipelineState> const[])p withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setComputePipelineState:p[k] atIndex:r.location + k]; }
+- (void)setIndirectCommandBuffers:(id<MTLIndirectCommandBuffer> const[])b withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setIndirectCommandBuffer:b[k] atIndex:r.location + k]; }
 - (void *)constantDataAtIndex:(NSUInteger)i { return [self _apxAt:i type:MTLDataTypeNone slot:NULL]; }
 - (id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex:(NSUInteger)i {
   for (int k = 0; k < _n; k++) if (_slots[k].index == i && _slots[k].inner && _slots[k].inner->kind == MT_STRUCT) return ApxArgumentEncoderFor(_slots[k].inner, _keeps);
@@ -448,19 +451,28 @@ static BOOL idle(GxStencil s) { return s.compare == MTLCompareFunctionAlways && 
 - (id<MTLDevice>)device { return ApxDevice.shared; }
 - (NSString *)label { return _label; }
 - (NSUInteger)allocatedSize { return 0; }
-- (MTLResourceID)gpuResourceID { return (MTLResourceID){0}; }
+- (MTLResourceID)gpuResourceID { return (MTLResourceID){_number}; }
+- (BOOL)supportIndirectCommandBuffers { return _indirect; }
 - (NSUInteger)maxTotalThreadsPerThreadgroup { return 0; }
 @end
 @implementation ApxComputePipeline
 - (id<MTLDevice>)device { return ApxDevice.shared; }
 - (NSString *)label { return _label; }
 - (NSUInteger)allocatedSize { return 0; }
-- (MTLResourceID)gpuResourceID { return (MTLResourceID){0}; }
+- (MTLResourceID)gpuResourceID { return (MTLResourceID){_number}; }
+- (BOOL)supportIndirectCommandBuffers { return _indirect; }
 - (NSUInteger)maxTotalThreadsPerThreadgroup { return _most; }
 - (NSUInteger)threadExecutionWidth { return 32; }  // that of Apple's processors: apps make their groups of whole multiples of it
 - (NSUInteger)staticThreadgroupMemoryLength { return (_function->_program->threadgroup_bytes + 15) & ~15u; }
 @end
 
+void ApxUsePipeline(GxDraw *d, const GxDraw *from) {
+  d->vertex = from->vertex, d->fragment = from->fragment, d->link = from->link;
+  memcpy(d->attributes, from->attributes, sizeof d->attributes);
+  memcpy(d->layouts, from->layouts, sizeof d->layouts);
+  memcpy(d->blend, from->blend, sizeof d->blend);
+  d->alpha_to_coverage = from->alpha_to_coverage, d->alpha_to_one = from->alpha_to_one, d->rasterize = from->rasterize;
+}
 static BOOL refuse(NSError **error, NSString *text) {
   apx_gap([@"Metal: no pipeline: " stringByAppendingString:text].UTF8String);
   if (error) *error = ApxMetalError(@"AGXMetalSoftware", 3, text);  // GUESS: the domain is that of a device's driver, and each has its own
@@ -508,8 +520,10 @@ static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
   if (!v) ApxMetalMisuse(@"MTLRenderPipelineDescriptor: vertexFunction must not be nil");
   if (v->_info->stage != MTLFunctionTypeVertex || (f && f->_info->stage != MTLFunctionTypeFragment)) ApxMetalMisuse(@"MTLRenderPipelineDescriptor: a function is of another stage");
   if (![self supportsTextureSampleCount:d.rasterSampleCount]) ApxMetalMisuse([NSString stringWithFormat:@"MTLRenderPipelineDescriptor: %lu samples are not supported", d.rasterSampleCount]);
+  if ([ApxBinaryArchive misses:d options:options error:error]) return nil;
   ApxRenderPipeline *p = [ApxRenderPipeline new];
   p->_label = [d.label copy];
+  p->_number = ApxNumber(), p->_indirect = d.supportIndirectCommandBuffers;
   p->_vertex = v, p->_fragment = d.rasterizationEnabled ? f : nil;
   GxDraw *g = &p->_draw;
   g->vertex = v->_program, g->fragment = p->_fragment ? f->_program : NULL;
@@ -549,8 +563,10 @@ static id<MTLLibrary> compiled(NSString *path, NSData *data, NSError **error) {
                                                                error:(NSError **)error {
   ApxFunction *f = (ApxFunction *)d.computeFunction;
   if (!f || f->_info->stage != MTLFunctionTypeKernel) ApxMetalMisuse(@"a compute pipeline needs a kernel function");
+  if ([ApxBinaryArchive misses:d options:options error:error]) return nil;
   ApxComputePipeline *p = [ApxComputePipeline new];
   p->_label = [d.label copy];
+  p->_number = ApxNumber(), p->_indirect = d.supportIndirectCommandBuffers;
   p->_function = f;
   p->_most = d.maxTotalThreadsPerThreadgroup ?: f->_info->total_threads ?: 512;
   p->_dispatch.program = f->_program;

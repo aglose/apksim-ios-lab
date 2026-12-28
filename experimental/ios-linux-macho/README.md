@@ -449,11 +449,14 @@ The Objective-C checks need no Swift libraries.
   and what they say of their screen for `nodes` and `tap-text`: Flutter's from the first question on, others after `voiceover on`. CheckEmbedder does these as Flutter's public embedder does, and CheckFlutter (`swift/fixtures`) is an app of Flutter's, built on a Mac. A gap by name: the spelling checker's
   dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
   out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
+- **ScreenCaptureKit** (`frameworks/System/ScreenCaptureKit`), as on a phone whose owner does not let the app record: the picker is not available, a stream does not start (`userDeclined`).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
   samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`; textures in ASTC and PVRTC are decoded (`runtime/blocks.c`). Shaders run as text (`makeLibrary(source:)`)
   and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
-  there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
-  CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
+  there is a gap with its name when the app asks for the function. Textures in blocks (BC, ETC2, EAC, ASTC with HDR), indirect command buffers, times,
+  residency sets, binary archives and file loading work, the classes of Metal 4 for an app that asks for them, and MetalPerformanceShaders' filters for images and products of
+  matrices. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
+  CheckMetal, CheckMetalMore and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
 - **[Vision, VisionKit and Core Image's detectors](frameworks/System/Vision/README.md)** read codes (QR, Aztec, Data Matrix, PDF417 and codes of bars) and find
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
 - **Core Image and files of pictures.** A `CIContext` renders to bitmaps, images, pixel buffers and PNG, JPEG or TIFF data in the formats with 8 and 16 bits, half and full floats and in RGB and

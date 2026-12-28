@@ -205,6 +205,7 @@ module HomeKit [system] { umbrella header "HomeKit/HomeKit.h" export * module * 
 module CarPlay [system] { umbrella header "CarPlay/CarPlay.h" export * module * { export * } }
 module Metal [system] { umbrella header "Metal/Metal.h" export * module * { export * } }
 module MetalKit [system] { umbrella header "MetalKit/MetalKit.h" export * module * { export * } }
+module MetalPerformanceShaders [system] { umbrella header "MetalPerformanceShaders/MetalPerformanceShaders.h" export * module * { export * } }
 module Vision [system] { umbrella header "Vision/Vision.h" export * module * { export * } }
 module VisionKit [system] { umbrella header "VisionKit/VisionKit.h" export * module * { export * } }
 module PDFKit [system] { umbrella header "PDFKit/PDFKit.h" export * module * { export * } }
@@ -227,3 +228,4 @@ module NaturalLanguage [system] { umbrella header "NaturalLanguage/NaturalLangua
 module EventKitUI [system] { umbrella header "EventKitUI/EventKitUI.h" export * module * { export * } }
 module SpriteKit [system] { umbrella header "SpriteKit/SpriteKit.h" export * module * { export * } }
 module GameplayKit [system] { umbrella header "GameplayKit/GameplayKit.h" export * module * { export * } }
+module ScreenCaptureKit [system] { umbrella header "ScreenCaptureKit/ScreenCaptureKit.h" export * module * { export * } }

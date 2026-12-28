@@ -745,11 +745,11 @@ static ApxImage *javascript_library(const char *needed_by) {
   return lib = apx_image_load(path, false);
 }
 
-// Metal and MetalKit, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
+// Metal, MetalKit and MetalPerformanceShaders, a library of its own as few apps draw with them. Many link it without a use for it, so not the link counts but the first
 // symbol or class of its names that somebody asks for: an app's imports, dlsym, a name in a storyboard, and SwiftUI for the first shader.
 static bool metal_wanted(const char *name) {
   static bool tried;
-  static const char *const starts[] = {"MTL", "MTK", "CAMetal", "CVMetal", "ApxShaderEffect"};
+  static const char *const starts[] = {"MTL", "MTK", "MPS", "CAMetal", "CAEDR", "CVMetal", "ApxShaderEffect"};
   name += *name == '_';
   if (!strncmp(name, "OBJC_CLASS_$_", 13)) name += 13;
   else if (!strncmp(name, "OBJC_METACLASS_$_", 17)) name += 17;

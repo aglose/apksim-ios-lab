@@ -83,7 +83,7 @@ static bool is_linear(CGColorSpaceRef space) {
   CGColorSpaceRef _space;
   id _next;  // what the main thread is to show
 }
-@synthesize presentsWithTransaction = _withTransaction, allowsNextDrawableTimeout = _impatient, wantsExtendedDynamicRangeContent = _bright, developerHUDProperties = _hud;
+@synthesize presentsWithTransaction = _withTransaction, allowsNextDrawableTimeout = _impatient, wantsExtendedDynamicRangeContent = _bright, developerHUDProperties = _hud, EDRMetadata = _light;
 - (void)_apxSetUp {
   _format = MTLPixelFormatBGRA8Unorm;
   _only = _impatient = YES;
@@ -165,6 +165,12 @@ static bool is_linear(CGColorSpaceRef space) {
   d->_layer = self, d->_texture = t, d->_number = number;
   t->_drawable = d;
   return d;
+}
+- (BOOL)_apxHasDrawable {  // whether nextDrawable has one at once
+  [_change lock];
+  BOOL has = _free.count || _made < _most;
+  [_change unlock];
+  return has;
 }
 - (void)_apxGiveBack:(ApxTexture *)t {
   if (!t) return;

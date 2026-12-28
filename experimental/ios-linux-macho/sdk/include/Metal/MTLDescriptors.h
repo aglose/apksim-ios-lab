@@ -3,8 +3,8 @@
 #define MTLDESCRIPTORS_H
 #import <Metal/MTLTypes.h>
 NS_ASSUME_NONNULL_BEGIN
-@class MTLArchitecture, MTLTextureDescriptor, MTLSamplerDescriptor, MTLHeapDescriptor, MTLRenderPassAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptor, MTLRenderPassDepthAttachmentDescriptor, MTLRenderPassStencilAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptorArray, MTLRenderPassSampleBufferAttachmentDescriptor, MTLRenderPassSampleBufferAttachmentDescriptorArray, MTLRenderPassDescriptor, MTLPipelineBufferDescriptor, MTLPipelineBufferDescriptorArray, MTLVertexBufferLayoutDescriptor, MTLVertexBufferLayoutDescriptorArray, MTLVertexAttributeDescriptor, MTLVertexAttributeDescriptorArray, MTLVertexDescriptor, MTLRenderPipelineColorAttachmentDescriptor, MTLRenderPipelineColorAttachmentDescriptorArray, MTLRenderPipelineDescriptor, MTLBufferLayoutDescriptor, MTLBufferLayoutDescriptorArray, MTLAttributeDescriptor, MTLAttributeDescriptorArray, MTLStageInputOutputDescriptor, MTLComputePipelineDescriptor, MTLStencilDescriptor, MTLDepthStencilDescriptor, MTLFunctionConstantValues, MTLFunctionConstant, MTLFunctionDescriptor, MTLCompileOptions, MTLVertexAttribute, MTLAttribute, MTLType, MTLStructMember, MTLStructType, MTLArrayType, MTLPointerType, MTLTextureReferenceType, MTLArgument, MTLArgumentDescriptor, MTLRenderPipelineReflection, MTLComputePipelineReflection, MTLCaptureDescriptor, MTLCaptureManager, MTLCommandBufferDescriptor, MTLCommandQueueDescriptor, MTLSharedEventHandle, MTLSharedEventListener, MTLSharedTextureHandle, MTLCounterSampleBufferDescriptor, MTLBlitPassSampleBufferAttachmentDescriptor, MTLBlitPassSampleBufferAttachmentDescriptorArray, MTLBlitPassDescriptor, MTLComputePassSampleBufferAttachmentDescriptor, MTLComputePassSampleBufferAttachmentDescriptorArray, MTLComputePassDescriptor;
-@protocol MTLAllocation, MTLDevice, MTLResource, MTLHeap, MTLBuffer, MTLTexture, MTLSamplerState, MTLCommandQueue, MTLCommandEncoder, MTLRenderCommandEncoder, MTLParallelRenderCommandEncoder, MTLBlitCommandEncoder, MTLComputeCommandEncoder, MTLDepthStencilState, MTLRenderPipelineState, MTLComputePipelineState, MTLLibrary, MTLFunction, MTLArgumentEncoder, MTLDrawable, MTLCommandBuffer, MTLFence, MTLEvent, MTLSharedEvent, MTLCaptureScope, MTLBinding, MTLBufferBinding, MTLTextureBinding, MTLThreadgroupBinding, MTLCommandBufferEncoderInfo, MTLFunctionLogDebugLocation, MTLFunctionLog, MTLCounter, MTLCounterSet, MTLCounterSampleBuffer;
+@class MTLArchitecture, MTLTextureDescriptor, MTLSamplerDescriptor, MTLHeapDescriptor, MTLRenderPassAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptor, MTLRenderPassDepthAttachmentDescriptor, MTLRenderPassStencilAttachmentDescriptor, MTLRenderPassColorAttachmentDescriptorArray, MTLRenderPassSampleBufferAttachmentDescriptor, MTLRenderPassSampleBufferAttachmentDescriptorArray, MTLRenderPassDescriptor, MTLPipelineBufferDescriptor, MTLPipelineBufferDescriptorArray, MTLVertexBufferLayoutDescriptor, MTLVertexBufferLayoutDescriptorArray, MTLVertexAttributeDescriptor, MTLVertexAttributeDescriptorArray, MTLVertexDescriptor, MTLRenderPipelineColorAttachmentDescriptor, MTLRenderPipelineColorAttachmentDescriptorArray, MTLRenderPipelineDescriptor, MTLBufferLayoutDescriptor, MTLBufferLayoutDescriptorArray, MTLAttributeDescriptor, MTLAttributeDescriptorArray, MTLStageInputOutputDescriptor, MTLComputePipelineDescriptor, MTLStencilDescriptor, MTLDepthStencilDescriptor, MTLFunctionConstantValues, MTLFunctionConstant, MTLFunctionDescriptor, MTLCompileOptions, MTLVertexAttribute, MTLAttribute, MTLType, MTLStructMember, MTLStructType, MTLArrayType, MTLPointerType, MTLTextureReferenceType, MTLArgument, MTLArgumentDescriptor, MTLRenderPipelineReflection, MTLComputePipelineReflection, MTLCaptureDescriptor, MTLCaptureManager, MTLCommandBufferDescriptor, MTLCommandQueueDescriptor, MTLSharedEventHandle, MTLSharedEventListener, MTLSharedTextureHandle, MTLCounterSampleBufferDescriptor, MTLBlitPassSampleBufferAttachmentDescriptor, MTLBlitPassSampleBufferAttachmentDescriptorArray, MTLBlitPassDescriptor, MTLComputePassSampleBufferAttachmentDescriptor, MTLComputePassSampleBufferAttachmentDescriptorArray, MTLComputePassDescriptor, MTLResidencySetDescriptor, MTLIndirectCommandBufferDescriptor, MTLBinaryArchiveDescriptor, MTLIOCommandQueueDescriptor, MTLTextureViewDescriptor;
+@protocol MTLAllocation, MTLDevice, MTLResource, MTLHeap, MTLBuffer, MTLTexture, MTLSamplerState, MTLCommandQueue, MTLCommandEncoder, MTLRenderCommandEncoder, MTLParallelRenderCommandEncoder, MTLBlitCommandEncoder, MTLComputeCommandEncoder, MTLDepthStencilState, MTLRenderPipelineState, MTLComputePipelineState, MTLLibrary, MTLFunction, MTLArgumentEncoder, MTLDrawable, MTLCommandBuffer, MTLFence, MTLEvent, MTLSharedEvent, MTLCaptureScope, MTLBinding, MTLBufferBinding, MTLTextureBinding, MTLThreadgroupBinding, MTLCommandBufferEncoderInfo, MTLFunctionLogDebugLocation, MTLFunctionLog, MTLCounter, MTLCounterSet, MTLCounterSampleBuffer, MTLResidencySet, MTLIndirectCommandBuffer, MTLIndirectRenderCommand, MTLIndirectComputeCommand, MTLBinaryArchive, MTLIOCommandQueue, MTLIOCommandBuffer, MTLIOFileHandle, MTLIOScratchBuffer, MTLIOScratchBufferAllocator;
 @interface MTLArchitecture : NSObject <NSCopying>
 @property(readonly) NSString *name;
 @end
@@ -42,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property MTLSamplerMipFilter mipFilter;
 @property float lodMinClamp;
 @property float lodMaxClamp;
+@property float lodBias;
 @property BOOL lodAverage;
 @property NSUInteger maxAnisotropy;
 @property MTLCompareFunction compareFunction;
@@ -175,6 +176,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property MTLPrimitiveTopologyClass inputPrimitiveTopology;
 @property NSUInteger rasterSampleCount;
 @property NSUInteger sampleCount;
+@property BOOL supportIndirectCommandBuffers;
+@property(copy, nullable) NSArray<id<MTLBinaryArchive>> *binaryArchives;
 @end
 @interface MTLBufferLayoutDescriptor : NSObject <NSCopying>
 @property NSUInteger stride;
@@ -209,6 +212,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(copy, nullable) MTLStageInputOutputDescriptor *stageInputDescriptor;
 @property(readonly) MTLPipelineBufferDescriptorArray *buffers;
 @property(copy, nullable) NSString *label;
+@property BOOL supportIndirectCommandBuffers;
+@property(copy, nullable) NSArray<id<MTLBinaryArchive>> *binaryArchives;
 - (void)reset;
 @end
 @interface MTLStencilDescriptor : NSObject <NSCopying>
@@ -425,6 +430,49 @@ NS_ASSUME_NONNULL_BEGIN
 @property MTLDispatchType dispatchType;
 @property(readonly) MTLComputePassSampleBufferAttachmentDescriptorArray *sampleBufferAttachments;
 + (MTLComputePassDescriptor *)computePassDescriptor;
+@end
+@interface MTLResidencySetDescriptor : NSObject <NSCopying>
+@property(copy, nullable) NSString *label;
+@property NSUInteger initialCapacity;
+@end
+@interface MTLIndirectCommandBufferDescriptor : NSObject <NSCopying>
+@property MTLIndirectCommandType commandTypes;
+@property BOOL inheritPipelineState;
+@property BOOL inheritBuffers;
+@property BOOL inheritDepthStencilState;
+@property BOOL inheritDepthBias;
+@property BOOL inheritDepthClipMode;
+@property BOOL inheritCullMode;
+@property BOOL inheritFrontFacingWinding;
+@property BOOL inheritTriangleFillMode;
+@property NSUInteger maxVertexBufferBindCount;
+@property NSUInteger maxFragmentBufferBindCount;
+@property NSUInteger maxKernelBufferBindCount;
+@property NSUInteger maxKernelThreadgroupMemoryBindCount;
+@property NSUInteger maxObjectBufferBindCount;
+@property NSUInteger maxMeshBufferBindCount;
+@property NSUInteger maxObjectThreadgroupMemoryBindCount;
+@property BOOL supportRayTracing;
+@property BOOL supportDynamicAttributeStride;
+@property BOOL supportColorAttachmentMapping;
+@end
+@interface MTLBinaryArchiveDescriptor : NSObject <NSCopying>
+@property(copy, nullable) NSURL *url;
+@end
+@interface MTLIOCommandQueueDescriptor : NSObject <NSCopying>
+@property NSUInteger maxCommandBufferCount;
+@property MTLIOPriority priority;
+@property MTLIOCommandQueueType type;
+@property NSUInteger maxCommandsInFlight;
+@property(strong, nullable) id<MTLIOScratchBufferAllocator> scratchBufferAllocator;
+@end
+@interface MTLTextureViewDescriptor : NSObject <NSCopying>
+@property MTLPixelFormat pixelFormat;
+@property MTLTextureType textureType;
+@property NSRange levelRange;
+@property NSRange sliceRange;
+@property MTLTextureSwizzleChannels swizzle;
+@property float minLOD;
 @end
 NS_ASSUME_NONNULL_END
 #endif

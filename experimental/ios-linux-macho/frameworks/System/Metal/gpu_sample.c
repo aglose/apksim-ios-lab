@@ -189,6 +189,7 @@ void apxg_sample(const GxTexture *t, const GxSampler *s, const float at[3], uint
   if (!t || !t->level[0].data || t->format->block_w > 1) { memset(out, 0, sizeof *out); return; }
   float on[3];
   faced(t, at, &slice, on);
+  lod += s->lod_bias;
   if (!(lod >= s->lod_min)) lod = s->lod_min;  // also what is no number
   if (lod > s->lod_max) lod = s->lod_max;
   bool linear = lod > 0 ? s->min : s->mag;
@@ -209,6 +210,7 @@ float apxg_sample_compare(const GxTexture *t, const GxSampler *s, const float at
   if (!t || !t->level[0].data || t->format->block_w > 1) return 0;
   float on[3], p[3];
   faced(t, at, &slice, on);
+  lod += s->lod_bias;
   if (!(lod >= s->lod_min)) lod = s->lod_min;
   unsigned level = s->mip ? (unsigned)(fminf(fmaxf(fminf(lod, s->lod_max), 0), (float)(t->levels - 1)) + 0.5f) : 0;
   Look k = look_at(t, s, level, slice);

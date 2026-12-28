@@ -163,7 +163,7 @@ def nm(path, *flags):
 # Frameworks that few apps use, each a library of its own that is loaded with the first image linked with it (runtime/macho.c, kit_part):
 # the tables and constants of the kit are written to when it is loaded, and would be memory of every app. Nothing in the kit is linked
 # with one of these.
-PARTS = ["CarPlay", "CoreBluetooth", "CoreNFC", "EventKitUI", "GameController", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "SpriteKit", "XCTest"]
+PARTS = ["CarPlay", "CoreBluetooth", "CoreNFC", "EventKitUI", "GameController", "GameplayKit", "HealthKit", "HomeKit", "MetricKit", "MultipeerConnectivity", "NaturalLanguage", "PDFKit", "ScreenCaptureKit", "SpriteKit", "XCTest"]
 
 
 def tbd(path, framework, names):

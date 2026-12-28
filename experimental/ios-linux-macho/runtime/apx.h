@@ -114,6 +114,7 @@ uint8_t *apx_jp2_numbers(const uint8_t *bytes, size_t len, size_t most, int inde
 // Textures (blocks.c) as rows of RGBA8, `stride` bytes apart. ASTC: blocks of bw x bh, `row` bytes from one row of them to the next. 1: some are of the HDR kind,
 // and have the colour of an error.
 int apx_astc_decode(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, int srgb, uint8_t *rgba, size_t stride);
+void apx_astc_decode_half(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, uint8_t *rgba, size_t stride);  // as four half floats, HDR too
 // PVRTC with four bits for a pixel, or two; of a format without alpha it is opaque, whatever its words say. The size of its data, 0 when a side is no power of two.
 size_t apx_pvrtc_size(int width, int height, int two);
 void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, int opaque, uint8_t *rgba, size_t stride);

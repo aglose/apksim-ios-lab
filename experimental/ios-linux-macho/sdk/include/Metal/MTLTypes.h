@@ -36,6 +36,8 @@ NS_INLINE MTLTextureSwizzleChannels MTLTextureSwizzleChannelsMake(MTLTextureSwiz
 }
 #define MTLTextureSwizzleChannelsDefault MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha)
 #define MTLAttributeStrideStatic NSUIntegerMax
+typedef struct { uint32_t location, length; } MTLIndirectCommandBufferExecutionRange;
+typedef struct { uint64_t timestamp; } MTLCounterResultTimestamp;
 #define MTLCounterErrorValue ((uint64_t)~0ULL)
 #define MTLCounterDontSample ((NSUInteger)-1)
 

@@ -10,7 +10,7 @@ app asks for a function of a compiled library is that function read, and what it
 A function of a kind that is not known is listed and refused in the same way.
 
 The device says it is `apksim software renderer`, of the families Apple 1 and 2 and Common 1, so that apps ask for nothing newer: no ray tracing, no
-mesh or tile shaders, no indirect command buffers, no counters (`counterSets` is nil), no capture (`MTLCaptureErrorNotSupported`). Buffers are at
+mesh or tile shaders, no Metal 4 (whose classes work all the same for an app that does not ask), no capture (`MTLCaptureErrorNotSupported`). Buffers are at
 most 256 MB, textures 16384 wide, samples 1, 2 or 4. Asking for more ends the app, as the validation of a device that is not Apple's newest does.
 
 ## The parts
@@ -25,7 +25,11 @@ most 256 MB, textures 16384 wide, samples 1, 2 or 4. Asking for more ends the ap
 | `gpu_llvm.c` | LLVM's bitcode, from a module to a program |
 | `gpu_air.c` | compiled libraries (`.metallib`): the container, and what compiled shaders call |
 | `MTLDevice.m`, `MTLDescriptors.m`, `MTLCommands.m`, `MTLShaders.m` | the framework: resources, descriptors, encoders, pipelines and reflection |
-| `CAMetalLayer.m`, `CVMetalTexture.m`, `MetalKit.m` | drawables and the way into the runner's picture, textures over pixel buffers, `MTKView`, `MTKTextureLoader` |
+| `gpu_blocks.c` | blocks of BC, ETC2 and EAC; those of ASTC and PVRTC are in `runtime/blocks.c` |
+| `MTLIndirect.m`, `MTLMore.m` | indirect command buffers; samples of the time, residency sets, binary archives, files that are loaded |
+| `MTL4.m` | Metal 4 |
+| `MPS.m` | MetalPerformanceShaders |
+| `CAMetalLayer.m`, `CAMetalDisplayLink.m`, `CVMetalTexture.m`, `MetalKit.m` | drawables and the way into the runner's picture, textures over pixel buffers, `MTKView`, `MTKTextureLoader` |
 | `Effects.m` | SwiftUI's shaders over the pixels of a layer |
 
 **A program** is a list of simple operations on columns. A column has one 32-bit value for every lane: every vertex, pixel or thread of a batch. An
@@ -163,8 +167,26 @@ on one thread (native, and under QEMU after the first of these steps and after a
 
 Measured and not kept: running what is the same for all pixels (loads from buffers, sums of them) once for each draw. Flutter's shaders have little of it, and its frames took as long as before.
 
+## Metal 4
+
+A command buffer of Metal 4 is a coat around one of the older kind, which is made at each `beginCommandBuffer` and goes to the queue at `commit`. The encoders are the older
+ones as well and know what is new: a draw or a dispatch takes what the argument table has at that moment, addresses are checked when the work runs, and one compute encoder also copies.
+A pass that is suspended and resumed is not stored and loaded between. Barriers and fences do nothing, as all work runs in order. The compiler makes pipelines on a queue of its own.
+Not there: tensors and machine learning, acceleration structures, tiles and meshes, linked functions and dynamic libraries, archives, sparse mappings, pools of texture views.
+
+## MetalPerformanceShaders
+
+Filters for images run in C on the queue of the command buffer: scaling (bilinear, Lanczos), blur by Gauss, box and tent, convolution, Sobel, Laplace, median, least and greatest of an
+area, dilation, erosion, thresholds, conversion, arithmetic, sums, histograms, statistics, reductions, pyramids. And products of matrices in float and half. A Gaussian blur is the
+exact sum, so its cost grows with sigma. Not there: `MPSImage` and neural networks, rays, keyed archives of filters, and another colour space in a conversion, which is a gap.
+
 ## Guessed (UNDOCUMENTED)
 
+- Descriptors of indirect command buffers inherit the pipeline state by default and not the buffers. A sample that was not taken is `MTLCounterErrorValue`; the samples of the vertex and the
+  fragment stage are both those of the whole pass. A binary archive is a file of our own kind. `containsAllocation:` counts what was committed.
+- Metal 4: which error a table that is too large gives; invalidated entries of a counter heap are 0; `stages` of a compute encoder says what it can do.
+- MetalPerformanceShaders: mirrored edges with and without the pixel at the edge; Lanczos of three lobes, widened to shrink; weights of a convolution are not turned round; Sobel is the length of both
+  differences; the order of arithmetic is scale, operation, bias, limits; the layout of a histogram is colour by colour; `rowBytes` a multiple of 16.
 - A fresh or reset render pipeline descriptor has a mutable, empty vertex descriptor. Assigning a descriptor copies it.
   [MoltenVK 1.2.7's command factory](https://github.com/KhronosGroup/MoltenVK/blob/v1.2.7/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm)
   configures the default descriptor in place for blits and clears (Apache 2.0, SHA-256
@@ -182,10 +204,11 @@ Measured and not kept: running what is the same for all pixels (loads from buffe
 
 ## Missing, and said when an app meets it
 
-What compiled shaders lack (above); reading compressed textures in ETC2, EAC and BC in a shader (they are stored and copied; ASTC in LDR and PVRTC are decoded to RGBA8 when they are written); files of the kind
-PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
-object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
-that does not begin at 0, textures shared with other processes, Metal 4.
+What compiled shaders lack (above); files of the kind
+PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; tile, mesh and
+object functions (and draws of patches in an indirect command buffer), ray tracing, linked functions and dynamic libraries, sparse textures and heaps, rasterization rate maps, the least level of a texture view,
+compressed files of an `MTLIOCommandQueue`, a stage-in region that does not begin at 0, textures shared with other processes, kernels of Core Image in Metal's language, `CAEDRMetadata` (not available).
+A texture in blocks that lies over memory of the app cannot be read by a shader.
 
 ## Checks
 
@@ -204,6 +227,8 @@ that does not begin at 0, textures shared with other processes, Metal 4.
 - `apps/CheckMetal`: the framework from Objective-C: that every method of its protocols is there, descriptors (including a pipeline built
   by setting vertex attributes directly on a new descriptor and its defaults after reset), resources, order, events, errors,
   drawing, computing, textures from pictures, and the pixels of an `MTKView` and of a `CAMetalLayer` in the runner's picture.
+- `apps/CheckMetalMore`: textures in blocks, indirect command buffers, times, residency sets, archives, file loading, every filter of MetalPerformanceShaders, Metal 4 and
+  the display link of a layer, by their numbers and pixels.
 - `swift/fixtures/CheckShaders`: the same from Swift, with 23 shaders compared against sums in Swift. Built here it takes the shaders' text along.
 - The packages of Xcode's in `build/swift-fixtures`: CheckShaders, MetalNumbers and the Shader... apps, by 16.4, 26.3 and 27.2.
 - Published apps, with the runner's sandbox: CasaNative and WizardChat did not ask for a shader on their first pages.
