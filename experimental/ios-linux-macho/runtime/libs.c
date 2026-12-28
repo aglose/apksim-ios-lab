@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fenv.h>
+#include <dirent.h>
 #include <fnmatch.h>
 #include <getopt.h>
 #include <glob.h>
@@ -127,16 +128,43 @@ static int sh_fnmatch(const char *pattern, const char *s, int f) {
   return fnmatch(pattern, s, (f & 1 ? FNM_NOESCAPE : 0) | (f & 2 ? FNM_PATHNAME : 0) | (f & 0x1c));
 }
 typedef struct { size_t count; int matches; size_t offs; int flags; char **paths; void *functions[6]; } DarwinGlob;
+// The app's own functions for folders. They have its own structures, and here those of this system are made of them.
+static _Thread_local const DarwinGlob *asked;
+static void alt_close(void *dir) { ((void (*)(void *))asked->functions[1])(dir); }
+static struct dirent *alt_read(void *dir) {
+  static _Thread_local struct dirent e;
+  const DarwinDirent *d = ((const DarwinDirent *(*)(void *))asked->functions[2])(dir);
+  if (!d) return NULL;
+  e = (struct dirent){.d_ino = d->ino, .d_type = d->type, .d_reclen = sizeof e};
+  snprintf(e.d_name, sizeof e.d_name, "%.*s", (int)d->namlen, d->name);
+  return &e;
+}
+static void *alt_open(const char *path) { return ((void *(*)(const char *))asked->functions[3])(path); }
+static int alt_status(int which, const char *path, struct stat *s) {
+  DarwinStat d = {0};
+  int r = ((int (*)(const char *, DarwinStat *))asked->functions[which])(path, &d);
+  *s = (struct stat){.st_mode = d.mode, .st_ino = d.ino, .st_dev = (dev_t)d.dev, .st_nlink = d.nlink};
+  return r;
+}
+static int alt_lstat(const char *path, struct stat *s) { return alt_status(4, path, s); }
+static int alt_stat(const char *path, struct stat *s) { return alt_status(5, path, s); }
 static int sh_glob(const char *pattern, int f, int (*failed)(const char *, int), DarwinGlob *d) {
-  glob_t g = {0};
-  if (f & 0x43) apx_gap("glob with GLOB_APPEND, GLOB_DOOFFS or GLOB_ALTDIRFUNC");
-  int r = glob(pattern, (f & 4 ? GLOB_ERR : 0) | (f & 8 ? GLOB_MARK : 0) | (f & 0x10 ? GLOB_NOCHECK : 0) | (f & 0x20 ? GLOB_NOSORT : 0) | (f & 0x80 ? GLOB_BRACE : 0) |
+  glob_t g = {.gl_offs = f & 2 ? d->offs : 0};
+  bool own = f & 0x40 && d->functions[1] && d->functions[2] && d->functions[3] && d->functions[4] && d->functions[5];
+  if (f & 1) g.gl_pathc = d->count, g.gl_pathv = d->paths;  // GLOB_APPEND
+  if (own) g.gl_closedir = alt_close, g.gl_readdir = alt_read, g.gl_opendir = alt_open, g.gl_lstat = alt_lstat, g.gl_stat = alt_stat;
+  size_t had = g.gl_pathc;
+  const DarwinGlob *before = asked, now = *d;
+  asked = &now;
+  int r = glob(pattern, (f & 1 ? GLOB_APPEND : 0) | (f & 2 ? GLOB_DOOFFS : 0) | (own ? GLOB_ALTDIRFUNC : 0) |
+                            (f & 4 ? GLOB_ERR : 0) | (f & 8 ? GLOB_MARK : 0) | (f & 0x10 ? GLOB_NOCHECK : 0) | (f & 0x20 ? GLOB_NOSORT : 0) | (f & 0x80 ? GLOB_BRACE : 0) |
                             (f & 0x200 ? GLOB_NOMAGIC : 0) | (f & 0x800 ? GLOB_TILDE : 0) | (f & 0x2000 ? GLOB_NOESCAPE : 0), failed, &g);
-  *d = (DarwinGlob){.count = g.gl_pathc, .matches = (int)g.gl_pathc, .flags = f, .paths = g.gl_pathv};
+  asked = before;
+  d->count = g.gl_pathc, d->matches = (int)(g.gl_pathc - had), d->flags = f, d->paths = g.gl_pathv;
   return r == GLOB_NOSPACE ? -1 : r == GLOB_ABORTED ? -2 : r == GLOB_NOMATCH ? -3 : r;
 }
 static void sh_globfree(DarwinGlob *d) {
-  glob_t g = {.gl_pathc = d->count, .gl_pathv = d->paths};
+  glob_t g = {.gl_pathc = d->count, .gl_pathv = d->paths, .gl_offs = d->flags & 2 ? d->offs : 0, .gl_flags = d->flags & 2 ? GLOB_DOOFFS : 0};
   if (g.gl_pathv) globfree(&g);
   d->paths = NULL;
   d->count = 0;

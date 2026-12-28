@@ -182,7 +182,7 @@ Measured and not kept: running what is the same for all pixels (loads from buffe
 
 ## Missing, and said when an app meets it
 
-What compiled shaders lack (above); reading compressed textures in a shader (they are stored and copied; ASTC, ETC2, EAC, PVRTC and BC are not decoded); files of the kind
+What compiled shaders lack (above); reading compressed textures in ETC2, EAC and BC in a shader (they are stored and copied; ASTC in LDR and PVRTC are decoded to RGBA8 when they are written); files of the kind
 PVR, KTX, ASTC and DDS in `MTKTextureLoader`; `MTKMesh` and everything of Model I/O; Metal Performance Shaders; indirect command buffers, tile, mesh and
 object functions, ray tracing, binary archives, dynamic libraries, sparse textures and heaps, pipelines in argument buffers, a stage-in region
 that does not begin at 0, textures shared with other processes, Metal 4.

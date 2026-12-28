@@ -32,6 +32,55 @@ enum { TILE = 256 };
 }
 @end
 
+@interface PKCanvasView () <UIEditMenuInteractionDelegate>
+- (BOOL)_apxHoldsPoint:(CGPoint)at;  // on the canvas
+@end
+
+// Two fingers with their middle in the frame of what the lasso chose scale and turn it; other pairs are the canvas's.
+@interface _ApxTurnRecognizer : UIGestureRecognizer {
+@public
+  UITouch *_one, *_two;
+  CGPoint _from[2];
+  CGAffineTransform _by;
+}
+@end
+@implementation _ApxTurnRecognizer
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  for (UITouch *t in touches) {
+    if (t.type == UITouchTypePencil || _two) { [self ignoreTouch:t forEvent:event]; continue; }
+    if (!_one) { _one = t; continue; }
+    _two = t;
+    _by = CGAffineTransformIdentity;
+    _from[0] = [_one locationInView:self.view], _from[1] = [_two locationInView:self.view];
+    BOOL held = [(PKCanvasView *)self.view _apxHoldsPoint:CGPointMake((_from[0].x + _from[1].x) / 2, (_from[0].y + _from[1].y) / 2)];
+    self.state = held && hypot(_from[1].x - _from[0].x, _from[1].y - _from[0].y) >= 1 ? UIGestureRecognizerStateBegan : UIGestureRecognizerStateFailed;
+  }
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  if (!_two || !([touches containsObject:_one] || [touches containsObject:_two])) return;
+  _by = self._apxTransform;
+  self.state = UIGestureRecognizerStateChanged;
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  if ([touches containsObject:_one] || [touches containsObject:_two]) self.state = _two ? UIGestureRecognizerStateEnded : UIGestureRecognizerStateFailed;
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { self.state = _two ? UIGestureRecognizerStateCancelled : UIGestureRecognizerStateFailed; }
+- (void)reset {
+  [super reset];
+  _one = _two = nil;
+}
+// What takes the line between the fingers from where it was to where it is, on the canvas. UNDOCUMENTED: by one gesture at most 20 times larger or smaller.
+- (CGAffineTransform)_apxTransform {
+  CGPoint a = [_one locationInView:self.view], b = [_two locationInView:self.view], p = _from[0], q = _from[1];
+  double x = q.x - p.x, y = q.y - p.y, u = b.x - a.x, v = b.y - a.y, by = x * x + y * y;
+  double c = (u * x + v * y) / by, s = (v * x - u * y) / by, scale = hypot(c, s), least = fmin(fmax(scale, 0.05), 20);
+  if (scale < 1e-6) c = least, s = 0;
+  else c *= least / scale, s *= least / scale;
+  double mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;  // the middle goes with them
+  return CGAffineTransformMake(c, s, -s, c, (a.x + b.x) / 2 - c * mx + s * my, (a.y + b.y) / 2 - s * mx - c * my);
+}
+@end
+
 // One finger or the pencil draws from the moment it touches. A second finger ends that: it scrolls.
 @interface _ApxInkRecognizer : UIGestureRecognizer {
 @public
@@ -69,14 +118,12 @@ enum { TILE = 256 };
   [super reset];
   _touch = nil;
 }
-// Two fingers on the canvas are its scrolling and zooming, also after the first of them began to draw.
+// Two fingers on the canvas are its scrolling and zooming, or turn what the lasso chose, also after the first of them began to draw.
 - (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other {
-  return other.view != self.view || !([other isKindOfClass:UIPanGestureRecognizer.class] || [other isKindOfClass:UIPinchGestureRecognizer.class]);
+  return other.view != self.view || !([other isKindOfClass:UIPanGestureRecognizer.class] || [other isKindOfClass:UIPinchGestureRecognizer.class] || [other isKindOfClass:_ApxTurnRecognizer.class]);
 }
 @end
 
-@interface PKCanvasView () <UIEditMenuInteractionDelegate>
-@end
 @implementation PKCanvasView {
   PKDrawing *_drawing;
   PKTool *_tool;
@@ -116,6 +163,7 @@ enum { TILE = 256 };
   _page = [[UIView alloc] initWithFrame:CGRectZero];  // carries the zoom
   _recognizer = [[_ApxInkRecognizer alloc] initWithTarget:self action:@selector(_apxInk:)];
   [self addGestureRecognizer:_recognizer];
+  [self addGestureRecognizer:[[_ApxTurnRecognizer alloc] initWithTarget:self action:@selector(_apxTurn:)]];
   self.multipleTouchEnabled = YES;
   [self _apxFingers];
 }
@@ -519,8 +567,8 @@ enum { TILE = 256 };
   return changed ? [[PKDrawing alloc] initWithStrokes:left] : _drawing;
 }
 // ---- The lasso ----
-// UNDOCUMENTED, so ours: a loop chooses the strokes that lie in it by half or more, a frame shows them, a finger in the frame moves them, and a
-// tap in it opens the menu. A tap elsewhere lets them go, or offers to paste.
+// UNDOCUMENTED, so ours: a loop chooses the strokes that lie in it by half or more, a frame shows them, a finger in the frame moves them, two
+// scale and turn them, and a tap in it opens the menu. A tap elsewhere lets them go, or offers to paste.
 - (CGRect)_apxChosenBounds {
   CGRect all = CGRectNull;
   for (PKStroke *s in [_drawing.strokes objectsAtIndexes:_chosen ?: NSIndexSet.indexSet]) all = CGRectUnion(all, s.renderBounds);
@@ -577,20 +625,38 @@ enum { TILE = 256 };
   _loop.affineTransform = CGAffineTransformIdentity;
   [CATransaction commit];
 }
+- (BOOL)_apxHoldsPoint:(CGPoint)at { return _chosen && CGRectContainsPoint(self._apxFrameRect, at); }
 - (BOOL)_apxHeld:(ApxPoint)p {
   double zoom = _pixels / self._apxScreen;
-  return _chosen && CGRectContainsPoint(self._apxFrameRect, CGPointMake(p.x * zoom, p.y * zoom));
+  return [self _apxHoldsPoint:CGPointMake(p.x * zoom, p.y * zoom)];
+}
+// The frame and the picture of what was chosen, by a transform of the canvas.
+- (void)_apxCarry:(CGAffineTransform)to {
+  if (!_lifted) [self _apxLift];
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _loop.affineTransform = to;
+  [CATransaction commit];
+  CGPoint middle = _lifted.center, at = CGPointApplyAffineTransform(middle, to);  // a view is turned about its middle
+  to.tx = at.x - middle.x, to.ty = at.y - middle.y;
+  _lifted.transform = to;
+}
+- (void)_apxTurn:(_ApxTurnRecognizer *)r {
+  if (!_chosen) return;
+  if (r.state == UIGestureRecognizerStateBegan || r.state == UIGestureRecognizerStateChanged) return [self _apxCarry:r->_by];
+  CGAffineTransform to = r->_by;
+  BOOL done = r.state == UIGestureRecognizerStateEnded && _lifted;
+  [self _apxDrop];
+  if (!done) return;
+  double zoom = _pixels / self._apxScreen;
+  to.tx /= zoom, to.ty /= zoom;
+  [self _apxPlace:to];
 }
 - (void)_apxLoopTo:(const ApxPoint *)p count:(NSUInteger)n {
   double zoom = _pixels / self._apxScreen;
   if ([self _apxHeld:p[0]]) {
     CGAffineTransform to = CGAffineTransformMakeTranslation((p[n - 1].x - p[0].x) * zoom, (p[n - 1].y - p[0].y) * zoom);
-    if (n > 1 && !_lifted) [self _apxLift];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _loop.affineTransform = to;
-    [CATransaction commit];
-    _lifted.transform = to;
+    if (n > 1) [self _apxCarry:to];
     return;
   }
   [self _apxChoose:nil];

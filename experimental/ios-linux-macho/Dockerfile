@@ -73,7 +73,7 @@ FROM ubuntu:24.04 AS runtime
 COPY --from=scripts-fonts /faces/ /usr/share/fonts/truetype/noto/
 COPY --from=scripts-fonts /usr/share/doc/fonts-noto-core/copyright /usr/share/doc/fonts-noto-core/copyright
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcairo2 libharfbuzz0b libasound2t64 libfreetype6 libcurl4t64 libjpeg-turbo8 libopenjp2-7 libpng16-16t64 libpcre2-16-0 libsqlite3-0 libbrotli1 liblz4-1 liblzma5 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
+    libcairo2 libharfbuzz0b libasound2t64 libfreetype6 libcurl4t64 libjpeg-turbo8 libopenjp2-7 libpng16-16t64 libpcre2-16-0 libsqlite3-0 libwebp7 libbrotli1 liblz4-1 liblzma5 ca-certificates tzdata fonts-inter fonts-dejavu-core fonts-droid-fallback \
     fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 

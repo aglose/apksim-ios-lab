@@ -1,5 +1,6 @@
 """The app checks itself; here are the picker of fonts, a popover that the app draws and the finds that a text view shows as links."""
 
+import math
 import re
 
 GAPS = set()
@@ -104,6 +105,27 @@ def pencil(app):
     app.tap_text("Undo")
     app.settle()
     app.expect(ink(100, 60) and not ink(100, 160), "where it was at first")
+
+    # Two fingers in the frame turn the first line about its middle, 100, 60, until it stands, and make it half as long again.
+    drag((40, 40), (160, 40), (160, 80), (40, 80), (42, 42))
+    app.cmd(f"touch down {at(80, 60)} 0")
+    app.cmd(f"touch down {at(120, 60)} 1")
+    for i in range(1, 11):
+        angle, far = math.pi / 2 * i / 10, 20 + i
+        x, y = far * math.cos(angle), far * math.sin(angle)
+        app.cmd(f"touch move {at(100 - x, 60 - y)} 0")
+        app.cmd(f"touch move {at(100 + x, 60 + y)} 1")
+    app.settle()
+    app.shot("turning")
+    app.expect(ink(100, 110) and ink(100, 10) and not ink(135, 60), "it turns under the fingers")
+    app.cmd(f"touch up {at(100, 30)} 0")
+    app.cmd(f"touch up {at(100, 90)} 1")
+    app.settle()
+    app.shot("turned")
+    app.expect(ink(100, 110) and ink(100, 10) and not ink(135, 60) and not ink(100, 135) and ink(250, 60), "turned, and longer")
+    app.tap_text("Undo")
+    app.settle()
+    app.expect(ink(65, 60) and not ink(100, 100), "as it was")
 
     # The ruler lies across the middle, its upper edge at 260. A line that wavers near it is straight, and none comes under it.
     app.tap_text("Ruler")

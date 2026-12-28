@@ -78,6 +78,13 @@ void check_sections(void) {
     SAME(sectionTitle(@"ώρα"), @"Ω");
   } else if ([l isEqual:@"th"]) {
     SAME(sectionTitle(@"เกม"), @"ก");
+  } else if ([l isEqual:@"zh"] && ![sectionTitle(@"北京") isEqual:@"#"]) {  // with ICU
+    SAME(sectionTitle(@"北京"), @"B");
+    SAME(sectionTitle(@"阿"), @"A");
+    SAME(sectionTitle(@"上海"), @"S");
+    SAME(sectionTitle(@"中国"), @"Z");
+    SAME(([UILocalizedIndexedCollation.currentCollation sortedArrayFromArray:@[ @"中国", @"上海", @"北京" ] collationStringSelector:@selector(description)]), (@[ @"北京", @"上海", @"中国" ]));
+    fprintf(stderr, "filed by ICU\n");
   }
   fprintf(stderr, "sections of %s\n", l.UTF8String);
 }

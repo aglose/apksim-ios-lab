@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIColor.h>
 // The permission is asked for as on a phone. The calendars are the app's own: a first one for events, one for reminders,
-// and what the app saves. Nothing repeats, and no alarm goes off.
+// and what the app saves. No alarm goes off.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const EKErrorDomain;
 typedef NS_ENUM(NSInteger, EKErrorCode) {
@@ -106,6 +106,42 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic) NSTimeInterval relativeOffset;
 @property (nonatomic, copy, nullable) NSDate *absoluteDate;
 @end
+typedef NS_ENUM(NSInteger, EKRecurrenceFrequency) { EKRecurrenceFrequencyDaily, EKRecurrenceFrequencyWeekly, EKRecurrenceFrequencyMonthly, EKRecurrenceFrequencyYearly };
+typedef NS_ENUM(NSInteger, EKWeekday) {
+  EKWeekdaySunday = 1, EKWeekdayMonday, EKWeekdayTuesday, EKWeekdayWednesday, EKWeekdayThursday, EKWeekdayFriday, EKWeekdaySaturday,
+  EKSunday = EKWeekdaySunday, EKMonday, EKTuesday, EKWednesday, EKThursday, EKFriday, EKSaturday,
+};
+@interface EKRecurrenceEnd : NSObject <NSCopying, NSSecureCoding>
++ (instancetype)recurrenceEndWithEndDate:(NSDate *)endDate;
++ (instancetype)recurrenceEndWithOccurrenceCount:(NSUInteger)occurrenceCount;
+@property (nonatomic, readonly, nullable) NSDate *endDate;
+@property (nonatomic, readonly) NSUInteger occurrenceCount;
+@end
+@interface EKRecurrenceDayOfWeek : NSObject <NSCopying, NSSecureCoding>
++ (instancetype)dayOfWeek:(EKWeekday)dayOfTheWeek;
++ (instancetype)dayOfWeek:(EKWeekday)dayOfTheWeek weekNumber:(NSInteger)weekNumber;
+- (instancetype)initWithDayOfTheWeek:(EKWeekday)dayOfTheWeek weekNumber:(NSInteger)weekNumber;
+@property (nonatomic, readonly) EKWeekday dayOfTheWeek;
+@property (nonatomic, readonly) NSInteger weekNumber;
+@end
+@interface EKRecurrenceRule : EKObject
+- (nullable instancetype)initRecurrenceWithFrequency:(EKRecurrenceFrequency)type interval:(NSInteger)interval end:(nullable EKRecurrenceEnd *)end;
+- (nullable instancetype)initRecurrenceWithFrequency:(EKRecurrenceFrequency)type
+                                            interval:(NSInteger)interval
+                                       daysOfTheWeek:(nullable NSArray<EKRecurrenceDayOfWeek *> *)days
+                                      daysOfTheMonth:(nullable NSArray<NSNumber *> *)monthDays
+                                     monthsOfTheYear:(nullable NSArray<NSNumber *> *)months
+                                      weeksOfTheYear:(nullable NSArray<NSNumber *> *)weeksOfTheYear
+                                       daysOfTheYear:(nullable NSArray<NSNumber *> *)daysOfTheYear
+                                        setPositions:(nullable NSArray<NSNumber *> *)setPositions
+                                                 end:(nullable EKRecurrenceEnd *)end;
+@property (nonatomic, readonly) NSString *calendarIdentifier;
+@property (nonatomic, readonly, nullable) EKRecurrenceEnd *recurrenceEnd;
+@property (nonatomic, readonly) EKRecurrenceFrequency frequency;
+@property (nonatomic, readonly) NSInteger interval, firstDayOfTheWeek;
+@property (nonatomic, readonly, nullable) NSArray<EKRecurrenceDayOfWeek *> *daysOfTheWeek;
+@property (nonatomic, readonly, nullable) NSArray<NSNumber *> *daysOfTheMonth, *daysOfTheYear, *weeksOfTheYear, *monthsOfTheYear, *setPositions;
+@end
 @interface EKCalendarItem : EKObject
 @property (nonatomic, nullable) EKCalendar *calendar;
 @property (nonatomic, readonly) NSString *calendarItemIdentifier;
@@ -117,7 +153,10 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic, copy, nullable) NSArray<EKAlarm *> *alarms;
 - (void)addAlarm:(EKAlarm *)alarm;
 - (void)removeAlarm:(EKAlarm *)alarm;
-@property (nonatomic, readonly) BOOL hasAlarms, hasNotes;
+@property (nonatomic, copy, nullable) NSArray<EKRecurrenceRule *> *recurrenceRules;  // one of them
+- (void)addRecurrenceRule:(EKRecurrenceRule *)rule;
+- (void)removeRecurrenceRule:(EKRecurrenceRule *)rule;
+@property (nonatomic, readonly) BOOL hasRecurrenceRules, hasAlarms, hasNotes;
 @property (nonatomic, readonly, null_unspecified) NSString *calendarItemExternalIdentifier;
 @property (nonatomic, readonly, nullable) NSDate *creationDate, *lastModifiedDate;
 @end
@@ -130,6 +169,7 @@ typedef NS_ENUM(NSInteger, EKSpan) { EKSpanThisEvent, EKSpanFutureEvents };
 @property (nonatomic, copy, null_unspecified) NSDate *endDate;
 @property (nonatomic) EKEventAvailability availability;
 @property (nonatomic, readonly) EKEventStatus status;
+@property (nonatomic, readonly) BOOL isDetached;
 - (NSComparisonResult)compareStartDateWithEvent:(EKEvent *)other;
 @end
 @interface EKReminder : EKCalendarItem

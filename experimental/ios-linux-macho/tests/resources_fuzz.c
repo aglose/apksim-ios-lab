@@ -297,7 +297,14 @@ static int stream(const uint8_t *b, size_t n, bool text) {
   return 0;
 }
 static bool is_film(const uint8_t *b, size_t n) { return n >= 8 && (!memcmp(b + 4, "ftyp", 4) || !memcmp(b + 4, "moov", 4)); }
-static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && !memcmp(b, "GIF8", 4)); }
+static bool is_picture(const uint8_t *b, size_t n) { return is_png(b, n) || (n >= 4 && (!memcmp(b, "GIF8", 4) || !memcmp(b, "RIFF", 4))); }
+// In the runner this is libwebp (runtime/webp.c): here every picture is one that depends on all of its bytes.
+int apx_webp_read(const uint8_t *bytes, size_t len, int width, int height, uint8_t *bgra) {
+  uint32_t v = 1;
+  for (size_t i = 0; i < len; i++) v = v * 31 + bytes[i];
+  for (size_t i = 0; i < (size_t)width * (size_t)height * 4; i++) bgra[i] = (uint8_t)(v >> i % 23);
+  return 1;
+}
 
 static void wrong(const char *what, int i) {
   fprintf(stderr, "Sanitizer of our own: frame %d %s\n", i, what);

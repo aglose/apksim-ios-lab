@@ -32,6 +32,7 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 - (void)waitUntil:(BOOL (^)(void))done;
 - (void)waitUntil:(BOOL (^)(void))done seconds:(NSTimeInterval)seconds;
 - (nullable NSString *)folder:(NSString *)folder of:(NSString *)file;  // what of a folder an app's page may read: its bundle and its data; nil: nothing
+- (uint64_t)keep:(NSData *)body of:(uint32_t)page;  // see APXWebRequests
 - (void)stop:(NSString *)url of:(uint32_t)page;  // what an app's handler loads there
 - (void)storeGone;
 - (void)cookies:(void (^)(NSArray<NSHTTPCookie *> *))done;
@@ -41,7 +42,11 @@ NSError *APXWebError(NSString *domain, NSInteger code, NSString *_Nullable why, 
 // The answers to a view's requests. Any thread; the engine's own network comes from here and from nowhere else.
 @interface APXWebRequests : NSObject
 - (instancetype)initWithEngine:(APXWebEngine *)engine;
+- (void)part:(uint64_t)number in:(ApxWebIn)in;  // of the body of a request that begins next
 - (void)begin:(uint64_t)number view:(uint32_t)view in:(ApxWebIn)in;
+// Bodies that are too long for a message stay here, and the engine's request names them. 0: there is no room for so much.
+- (uint64_t)keep:(NSData *)body of:(uint32_t)view;
+- (void)forgetKeptOf:(uint32_t)view;
 - (void)taken:(uint32_t)bytes of:(uint64_t)number;
 - (void)stop:(uint64_t)number;
 - (void)stop:(NSString *)url of:(uint32_t)view;

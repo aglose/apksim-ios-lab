@@ -86,6 +86,13 @@ NSURL *ApxPhotosFolder(void) {
 - (NSURL *)_apxURL {
   return named(_record[@"file"]) ? [ApxPhotosFolder() URLByAppendingPathComponent:_record[@"file"]] : nil;
 }
+- (PHAsset *)_apxVersion:(NSString *)which {
+  NSDictionary *v = [_record[which] isKindOfClass:[NSDictionary class]] ? _record[which] : nil;
+  if (!v) return self;
+  NSMutableDictionary *r = [_record mutableCopy];
+  [r addEntriesFromDictionary:v];
+  return [PHAsset _apxWith:r];
+}
 static double number(NSDictionary *r, NSString *key) { return [r[key] isKindOfClass:[NSNumber class]] ? [r[key] doubleValue] : 0; }
 static NSDate *date(NSDictionary *r, NSString *key) { return [r[key] isKindOfClass:[NSDate class]] ? r[key] : nil; }
 - (PHAssetMediaType)mediaType { return (PHAssetMediaType)number(_record, @"type"); }
@@ -100,7 +107,7 @@ static NSDate *date(NSDictionary *r, NSString *key) { return [r[key] isKindOfCla
 - (CLLocation *)location {
   return _record[@"latitude"] ? [[CLLocation alloc] initWithLatitude:number(_record, @"latitude") longitude:number(_record, @"longitude")] : nil;
 }
-- (BOOL)canPerformEditOperation:(PHAssetEditOperation)operation { return operation != PHAssetEditOperationContent; }
+- (BOOL)canPerformEditOperation:(PHAssetEditOperation)operation { return _record != nil; }
 
 // ---- Fetching ----
 static BOOL mayRead(void) {
@@ -431,11 +438,14 @@ UIImage *ApxPhotoImage(PHAsset *asset, CGFloat longest) {
   return i;
 }
 - (void)cancelImageRequest:(PHImageRequestID)i { @synchronized(_running) { [_running removeObject:@(i)]; } }
+// Before any edit, if that is what is asked for.
+static PHAsset *version(PHAsset *asset, NSInteger v) { return v == PHImageRequestOptionsVersionCurrent ? asset : [asset _apxVersion:@"original"]; }
 - (PHImageRequestID)requestImageForAsset:(PHAsset *)asset
                               targetSize:(CGSize)size
                              contentMode:(PHImageContentMode)mode
                                  options:(PHImageRequestOptions *)options
                            resultHandler:(void (^)(UIImage *, NSDictionary *))handler {
+  asset = version(asset, options.version);
   CGFloat w = MAX(asset.pixelWidth, 1), h = MAX(asset.pixelHeight, 1), longest = 0;
   if (size.width > 0 && size.height > 0) {
     CGFloat x = size.width / w, y = size.height / h, scale = mode == PHImageContentModeAspectFill ? MAX(x, y) : MIN(x, y);
@@ -446,6 +456,7 @@ UIImage *ApxPhotoImage(PHAsset *asset, CGFloat longest) {
 - (PHImageRequestID)requestImageDataAndOrientationForAsset:(PHAsset *)asset
                                                    options:(PHImageRequestOptions *)options
                                              resultHandler:(void (^)(NSData *, NSString *, CGImagePropertyOrientation, NSDictionary *))handler {
+  asset = version(asset, options.version);
   __block CGImagePropertyOrientation way = kCGImagePropertyOrientationUp;
   return [self _apxRequest:options.synchronous make:^id {
     NSData *data = asset.mediaType == PHAssetMediaTypeImage
@@ -473,14 +484,14 @@ UIImage *ApxPhotoImage(PHAsset *asset, CGFloat longest) {
 static AVAsset *videoOf(PHAsset *asset) {
   return asset.mediaType == PHAssetMediaTypeVideo ? [AVURLAsset URLAssetWithURL:[asset _apxURL] options:nil] : nil;
 }
-// UNDOCUMENTED: on the main thread, as everything here.
+// UNDOCUMENTED: on the main thread, as everything here. Any version but 0 is the one before the edits.
 - (PHImageRequestID)requestAVAssetForVideo:(PHAsset *)asset options:(PHVideoRequestOptions *)options
                              resultHandler:(void (^)(AVAsset *, AVAudioMix *, NSDictionary *))handler {
-  return [self _apxRequest:NO make:^id { return videoOf(asset); } answer:^(id made, NSDictionary *info) { handler(made, nil, info); }];
+  return [self _apxRequest:NO make:^id { return videoOf(version(asset, options.version)); } answer:^(id made, NSDictionary *info) { handler(made, nil, info); }];
 }
 - (PHImageRequestID)requestPlayerItemForVideo:(PHAsset *)asset options:(PHVideoRequestOptions *)options
                                 resultHandler:(void (^)(AVPlayerItem *, NSDictionary *))handler {
-  return [self _apxRequest:NO make:^id { return videoOf(asset); } answer:^(id made, NSDictionary *info) {
+  return [self _apxRequest:NO make:^id { return videoOf(version(asset, options.version)); } answer:^(id made, NSDictionary *info) {
     handler(made ? [AVPlayerItem playerItemWithAsset:made] : nil, info);
   }];
 }

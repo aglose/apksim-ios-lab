@@ -43,9 +43,18 @@ static unichar filed(unichar c) {
   return c;
 }
 
+static int chinese(NSString *a, NSString *b) {
+  unichar x[256], y[256];
+  NSUInteger n = MIN(a.length, 256u), m = MIN(b.length, 256u);
+  [a getCharacters:x range:NSMakeRange(0, n)];
+  [b getCharacters:y range:NSMakeRange(0, m)];
+  return apx_chinese_compare(x, (int)n, y, (int)m);
+}
+
 @implementation UILocalizedIndexedCollation {
   NSString *_letters;
   NSUInteger _latin;  // where A is
+  BOOL _chinese;
   NSArray<NSString *> *_titles;
 }
 + (instancetype)currentCollation {
@@ -60,7 +69,7 @@ static unichar filed(unichar c) {
       NSString *alphabet = ownAlphabet(now);
       shared->_letters = [NSString stringWithFormat:@"%@ABCDEFGHIJKLMNOPQRSTUVWXYZ%@", alphabet, ownLetters(now)];
       shared->_latin = alphabet.length;
-      if ([now isEqualToString:@"zh"]) apx_gap("UILocalizedIndexedCollation: the sections of Chinese names (it has A-Z and #)");
+      shared->_chinese = [now isEqualToString:@"zh"] && chinese(@"", @"") != 2;
       NSMutableArray *all = [NSMutableArray array];
       for (NSUInteger i = 0; i < shared->_letters.length; i++)
         [all addObject:[shared->_letters substringWithRange:NSMakeRange(i, 1)]];
@@ -99,6 +108,12 @@ static NSString *stringOf(id object, SEL selector) {
     own = [_letters rangeOfString:[NSString stringWithCharacters:&f length:1]];
     if (own.location != NSNotFound) return own.location;
   }
+  if (_chinese && [first characterAtIndex:0] >= 0x2E80) {  // UTS 35: U+FDD0 and a letter stand before all that begins with that letter's sound
+    NSInteger section = -1;
+    for (NSInteger i = 0; i < 26; i++)  // no sound begins with I, U or V: those stand behind everything
+      if (chinese([NSString stringWithFormat:@"%C%C", (unichar)0xFDD0, (unichar)('A' + i)], first) <= 0) section = i;
+    return section < 0 ? (NSInteger)_titles.count - 1 : section;
+  }
   unichar c = baseLetter([first.decomposedStringWithCanonicalMapping characterAtIndex:0]);  // before ß becomes SS
   if (c < 128) c = toupper(c);
   else c = baseLetter([[NSString stringWithCharacters:&c length:1].uppercaseString characterAtIndex:0]);
@@ -106,7 +121,8 @@ static NSString *stringOf(id object, SEL selector) {
 }
 - (NSArray *)sortedArrayFromArray:(NSArray *)array collationStringSelector:(SEL)selector {
   return [array sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(id a, id b) {
-    return [stringOf(a, selector) localizedCompare:stringOf(b, selector)];
+    int order = self->_chinese ? chinese(stringOf(a, selector), stringOf(b, selector)) : 2;
+    return order == 2 ? [stringOf(a, selector) localizedCompare:stringOf(b, selector)] : order;
   }];
 }
 @end

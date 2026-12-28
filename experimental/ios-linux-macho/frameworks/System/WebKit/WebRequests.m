@@ -25,12 +25,17 @@
 @implementation APXWebRequests {
   __weak APXWebEngine *_engine;
   NSURLSession *_session;
-  NSMutableDictionary<NSNumber *, APXWebLoad *> *_loads;  // under self
+  NSMutableDictionary<NSNumber *, APXWebLoad *> *_loads;  // under self, and what follows too
+  NSMutableDictionary<NSNumber *, NSMutableData *> *_parts;  // of bodies whose requests have not come yet
+  NSMutableDictionary<NSNumber *, NSArray *> *_kept;         // view, body
+  uint64_t _lastKept;
 }
 - (instancetype)initWithEngine:(APXWebEngine *)engine {
   if ((self = [super init])) {
     _engine = engine;
     _loads = [NSMutableDictionary dictionary];
+    _parts = [NSMutableDictionary dictionary];
+    _kept = [NSMutableDictionary dictionary];
   }
   return self;
 }
@@ -54,6 +59,8 @@
   @synchronized(self) {
     loads = _loads.allValues;
     [_loads removeAllObjects];
+    [_parts removeAllObjects];
+    [_kept removeAllObjects];
     [_session invalidateAndCancel];
     _session = nil;
   }
@@ -184,6 +191,34 @@ static BOOL has_crlf(NSString *s) {
   }
   return NO;
 }
+- (void)part:(uint64_t)number in:(ApxWebIn)in {
+  ApxWebText part = apxweb_text(&in);
+  @synchronized(self) {
+    NSUInteger all = part.n;
+    for (NSData *d in _parts.allValues) all += d.length;
+    if (all > APXWEB_UPLOAD) return;  // one body is said at a time, and none is longer: the engine is not in order
+    if (!_parts[@(number)]) _parts[@(number)] = [NSMutableData data];
+    [_parts[@(number)] appendBytes:part.p length:part.n];
+  }
+}
+// The oldest go when there are too many: going back to a page that was made from one fails then.
+- (uint64_t)keep:(NSData *)body of:(uint32_t)view {
+  if (body.length > APXWEB_WHOLE) return 0;
+  @synchronized(self) {
+    NSUInteger all = body.length;
+    for (NSArray *k in _kept.allValues) all += [k[1] length];
+    for (NSNumber *n in [_kept.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+      if (all <= APXWEB_WHOLE) break;
+      all -= [_kept[n][1] length];
+      [_kept removeObjectForKey:n];
+    }
+    _kept[@(++_lastKept)] = @[@(view), [body copy]];
+    return _lastKept;
+  }
+}
+- (void)forgetKeptOf:(uint32_t)view {
+  @synchronized(self) { for (NSNumber *n in _kept.allKeys) if ([_kept[n][0] unsignedIntValue] == view) [_kept removeObjectForKey:n]; }
+}
 - (void)begin:(uint64_t)number view:(uint32_t)view in:(ApxWebIn)in {
   APXWebLoad *l = [APXWebLoad new];
   l->number = number;
@@ -194,7 +229,10 @@ static BOOL has_crlf(NSString *s) {
   l->head = [method isEqual:@"HEAD"];
   NSURL *url = [NSURL URLWithString:l->url];
   BOOL duplicate = NO, full = NO;
+  NSMutableData *parts;
   @synchronized(self) {
+    parts = _parts[@(number)];
+    [_parts removeObjectForKey:@(number)];
     if (_loads[@(number)]) duplicate = YES;
     else if (_loads.count >= 512) full = YES;
     else _loads[@(number)] = l;
@@ -213,8 +251,15 @@ static BOOL has_crlf(NSString *s) {
     if (![@[@"accept-encoding", @"host", @"connection", @"proxy-connection", @"content-length", @"transfer-encoding"] containsObject:name.lowercaseString]) [r addValue:value forHTTPHeaderField:name];
   }
   ApxWebText body = apxweb_text(&in);
-  if (body.n) r.HTTPBody = [NSData dataWithBytes:body.p length:body.n];
-  if (apxweb_u32(&in)) { ApxOnMain(^{ [self _apxStart:l scheme:r]; }); return; }
+  [parts appendBytes:body.p length:body.n];
+  if (parts || body.n) r.HTTPBody = parts ?: [NSData dataWithBytes:body.p length:body.n];
+  BOOL own = apxweb_u32(&in) != 0;
+  uint64_t kept = apxweb_u64(&in);
+  if (kept) {
+    @synchronized(self) { r.HTTPBody = _kept[@(kept)][1]; }
+    if (!r.HTTPBody) { [self _apxFail:l code:NSURLErrorRequestBodyStreamExhausted text:@"request body stream exhausted"]; return; }
+  }
+  if (own) { ApxOnMain(^{ [self _apxStart:l scheme:r]; }); return; }
   NSString *urlScheme = url.scheme.lowercaseString;
   if ((![urlScheme isEqual:@"http"] && ![urlScheme isEqual:@"https"]) || ![urlScheme isEqual:scheme]) { [self _apxFail:l code:NSURLErrorUnsupportedURL text:@"unsupported URL"]; return; }
   [NSURLProtocol setProperty:@YES forKey:APXWebContent inRequest:r];

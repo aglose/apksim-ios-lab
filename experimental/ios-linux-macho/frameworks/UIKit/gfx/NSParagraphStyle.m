@@ -90,6 +90,7 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
   SCALARS(X)
 #undef X
   NSArray<NSTextTab *> *_tabStops;
+  ApxTextCells *_cells;  // not kept in archives
 }
 @end
 
@@ -99,6 +100,7 @@ NSTextTabOptionKey const NSTabColumnTerminatorsAttributeName = @"NSTabColumnTerm
 SCALARS(X)
 #undef X
 - (NSArray<NSTextTab *> *)tabStops { return _tabStops; }
+- (ApxTextCells *)_apxCells { return _cells; }
 
 - (instancetype)init {
   if ((self = [super init])) {
@@ -132,6 +134,7 @@ SCALARS(X)
   SCALARS(X)
 #undef X
   _tabStops = o->_tabStops;
+  _cells = o->_cells;
 }
 - (id)copyWithZone:(NSZone *)zone {
   if ([self class] == [NSParagraphStyle class]) return self;
@@ -152,7 +155,7 @@ SCALARS(X)
   if (_##name != o->_##name) return NO;
   SCALARS(X)
 #undef X
-  return _tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops];
+  return _cells == o->_cells && (_tabStops == o->_tabStops || [_tabStops isEqual:o->_tabStops]);
 }
 - (NSUInteger)hash {
   return _alignment + 7 * _lineBreakMode + 31 * (NSUInteger)(long)_lineSpacing +
@@ -194,6 +197,7 @@ SCALARS(X)
   -(void)setter : (type)v { _##name = v; }
 SCALARS(X)
 #undef X
+- (void)set_apxCells:(ApxTextCells *)cells { _cells = cells; }
 - (void)setTabStops:(NSArray<NSTextTab *> *)stops { _tabStops = [stops copy]; }
 - (void)addTabStop:(NSTextTab *)stop {
   _tabStops = [[(_tabStops ?: @[]) arrayByAddingObject:stop] sortedArrayUsingComparator:^NSComparisonResult(

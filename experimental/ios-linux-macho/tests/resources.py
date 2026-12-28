@@ -758,6 +758,30 @@ MOST = (
 MOST_FILM = (400, 5000)  # MB, ms of CPU: without the limits in the reader it is 4000 MB, or a minute and more
 
 
+def webps():
+    """A picture with alpha, and a moving one of three frames; what they show is libwebp's to say, which is not here."""
+
+    def chunk(name, body):
+        return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) % 2)
+
+    def three(*v):
+        return b"".join(struct.pack("<I", x)[:3] for x in v)
+
+    def lossless(w, h):
+        return chunk(b"VP8L", b"\x2f" + struct.pack("<I", w - 1 | h - 1 << 14 | 1 << 28) + bytes(7))
+
+    def file(flags, *chunks):
+        body = b"WEBP" + chunk(b"VP8X", bytes([flags, 0, 0, 0]) + three(8, 6)) + b"".join(chunks)
+        return b"RIFF" + struct.pack("<I", len(body)) + body
+
+    def frame(x, y, w, h, ms, flags):
+        return chunk(b"ANMF", three(x // 2, y // 2, w - 1, h - 1, ms) + bytes([flags]) + lossless(w, h))
+
+    lossy = b"\x10\x02\x00\x9d\x01\x2a" + struct.pack("<HH", 9, 7) + bytes(20)
+    yield file(0x10, chunk(b"ALPH", bytes(9)), chunk(b"VP8 ", lossy))
+    yield file(0x12, chunk(b"ANIM", bytes(4) + b"\3\0"), frame(0, 0, 9, 7, 40, 0), frame(2, 4, 3, 3, 120, 1), frame(4, 0, 5, 6, 500, 2))
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
     with tempfile.TemporaryDirectory() as t:
@@ -777,6 +801,7 @@ def main():
             IMAGES / "Gif.c",
             IMAGES / "Png.c",
             IMAGES / "Flat.c",
+            IMAGES / "Webp.c",
             *sorted((HERE.parent / "frameworks/CoreImage").glob("*.c")),
             MEDIA / "MediaFile.c",
             MEDIA / "MediaTags.c",
@@ -931,6 +956,8 @@ def main():
             "pieces.mp4": "track 1: 50 samples, 2 keys, reorder 2, from 0",
             "live.mp4": "track 1: 10 samples, 1 keys, reorder 0, from 0",
             "tone.m4a": "track 1: 45 samples, 45 keys, reorder 0, from 1024",
+            "parts.mp4": "track 1: 39 samples, 3 keys, reorder 2, from 16384",
+            "parts.m4a": "track 1: 23 samples, 23 keys, reorder 0, from 1024",
         }.items():
             code, text = run("samples", clips / name)
             check(f"samples of {name}", text == want, text)
@@ -975,6 +1002,11 @@ def main():
                 there == frames and asked == asks and all(a <= b for a, b in zip(cost, MOST)),
                 f"{len(file)} bytes with {there} frames cost {cost}, at most {MOST}; asked {asked} times, not {asks}",
             )
+        for i, file in enumerate(webps()):
+            whole.append(t / f"{i}.webp")
+            whole[-1].write_bytes(file)
+            code, text = run("picture", whole[-1], 60, os.devnull)
+            check(f"webp {i}", code == 0 and text.startswith(("9x7 loops -1 frames 1: 0", "9x7 animated loops 3 frames 3: 0.04 0.12 0.5")[i]), text)
         parsed.append(run("fuzz", 3, count // 2, *whole)[1])  # there are many, and each is drawn several times
         flat = run("flat", 6, count // 4, what="TIFF and BMP files")[1]
         codes = run("codes", 7, count // 4, what="barcodes")[1]

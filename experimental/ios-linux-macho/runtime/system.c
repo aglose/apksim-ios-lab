@@ -259,10 +259,11 @@ static int sh_utimensat(int dir, const char *p, const struct timespec *t, int fl
 }
 static int sh_fchmod(int fd, uint16_t mode) { return fchmod(fd, mode); }
 static int sh_fchmodat(int dir, const char *p, uint16_t mode, int flags) { return fchmodat(at_dir(dir), p, mode, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0); }
-static int sh_unlinkat(int dir, const char *p, int flags) { return unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
+static int sh_unlinkat(int dir, const char *p, int flags) { return apx_locked(dir, p, false) ? -1 : unlinkat(at_dir(dir), p, flags & 0x80 ? AT_REMOVEDIR : 0); }
 static int sh_mkdirat(int dir, const char *p, uint16_t mode) { return mkdirat(at_dir(dir), p, mode); }
-static int sh_renameat(int a, const char *from, int b, const char *to) { return renameat(at_dir(a), from, at_dir(b), to); }
+static int sh_renameat(int a, const char *from, int b, const char *to) { return apx_locked(a, from, false) || apx_locked(b, to, false) ? -1 : renameat(at_dir(a), from, at_dir(b), to); }
 static int renameatx_np(int a, const char *from, int b, const char *to, unsigned flags) {  // RENAME_SWAP 2, RENAME_EXCL 4
+  if (apx_locked(a, from, false) || apx_locked(b, to, false)) return -1;
   return renameat2(at_dir(a), from, at_dir(b), to, (flags & 2 ? RENAME_EXCHANGE : 0) | (flags & 4 ? RENAME_NOREPLACE : 0));
 }
 static int renamex_np(const char *from, const char *to, unsigned flags) { return renameatx_np(-2, from, -2, to, flags); }

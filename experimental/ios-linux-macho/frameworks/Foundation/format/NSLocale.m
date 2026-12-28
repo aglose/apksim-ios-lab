@@ -23,7 +23,45 @@ NSLocaleKey const NSLocaleIdentifier = @"kCFLocaleIdentifierKey", NSLocaleLangua
 static const struct { const char *name; unichar zero; } digit_systems[] = {  // UTS 35, "Numbering Systems": those with ten digits in the BMP
     {"latn", '0'},      {"arab", 0x660},    {"arabext", 0x6F0}, {"deva", 0x966},  {"beng", 0x9E6},  {"guru", 0xA66},  {"gujr", 0xAE6},
     {"orya", 0xB66},    {"tamldec", 0xBE6}, {"telu", 0xC66},    {"knda", 0xCE6},  {"mlym", 0xD66},  {"thai", 0xE50},  {"laoo", 0xED0},
-    {"tibt", 0xF20},    {"mymr", 0x1040},   {"khmr", 0x17E0},   {"mong", 0x1810}, {"limb", 0x1946}, {"fullwide", 0xFF10}};
+    {"tibt", 0xF20},    {"mymr", 0x1040},   {"khmr", 0x17E0},   {"mong", 0x1810}, {"limb", 0x1946}, {"fullwide", 0xFF10},
+    // Written otherwise: APXLetterNumber.
+    {"roman", '0'},     {"romanlow", '0'},  {"armn", '0'},      {"armnlow", '0'}, {"geor", '0'},    {"hebr", '0'},    {"hanidec", '0'}};
+enum { FIRST_IN_LETTERS = 20 };
+// As CSS Counter Styles describes them, https://www.w3.org/TR/css-counter-styles-3/: letters for 1 to 9, 10 to 90, and so on.
+NSString *APXLetterNumber(int loc, long v) {
+  int which = (loc >> 16) - 1 - FIRST_IN_LETTERS;
+  if (which < 0) return nil;
+  const char *name = digit_systems[which + FIRST_IN_LETTERS].name;
+  NSMutableString *out = [NSMutableString string];
+  if (!strcmp(name, "hanidec")) {
+    for (const char *c = [NSString stringWithFormat:@"%ld", v].UTF8String; *c; c++) [out appendFormat:@"%C", *c == '-' ? (unichar)'-' : [@"〇一二三四五六七八九" characterAtIndex:(NSUInteger)(*c - '0')]];
+    return out;
+  }
+  BOOL roman = !strncmp(name, "roman", 5), hebrew = !strcmp(name, "hebr"), georgian = !strcmp(name, "geor");
+  if (v < 1 || v > (roman ? 3999 : hebrew ? 10999 : georgian ? 19999 : 9999)) return nil;  // then with digits
+  if (roman) {
+    static const struct { int v; const char *s; } r[] = {{1000, "M"}, {900, "CM"}, {500, "D"}, {400, "CD"}, {100, "C"}, {90, "XC"}, {50, "L"}, {40, "XL"}, {10, "X"}, {9, "IX"}, {5, "V"}, {4, "IV"}, {1, "I"}};
+    for (int i = 0; i < 13; i++) for (; v >= r[i].v; v -= r[i].v) [out appendFormat:@"%s", r[i].s];
+    return name[5] ? out.lowercaseString : out;
+  }
+  NSString *of = hebrew ? @"אבגדהוזחטיכלמנסעפצקרשת" : georgian ? @"აბგდევზჱთიკლმნჲოპჟრსტჳფქღყშჩცძწჭხჴჯჰჵ" : nil;
+  if (hebrew) {
+    if (v >= 1000) {
+      [out appendFormat:@"%C\u05F3", [of characterAtIndex:(NSUInteger)(v / 1000 - 1)]];
+      v %= 1000;
+    }
+    for (; v >= 100; v -= MIN(v / 100, 4) * 100) [out appendFormat:@"%C", [of characterAtIndex:(NSUInteger)(17 + MIN(v / 100, 4))]];
+    if (v == 15 || v == 16) return [out stringByAppendingString:v == 15 ? @"טו" : @"טז"];
+    if (v >= 10) [out appendFormat:@"%C", [of characterAtIndex:(NSUInteger)(8 + v / 10)]];
+    if (v % 10) [out appendFormat:@"%C", [of characterAtIndex:(NSUInteger)(v % 10 - 1)]];
+    return out;
+  }
+  for (int place = 4, unit = 10000; place >= 0; place--, unit /= 10) {
+    int n = (int)(v / unit % 10), at = place * 9 + n - 1;
+    if (n) [out appendFormat:@"%C", of ? [of characterAtIndex:(NSUInteger)at] : (unichar)((name[4] ? 0x561 : 0x531) + at)];
+  }
+  return out;
+}
 static int find_locale(const char *name) {
   for (int i = 1; i < apx_locale_count; i++)
     if (!strcmp(apx_locales[i].name, name)) return i;
@@ -276,8 +314,8 @@ const char *APXLocaleRegion(NSLocale *locale) {
   else if (digits.length) {
     int found = 0, count = sizeof digit_systems / sizeof *digit_systems;
     while (found < count && strcmp(digit_systems[found].name, digits.UTF8String)) found++;
-    if (found == count) apx_gap("NSLocale: numbers that aren't written with ten digits (@numbers=)");
-    else if (digit_systems[found].zero != APXZeroDigit(_data)) _data |= (found + 1) << 16;
+    if (found == count) apx_gap("NSLocale: a numbering system without data (@numbers=)");
+    else if (found >= FIRST_IN_LETTERS || digit_systems[found].zero != APXZeroDigit(_data)) _data |= (found + 1) << 16;
   }
   return self;
 }

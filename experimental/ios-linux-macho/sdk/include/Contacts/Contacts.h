@@ -10,6 +10,7 @@ typedef NS_ENUM(NSInteger, CNErrorCode) {
   CNErrorCodeAuthorizationDenied = 100,
   CNErrorCodeRecordDoesNotExist = 200,
   CNErrorCodeInsertedRecordAlreadyExists = 201,
+  CNErrorCodeContainmentCycle = 202,  // UNDOCUMENTED: this number
   CNErrorCodePolicyViolation = 500,
 };
 typedef NS_ENUM(NSInteger, CNEntityType) { CNEntityTypeContacts };
@@ -109,6 +110,23 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @interface CNMutablePostalAddress : CNPostalAddress
 @property (copy, nonatomic) NSString *street, *city, *state, *postalCode, *country, *ISOCountryCode;
 @end
+@interface CNSocialProfile : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithUrlString:(nullable NSString *)urlString username:(nullable NSString *)username userIdentifier:(nullable NSString *)userIdentifier service:(nullable NSString *)service;
+@property (copy, nonatomic, readonly) NSString *urlString, *username, *userIdentifier, *service;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
+@end
+@interface CNInstantMessageAddress : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithUsername:(NSString *)username service:(NSString *)service;
+@property (copy, nonatomic, readonly) NSString *username, *service;
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
+@end
+@interface CNContactRelation : NSObject <NSCopying, NSSecureCoding>
++ (instancetype)contactRelationWithName:(NSString *)name;
+- (instancetype)initWithName:(NSString *)name;
+@property (copy, nonatomic, readonly) NSString *name;
+@end
 @interface CNContact : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
  @protected
   NSMutableDictionary<NSString *, id> *_values;
@@ -125,8 +143,10 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic, readonly) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles,
-    *instantMessageAddresses, *dates;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNContactRelation *> *> *contactRelations;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNSocialProfile *> *> *socialProfiles;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<CNInstantMessageAddress *> *> *instantMessageAddresses;
+@property (copy, nonatomic, readonly) NSArray<CNLabeledValue<NSDateComponents *> *> *dates;
 @property (copy, nonatomic, readonly, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 - (BOOL)isKeyAvailable:(NSString *)key;
 - (BOOL)areKeysAvailable:(NSArray<id<CNKeyDescriptor>> *)keyDescriptors;
@@ -152,8 +172,10 @@ FOUNDATION_EXPORT NSString *const CNContainerIdentifierKey, *const CNContainerNa
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *emailAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<CNPostalAddress *> *> *postalAddresses;
 @property (copy, nonatomic) NSArray<CNLabeledValue<NSString *> *> *urlAddresses;
-@property (copy, nonatomic) NSArray<CNLabeledValue *> *contactRelations, *socialProfiles, *instantMessageAddresses,
-    *dates;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNContactRelation *> *> *contactRelations;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNSocialProfile *> *> *socialProfiles;
+@property (copy, nonatomic) NSArray<CNLabeledValue<CNInstantMessageAddress *> *> *instantMessageAddresses;
+@property (copy, nonatomic) NSArray<CNLabeledValue<NSDateComponents *> *> *dates;
 @property (copy, nonatomic, nullable) NSDateComponents *birthday, *nonGregorianBirthday;
 @end
 typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
@@ -185,11 +207,31 @@ typedef NS_ENUM(NSInteger, CNContainerType) {
 @property (nonatomic, readonly) CNContainerType type;
 + (NSPredicate *)predicateForContainersWithIdentifiers:(NSArray<NSString *> *)identifiers;
 + (NSPredicate *)predicateForContainerOfContactWithIdentifier:(NSString *)contactIdentifier;
++ (NSPredicate *)predicateForContainerOfGroupWithIdentifier:(NSString *)groupIdentifier;
+@end
+@interface CNGroup : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
+ @protected
+  NSString *_identifier, *_name;
+}
+@property (copy, nonatomic, readonly) NSString *identifier, *name;
++ (NSPredicate *)predicateForGroupsWithIdentifiers:(NSArray<NSString *> *)identifiers;
++ (NSPredicate *)predicateForSubgroupsInGroupWithIdentifier:(NSString *)parentGroupIdentifier;
++ (NSPredicate *)predicateForGroupsInContainerWithIdentifier:(NSString *)containerIdentifier;
+@end
+@interface CNMutableGroup : CNGroup
+@property (copy, nonatomic) NSString *name;
 @end
 @interface CNSaveRequest : NSObject
 - (void)addContact:(CNMutableContact *)contact toContainerWithIdentifier:(nullable NSString *)identifier;
 - (void)updateContact:(CNMutableContact *)contact;
 - (void)deleteContact:(CNMutableContact *)contact;
+- (void)addGroup:(CNMutableGroup *)group toContainerWithIdentifier:(nullable NSString *)identifier;
+- (void)updateGroup:(CNMutableGroup *)group;
+- (void)deleteGroup:(CNMutableGroup *)group;
+- (void)addSubgroup:(CNGroup *)subgroup toGroup:(CNGroup *)group;
+- (void)removeSubgroup:(CNGroup *)subgroup fromGroup:(CNGroup *)group;
+- (void)addMember:(CNContact *)contact toGroup:(CNGroup *)group;
+- (void)removeMember:(CNContact *)contact fromGroup:(CNGroup *)group;
 @end
 FOUNDATION_EXPORT NSString *const CNContactStoreDidChangeNotification;
 @interface CNContactStore : NSObject
@@ -207,6 +249,7 @@ FOUNDATION_EXPORT NSString *const CNContactStoreDidChangeNotification;
                                usingBlock:(void (^)(CNContact *contact, BOOL *stop))block;
 - (BOOL)executeSaveRequest:(CNSaveRequest *)saveRequest error:(NSError *_Nullable *_Nullable)error;
 - (NSString *)defaultContainerIdentifier;
+- (nullable NSArray<CNGroup *> *)groupsMatchingPredicate:(nullable NSPredicate *)predicate error:(NSError *_Nullable *_Nullable)error;
 - (nullable NSArray<CNContainer *> *)containersMatchingPredicate:(nullable NSPredicate *)predicate
                                                           error:(NSError *_Nullable *_Nullable)error;
 @end

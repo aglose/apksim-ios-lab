@@ -111,8 +111,17 @@ uint8_t *apx_jpeg_numbers(const uint8_t *bytes, size_t len, size_t most, int siz
 // are places in a table that the caller has, so the file's own is not used. `bits`: those that count in each number, 8 or fewer. `alpha`: one for each pixel, 0 to 255, or NULL; both are
 // for the caller to free.
 uint8_t *apx_jp2_numbers(const uint8_t *bytes, size_t len, size_t most, int indexes, int size[2], int *each, int *bits, uint8_t **alpha);
-// The same for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
+// Textures (blocks.c) as rows of RGBA8, `stride` bytes apart. ASTC: blocks of bw x bh, `row` bytes from one row of them to the next. 1: some are of the HDR kind,
+// and have the colour of an error.
+int apx_astc_decode(const uint8_t *blocks, size_t row, int bw, int bh, int width, int height, int srgb, uint8_t *rgba, size_t stride);
+// PVRTC with four bits for a pixel, or two. The size of its data, 0 when a side is no power of two.
+size_t apx_pvrtc_size(int width, int height, int two);
+void apx_pvrtc_decode(const uint8_t *data, int width, int height, int two, uint8_t *rgba, size_t stride);
+// The same as apx_image_decode for a PNG of w by h as RGBA that is not premultiplied, so without what multiplying rounds away. 0: failed.
 int apx_png_straight(const uint8_t *bytes, size_t len, uint8_t *rgba, size_t w, size_t h);
+int apx_chinese_compare(const uint16_t *a, int an, const uint16_t *b, int bn);  // by pinyin: -1, 0, 1, or 2 without ICU
+// A WebP picture (webp.c), its bare chunks, into width x height straight BGRA; 0 = it is broken or of another size.
+int apx_webp_read(const uint8_t *bytes, size_t len, int width, int height, uint8_t *bgra);
 // Malloc'd PNG/JPEG bytes of a cairo ARGB32 surface; *len set. quality 1..100.
 uint8_t *apx_image_encode_png(void *surface, size_t *len);
 uint8_t *apx_image_encode_jpeg(void *surface, int quality, size_t *len);

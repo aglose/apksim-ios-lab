@@ -4,8 +4,9 @@
 #import <CoreLocation/CoreLocation.h>
 #import <ImageIO/ImageIO.h>
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 // The permission is asked for as on a phone. The library is the app's own: it has the pictures and videos that the app put
-// there, in its container. There are no Live Photos, no edits of the content and nothing from a network.
+// there, in its container. There are no Live Photos (the video of one is only kept) and nothing from a network.
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSErrorDomain const PHPhotosErrorDomain;
 typedef NS_ERROR_ENUM(PHPhotosErrorDomain, PHPhotosError) {
@@ -48,7 +49,8 @@ typedef NS_ENUM(NSInteger, PHCollectionEditOperation) {
 typedef NS_ENUM(NSInteger, PHAssetResourceType) {
   PHAssetResourceTypePhoto = 1, PHAssetResourceTypeVideo, PHAssetResourceTypeAudio, PHAssetResourceTypeAlternatePhoto,
   PHAssetResourceTypeFullSizePhoto, PHAssetResourceTypeFullSizeVideo, PHAssetResourceTypeAdjustmentData,
-  PHAssetResourceTypeAdjustmentBasePhoto, PHAssetResourceTypePairedVideo,
+  PHAssetResourceTypeAdjustmentBasePhoto, PHAssetResourceTypePairedVideo, PHAssetResourceTypeFullSizePairedVideo,
+  PHAssetResourceTypeAdjustmentBasePairedVideo, PHAssetResourceTypeAdjustmentBaseVideo,
 };
 typedef NS_ENUM(NSInteger, PHAssetCollectionType) {
   PHAssetCollectionTypeAlbum = 1,
@@ -140,6 +142,49 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 @end
 @interface PHObjectPlaceholder : PHObject
 @end
+// ---- Editing a picture or a video ----
+@interface PHAdjustmentData : NSObject
+- (instancetype)initWithFormatIdentifier:(NSString *)formatIdentifier formatVersion:(NSString *)formatVersion data:(NSData *)data;
+@property (copy, readonly) NSString *formatIdentifier, *formatVersion;
+@property (strong, readonly) NSData *data;
+@end
+@interface PHContentEditingInput : NSObject
+@property (readonly) PHAssetMediaType mediaType;
+@property (readonly) PHAssetMediaSubtype mediaSubtypes;
+@property (copy, readonly, nullable) NSDate *creationDate;
+@property (copy, readonly, nullable) CLLocation *location;
+@property (copy, readonly, nullable) NSString *uniformTypeIdentifier;
+@property (copy, readonly, nullable) UTType *contentType;
+@property (strong, readonly, nullable) PHAdjustmentData *adjustmentData;
+@property (strong, readonly, nullable) UIImage *displaySizeImage;
+@property (copy, readonly, nullable) NSURL *fullSizeImageURL;
+@property (readonly) int fullSizeImageOrientation;
+@property (strong, readonly, nullable) AVAsset *avAsset, *audiovisualAsset;
+@end
+@interface PHContentEditingOutput : NSObject
+- (instancetype)initWithContentEditingInput:(PHContentEditingInput *)contentEditingInput;
+- (instancetype)initWithPlaceholderForCreatedAsset:(PHObjectPlaceholder *)placeholderForCreatedAsset;
+@property (strong, nullable) PHAdjustmentData *adjustmentData;
+@property (copy, readonly) NSURL *renderedContentURL;
+@property (copy, readonly, nullable) UTType *defaultRenderedContentType;
+@property (copy, readonly) NSArray<UTType *> *supportedRenderedContentTypes;
+- (nullable NSURL *)renderedContentURLForType:(UTType *)type error:(NSError *_Nullable *_Nullable)error;
+@end
+@interface PHContentEditingInputRequestOptions : NSObject
+@property (nonatomic, copy) BOOL (^canHandleAdjustmentData)(PHAdjustmentData *adjustmentData);
+@property (nonatomic, getter=isNetworkAccessAllowed) BOOL networkAccessAllowed;
+@property (nonatomic, copy, nullable) void (^progressHandler)(double progress, BOOL *stop);
+@property (nonatomic) BOOL skipsDisplaySizeImage;
+@end
+typedef NSUInteger PHContentEditingInputRequestID;
+@interface PHAsset (Editing)
+@property (nonatomic, readonly) BOOL hasAdjustments;
+@property (nonatomic, readonly, nullable) NSString *adjustmentFormatIdentifier;
+@property (nonatomic, readonly, nullable) NSDate *adjustmentTimestamp;
+- (PHContentEditingInputRequestID)requestContentEditingInputWithOptions:(nullable PHContentEditingInputRequestOptions *)options
+                                                       completionHandler:(void (^)(PHContentEditingInput *_Nullable contentEditingInput, NSDictionary *info))completionHandler;
+- (void)cancelContentEditingInputRequest:(PHContentEditingInputRequestID)requestID;
+@end
 // Only inside of a block of -[PHPhotoLibrary performChanges:completionHandler:].
 @interface PHChangeRequest : NSObject
 @end
@@ -154,13 +199,16 @@ typedef NS_ENUM(NSInteger, PHImageRequestOptionsResizeMode) {
 + (nullable instancetype)creationRequestForAssetFromVideoAtFileURL:(NSURL *)fileURL;
 + (void)deleteAssets:(id<NSFastEnumeration>)assets;
 @property (nonatomic, readonly, nullable) PHObjectPlaceholder *placeholderForCreatedAsset;
+@property (nonatomic, strong, nullable) PHContentEditingOutput *contentEditingOutput;
+- (void)revertAssetContentToOriginal;
 @end
 @interface PHAssetResourceCreationOptions : NSObject <NSCopying>
 @property (nonatomic, copy, nullable) NSString *originalFilename;
 @property (nonatomic, copy, nullable) NSString *uniformTypeIdentifier;
 @property (nonatomic, assign) BOOL shouldMoveFile;
 @end
-@interface PHAssetCreationRequest : PHAssetChangeRequest  // of one photo or one video
+// Of a photo or a video, with what belongs to it: another form of it, the video of a Live Photo, or its edited version with the adjustment data.
+@interface PHAssetCreationRequest : PHAssetChangeRequest
 + (instancetype)creationRequestForAsset;
 + (BOOL)supportsAssetResourceTypes:(NSArray<NSNumber *> *)types;
 - (void)addResourceWithType:(PHAssetResourceType)type fileURL:(NSURL *)fileURL

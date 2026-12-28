@@ -1,5 +1,5 @@
-// RTF (Microsoft's Rich Text Format Specification 1.9.1): text with fonts, sizes, weights, lines, colours, links, paragraphs, pictures, and tables as
-// far as lines with columns show them. RTFD: a folder with TXT.rtf and the files that it names.
+// RTF (Microsoft's Rich Text Format Specification 1.9.1): text with fonts, sizes, weights, lines, colours, links, paragraphs, pictures, and tables,
+// whose rows are paragraphs with a tab between the cells. RTFD: a folder with TXT.rtf and the files that it names.
 #import <UIKit/NSAttributedString.h>
 #import <UIKit/NSTextAttachment.h>
 NSAttributedString *apx_rtf_read(NSData *data);  // nil: it is none

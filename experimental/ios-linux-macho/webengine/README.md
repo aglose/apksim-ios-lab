@@ -84,6 +84,8 @@ What does **not** hold:
   should show it. Under emulation of an arm64 *engine* the walls depend on the emulator.
 - WebKit's own sandbox is off, because it needs namespaces. The page's processes are one user's, and share one kernel with the runner.
 - The page's process can lie about the page: about frames, messages and what is on it. It cannot name a message handler that the view does not have.
+- A page or a body that the app loads or sends may have 256 MB, also from a stream: what is over 8 MB goes to the helper in pieces (`APXWEB_PART`) and stays with the
+  runner, the oldest dropped beyond 256 MB, so going back to such a page may fail. A body that a page makes may have 48 MB.
 - A page that says more than 64 MB faster than the runner takes it loses its process, with a `GAP`; the other views go on.
 
 ## Frames

@@ -14,7 +14,42 @@ static long left(AVAssetReaderTrackOutput *o, double *first, double *last) {  //
   }
   return n;
 }
+// A film out of parts of the samples: nothing for 0.2 s, numbers 30 to 39, 5 to 9, nothing for 0.2 s, and 60 that stands for as long.
+static void several(void) {
+  double when, last;
+  AVAssetImageGenerator *g = exact(@"parts.mp4");
+  struct { double at; int number; double when; } want[] = {{0.21, 30, 0.2}, {0.59, 39, 0.56}, {0.61, 5, 0.6}, {0.79, 9, 0.76}, {0.9, 9, 0.76}, {1.01, 60, 1}, {1.19, 60, 1}, {0.45, 36, 0.44}, {0.65, 6, 0.64}};
+  for (int i = 0; i < 9; i++) {
+    INT(shown(g, want[i].at, &when), want[i].number);
+    NEAR(when, want[i].when, 1e-6);
+  }
+  AVAssetReaderTrackOutput *o;
+  AVAssetReader *r = reading(@"parts.mp4", AVMediaTypeVideo, @{}, kCMTimeRangeInvalid, &o);
+  NSMutableArray *numbers = [NSMutableArray array];
+  CMSampleBufferRef b;
+  while ((b = [o copyNextSampleBuffer])) {
+    [numbers addObject:F(@"%d", number_of_buffer(CMSampleBufferGetImageBuffer(b)))];
+    CFRelease(b);
+  }
+  SAME([numbers componentsJoinedByString:@" "], @"30 31 32 33 34 35 36 37 38 39 5 6 7 8 9 60");
+  INT(r.status, AVAssetReaderStatusCompleted);
+  NEAR(CMTimeGetSeconds(film(@"parts.mp4").duration), 1.2, 1e-6);
+  // Sound for 0.3 s, silence for 0.2 s, and sound for 0.25 s.
+  r = reading(@"parts.m4a", AVMediaTypeAudio, @{AVFormatIDKey : @(kAudioFormatLinearPCM)}, kCMTimeRangeInvalid, &o);
+  double heard = 0, gap = 0;
+  last = -1;
+  while ((b = [o copyNextSampleBuffer])) {
+    double t = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)), n = CMTimeGetSeconds(CMSampleBufferGetDuration(b));
+    if (last >= 0) gap = MAX(gap, t - last);
+    last = t + n, heard += n;
+    CFRelease(b);
+  }
+  NEAR(heard, 0.55, 0.03);
+  NEAR(gap, 0.2, 0.03);
+  NEAR(last, 0.75, 0.03);
+}
 void check_edges(void) {
+  several();
   // Numbers 15 to 39 are the film. The key picture before the first one is in the file, but not in the film.
   double when, last;
   AVAssetImageGenerator *g = [AVAssetImageGenerator assetImageGeneratorWithAsset:film(@"trimmed.mp4")];

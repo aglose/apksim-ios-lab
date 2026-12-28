@@ -16,11 +16,24 @@
 
 // Core Text's line bounds options, which UIKit has no property for: the values of CTLineBoundsOptions that say how a line stands between its margins.
 enum { ApxLineBoundsNoLeading = 1, ApxLineBoundsNoShifts = 2, ApxLineBoundsHang = 4 };
+// The cells of a table's row, for a paragraph whose tabs part them; in one cell, U+2028 parts paragraphs. A row with more tabs is laid out as other text is.
+enum { ApxMostCells = 32 };
+@interface ApxTextCells : NSObject {
+ @package
+  int count;
+  CGFloat left, right[ApxMostCells];  // the edges
+  CGFloat gap;                        // from an edge to the text
+  UIColor *back[ApxMostCells], *colors[ApxMostCells][4];
+  CGFloat borders[ApxMostCells][4];  // widths: top, left, bottom, right
+}
+@end
 @interface NSParagraphStyle (Apx)
 @property(nonatomic, readonly) NSUInteger _apxLineBounds;
+@property(nonatomic, readonly) ApxTextCells *_apxCells;
 @end
 @interface NSMutableParagraphStyle (Apx)
 - (void)set_apxLineBounds:(NSUInteger)options;
+- (void)set_apxCells:(ApxTextCells *)cells;
 @end
 
 @interface ApxTextLine : NSObject
@@ -29,6 +42,7 @@ enum { ApxLineBoundsNoLeading = 1, ApxLineBoundsNoShifts = 2, ApxLineBoundsHang 
     NSRange visibleRange;  // without them; for a truncated line, those not under the ellipsis
 @property(nonatomic, readonly) CGRect rect;           // the whole line fragment: layout width by line height
 @property(nonatomic, readonly) CGRect usedRect;       // where the text is, after alignment
+@property(nonatomic, readonly) CGFloat rowTop, rowBottom;  // of its table's row, else its own
 @property(nonatomic, readonly) CGFloat baseline;      // y
 @property(nonatomic, readonly) CGFloat ascent, descent;  // of its tallest text, both positive
 @property(nonatomic, readonly) CGFloat leading;          // the largest of its fonts
@@ -123,6 +137,7 @@ typedef CGFloat (^ApxTextSpacing)(ApxTextSpace which, NSUInteger index, CGRect l
 // The width of the character at index, 0 for the later units of a composed one.
 - (CGFloat)advanceAtIndex:(NSUInteger)index;
 - (NSUInteger)lineIndexForCharacterIndex:(NSUInteger)index;
+- (NSUInteger)lineIndexAtPoint:(CGPoint)point;  // the nearest
 
 // ---- Right-to-left text ----
 // The order on a line is that of the Unicode bidirectional algorithm, Arabic letters are joined, and a lam with its

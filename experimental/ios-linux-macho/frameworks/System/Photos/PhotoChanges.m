@@ -5,7 +5,7 @@
 #import <objc/message.h>
 #import "Photos_Private.h"
 
-enum { kMostAssets = 20000, kMostImage = 128 << 20 };
+enum { kMostAssets = 20000, kMostImage = 128 << 20, kMostAdjustment = 2 << 20 };  // UNDOCUMENTED: how much adjustment data there may be
 static const long long kMostVideo = 4LL << 30;
 enum { kSetDate = 1, kSetLocation = 2, kSetFavorite = 4, kSetHidden = 8 };
 static NSString *const kRequests = @"apksim.photos.requests";  // of the block that this thread runs
@@ -63,6 +63,8 @@ static NSUInteger placeOf(NSArray<NSDictionary *> *records, NSString *identifier
   PHAssetMediaType _type;
   PHAssetResourceCreationOptions *_options;
   int _set;  // kSet…
+  NSMutableDictionary<NSNumber *, NSArray *> *_parts;  // its other resources: data or a URL, and the options or null
+  BOOL _reverts, _wrong;
 }
 + (instancetype)_apxNew:(PHAssetMediaType)type {
   PHAssetChangeRequest *r = [self new];
@@ -109,6 +111,7 @@ static NSUInteger placeOf(NSArray<NSDictionary *> *records, NSString *identifier
 - (void)setFavorite:(BOOL)favorite { _favorite = favorite, _set |= kSetFavorite; }
 - (void)setHidden:(BOOL)hidden { _hidden = hidden, _set |= kSetHidden; }
 - (BOOL)_apxAdds { return _creates; }
+- (void)revertAssetContentToOriginal { _reverts = YES; }
 - (PHObjectPlaceholder *)placeholderForCreatedAsset {
   return _creates ? [[PHObjectPlaceholder alloc] _apxInitWithIdentifier:_identifier] : nil;
 }
@@ -144,24 +147,119 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
   CFRelease(source);
   return found;
 }
+// A copy of the data or the file in the library's folder; its name there, or nil. It goes away again if the changes fail.
+static NSString *keep(ApxPhotoEdit *edit, NSData *data, NSURL *url, long long most, NSString *ending, NSError **error) {
+  NSFileManager *files = NSFileManager.defaultManager;
+  long long bytes = (long long)data.length;
+  NSURL *from = url.URLByResolvingSymlinksInPath;
+  if (!data) {
+    NSDictionary *about = [files attributesOfItemAtPath:from.path ?: @"" error:NULL];
+    *error = problem(PHPhotosErrorChangeNotSupported, @"There is no such file.");
+    if (![about.fileType isEqual:NSFileTypeRegular]) return nil;
+    bytes = (long long)about.fileSize;
+  }
+  *error = problem(PHPhotosErrorChangeNotSupported, @"The file is empty or too large.");
+  if (!bytes || bytes > most) return nil;
+  NSString *name = [NSUUID UUID].UUIDString, *file = [name stringByAppendingPathExtension:ending.lowercaseString ?: @""] ?: name;
+  NSURL *folder = ApxPhotosFolder(), *to = [folder URLByAppendingPathComponent:file];
+  [files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+  [edit->_made addObject:to];
+  if (data ? ![data writeToURL:to options:0 error:error] : ![files copyItemAtURL:from toURL:to error:error]) return nil;
+  *error = nil;
+  return file;
+}
+static NSArray<NSString *> *const kVersion(void) { return @[ @"file", @"uti", @"width", @"height", @"duration" ]; }
+static void leave(ApxPhotoEdit *edit, NSDictionary *version) {
+  NSURL *url = version ? [[PHAsset _apxWith:version] _apxURL] : nil;
+  if (url) [edit->_gone addObject:url];
+}
+static NSDictionary *version(NSDictionary *record) { return record ? [record dictionaryWithValuesForKeys:[kVersion() filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id key, NSDictionary *b) { return record[key] != nil; }]]] : nil; }
+static void become(NSMutableDictionary *record, NSDictionary *version) {
+  for (NSString *key in kVersion()) record[key] = version[key];
+}
+// Another file of it is what is seen from now on. `from`: the file that the edit began from.
+static NSError *render(ApxPhotoEdit *edit, NSMutableDictionary *record, NSData *data, NSURL *url, NSDictionary *adjustment, NSString *from) {
+  if (![adjustment[@"data"] length] || [adjustment[@"data"] length] > kMostAdjustment || ![adjustment[@"formatIdentifier"] length])
+    return problem(PHPhotosErrorChangeNotSupported, @"The adjustment data is not there or too large.");
+  PHAssetMediaType type = [record[@"type"] integerValue];
+  NSError *error = nil;
+  NSString *file = keep(edit, data, url, type == PHAssetMediaTypeVideo ? kMostVideo : kMostImage, type == PHAssetMediaTypeVideo ? @"mov" : @"jpg", &error);
+  if (!file) return error;
+  NSDictionary *found = lookAt([ApxPhotosFolder() URLByAppendingPathComponent:file], type);
+  if (!found || (type == PHAssetMediaTypeImage && ![found[@"uti"] isEqual:UTTypeJPEG.identifier])) return problem(PHPhotosErrorChangeNotSupported, @"The edited content is no JPEG picture or no video.");
+  NSDictionary *before = version(record);
+  if (!record[@"original"]) record[@"original"] = before;
+  else if ([from isEqual:before[@"file"]]) leave(edit, record[@"base"]), record[@"base"] = before;
+  else leave(edit, before);
+  become(record, found);
+  record[@"file"] = file, record[@"adjustment"] = adjustment, record[@"adjusted"] = [NSDate date];
+  return nil;
+}
+static NSDictionary *kept(PHAdjustmentData *a) { return a ? @{@"formatIdentifier" : a.formatIdentifier, @"formatVersion" : a.formatVersion, @"data" : a.data} : nil; }
+- (NSError *)_apxEdit:(ApxPhotoEdit *)edit record:(NSMutableDictionary *)record {
+  if (_reverts && record[@"original"]) {
+    leave(edit, version(record)), leave(edit, record[@"base"]);
+    become(record, record[@"original"]);
+    record[@"original"] = record[@"base"] = record[@"adjustment"] = nil, record[@"adjusted"] = [NSDate date];
+  }
+  PHContentEditingOutput *out = _contentEditingOutput;
+  if (!out) return nil;
+  if (![out._apxAsset isEqual:_identifier]) return problem(PHPhotosErrorChangeNotSupported, @"The content is that of another asset.");
+  return render(edit, record, nil, out.renderedContentURL, kept(out.adjustmentData), out._apxFrom);
+}
+static NSString *const kAdjustments = @"Adjustments.plist";
+static NSDictionary *adjustmentOf(NSData *data) {  // the resource of this type is a property list
+  NSDictionary *d = data.length && data.length <= kMostAdjustment + 4096 ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+  if (![d isKindOfClass:[NSDictionary class]] || ![d[@"formatIdentifier"] isKindOfClass:[NSString class]] || ![d[@"formatVersion"] isKindOfClass:[NSString class]] || ![d[@"data"] isKindOfClass:[NSData class]]) return nil;
+  return d;
+}
+- (NSError *)_apxParts:(ApxPhotoEdit *)edit record:(NSMutableDictionary *)record {
+  NSMutableArray *others = [NSMutableArray array];
+  BOOL video = _type == PHAssetMediaTypeVideo;
+  id (^part)(PHAssetResourceType, BOOL) = ^id(PHAssetResourceType type, BOOL data) {
+    id v = self->_parts[@(type)][0];
+    return [v isKindOfClass:data ? [NSData class] : [NSURL class]] ? v : nil;
+  };
+  for (NSNumber *type in [_parts.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+    PHAssetResourceCreationOptions *o = _parts[type][1];
+    if ((id)o == NSNull.null) o = nil;
+    NSURL *url = part(type.integerValue, NO);
+    if (url && o.shouldMoveFile) [edit->_gone addObject:url];
+    if (type.integerValue != PHAssetResourceTypeAlternatePhoto && type.integerValue != PHAssetResourceTypePairedVideo) continue;
+    NSString *ending = url.pathExtension.length ? url.pathExtension : o.originalFilename.pathExtension;
+    if (!ending.length) ending = [UTType typeWithIdentifier:o.uniformTypeIdentifier ?: @""].preferredFilenameExtension ?: type.integerValue == PHAssetResourceTypePairedVideo ? @"mov" : @"jpg";
+    NSError *error = nil;
+    NSString *file = keep(edit, part(type.integerValue, YES), url, type.integerValue == PHAssetResourceTypePairedVideo ? kMostVideo : kMostImage, ending, &error);
+    if (!file) return error;
+    [others addObject:@{@"type" : type, @"file" : file, @"name" : o.originalFilename ?: url.lastPathComponent ?: [@"IMG" stringByAppendingPathExtension:ending.uppercaseString],
+                        @"uti" : o.uniformTypeIdentifier ?: [UTType typeWithFilenameExtension:ending].identifier ?: @"public.data"}];
+    if (type.integerValue == PHAssetResourceTypePairedVideo) apx_gap("Photos: Live Photos (the video is kept as a resource; the asset is a picture)");
+  }
+  if (others.count) record[@"others"] = others;
+  PHAssetResourceType full = video ? PHAssetResourceTypeFullSizeVideo : PHAssetResourceTypeFullSizePhoto, base = video ? PHAssetResourceTypeAdjustmentBaseVideo : PHAssetResourceTypeAdjustmentBasePhoto;
+  if (!_parts[@(full)]) return nil;
+  NSURL *about = part(PHAssetResourceTypeAdjustmentData, NO);
+  NSNumber *bytes = nil;
+  [about getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL];
+  NSDictionary *adjustment = adjustmentOf(!about ? part(PHAssetResourceTypeAdjustmentData, YES) : bytes.longLongValue <= kMostAdjustment + 4096 ? [NSData dataWithContentsOfURL:about] : nil);
+  if (_parts[@(base)]) {
+    NSError *error = render(edit, record, part(base, YES), part(base, NO), adjustment, nil);
+    if (error) return error;
+  }
+  return render(edit, record, part(full, YES), part(full, NO), adjustment, record[@"file"]);
+}
 - (NSError *)_apxCreate:(ApxPhotoEdit *)edit {
   if (edit->_assets.count >= kMostAssets) return problem(PHPhotosErrorChangeNotSupported, @"The library is full.");
+  NSMutableArray *types = [NSMutableArray arrayWithArray:_parts.allKeys];
+  [types addObject:@(_type == PHAssetMediaTypeVideo ? PHAssetResourceTypeVideo : PHAssetResourceTypePhoto)];
+  if (_wrong || _type == PHAssetMediaTypeUnknown || ![PHAssetCreationRequest supportsAssetResourceTypes:types]) return problem(PHPhotosErrorChangeNotSupported, @"No asset can be made of these resources.");
   NSData *data = _data;
   if (_image) {  // UNDOCUMENTED: a JPEG, or a PNG if some of it can be seen through
     CGImageAlphaInfo alpha = _image.CGImage ? CGImageGetAlphaInfo(_image.CGImage) : kCGImageAlphaNone;
     BOOL opaque = alpha == kCGImageAlphaNone || alpha == kCGImageAlphaNoneSkipLast || alpha == kCGImageAlphaNoneSkipFirst;
     data = opaque ? UIImageJPEGRepresentation(_image, 0.95) : UIImagePNGRepresentation(_image);
   }
-  NSFileManager *files = NSFileManager.defaultManager;
-  long long most = _type == PHAssetMediaTypeVideo ? kMostVideo : kMostImage, bytes = (long long)data.length;
-  NSURL *from = _url.URLByResolvingSymlinksInPath;
-  if (!data) {
-    NSDictionary *about = [files attributesOfItemAtPath:from.path ?: @"" error:NULL];
-    if (![about.fileType isEqual:NSFileTypeRegular]) return problem(PHPhotosErrorChangeNotSupported, @"There is no such file.");
-    bytes = (long long)about.fileSize;
-  }
-  if (!bytes || bytes > most) return problem(PHPhotosErrorChangeNotSupported, @"The file is empty or too large.");
-  NSString *ending = data ? nil : from.pathExtension;
+  NSString *ending = data ? nil : _url.pathExtension;
   if (!ending.length) ending = _options.originalFilename.pathExtension;
   if (!ending.length) ending = [UTType typeWithIdentifier:_options.uniformTypeIdentifier ?: @""].preferredFilenameExtension;
   if (data && _type == PHAssetMediaTypeImage) {  // its first bytes say what it is
@@ -172,19 +270,17 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
     }
   }
   if (!ending.length) ending = _type == PHAssetMediaTypeVideo ? @"mp4" : @"jpg";
-  NSString *file = [_identifier stringByAppendingPathExtension:ending.lowercaseString] ?: _identifier;
-  NSURL *folder = ApxPhotosFolder(), *to = [folder URLByAppendingPathComponent:file];
-  [files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL];
-  [edit->_made addObject:to];
   NSError *error = nil;
-  if (data ? ![data writeToURL:to options:0 error:&error] : ![files copyItemAtURL:from toURL:to error:&error]) return error;
-  NSDictionary *found = lookAt(to, _type);
+  NSString *file = keep(edit, data, _url, _type == PHAssetMediaTypeVideo ? kMostVideo : kMostImage, ending, &error);
+  if (!file) return error;
+  NSDictionary *found = lookAt([ApxPhotosFolder() URLByAppendingPathComponent:file], _type);
   if (!found) return problem(PHPhotosErrorChangeNotSupported, @"The file is no picture or video that can be read.");
   NSDate *now = [NSDate date];
   NSMutableDictionary *record = [found mutableCopy];
   [record addEntriesFromDictionary:@{@"id" : _identifier, @"type" : @(_type), @"file" : file, @"created" : now, @"modified" : now,
-                                     @"name" : _options.originalFilename ?: from.lastPathComponent ?: [@"IMG" stringByAppendingPathExtension:ending.uppercaseString]}];
+                                     @"name" : _options.originalFilename ?: _url.lastPathComponent ?: [@"IMG" stringByAppendingPathExtension:ending.uppercaseString]}];
   [self _apxDescribe:record];
+  if ((error = [self _apxParts:edit record:record] ?: [self _apxEdit:edit record:record])) return error;
   [edit->_assets addObject:record];
   if (_url && _options.shouldMoveFile) [edit->_gone addObject:_url];
   return nil;
@@ -195,8 +291,8 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
     NSSet *gone = [NSSet setWithArray:[_deleted valueForKey:@"localIdentifier"]];
     NSIndexSet *places = [edit->_assets indexesOfObjectsPassingTest:^BOOL(NSDictionary *r, NSUInteger i, BOOL *stop) { return [gone containsObject:r[@"id"]]; }];
     for (NSDictionary *r in [edit->_assets objectsAtIndexes:places]) {
-      NSURL *url = [[PHAsset _apxWith:r] _apxURL];
-      if (url) [edit->_gone addObject:url];
+      leave(edit, r), leave(edit, r[@"original"]), leave(edit, r[@"base"]);
+      for (NSDictionary *other in r[@"others"]) leave(edit, other);
     }
     [edit->_assets removeObjectsAtIndexes:places];
     for (NSUInteger i = 0; i < edit->_albums.count; i++) {
@@ -210,6 +306,8 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
   if (place == NSNotFound) return problem(PHPhotosErrorChangeNotSupported, @"The asset is not in the library.");
   NSMutableDictionary *record = [edit->_assets[place] mutableCopy];
   [self _apxDescribe:record];
+  NSError *error = [self _apxEdit:edit record:record];
+  if (error) return error;
   if ([record isEqual:edit->_assets[place]]) return nil;
   record[@"modified"] = [NSDate date];
   edit->_assets[place] = record;
@@ -218,24 +316,34 @@ static NSDictionary *lookAt(NSURL *url, PHAssetMediaType type) {
 @end
 @implementation PHAssetCreationRequest
 + (instancetype)creationRequestForAsset { return [self _apxNew:PHAssetMediaTypeUnknown]; }
+// One photo or video, and what belongs to it. UNDOCUMENTED: which sets; an edited version only with its adjustment data, a base only with both.
 + (BOOL)supportsAssetResourceTypes:(NSArray<NSNumber *> *)types {
-  return types.count == 1 && (types[0].integerValue == PHAssetResourceTypePhoto || types[0].integerValue == PHAssetResourceTypeVideo);
+  NSSet *all = [NSSet setWithArray:types ?: @[]];
+  BOOL video = [all containsObject:@(PHAssetResourceTypeVideo)];
+  if (all.count != types.count || video == [all containsObject:@(PHAssetResourceTypePhoto)]) return NO;
+  NSNumber *full = @(video ? PHAssetResourceTypeFullSizeVideo : PHAssetResourceTypeFullSizePhoto), *base = @(video ? PHAssetResourceTypeAdjustmentBaseVideo : PHAssetResourceTypeAdjustmentBasePhoto);
+  NSMutableSet *rest = [all mutableCopy];
+  [rest minusSet:[NSSet setWithObjects:@(PHAssetResourceTypePhoto), @(PHAssetResourceTypeVideo), full, base, @(PHAssetResourceTypeAdjustmentData), nil]];
+  if (!video) [rest minusSet:[NSSet setWithObjects:@(PHAssetResourceTypeAlternatePhoto), @(PHAssetResourceTypePairedVideo), nil]];
+  BOOL edited = [all containsObject:full];
+  return !rest.count && edited == [all containsObject:@(PHAssetResourceTypeAdjustmentData)] && (edited || ![all containsObject:base]);
 }
-- (BOOL)_apxTake:(PHAssetResourceType)type options:(PHAssetResourceCreationOptions *)options {
-  if (_type != PHAssetMediaTypeUnknown || (type != PHAssetResourceTypePhoto && type != PHAssetResourceTypeVideo)) {
-    apx_gap("Photos: an asset of several resources (only the first is kept)");
-    return NO;
+- (void)_apxTake:(PHAssetResourceType)type from:(id)from options:(PHAssetResourceCreationOptions *)options {
+  if (!from) { _wrong = YES; return; }
+  if (type != PHAssetResourceTypePhoto && type != PHAssetResourceTypeVideo) {
+    if (!_parts) _parts = [NSMutableDictionary dictionary];
+    if (_parts[@(type)]) _wrong = YES;
+    _parts[@(type)] = @[ from, [options copy] ?: (id)NSNull.null ];
+    return;
   }
+  if (_type != PHAssetMediaTypeUnknown) _wrong = YES;
   _type = type == PHAssetResourceTypeVideo ? PHAssetMediaTypeVideo : PHAssetMediaTypeImage;
   _options = [options copy];
-  return YES;
+  if ([from isKindOfClass:[NSData class]]) _data = [from copy];
+  else _url = from;
 }
-- (void)addResourceWithType:(PHAssetResourceType)type data:(NSData *)data options:(PHAssetResourceCreationOptions *)options {
-  if ([self _apxTake:type options:options]) _data = data;
-}
-- (void)addResourceWithType:(PHAssetResourceType)type fileURL:(NSURL *)url options:(PHAssetResourceCreationOptions *)options {
-  if ([self _apxTake:type options:options]) _url = url;
-}
+- (void)addResourceWithType:(PHAssetResourceType)type data:(NSData *)data options:(PHAssetResourceCreationOptions *)options { [self _apxTake:type from:data options:options]; }
+- (void)addResourceWithType:(PHAssetResourceType)type fileURL:(NSURL *)url options:(PHAssetResourceCreationOptions *)options { [self _apxTake:type from:url options:options]; }
 @end
 
 @implementation PHAssetCollectionChangeRequest {
@@ -483,18 +591,35 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
 // ---- The files of an asset ----
 @implementation PHAssetResource {
  @package
-  PHAsset *_asset;
+  NSURL *_url;
+  NSData *_data;  // if there is no file
 }
+static PHAssetResource *resource(PHAsset *asset, PHAssetResourceType type, NSDictionary *of, NSString *name) {
+  PHAssetResource *r = [PHAssetResource new];
+  r->_type = type;
+  r->_assetLocalIdentifier = asset.localIdentifier;
+  r->_uniformTypeIdentifier = of[@"uti"] ?: @"public.data";
+  r->_originalFilename = name ?: @"";
+  r->_url = [[PHAsset _apxWith:of] _apxURL];
+  return r;
+}
+// UNDOCUMENTED: how the files of an edit are called, and that adjustment data comes as a property list with its three parts.
 + (NSArray<PHAssetResource *> *)assetResourcesForAsset:(PHAsset *)asset {
-  if (![asset _apxRecord]) return @[];
-  PHAssetResource *r = [self new];
-  r->_asset = asset;
-  return @[ r ];
+  NSDictionary *record = [asset _apxRecord], *original = record[@"original"], *base = record[@"base"];
+  if (!record) return @[];
+  BOOL video = asset.mediaType == PHAssetMediaTypeVideo;
+  NSMutableArray *all = [NSMutableArray array];
+  [all addObject:resource(asset, video ? PHAssetResourceTypeVideo : PHAssetResourceTypePhoto, original ?: record, record[@"name"])];
+  for (NSDictionary *other in record[@"others"]) [all addObject:resource(asset, [other[@"type"] integerValue], other, other[@"name"])];
+  if (!original) return all;
+  NSString *ending = [record[@"file"] pathExtension];
+  [all addObject:resource(asset, video ? PHAssetResourceTypeFullSizeVideo : PHAssetResourceTypeFullSizePhoto, record, [@"Edited" stringByAppendingPathExtension:ending])];
+  if (base) [all addObject:resource(asset, video ? PHAssetResourceTypeAdjustmentBaseVideo : PHAssetResourceTypeAdjustmentBasePhoto, base, [@"Base" stringByAppendingPathExtension:ending])];
+  PHAssetResource *r = resource(asset, PHAssetResourceTypeAdjustmentData, @{@"id" : @"", @"uti" : @"com.apple.property-list"}, kAdjustments);
+  r->_data = [NSPropertyListSerialization dataWithPropertyList:record[@"adjustment"] ?: @{} format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+  [all addObject:r];
+  return all;
 }
-- (PHAssetResourceType)type { return _asset.mediaType == PHAssetMediaTypeVideo ? PHAssetResourceTypeVideo : PHAssetResourceTypePhoto; }
-- (NSString *)assetLocalIdentifier { return _asset.localIdentifier; }
-- (NSString *)uniformTypeIdentifier { return [_asset _apxRecord][@"uti"]; }
-- (NSString *)originalFilename { return [_asset _apxRecord][@"name"]; }
 @end
 @implementation PHAssetResourceRequestOptions
 @end
@@ -510,10 +635,11 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
                                         dataReceivedHandler:(void (^)(NSData *))received
                                           completionHandler:(void (^)(NSError *))done {
   static _Atomic PHAssetResourceDataRequestID last;
-  NSURL *url = [resource->_asset _apxURL];
+  NSURL *url = resource->_url;
+  NSData *made = resource->_data;
   dispatch_async(dispatch_get_global_queue(0, 0), ^{
     NSError *error = nil;
-    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
+    NSData *data = made ?: [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
     if (data) received(data);
     done(data ? nil : error);
   });
@@ -522,10 +648,11 @@ static PHAuthorizationStatus statusOf(NSInteger a) {
 - (void)cancelDataRequest:(PHAssetResourceDataRequestID)request {}  // it has all been read by then
 - (void)writeDataForAssetResource:(PHAssetResource *)resource toFile:(NSURL *)file
                           options:(PHAssetResourceRequestOptions *)options completionHandler:(void (^)(NSError *))done {
-  NSURL *url = [resource->_asset _apxURL];
+  NSURL *url = resource->_url;
+  NSData *made = resource->_data;
   dispatch_async(dispatch_get_global_queue(0, 0), ^{
     NSError *error = nil;
-    BOOL fine = [NSFileManager.defaultManager copyItemAtURL:url toURL:file error:&error];
+    BOOL fine = made ? [made writeToURL:file options:0 error:&error] : [NSFileManager.defaultManager copyItemAtURL:url toURL:file error:&error];
     done(fine ? nil : error);
   });
 }

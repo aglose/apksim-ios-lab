@@ -614,7 +614,7 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   NSRange all = NSMakeRange(NSNotFound, 0);
   for (ApxTextLine *line in slot.layout.lines) {
     if (CGRectGetMaxY(line.rect) <= CGRectGetMinY(bounds)) continue;
-    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) break;
+    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) continue;  // the next cell of a table begins above
     all = all.location == NSNotFound ? line.range : NSUnionRange(all, line.range);
   }
   if (all.location == NSNotFound) return NSMakeRange(slot ? NSMaxRange(slot.range) : 0, 0);
@@ -634,12 +634,7 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   ApxTextLayout *l = slot.layout;
   point.x -= container.lineFragmentPadding;
   NSArray<ApxTextLine *> *lines = l.lines;
-  NSUInteger low = 0, high = lines.count - 1;
-  while (low < high) {
-    NSUInteger mid = (low + high) / 2;
-    if (point.y < lines[mid + 1].rect.origin.y) high = mid;
-    else low = mid + 1;
-  }
+  NSUInteger low = [l lineIndexAtPoint:point];
   if (!lines[low].range.length && low) low--;  // the empty last line has no characters
   NSRange line = lines[low].range;
   // The insertion point nearest to it, then the character on the side of the point.

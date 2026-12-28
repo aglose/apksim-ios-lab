@@ -1,5 +1,6 @@
-#import <EventKit/EventKit.h>
 #import "ApxSystem_Private.h"
+#import "EventKit_Private.h"
+#import <objc/runtime.h>
 
 NSString *const EKErrorDomain = @"EKErrorDomain";
 NSString *const EKEventStoreChangedNotification = @"EKEventStoreChangedNotification";
@@ -13,6 +14,7 @@ NSString *const EKEventStoreChangedNotification = @"EKEventStoreChangedNotificat
 }
 - (NSDictionary *)_apxRecord;
 - (void)_apxTake:(NSDictionary *)record;
+- (NSDictionary *)_apxStored;  // as the store has it now
 @end
 @interface EKEventStore ()
 - (NSDictionary *)_apxRecordOf:(NSString *)identifier;
@@ -24,16 +26,17 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
 @implementation EKObject
 - (NSDictionary *)_apxRecord { return @{}; }
 - (void)_apxTake:(NSDictionary *)record {}
+- (NSDictionary *)_apxStored { return [_store _apxRecordOf:_kept[@"id"]]; }
 - (BOOL)hasChanges { return ![[self _apxRecord] isEqual:_kept]; }
 - (BOOL)isNew { return !_kept; }
 - (void)rollback { if (_kept) [self _apxTake:_kept]; }
 - (void)reset {
   if (!_kept) return;
-  _kept = [_store _apxRecordOf:_kept[@"id"]] ?: _kept;
+  _kept = [self _apxStored] ?: _kept;
   [self _apxTake:_kept];
 }
 - (BOOL)refresh {
-  NSDictionary *now = _kept ? [_store _apxRecordOf:_kept[@"id"]] : nil;
+  NSDictionary *now = _kept ? [self _apxStored] : nil;
   if (!now) return NO;
   NSDictionary *mine = [self _apxRecord];
   NSMutableDictionary *merged = [now mutableCopy];
@@ -133,6 +136,10 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   if (rest && i != NSNotFound) [rest removeObjectAtIndex:i];
   self.alarms = rest.count ? rest : nil;
 }
+- (void)setRecurrenceRules:(NSArray<EKRecurrenceRule *> *)rules { _recurrenceRules = rules.count ? @[ rules.lastObject ] : nil; }
+- (void)addRecurrenceRule:(EKRecurrenceRule *)rule { if (rule) self.recurrenceRules = @[ rule ]; }
+- (void)removeRecurrenceRule:(EKRecurrenceRule *)rule { if (rule && [_recurrenceRules containsObject:rule]) self.recurrenceRules = nil; }
+- (BOOL)hasRecurrenceRules { return _recurrenceRules.count > 0; }
 - (BOOL)hasAlarms { return _alarms.count > 0; }
 - (BOOL)hasNotes { return _notes.length > 0; }
 - (NSDictionary *)_apxRecord {
@@ -146,6 +153,7 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   r[@"created"] = _creationDate;
   r[@"modified"] = _lastModifiedDate;
   if (_alarms.count) r[@"alarms"] = [_alarms valueForKey:@"_apxRecord"];
+  r[@"rule"] = _recurrenceRules.firstObject._apxRecord;
   return r;
 }
 - (void)_apxTake:(NSDictionary *)r {
@@ -165,6 +173,8 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
         [alarms addObject:dateOf(a[@"date"]) ? [EKAlarm alarmWithAbsoluteDate:a[@"date"]]
                                              : [EKAlarm alarmWithRelativeOffset:numberOf(a[@"offset"])]];
   _alarms = alarms.count ? alarms : nil;
+  EKRecurrenceRule *rule = [EKRecurrenceRule _apxOf:r[@"rule"]];
+  _recurrenceRules = rule ? @[ rule ] : nil;
 }
 // Two that were fetched apart are the same item.
 - (BOOL)isEqual:(id)o {
@@ -173,6 +183,28 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
 }
 - (NSUInteger)hash { return _calendarItemIdentifier.hash; }
 @end
+// An event that repeats is one record, with what is not so any more: "except" has the dates that were taken out of the series. One that was changed alone
+// is a record of its own, with "series", the identifier of the whole, and "at", its date in it. What a search hands out has "at" too.
+static NSDictionary *occurrence(NSDictionary *whole, NSDate *at) {
+  NSMutableDictionary *r = [whole mutableCopy];
+  r[@"at"] = at, r[@"start"] = at;
+  if (dateOf(whole[@"start"]) && dateOf(whole[@"end"])) r[@"end"] = [at dateByAddingTimeInterval:[whole[@"end"] timeIntervalSinceDate:whole[@"start"]]];
+  return r;
+}
+static BOOL excepted(NSDictionary *whole, NSDate *at) { return [whole[@"except"] isKindOfClass:[NSArray class]] && [whole[@"except"] containsObject:at]; }
+static NSTimeZone *zoneOf(NSDictionary *r) { return numberOf(r[@"allDay"]) || !textOf(r[@"zone"]) ? nil : [NSTimeZone timeZoneWithName:r[@"zone"]]; }
+// The dates of the series that are left, from `from` (nil: the first) to before `to`.
+static void left(NSDictionary *whole, NSDate *from, NSDate *to, BOOL (^each)(NSDate *at, NSUInteger index)) {
+  EKRecurrenceRule *rule = [EKRecurrenceRule _apxOf:whole[@"rule"]];
+  if (rule && dateOf(whole[@"start"]))
+    ApxOccurrences(rule, whole[@"start"], zoneOf(whole), from, to, ^BOOL(NSDate *at, NSUInteger index) { return excepted(whole, at) || each(at, index); });
+}
+@interface EKEvent () {
+ @package
+  NSDate *_at;
+  NSString *_series;
+}
+@end
 @implementation EKEvent
 + (EKEvent *)eventWithEventStore:(EKEventStore *)store {
   EKEvent *e = [self new];
@@ -180,13 +212,23 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   return e;
 }
 - (NSString *)eventIdentifier { return _kept ? _calendarItemIdentifier : nil; }  // UNDOCUMENTED: none before it is saved
-- (NSDate *)occurrenceDate { return self.startDate; }  // there are no events that repeat
+- (NSDate *)occurrenceDate { return _at ?: self.startDate; }
+- (BOOL)isDetached { return _series != nil; }
+- (NSDictionary *)_apxStored {
+  NSDictionary *now = [super _apxStored];
+  return now && _at && !_series && now[@"rule"] ? occurrence(now, _at) : now;
+}
+- (BOOL)isEqual:(id)o { return [super isEqual:o] && [o isKindOfClass:[EKEvent class]] && (((EKEvent *)o)->_at == _at || [((EKEvent *)o)->_at isEqual:_at]); }
+- (NSUInteger)hash { return super.hash; }
 - (EKEventStatus)status { return EKEventStatusNone; }
 - (NSComparisonResult)compareStartDateWithEvent:(EKEvent *)other { return [_startDate compare:other.startDate]; }
 - (NSDictionary *)_apxRecord {
   NSMutableDictionary *r = [[super _apxRecord] mutableCopy];
   r[@"start"] = _startDate;
   r[@"end"] = _endDate;
+  r[@"at"] = _at;
+  r[@"series"] = _series;
+  r[@"except"] = _kept[@"except"];
   r[@"allDay"] = @(_allDay);
   r[@"availability"] = @(_availability);
   return r;
@@ -195,6 +237,8 @@ static double numberOf(id v) { return [v isKindOfClass:[NSNumber class]] ? [v do
   [super _apxTake:r];
   _startDate = dateOf(r[@"start"]);
   _endDate = dateOf(r[@"end"]);
+  _at = dateOf(r[@"at"]);
+  _series = textOf(r[@"series"]);
   _allDay = numberOf(r[@"allDay"]) != 0;
   _availability = (EKEventAvailability)numberOf(r[@"availability"]);
 }
@@ -254,7 +298,7 @@ static NSDateComponents *componentsOf(NSDictionary *r) {
 
 // ---- What is kept ----
 // One file: the calendars, the events and the reminders, each by its identifier.
-enum { kMostItems = 50000 };
+enum { kMostItems = 50000, kMostFound = 200000 };
 static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSDictionary<NSString *, NSDictionary<NSString *, NSDictionary *> *> *gAll;  // replaced as a whole, never changed
 static NSString *const kKinds[] = {@"calendars", @"events", @"reminders"};
@@ -402,7 +446,9 @@ static EKAuthorizationStatus may(EKEntityType type) { return [EKEventStore autho
 }
 - (EKEvent *)eventWithIdentifier:(NSString *)identifier {
   NSDictionary *r = identifier && may(EKEntityTypeEvent) == EKAuthorizationStatusFullAccess ? everything()[@"events"][identifier] : nil;
-  return r ? [self _apxObject:[EKEvent class] of:r] : nil;
+  __block NSDate *first = nil;  // of those that repeat, the first that is left
+  if (r[@"rule"]) left(r, nil, NSDate.distantFuture, ^BOOL(NSDate *at, NSUInteger index) { first = at; return NO; });
+  return r ? [self _apxObject:[EKEvent class] of:first ? occurrence(r, first) : r] : nil;
 }
 - (EKCalendarItem *)calendarItemWithIdentifier:(NSString *)identifier {
   EKEvent *event = [self eventWithIdentifier:identifier];
@@ -421,16 +467,19 @@ static NSPredicate *of(Class type, NSArray<EKCalendar *> *calendars, BOOL (^test
            test(item);
   }];
 }
+static const char kWindow[] = "window";
 - (NSPredicate *)predicateForEventsWithStartDate:(NSDate *)start endDate:(NSDate *)end calendars:(NSArray *)calendars {
   // As documented no more than the first four years are looked at.
   NSDate *last = [[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian] dateByAddingUnit:NSCalendarUnitYear value:4
                                                                                              toDate:start options:0];
   if (last && [end compare:last] == NSOrderedDescending) end = last;
-  return of([EKEvent class], calendars, ^BOOL(EKEvent *e) {
+  NSPredicate *p = of([EKEvent class], calendars, ^BOOL(EKEvent *e) {
     if ([e.startDate compare:end] != NSOrderedAscending) return NO;
     NSComparisonResult after = [e.endDate compare:start];  // one without length counts if it is at the start
     return after == NSOrderedDescending || (after == NSOrderedSame && [e.startDate isEqual:e.endDate]);
   });
+  if (start && end) objc_setAssociatedObject(p, kWindow, @[ start, end ], OBJC_ASSOCIATION_RETAIN);  // what repeats is looked for between them
+  return p;
 }
 - (NSPredicate *)predicateForRemindersInCalendars:(NSArray *)calendars {
   return of([EKReminder class], calendars, ^BOOL(id r) { return YES; });
@@ -452,8 +501,20 @@ static BOOL between(NSDate *d, NSDate *start, NSDate *end) {
   if (may(type == [EKEvent class] ? EKEntityTypeEvent : EKEntityTypeReminder) != EKAuthorizationStatusFullAccess) return @[];
   NSMutableArray *found = [NSMutableArray array];
   NSDictionary *all = everything()[kind];
+  NSArray<NSDate *> *window = predicate ? objc_getAssociatedObject(predicate, kWindow) : nil;
   for (NSString *key in all) {
-    id item = [self _apxObject:type of:all[key]];
+    NSDictionary *r = all[key];
+    if (type == [EKEvent class] && r[@"rule"] && window) {
+      NSDate *from = [window[0] dateByAddingTimeInterval:-fmax(0, [dateOf(r[@"end"]) timeIntervalSinceDate:dateOf(r[@"start"]) ?: NSDate.distantFuture])];
+      left(r, from, window[1], ^BOOL(NSDate *at, NSUInteger index) {
+        EKEvent *e = [self _apxObject:type of:occurrence(r, at)];
+        if ([predicate evaluateWithObject:e]) [found addObject:e];
+        return found.count < kMostFound;
+      });
+      if (found.count >= kMostFound) apx_gap("EventKit: more than 200000 events in one search");
+      continue;
+    }
+    id item = [self _apxObject:type of:r];
     if (!predicate || [predicate evaluateWithObject:item]) [found addObject:item];
   }
   return [found sortedArrayUsingComparator:^NSComparisonResult(EKCalendarItem *a, EKCalendarItem *b) {
@@ -570,7 +631,86 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
   if (!(event.calendar.allowedEntityTypes & EKEntityMaskEvent))
     return refuse(error, EKErrorCalendarDoesNotAllowEvents, @"That calendar does not support events.");
   if (may(EKEntityTypeEvent) < EKAuthorizationStatusFullAccess) return refuse(error, EKErrorEventStoreNotAuthorized, @"Access denied.");
+  if (event.recurrenceRules.count) {
+    __block NSDate *second = nil;
+    NSDictionary *r = [event _apxRecord];
+    left(r, [event.startDate dateByAddingTimeInterval:1e-3], event.endDate, ^BOOL(NSDate *at, NSUInteger index) { second = at; return NO; });
+    if (second) return refuse(error, EKErrorDurationGreaterThanRecurrence, @"The event takes longer than the time to the next one.");
+  }
+  NSDictionary *whole = event->_at && !event->_series ? [self _apxLatest:event->_calendarItemIdentifier] : nil;
+  if (whole[@"rule"]) {
+    // UNDOCUMENTED: another rule is for all that follow, whatever the span.
+    BOOL first = [event->_at isEqual:whole[@"start"]], alone = span == EKSpanThisEvent && [event.recurrenceRules.firstObject._apxRecord isEqual:whole[@"rule"]];
+    if (alone && !event.hasChanges) return YES;
+    if (alone) {  // it leaves the series
+      [self _apxTake:event->_at from:whole];
+      event->_series = event->_calendarItemIdentifier;
+      event->_calendarItemIdentifier = [NSUUID UUID].UUIDString;
+      event.recurrenceRules = nil;
+      event->_kept = nil;
+    } else if (!first) {  // a series of its own begins here
+      NSUInteger before = [self _apxEnd:whole at:event->_at with:event];
+      EKRecurrenceEnd *end = event.recurrenceRules.firstObject.recurrenceEnd;
+      if (end.occurrenceCount && [end isEqual:[EKRecurrenceRule _apxOf:whole[@"rule"]].recurrenceEnd])
+        event.recurrenceRules = @[ [event.recurrenceRules.firstObject _apxEndingWith:[EKRecurrenceEnd recurrenceEndWithOccurrenceCount:MAX(end.occurrenceCount - before, 1u)]] ];
+    } else {
+      NSMutableDictionary *kept = [whole mutableCopy];
+      double moved = [event.startDate timeIntervalSinceDate:whole[@"start"]];
+      NSMutableArray *out = [NSMutableArray array];
+      for (NSDate *d in whole[@"except"]) [out addObject:[d dateByAddingTimeInterval:moved]];
+      kept[@"except"] = out.count ? out : nil;
+      event->_kept = kept;
+    }
+  }
+  if (!event->_series) event->_at = event.recurrenceRules.count ? event.startDate : nil;
   return [self _apxSave:event kind:@"events" commit:commit error:error];
+}
+// A record as it will be after the changes that wait.
+- (NSDictionary *)_apxLatest:(NSString *)identifier {
+  @synchronized(_waiting) {
+    for (NSArray *c in _waiting.reverseObjectEnumerator) if ([c[1] isEqual:identifier]) return c.count > 2 ? c[2] : nil;
+  }
+  return everything()[@"events"][identifier];
+}
+- (void)_apxPut:(NSDictionary *)record as:(NSString *)identifier {
+  @synchronized(_waiting) { [_waiting addObject:record ? @[ @"events", identifier, record ] : @[ @"events", identifier ]]; }
+}
+// One date out of a series, which goes when none is left. The caller commits.
+- (void)_apxTake:(NSDate *)at from:(NSDictionary *)whole {
+  NSMutableDictionary *r = [whole mutableCopy];
+  r[@"except"] = [[whole[@"except"] isKindOfClass:[NSArray class]] ? whole[@"except"] : @[] arrayByAddingObject:at];
+  __block BOOL any = NO;
+  left(r, nil, NSDate.distantFuture, ^BOOL(NSDate *d, NSUInteger index) { any = YES; return NO; });
+  [self _apxPut:any ? r : nil as:whole[@"id"]];
+}
+// Ends the series before `at`, and gives the number of its dates before that. Those that left it alone, later than that, go; with a heir they are the heir's, and
+// so are the dates that were taken out.
+- (NSUInteger)_apxEnd:(NSDictionary *)whole at:(NSDate *)at with:(EKEvent *)heir {
+  __block NSUInteger before = 0;
+  EKRecurrenceRule *rule = [EKRecurrenceRule _apxOf:whole[@"rule"]];
+  ApxOccurrences(rule, whole[@"start"], zoneOf(whole), nil, at, ^BOOL(NSDate *d, NSUInteger index) { before = index + 1; return YES; });
+  NSMutableDictionary *r = [whole mutableCopy];
+  r[@"rule"] = [rule _apxEndingWith:[EKRecurrenceEnd recurrenceEndWithEndDate:[at dateByAddingTimeInterval:-1]]]._apxRecord;
+  __block BOOL any = NO;
+  left(r, nil, at, ^BOOL(NSDate *d, NSUInteger index) { any = YES; return NO; });
+  [self _apxPut:any ? r : nil as:whole[@"id"]];
+  NSString *series = whole[@"id"];
+  if (heir) {
+    heir->_calendarItemIdentifier = [NSUUID UUID].UUIDString;
+    NSMutableArray *later = [NSMutableArray array];
+    double moved = [heir.startDate timeIntervalSinceDate:at];
+    for (NSDate *d in whole[@"except"]) if ([d compare:at] == NSOrderedDescending) [later addObject:[d dateByAddingTimeInterval:moved]];
+    heir->_kept = later.count ? @{@"except" : later} : nil;
+  }
+  NSDictionary *all = everything()[@"events"];
+  for (NSString *key in all) {
+    NSDictionary *one = [all[key][@"series"] isEqual:series] ? [self _apxLatest:key] : nil;
+    if (!one || [dateOf(one[@"at"]) ?: at compare:at] == NSOrderedAscending) continue;
+    NSMutableDictionary *other = heir ? [one mutableCopy] : nil;
+    other[@"series"] = heir->_calendarItemIdentifier;
+    [self _apxPut:other as:key];
+  }
+  return before;
 }
 - (BOOL)removeEvent:(EKEvent *)event span:(EKSpan)span error:(NSError **)error {
   return [self removeEvent:event span:span commit:YES error:error];
@@ -579,6 +719,15 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
   if (!fine(event, self, error)) return NO;
   if (event.isNew) return refuse(error, EKErrorEventNotMutable, @"That event does not belong to that event store.");
   if (may(EKEntityTypeEvent) != EKAuthorizationStatusFullAccess) return refuse(error, EKErrorEventStoreNotAuthorized, @"Access denied.");
+  NSDictionary *whole = event->_at ? [self _apxLatest:event->_series ?: event->_calendarItemIdentifier] : nil;
+  if (whole[@"rule"] && (span == EKSpanFutureEvents || !event->_series)) {
+    if (span == EKSpanFutureEvents) [self _apxEnd:whole at:event->_at with:nil];
+    else [self _apxTake:event->_at from:whole];
+    if (!event->_series) {
+      event->_kept = nil;
+      return !commit || [self commit:error];
+    }
+  }
   return [self _apxChange:@"events" of:event id:event.calendarItemIdentifier to:nil commit:commit error:error];
 }
 - (BOOL)saveReminder:(EKReminder *)reminder commit:(BOOL)commit error:(NSError **)error {
@@ -588,6 +737,39 @@ static BOOL fine(EKObject *o, EKEventStore *store, NSError **error) {
     return refuse(error, EKErrorCalendarDoesNotAllowReminders, @"That calendar does not support reminders.");
   if (reminder.priority > 9) return refuse(error, EKErrorPriorityIsInvalid, @"The priority is not in range.");
   if (may(EKEntityTypeReminder) != EKAuthorizationStatusFullAccess) return refuse(error, EKErrorEventStoreNotAuthorized, @"Access denied.");
+  if (reminder.recurrenceRules.count && !reminder.dueDateComponents)
+    return refuse(error, EKErrorRecurringReminderRequiresDueDate, @"A repeating reminder must have a due date.");
+  // Of those that repeat only the first that is not done is there: once it is done the next comes. UNDOCUMENTED: the next one has a new identifier.
+  EKRecurrenceRule *rule = reminder.recurrenceRules.firstObject;
+  if (rule && reminder.completed && !reminder->_kept[@"completed"]) {
+    NSDateComponents *due = reminder.dueDateComponents, *starts = reminder.startDateComponents;
+    NSCalendar *cal = due.calendar ?: [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    if (due.timeZone) cal.timeZone = due.timeZone;
+    NSDate *now = [cal dateFromComponents:due];
+    __block NSDate *next = nil;
+    if (now) ApxOccurrences(rule, now, cal.timeZone, [now dateByAddingTimeInterval:1e-3], NSDate.distantFuture, ^BOOL(NSDate *d, NSUInteger index) { next = d; return NO; });
+    if (next) {
+      EKReminder *other = [EKReminder reminderWithEventStore:self];
+      NSMutableDictionary *r = [[reminder _apxRecord] mutableCopy];
+      r[@"id"] = other->_calendarItemIdentifier, r[@"completed"] = nil;
+      [other _apxTake:r];
+      other.calendar = reminder.calendar;
+      NSDateComponents * (^moved)(NSDateComponents *) = ^NSDateComponents *(NSDateComponents *c) {
+        NSDate *d = c ? [cal dateFromComponents:c] : nil;
+        if (!d) return nil;
+        NSCalendarUnit units = 0;
+        for (size_t i = 0; i < sizeof kUnits / sizeof *kUnits; i++) if ([c valueForComponent:kUnits[i].unit] != NSDateComponentUndefined) units |= kUnits[i].unit;
+        NSInteger days = [cal components:NSCalendarUnitDay fromDate:now toDate:next options:0].day;
+        NSDateComponents *n = [cal components:units fromDate:[cal dateByAddingUnit:NSCalendarUnitDay value:days toDate:d options:0]];
+        n.calendar = c.calendar, n.timeZone = c.timeZone;
+        return n;
+      };
+      other.dueDateComponents = moved(due), other.startDateComponents = moved(starts);
+      if (rule.recurrenceEnd.occurrenceCount) other.recurrenceRules = @[ [rule _apxEndingWith:[EKRecurrenceEnd recurrenceEndWithOccurrenceCount:rule.recurrenceEnd.occurrenceCount - 1]] ];
+      reminder.recurrenceRules = nil;
+      [self _apxSave:other kind:@"reminders" commit:NO error:NULL];
+    } else reminder.recurrenceRules = nil;
+  }
   return [self _apxSave:reminder kind:@"reminders" commit:commit error:error];
 }
 - (BOOL)removeReminder:(EKReminder *)reminder commit:(BOOL)commit error:(NSError **)error {

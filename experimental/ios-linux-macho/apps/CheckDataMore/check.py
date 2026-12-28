@@ -12,6 +12,7 @@ import threading
 
 GAPS = {
     "NSLocale: no data for language",  # Greek and Thai, whose index sections are checked
+    "UILocalizedIndexedCollation: the sections of Chinese names without ICU",  # where it is not installed
     'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)',  # the picture of a video in the picker
 }
 folder = pathlib.Path((keep := tempfile.TemporaryDirectory(prefix="checkdata-")).name)
@@ -246,7 +247,7 @@ def check(app):
     app.relaunch()  # what was saved is there
     results(app, after)
     expire(app)
-    for locale in ("ru_RU", "ko_KR", "ja_JP", "el_GR", "th_TH"):
+    for locale in ("ru_RU", "ko_KR", "ja_JP", "el_GR", "th_TH", "zh_CN"):
         after = len(app.log)
         app.relaunch("--locale", locale)
         results(app, after)

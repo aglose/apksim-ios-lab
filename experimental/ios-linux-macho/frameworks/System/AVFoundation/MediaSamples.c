@@ -204,6 +204,125 @@ static int earlier(const void *a, const void *b) {
   if (x->shown != y->shown) return x->shown < y->shown ? -1 : 1;
   return x->number < y->number ? -1 : x->number > y->number;
 }
+static int order(ApxSamples *s) {  // fills `shown`
+  Place *places = malloc(s->count * sizeof *places);
+  s->shown = malloc(s->count * sizeof *s->shown);
+  if (!places || !s->shown) {
+    free(places);
+    return 0;
+  }
+  int sorted = 1;
+  for (uint32_t i = 0; i < s->count; i++) {
+    places[i] = (Place){ApxSampleShown(s->sample + i), i};
+    if (i && places[i].shown < places[i - 1].shown) sorted = 0;
+  }
+  if (!sorted) qsort(places, s->count, sizeof *places, earlier);
+  for (uint32_t i = 0; i < s->count; i++) s->shown[i] = places[i].number;
+  free(places);
+  return 1;
+}
+
+// ---- Edit lists ----
+static uint32_t before(const ApxSamples *s, int64_t ticks) {  // how many are shown before that
+  uint32_t low = 0, high = s->count;
+  while (low < high) {
+    uint32_t middle = low + (high - low) / 2;
+    if (ApxSampleShown(s->sample + s->shown[middle]) < ticks) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+static int64_t scaled(uint64_t length, uint32_t to, uint32_t from) {
+  __extension__ typedef unsigned __int128 Wide;
+  Wide x = ((Wide)length * to + from / 2) / from;
+  return x > (Wide)MOST_TICKS ? MOST_TICKS : (int64_t)x;
+}
+// The samples of the parts, one part after the other. Sounds are cut between two packets, PCM exactly. UNDOCUMENTED: a packet belongs to the part
+// that its middle is in; in a gap between two parts the last picture stays.
+static int edited(ApxSamples **all, const ApxMediaTrack *t, uint32_t scale) {
+  const ApxSamples *s = *all;
+  int wide = t->edits[0] == 1;
+  size_t one = wide ? 20 : 12, n = be32(t->edits + 4);
+  if (n > (t->editsSize - 8) / one) n = (t->editsSize - 8) / one;
+  ApxSamples *out = calloc(1, sizeof *out);
+  if (!out) return ApxMediaNoMemory;
+  out->whole = s->whole;
+  out->reorder = s->reorder;
+  uint32_t room = 0;
+  uint64_t film = 0;  // where the part begins, in the film's timescale
+  int64_t begin = 0;
+  int started = 0, full = 0;
+  for (size_t i = 0; i < n && !full; i++) {
+    const uint8_t *e = t->edits + 8 + i * one;
+    uint64_t length = wide ? be64(e) : be32(e), from = wide ? be64(e + 8) : be32(e + 4);
+    if (length > (uint64_t)MOST_TICKS) length = 0;
+    int64_t place = scaled(film, t->timescale, scale), ticks = length ? scaled(film + length, t->timescale, scale) - place : MOST_TICKS;
+    film += length;
+    if (film > (uint64_t)MOST_TICKS) break;
+    if (from == (wide ? UINT64_MAX : UINT32_MAX) || from >= (uint64_t)MOST_TICKS || ticks <= 0) continue;
+    if (!started++) begin = place;
+    int64_t start = (int64_t)from, end = start + ticks, move = t->from + place - begin - start;  // from a sample's own time to the one it gets
+    uint32_t low = before(s, start + 1), high = before(s, end);
+    if (low) low--;  // the one that is still to be seen when the part begins
+    int stands = !be32(e + (wide ? 16 : 8));
+    if (stands) high = low + 1;
+    if (high <= low) continue;
+    if (t->kind == 'soun') {
+      for (uint32_t r = low; r < high; r++) {
+        ApxSample x = s->sample[s->shown[r]];
+        int64_t its = ApxSampleShown(&x), frame = x.count > 1 ? x.length / x.count : 0;
+        if (frame > 0) {
+          int64_t skip = its < start ? (start - its + frame / 2) / frame : 0, stop = its + (int64_t)x.length > end ? (end - its + frame / 2) / frame : x.count;
+          if (stop <= skip) continue;
+          uint32_t bytes = x.size / x.count;
+          x.at += skip * bytes, x.ticks += skip * frame, x.count = (uint32_t)(stop - skip), x.size = x.count * bytes, x.length = (uint32_t)(x.count * frame);
+        } else if (its + x.length / 2 < start || its + x.length / 2 >= end) {
+          continue;
+        }
+        ApxSample *to = more(out, &room);
+        if (!to) { full = 1; break; }
+        *to = x;
+        to->ticks += move;
+        out->count++;
+      }
+      continue;
+    }
+    uint32_t first = s->shown[low], last = first;
+    for (uint32_t r = low; r < high; r++) {
+      if (s->shown[r] < first) first = s->shown[r];
+      if (s->shown[r] > last) last = s->shown[r];
+    }
+    int64_t earliest = ApxSampleShown(s->sample + s->shown[low]), latest = ApxSampleShown(s->sample + s->shown[high - 1]);
+    while (first && !s->sample[first].key) first--;
+    if (first && earliest < ApxSampleShown(s->sample + first))  // shown before the key picture that it comes behind
+      for (first--; first && !s->sample[first].key;) first--;
+    for (uint32_t k = first; k <= last; k++) {
+      ApxSample x = s->sample[k];
+      int64_t its = ApxSampleShown(&x), shows = its < start ? start : its, stops = stands || its + (int64_t)x.length > end ? end : its + (int64_t)x.length;
+      if (its < earliest || its > latest) {
+        x.ticks = t->from - 1 - (its < start ? start - its : 0), x.shift = 0;
+      } else {
+        int64_t shift = x.shift + (shows - its);
+        x.ticks += move, x.shift = (int32_t)shift;
+        if (shift != x.shift) x.ticks += shift, x.shift = 0;
+        x.length = stops - shows > (int64_t)UINT32_MAX ? UINT32_MAX : stops > shows ? (uint32_t)(stops - shows) : 0;
+      }
+      ApxSample *to = more(out, &room);
+      if (!to) { full = 1; break; }
+      *to = x;
+      out->count++;
+    }
+  }
+  int result = !out->count ? ApxMediaEmpty : order(out) ? ApxMediaFine : ApxMediaNoMemory;
+  if (result == ApxMediaEmpty) {  // the parts are of nothing: as if there were no list
+    ApxMediaSamplesClose(out);
+    return ApxMediaFine;
+  }
+  ApxMediaSamplesClose(*all);
+  *all = out;
+  return result;
+}
+
 int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMedia *m, int track, ApxSamples **out) {
   *out = NULL;
   if (track < 0 || track >= m->count || !m->tracks[track].timescale) return ApxMediaDamaged;
@@ -221,27 +340,19 @@ int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMed
     result = fragments(s, read, context, size, t, &listed);
   }
   if (!result && !s->count) result = listed ? ApxMediaDamaged : ApxMediaEmpty;
-  Place *places = result ? NULL : malloc(s->count * sizeof *places);
-  s->shown = result ? NULL : malloc(s->count * sizeof *s->shown);
-  if (!result && (!places || !s->shown)) result = ApxMediaNoMemory;
   if (result) {
-    free(places);
     ApxMediaSamplesClose(s);
     return result;
   }
-  int sorted = 1;
-  for (uint32_t i = 0; i < s->count; i++) {
-    places[i] = (Place){ApxSampleShown(s->sample + i), i};
-    if (i && places[i].shown < places[i - 1].shown) sorted = 0;
-  }
-  if (!sorted) qsort(places, s->count, sizeof *places, earlier);
   uint32_t most = 0;
-  for (uint32_t i = 0; i < s->count; i++) {
-    s->shown[i] = places[i].number;
-    if (places[i].number > i && places[i].number - i > most) most = places[i].number - i;
-  }
+  if (!order(s)) result = ApxMediaNoMemory;
+  for (uint32_t i = 0; !result && i < s->count; i++) if (s->shown[i] > i && s->shown[i] - i > most) most = s->shown[i] - i;
   s->reorder = most > 16 ? 16 : (int)most;
-  free(places);
+  if (!result && t->parts > 1 && !m->fragmented) result = edited(&s, t, m->timescale);
+  if (result) {
+    ApxMediaSamplesClose(s);
+    return result;
+  }
   *out = s;
   return ApxMediaFine;
 }

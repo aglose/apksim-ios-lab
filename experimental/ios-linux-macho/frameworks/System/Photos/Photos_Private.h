@@ -5,7 +5,10 @@
 
 // The library as it is now: "assets" and "albums", each a list of records as they were added. Never changed, only
 // replaced. A record of an asset: id, type (PHAssetMediaType), file, name, uti, width, height, duration, created,
-// modified, favorite, hidden, latitude and longitude. One of an album: id, title, created, assets (their ids).
+// modified, favorite, hidden, latitude and longitude. An edited one has its last version there, and further: "original" and, if
+// the last edit began from an earlier edit, "base", each with file, uti, width, height and duration; "adjustment" with
+// formatIdentifier, formatVersion and data; "adjusted", the time. "others" are more files: type, file, uti, name.
+// One of an album: id, title, created, assets (their ids).
 NSDictionary<NSString *, NSArray<NSDictionary *> *> *ApxPhotos(void);
 BOOL ApxPhotosReplace(NSDictionary *with);  // saves it; NO: all is as it was
 NSURL *ApxPhotosFolder(void);
@@ -18,6 +21,11 @@ extern os_unfair_lock ApxPhotosLock;  // around reading, changing and replacing 
 + (PHAsset *)_apxWith:(NSDictionary *)record;
 - (NSDictionary *)_apxRecord;
 - (NSURL *)_apxURL;
+- (PHAsset *)_apxVersion:(NSString *)which;  // "original" or "base"; itself if there is none
+@end
+@interface PHContentEditingOutput (Apx)
+- (NSString *)_apxAsset;  // its identifier
+- (NSString *)_apxFrom;   // the file that the edit began from, nil: of a new asset
 @end
 @interface PHAssetCollection (Apx)
 - (NSDictionary *)_apxRecord;  // nil for one that is not an album

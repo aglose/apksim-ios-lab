@@ -27,6 +27,9 @@ typedef struct {
   int64_t from;        // where in the samples the film begins, in the track's timescale: the edit list's
   double ends;         // in the film: where the edit list lets the samples end, though there may be more; 0: it does not say it
   int parts;           // of the samples that the edit list puts one after the other; 0 without one
+  int speeds;          // one of them is to run faster or slower
+  const uint8_t *edits;  // the elst box, and its size
+  size_t editsSize;
   int clean[4];        // x y w h of a picture that counts, of the coded size; w 0: all of it
   int primaries, transfer, colours, fullRange;  // of pictures, by the file: numbers of ITU-T H.273, 0 when it does not say it
   double rate;         // of sound: samples a second
@@ -80,7 +83,8 @@ typedef struct {
   int reorder;        // how many samples come before one that is shown earlier, at most
   int whole;          // 0: there are more, which the limits left out
 } ApxSamples;
-// Those that lie in the file, of its beginning. As ApxMediaOpen: a value of the enum above.
+// Those that lie in the file, of its beginning. With several parts in the edit list, and no fragments, they come as if the file had been
+// recorded in that order; those that are only there for others to be decoded are shown before ApxMediaTrack.from. As ApxMediaOpen: a value of the enum above.
 int ApxMediaSamples(ApxMediaRead read, void *context, int64_t size, const ApxMedia *m, int track, ApxSamples **out);
 void ApxMediaSamplesClose(ApxSamples *s);
 static inline int64_t ApxSampleShown(const ApxSample *s) { return s->ticks + s->shift; }

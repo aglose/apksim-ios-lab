@@ -4,6 +4,7 @@
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>
 #import <UIKit/UIImage.h>
+#import "ApxTextLayout.h"
 #include "apx.h"
 #include <ctype.h>
 #include <math.h>
@@ -55,7 +56,10 @@ typedef struct {
   int _digit;  // the first of two hexadecimal ones, -1: none
   int _kind;   // of the picture; 0: neither PNG nor JPEG
   double _wide, _high, _scaleX, _scaleY;
-  int _cells, _cell[MOST_TABS], _rowLeft;  // of the row, in twips: where each cell ends
+  int _cells, _cell[MOST_TABS], _rowLeft, _gap;  // of the row, in twips: where each cell ends
+  struct { int width, color; } _borders[MOST_TABS][4];  // top, left, bottom, right; twips; 0: none
+  int _backs[MOST_TABS], _side;                         // colours; the border that the next words are about, -1: none of a cell's
+  ApxTextCells *_row;                                   // the same for the layout, once there is text for it
  @package
   NSDictionary<NSString *, NSFileWrapper *> *_files;
 }
@@ -78,6 +82,19 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
   return f;
 }
 - (UIColor *)color:(int)i { return i > 0 && i < (int)_colors.count && _colors[(NSUInteger)i] != NSNull.null ? _colors[(NSUInteger)i] : nil; }
+- (ApxTextCells *)row {
+  if (_row) return _row;
+  ApxTextCells *r = [ApxTextCells new];
+  r->left = _rowLeft / 20.0, r->gap = _gap / 20.0;
+  double right = r->left;
+  for (int i = 0; i < _cells && i < ApxMostCells; i++) {
+    r->right[r->count] = right = fmax(right, _cell[i] / 20.0);
+    r->back[r->count] = [self color:_backs[i]];
+    for (int k = 0; k < 4; k++) r->borders[r->count][k] = _borders[i][k].width / 20.0, r->colors[r->count][k] = [self color:_borders[i][k].color];
+    r->count++;
+  }
+  return _row = r;
+}
 - (NSDictionary *)attributes {
   NSMutableDictionary *a = [NSMutableDictionary dictionary];
   a[NSFontAttributeName] = [self font];
@@ -105,6 +122,7 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
       if (!i || _cell[i] > _cell[i - 1]) [stops addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:(_cell[i] + _s.left) / 20.0 options:nil]];
     p.firstLineHeadIndent = p.headIndent = MAX(0, _rowLeft + _s.left) / 20.0;
     p.tabStops = stops;
+    p._apxCells = [self row];
   } else if (_s.tabs) {
     NSMutableArray *stops = [NSMutableArray array];
     for (int i = 0; i < _s.tabs; i++) [stops addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:_s.tab[i] / 20.0 options:nil]];
@@ -355,17 +373,37 @@ static NSStringEncoding page(long number) {
         if ([_out.string hasSuffix:@"\t"]) [_out deleteCharactersInRange:NSMakeRange(_out.length - 1, 1)];
         _s.table = true;
       }
-      [self character:_s.table && _s.to == Text && IS("par") ? 0x2028 : characters[i].c];  // a row is one paragraph
+      bool inside = _s.table && _s.to == Text;  // a row is one paragraph, whose tabs part its cells
+      [self character:inside && IS("par") ? 0x2028 : inside && IS("tab") ? 0x2003 : characters[i].c];
       return;
     }
   // How they look: from here on.
   if (_s.to != Text) return;
   [self flush];
-  if (IS("trowd")) _cells = _rowLeft = 0;
-  else if (IS("trleft")) _rowLeft = within(v, -20000, 20000);
-  else if (IS("cellx") && _cells < MOST_TABS) _cell[_cells++] = within(v, 0, 40000);
+  static const char *const sides[] = {"clbrdrt", "clbrdrl", "clbrdrb", "clbrdrr"};
+  int side = -1;
+  for (int i = 0; i < 4; i++) if (IS(sides[i])) side = i;
+  if (IS("trowd")) {
+    _cells = _rowLeft = _gap = 0, _side = -1, _row = nil;
+    memset(_borders, 0, sizeof _borders), memset(_backs, 0, sizeof _backs);
+  } else if (IS("trleft")) _rowLeft = within(v, -20000, 20000), _row = nil;
+  else if (IS("trgaph")) _gap = within(v, 0, 2000), _row = nil;
+  else if (IS("cellx") && _cells < MOST_TABS) _cell[_cells++] = within(v, 0, 40000), _side = -1, _row = nil;
   else if (IS("intbl")) _s.table = true;
-  else if (!strncmp(w, "clbrdr", 6)) apx_gap("RTF: the borders of a table's cells are not drawn");
+  else if (IS("clcbpat") && _cells < MOST_TABS) _backs[_cells] = within(v, 0, MOST_COLORS), _row = nil;
+  else if (side >= 0 && _cells < MOST_TABS) _side = side;
+  else if (IS("cellx") || !strncmp(w, "trbrdr", 6) || !strncmp(w, "cl", 2)) _side = -1;
+  else if (!strncmp(w, "brdr", 4)) {
+    if (IS("brdrt") || IS("brdrb") || IS("brdrl") || IS("brdrr") || IS("brdrbtw") || IS("brdrbar")) _side = -1;  // a paragraph's
+    if (_side < 0 || _cells >= MOST_TABS) return;
+    // Dots, dashes and double lines are drawn as one line. UNDOCUMENTED: half a point wide where no width is given.
+    if (IS("brdrnone") || IS("brdrnil") || IS("brdrtbl")) _borders[_cells][_side].width = 0;
+    else if (IS("brdrw")) _borders[_cells][_side].width = within(v, 0, 255);
+    else if (IS("brdrcf")) _borders[_cells][_side].color = within(v, 0, MOST_COLORS);
+    else if (!IS("brdrsp") && !_borders[_cells][_side].width) _borders[_cells][_side].width = 10;
+    _row = nil;
+    return;
+  }
   bool on = !has || v != 0;
   int twips = within(v, -20000, 20000);
   if (IS("plain")) [self plain];
@@ -415,7 +453,7 @@ static NSStringEncoding page(long number) {
   _encodings = [NSMutableDictionary dictionary];
   _colors = [NSMutableArray array], _links = [NSMutableArray array];
   _encoding = NSWindowsCP1252StringEncoding;
-  _s.unicodeSkip = 1;
+  _s.unicodeSkip = 1, _side = -1;
   _s.align = NSTextAlignmentNatural;
   _stack = malloc(DEEPEST * sizeof *_stack);
   if (!_stack) abort();

@@ -178,6 +178,7 @@ static int open_flags(int d) {
   return f;
 }
 int sh_openat(int dir, const char *path, int flags, int *ap) {
+  if (flags & 0x403 && apx_locked(dir, path, flags & 8 && !(flags & 0x400))) return -1;
   int fd = openat(dir == -2 ? AT_FDCWD : dir, path, open_flags(flags), flags & 0x200 ? *ap : 0);
   if (fd >= 0 && flags & 0x30 && flock(fd, (flags & 0x20 ? LOCK_EX : LOCK_SH) | (flags & 4 ? LOCK_NB : 0))) {  // O_EXLOCK, O_SHLOCK
     int e = errno;
@@ -187,6 +188,19 @@ int sh_openat(int dir, const char *path, int flags, int *ap) {
   }
   return fd;
 }
+// Files that the app has marked as ones that must not change.
+static FILE *sh_fopen(const char *path, const char *mode) { return strpbrk(mode, "wa+") && apx_locked(-2, path, *mode == 'a') ? NULL : fopen(path, mode); }
+static FILE *sh_freopen(const char *path, const char *mode, FILE *f) {
+  if (!path || !strpbrk(mode, "wa+") || !apx_locked(-2, path, *mode == 'a')) return freopen(path, mode, f);
+  fclose(f);
+  errno = EPERM;
+  return NULL;
+}
+static int sh_unlink(const char *path) { return apx_locked(-2, path, false) ? -1 : unlink(path); }
+static int sh_remove(const char *path) { return apx_locked(-2, path, false) ? -1 : remove(path); }
+static int sh_rmdir(const char *path) { return apx_locked(-2, path, false) ? -1 : rmdir(path); }
+static int sh_rename(const char *from, const char *to) { return apx_locked(-2, from, false) || apx_locked(-2, to, false) ? -1 : rename(from, to); }
+static int sh_truncate(const char *path, off_t size) { return apx_locked(-2, path, false) ? -1 : truncate(path, size); }
 int sh_open(const char *path, int flags, int *ap) { return sh_openat(-2, path, flags, ap); }
 typedef struct { int64_t start, len; int32_t pid; int16_t type, whence; } DarwinFlock;  // types: 1 read, 2 none, 3 write
 static int lock_file(int fd, int cmd, DarwinFlock *d) {
@@ -253,11 +267,6 @@ int sh_ioctl(int fd, unsigned long req, void **ap) {
   if (fcntl(fd, F_GETFD) >= 0) errno = ENOTTY;  // or else EBADF
   return -1;
 }
-typedef struct {
-  int32_t dev; uint16_t mode, nlink; uint64_t ino; uint32_t uid, gid; int32_t rdev;
-  struct timespec atime, mtime, ctime, birth;
-  int64_t size, blocks; int32_t blksize; uint32_t flags, gen; int32_t spare; int64_t qspare[2];
-} DarwinStat;
 static int stat_at(int dir, const char *path, int flags, DarwinStat *d) {
   struct statx s;
   if (statx(dir, path, flags, STATX_BASIC_STATS | STATX_BTIME, &s)) return -1;
@@ -273,7 +282,6 @@ static int sh_stat(const char *p, DarwinStat *d) { return stat_at(AT_FDCWD, p, 0
 static int sh_lstat(const char *p, DarwinStat *d) { return stat_at(AT_FDCWD, p, AT_SYMLINK_NOFOLLOW, d); }
 static int sh_fstat(int fd, DarwinStat *d) { return stat_at(fd, "", AT_EMPTY_PATH, d); }
 static int sh_fstatat(int dir, const char *p, DarwinStat *d, int flags) { return stat_at(dir == -2 ? AT_FDCWD : dir, p, flags & 0x20 ? AT_SYMLINK_NOFOLLOW : 0, d); }
-typedef struct { uint64_t ino, seekoff; uint16_t reclen, namlen; uint8_t type; char name[1024]; } DarwinDirent;
 typedef struct { DIR *dir; DarwinDirent entry; } Dir;
 static Dir *dir_of(DIR *d) {
   if (!d) return NULL;
@@ -1054,9 +1062,9 @@ const ApxSym apx_syms_libc[] = {
     AS("_vprintf", sh_printf), AS("_vfprintf", sh_fprintf), AS("_vsprintf", sh_sprintf), AS("_vsnprintf", sh_snprintf),
     AS("_vasprintf", sh_asprintf), AS("_vsscanf", sh_sscanf), AS("___vsnprintf_chk", sh_vsnprintf_chk),
     AS("___vsprintf_chk", sh_vsprintf_chk),
-    X(puts) X(putchar) X(fputs) X(fputc) X(putc) X(fopen) X(fdopen) AS("_fopen$DARWIN_EXTSN", fopen), AS("_fdopen$DARWIN_EXTSN", fdopen), X(freopen) X(fclose) X(fflush) X(feof) X(ferror) X(clearerr)
+    X(puts) X(putchar) X(fputs) X(fputc) X(putc) AS("_fopen", sh_fopen), X(fdopen) AS("_fopen$DARWIN_EXTSN", sh_fopen), AS("_fdopen$DARWIN_EXTSN", fdopen), AS("_freopen", sh_freopen), X(fclose) X(fflush) X(feof) X(ferror) X(clearerr)
     X(fseek) X(fseeko) X(fgetc) X(getc) X(getchar) X(ungetc) X(fileno) X(ftell) X(ftello) X(rewind) AS("_perror", sh_perror), X(fread) X(fwrite)
-    X(fgets) X(getline) X(remove) X(rename) X(setvbuf) X(tmpfile) X(fmemopen) X(open_memstream)
+    X(fgets) X(getline) AS("_remove", sh_remove), AS("_rename", sh_rename), X(setvbuf) X(tmpfile) X(fmemopen) X(open_memstream)
     // stdlib
     X(malloc) X(calloc) AS("_realloc", sh_realloc), X(reallocf) X(free) X(posix_memalign) X(aligned_alloc) X(valloc)
     AS("_malloc_size", malloc_usable_size), X(abort) AS("_exit", sh_exit), AS("__Exit", sh_quick_exit), X(atoi) X(atol) X(atoll) X(atof)
@@ -1066,7 +1074,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_realpath$DARWIN_EXTSN", realpath), X(mkdtemp) X(mkstemp) X(div) X(ldiv) AS("_system", sh_system),
     // errno, files
     {"_sys_errlist", (void *)messages}, {"_sys_nerr", (void *)&message_count}, AS("___error", sh_error), AS("_open", apx_va_open), AS("_openat", apx_va_openat), AS("_fcntl", apx_va_fcntl),
-    AS("_ioctl", apx_va_ioctl), AS("_close", sh_close), X(unlink) X(rmdir) X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) X(truncate)
+    AS("_ioctl", apx_va_ioctl), AS("_close", sh_close), AS("_unlink", sh_unlink), AS("_rmdir", sh_rmdir), X(link) X(symlink) X(readlink) X(access) X(fsync) X(ftruncate) AS("_truncate", sh_truncate),
     X(chdir) X(isatty) AS("_gethostname", sh_gethostname), X(read) X(write) X(pread) X(pwrite) X(readv) X(writev) X(lseek) AS("_dup", sh_dup), AS("_dup2", sh_dup2), X(pipe)
     X(getcwd) X(umask) AS("_stat", sh_stat), AS("_lstat", sh_lstat), AS("_fstat", sh_fstat), AS("_fstatat", sh_fstatat), AS("_mkdir", sh_mkdir),
     AS("_chmod", sh_chmod), AS("_opendir", sh_opendir), AS("_readdir", sh_readdir), AS("_closedir", sh_closedir),

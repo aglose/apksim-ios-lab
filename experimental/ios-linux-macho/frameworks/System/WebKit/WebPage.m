@@ -515,7 +515,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     uint8_t *piece = malloc(room);
     NSInteger got = 0;
     [stream open];
-    while (self->_bodies == turn && body.length <= APXWEB_LIMIT && (got = [stream read:piece maxLength:room]) > 0) [body appendBytes:piece length:got];
+    while (self->_bodies == turn && body.length <= APXWEB_WHOLE && (got = [stream read:piece maxLength:room]) > 0) [body appendBytes:piece length:got];
     NSError *error = got < 0 ? stream.streamError ?: APXWebError(NSURLErrorDomain, NSURLErrorRequestBodyStreamExhausted, @"request body stream exhausted", request.URL) : nil;
     [stream close];
     free(piece);
@@ -557,10 +557,10 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxSend:APXWEB_READS with:^(ApxWebOut *o) { APXWebPutString(o, @""); }];
   }
 }
-// What does not fit a message to the engine fails, so that the app hears of it.
+// Longer than anyone means it: the load fails, so that the app hears of it.
 - (BOOL)_apxTooLarge:(NSData *)data for:(NSURL *)url {
-  if (data.length <= APXWEB_LIMIT - (1 << 20)) return NO;
-  apx_gap("WKWebView: loading a page or sending a body of more than 15 MB");
+  if (data.length <= APXWEB_WHOLE) return NO;
+  apx_gap("WKWebView: loading a page or sending a body of more than 256 MB");
   [self _apxNever:APXWebError(NSURLErrorDomain, NSURLErrorDataLengthExceedsMaximum, @"resource exceeds maximum size", url)];
   return YES;
 }
@@ -577,13 +577,16 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   } else [self _apxSetReads:nil];
   NSData *body = request.HTTPBody;
   if ([self _apxTooLarge:body for:url]) return;
+  if (body.length > APXWEB_PART) [self _apxOpen];  // for its number
+  uint64_t kept = body.length > APXWEB_PART ? [_engine keep:body of:_number] : 0;
   [self _apxSend:APXWEB_LOAD with:^(ApxWebOut *o) {
     APXWebPutString(o, request.HTTPMethod ?: @"GET");
     APXWebPutString(o, url ? url.absoluteString : @"about:blank");
     NSMutableArray *headers = [NSMutableArray array];
     [request.allHTTPHeaderFields enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) { [headers addObjectsFromArray:@[name, value]]; }];
     APXWebPutList(o, headers);
-    apxweb_put_bytes(o, body.bytes, body.length);
+    apxweb_put_bytes(o, body.bytes, kept ? 0 : body.length);
+    apxweb_put_u64(o, kept);
   }];
 }
 - (WKNavigation *)load:(NSData *)data type:(NSString *)type encoding:(NSString *)encoding base:(NSURL *)base {
@@ -595,8 +598,10 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   if ([self _apxTooLarge:data for:base]) return;
   NSString *path = base.isFileURL ? [_engine folder:base.hasDirectoryPath ? base.path : base.URLByDeletingLastPathComponent.path of:base.path] : nil;
   [self _apxSetReads:path];
+  NSUInteger at = 0;
+  for (; data.length - at > APXWEB_PART; at += APXWEB_PART) [self _apxSend:APXWEB_PIECE with:^(ApxWebOut *o) { apxweb_put_bytes(o, (const char *)data.bytes + at, APXWEB_PART); }];
   [self _apxSend:APXWEB_LOAD_DATA with:^(ApxWebOut *o) {
-    apxweb_put_bytes(o, data.bytes, data.length);
+    apxweb_put_bytes(o, (const char *)data.bytes + at, data.length - at);
     APXWebPutString(o, type); APXWebPutString(o, encoding); APXWebPutString(o, base.absoluteString);
   }];
 }

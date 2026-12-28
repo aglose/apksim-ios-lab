@@ -129,6 +129,11 @@ NSDate *APXCreationDate(const char *path, const struct stat *st) {
   CHECK_PATH(path);
   struct stat st;
   if (lstat(FS(path), &st)) return fail(errno, path, YES, error);
+  // UNDOCUMENTED: a file that must not change can only be marked as one that may.
+  unsigned had = apx_file_flags(FS(path)), flags = had;
+  if (attrs[NSFileImmutable]) flags = (flags & ~1u) | ([attrs[NSFileImmutable] boolValue] ? 1 : 0);
+  if (attrs[NSFileAppendOnly]) flags = (flags & ~2u) | ([attrs[NSFileAppendOnly] boolValue] ? 2 : 0);
+  if (flags & had && (attrs[NSFilePosixPermissions] || attrs[NSFileModificationDate] || attrs[NSFileCreationDate])) return fail(EPERM, path, YES, error);
   NSNumber *mode = [attrs objectForKey:NSFilePosixPermissions];
   if (mode && chmod(FS(path), (mode_t)[mode unsignedShortValue])) return fail(errno, path, YES, error);
   NSDate *date = [attrs objectForKey:NSFileModificationDate];
@@ -136,13 +141,7 @@ NSDate *APXCreationDate(const char *path, const struct stat *st) {
     if (apx_set_mtime(FS(path), [date timeIntervalSince1970])) return fail(errno, path, YES, error);
   }
   if ((date = [attrs objectForKey:NSFileCreationDate])) apx_set_birth(FS(path), [date timeIntervalSince1970]);
-  if (attrs[NSFileImmutable] || attrs[NSFileAppendOnly]) {
-    unsigned had = apx_file_flags(FS(path)), flags = had;
-    if (attrs[NSFileImmutable]) flags = (flags & ~1u) | ([attrs[NSFileImmutable] boolValue] ? 1 : 0);
-    if (attrs[NSFileAppendOnly]) flags = (flags & ~2u) | ([attrs[NSFileAppendOnly] boolValue] ? 2 : 0);
-    if (flags != had) apx_set_file_flags(FS(path), flags);
-    if (flags) apx_gap("NSFileManager: a file marked as one that must not change can be changed here");
-  }
+  if (flags != had) apx_set_file_flags(FS(path), flags);  // the host refuses to open such a file for writing, to move it and to remove it
   return YES;  // protection classes do not exist here
 }
 - (NSDictionary *)attributesOfFileSystemForPath:(NSString *)path error:(NSError **)error {

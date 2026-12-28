@@ -334,8 +334,8 @@ The Objective-C checks need no Swift libraries.
   measures). Attributed strings take
   writing directions, expansion, letterpress and ruby above, below, beside or in the line, Core Text's paragraphs hanging punctuation.
   Columns from top to bottom stand or lie as Unicode says (`gfx/Upright.c`), without a font's own vertical forms. Words are broken
-  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF, RTFD) is read and written with PNG and JPEG pictures; tables are read as columns, without borders and
-  without lines broken inside a cell (`frameworks/UIKit/gfx/RichText.m`). A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
+  at soft hyphens (U+00AD) only, as there is no dictionary. Rich text (RTF, RTFD) is read and written with PNG and JPEG pictures; tables are read with their borders and
+  colours, and text wraps in its cell (`frameworks/UIKit/gfx/RichText.m`, `ApxTextCells`); written again they are columns with tabs. A flat RTFD has a form of our own, which only this kit reads. HTML can be written (`gfx/HtmlWriting.m`), and shows
   images from `data:` addresses and from files in the document's own folder, none from the network. `UIFontPickerViewController` lists the fonts there are. `apps/CheckTextMore` and `apps/CheckRestMore` cover it.
 - **What bars and pages do since iOS 16**: the styles of a navigation item with its title menu, renaming and `UIDocumentProperties`, `preferredTransition = .zoom` with its gestures
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
@@ -361,7 +361,7 @@ The Objective-C checks need no Swift libraries.
   built with them. With it `AVPlayerLayer`, `AVPlayerViewController` and SwiftUI's `VideoPlayer` show the picture of the time that the player is at, turned, cut
   to its clean aperture and in its own colours; one that comes too late is left out. `AVPlayerItemVideoOutput`, `AVAssetImageGenerator`, `AVAssetReader` (samples as
   they are, pictures, and sounds as PCM) and `VTDecompressionSession` work too. Of a film only the pictures that the decoder needs are kept, however long it is (a 1080p one of a minute: 160 MB for the whole process), and a `shot` waits for the
-  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts, pixel formats other
+  right one. Not there, each with a gap: tone mapping for HDR (its colours are flat), edit lists with several parts in a film in fragments, or with another speed, pixel formats other
   than BGRA, 420v, 420f and x420. A read that fails is tried again every second while the film goes on. `AVAssetReaderAudioMixOutput` mixes audio tracks on `ApxSoundLine`, and `AVAudioFile`, `ExtAudioFile`, `AudioConverter` and `AVAudioConverter` read and convert PCM (and decode compressed audio with `video`).
   `apps/CheckVideo` covers it when the plugin is there (`python3 plugins/video/build.py`; `APKSIM_TEST_VIDEO=1` insists), `tests/video.py` damaged films.
 - **AVPlayer sound** is off by default. `--audio on` sends the first enabled audio track (file playback, HLS transport-stream/fMP4/packed audio, and `AVSampleBufferAudioRenderer`) to the default ALSA device in stereo at 48 kHz.
@@ -417,7 +417,7 @@ The Objective-C checks need no Swift libraries.
   dictionary. `UIFocusItem` for keyboards is not there. Core Text's glyphs have the numbers of the font's file, so text that an app shapes itself comes
   out right; glyph 0, which on a device is the box for a missing character, draws nothing, and a variable font has only its default values (a gap).
 - **[Metal and MetalKit](frameworks/System/Metal/DESIGN.md)** in software: buffers, textures, encoders, events, drawing with depth, stencil, blending and
-  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`. Shaders run as text (`makeLibrary(source:)`)
+  samples, computing, `CAMetalLayer`, `MTKView` and `MTKTextureLoader`; textures in ASTC and PVRTC are decoded (`runtime/blocks.c`). Shaders run as text (`makeLibrary(source:)`)
   and as Xcode compiled them (`.metallib`), also SwiftUI's, for `colorEffect`, `distortionEffect`, `layerEffect` and styles. What a compiled one needs that is not
   there is a gap with its name when the app asks for the function. `--ios-metal off` takes the device away. It is a library of its own, `Metal.dylib`, loaded on first use.
   CheckMetal and the fixtures CheckShaders, CheckEffects and CheckShaderArguments cover it, and `tests/metal/run.sh` its engine without the runner.
@@ -425,13 +425,13 @@ The Objective-C checks need no Swift libraries.
   rectangles. Text, faces and the rest fail as Vision's errors say, with a gap; the scanners of VisionKit are not supported.
 - **Core Image and files of pictures.** A `CIContext` renders to bitmaps, images, pixel buffers and PNG, JPEG or TIFF data in the formats with 8 and 16 bits, half and full floats and in RGB and
   gray color spaces; filters always work on linear sRGB (another working space is a gap), and drawing needs a `CGContext`. `CGImageDestination` writes PNG, JPEG, GIF, TIFF (several pages, uncompressed)
-  and BMP; of these two only files without compression or in PackBits are read. `UIImage` takes the first page of a PDF. `vImageConverter` goes between the RGB and gray spaces that Core Graphics
+  and BMP; of these two only files without compression or in PackBits are read. WebP, moving ones too, is read when `libwebp.so.7` is installed, as in the image (`runtime/webp.c`). `UIImage` takes the first page of a PDF. `vImageConverter` goes between the RGB and gray spaces that Core Graphics
   has here. CheckMediaMore covers it.
 - **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again (with passwords in any
   letters and smaller pictures, if asked), and the view with its finger's work, finding and
   thumbnails. The fixture CheckPDFKit covers it.
-- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker, whose state is kept by name. The lasso moves, copies and deletes
-  strokes but does not scale or turn them, and strokes follow the ruler. A saved drawing has a form of our own.
+- **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker, whose state is kept by name. The lasso moves, scales, turns, copies and deletes
+  strokes, and strokes follow the ruler. A saved drawing has a form of our own.
 - **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
   image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
@@ -450,7 +450,13 @@ The Objective-C checks need no Swift libraries.
 - **Stores in the app's container**: `CNContactStore`, `EKEventStore`, `PHPhotoLibrary` and `CSSearchableIndex` keep what the app saves in
   `Library/.apksim`, and find nothing else: no accounts, no calendars or pictures of a person. Permissions are asked as before.
   The contact picker, `PHPickerViewController`, `UIImagePickerController` and `UIImageWriteToSavedPhotosAlbum` use the same data.
-  Not there: groups of contacts, events that repeat, alarms, Live Photos, edits of a picture's content, `AssetsLibrary`. Deleting pictures asks nobody.
+  Contacts have groups, events and reminders repeat by the rules of RFC 5545 (`frameworks/System/EventKit/Recurrence.m`), pictures and videos are edited with
+  adjustment data, and put back, and `UIImagePickerController` lets a square be moved and scaled. Not there: the alarms of events do not ring, Live Photos (the video
+  is only kept), trimming a video in the picker, and `AssetsLibrary` is empty. Deleting pictures asks nobody.
+- **Files that must not change** (`NSFileImmutable`, `NSFileAppendOnly`) are refused by the host's `open`, `fopen`, `rename`, `unlink` and `truncate` with `EPERM`; SQLite's own
+  files and a folder's contents are not looked after. Numbers and dates are written with the digits that a locale asks for (`@numbers=roman` too).
+  The sections of Chinese names need ICU (`libicu74` or another version), which the image does not have.
+  `apps/CheckLastMore` covers these, with WebP, compressed textures, tables of rich text and groups.
 - **BGTaskScheduler** keeps requests over launches and starts none by itself: `background tasks` lists them, `background launch ID` runs one
   and `background expire ID` ends its time. A continued processing task starts at once.
 - **Keys and streams**: `SecKey` makes, imports, stores and uses RSA and P-256 to P-521 keys with the host's libcrypto, `SecPKCS12Import` gives

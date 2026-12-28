@@ -60,7 +60,7 @@ def fake(mode):
 
 SAYS = {                                    # what the helper says -> how the client ends
     'length 0': [struct.pack('<I', 0) + b'x' * 30], 'length 4 GB': [struct.pack('<I', 0xFFFFFFFF) + b'x' * 30], 'one over the limit': [struct.pack('<I', C['LIMIT'] + 1) + b'x' * 30],
-    'the wrong way': [pack('LOAD', 'GET', 'x', [], b'')], 'too short': [raw('FRAME', b'1234')], 'too long': [raw('PONG', b'1')],
+    'the wrong way': [pack('LOAD', 'GET', 'x', [], b'', 0)], 'too short': [raw('FRAME', b'1234')], 'too long': [raw('PONG', b'1')],
     'text over the end': [raw('GAP', struct.pack('<I', 1 << 30) + b'abc')], 'text that is no UTF-8': [raw('GAP', struct.pack('<I', 2) + b'\xc0\x80')], 'a zero in a text': [raw('GAP', struct.pack('<I', 1) + b'\0')],
     'an odd list': [raw('REQUEST', struct.pack('<III', 0, 0, 0) + struct.pack('<II', 1, 0) + struct.pack('<II', 0, 0))], 'a list of 4 billion': [raw('HISTORY_IS', struct.pack('<II', 0, 0xFFFFFFFE))],
     'a value in 100 others': [raw('RESULT', struct.pack('<I', 0) + struct.pack('<BI', 7, 1) * 100 + b'\0' + b'\0' * 20)], 'a value of no kind': [raw('RESULT', struct.pack('<I', 0) + b'\x63' + b'\0' * 20)],

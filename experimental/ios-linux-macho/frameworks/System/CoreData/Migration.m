@@ -400,7 +400,17 @@ static NSManagedObjectContext *migrating(NSPersistentStoreCoordinator *stores) {
     if (ok) {
       _sourceContext = migrating(input);
       _destinationContext = migrating(output);
-      ok = [self _apxCopy:error] && [self _apxGoesOn:error] && [files moveItemAtURL:temp toURL:destinationURL error:error];
+      __block BOOL copied = NO;
+      __block NSError *why = nil;
+      // On the queues of both: what a context puts off to its queue must not run in the middle of this.
+      [_sourceContext performBlockAndWait:^{
+        [self->_destinationContext performBlockAndWait:^{
+          NSError *e = nil;
+          copied = [self _apxCopy:&e], why = e;
+        }];
+      }];
+      if (!copied && error) *error = why;
+      ok = copied && [self _apxGoesOn:error] && [files moveItemAtURL:temp toURL:destinationURL error:error];
     }
   } @finally {
     if (!ok) [files removeItemAtURL:temp error:NULL];

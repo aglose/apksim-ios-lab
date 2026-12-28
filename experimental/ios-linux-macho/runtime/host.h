@@ -163,4 +163,13 @@ char *apx_swift_name(const char *symbol);         // as it is in the source, mal
 // ---- Gaps, crashes (main.c) ----
 char *apx_gaps_text(void);  // malloc'd, one per line
 void apx_install_crash_handler(void);
+// As the app sees them.
+typedef struct {
+  int32_t dev; uint16_t mode, nlink; uint64_t ino; uint32_t uid, gid; int32_t rdev;
+  struct timespec atime, mtime, ctime, birth;
+  int64_t size, blocks; int32_t blksize; uint32_t flags, gen; int32_t spare; int64_t qspare[2];
+} DarwinStat;
+typedef struct { uint64_t ino, seekoff; uint16_t reclen, namlen; uint8_t type; char name[1024]; } DarwinDirent;
+// Whether that file is marked as one that must not change, with errno set for it. grows: it is only written to at its end. dir -2: the current folder.
+bool apx_locked(int dir, const char *path, bool grows);
 #endif

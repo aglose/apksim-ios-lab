@@ -62,14 +62,14 @@ KEY(kCGImagePropertyHEICSDictionary, "{HEICS}");
 KEY(kCGImagePropertyWebPDictionary, "{WebP}");
 KEY(kCGImagePropertyTIFFOrientation, "Orientation");
 
-typedef enum { UNKNOWN, PNG, JPEG, GIF, TIFF, BMP, PDF } Kind;
+typedef enum { UNKNOWN, PNG, JPEG, GIF, TIFF, BMP, PDF, WEBP } Kind;
 static Kind kind_of(NSData *d) {
   const uint8_t *b = d.bytes;
   NSUInteger n = d.length;
   if (n > 8 && !memcmp(b, "\x89PNG", 4)) return PNG;
   if (n > 4 && b[0] == 0xFF && b[1] == 0xD8) return JPEG;
   if (n > 12 && !memcmp(b, "GIF8", 4)) return GIF;
-  if (n > 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) apx_gap("ImageIO: WebP");
+  if (n > 12 && !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4)) return WEBP;
   if (n > 12 && !memcmp(b + 4, "ftyphei", 7)) apx_gap("ImageIO: HEIC");
   if (n > 4 && !memcmp(b, "%PDF", 4)) return PDF;
   if (n > 8 && (!memcmp(b, "II*\0", 4) || !memcmp(b, "MM\0*", 4))) return TIFF;
@@ -77,28 +77,30 @@ static Kind kind_of(NSData *d) {
   return UNKNOWN;
 }
 
-// EXIF's orientation, 1...8, from a JPEG's APP1 segment.
+// EXIF's orientation, 1...8. t: the data from its byte order on.
+static int exif_orientation(const uint8_t *t, size_t size) {
+  if (size < 14) return 1;
+  bool big = t[0] == 'M';
+#define U16(o) (big ? t[o] << 8 | t[(o) + 1] : t[o] | t[(o) + 1] << 8)
+#define U32(o) (big ? (uint32_t)U16(o) << 16 | (uint32_t)U16((o) + 2) : (uint32_t)U16(o) | (uint32_t)U16((o) + 2) << 16)
+  size_t at = U32(4);
+  if (at > size - 2) return 1;
+  int entries = U16(at);
+  for (at += 2; entries-- > 0 && at + 12 <= size; at += 12)
+    if (U16(at) == 0x112) {
+      int v = U16(at + 8);
+      return v >= 1 && v <= 8 ? v : 1;
+    }
+  return 1;
+}
+// From a JPEG's APP1 segment.
 static int jpeg_orientation(const uint8_t *b, size_t n) {
   for (size_t p = 2; p + 4 <= n && b[p] == 0xFF;) {
     if (b[p + 1] == 0xDA) break;
     size_t len = b[p + 2] << 8 | b[p + 3], end = p + 2 + len;
     if (len < 2 || end > n) break;
     if (b[p + 1] == 0xE1 && len >= 16 && !memcmp(b + p + 4, "Exif\0\0", 6)) {
-      const uint8_t *t = b + p + 10;
-      size_t size = end - (p + 10);
-      bool big = t[0] == 'M';
-#define U16(o) (big ? t[o] << 8 | t[(o) + 1] : t[o] | t[(o) + 1] << 8)
-#define U32(o) (big ? (uint32_t)U16(o) << 16 | (uint32_t)U16((o) + 2) : (uint32_t)U16(o) | (uint32_t)U16((o) + 2) << 16)
-      if (size < 14) return 1;
-      size_t at = U32(4);
-      if (at > size - 2) return 1;
-      int entries = U16(at);
-      for (at += 2; entries-- > 0 && at + 12 <= size; at += 12)
-        if (U16(at) == 0x112) {
-          int v = U16(at + 8);
-          return v >= 1 && v <= 8 ? v : 1;
-        }
-      return 1;
+      return exif_orientation(b + p + 10, end - (p + 10));
     }
     p = end;
   }
@@ -143,7 +145,7 @@ static bool size_of(NSData *data, Kind kind, int *w, int *h, bool *passes) {
 
 // In the order of Kind.
 static const CFStringRef TYPES[] = {NULL, CFSTR("public.png"), CFSTR("public.jpeg"), CFSTR("com.compuserve.gif"),
-                                    CFSTR("public.tiff"), CFSTR("com.microsoft.bmp"), CFSTR("com.adobe.pdf")};
+                                    CFSTR("public.tiff"), CFSTR("com.microsoft.bmp"), CFSTR("com.adobe.pdf"), CFSTR("org.webmproject.webp")};
 
 static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   if (!m || i >= m->count) return NULL;
@@ -156,7 +158,7 @@ static CGImageRef frame(ApxMovie *m, int i) CF_RETURNS_RETAINED {
   CGImageRef image = NULL;
   if (to && ApxMovieDraw(m, i, (uint32_t *)to)) {  // the rows of such a surface have nothing between them
     cairo_surface_mark_dirty(s);
-    image = ApxCGImageCreateDecoded(s, TYPES[m->png ? PNG : GIF], m->frames[i].opaque);
+    image = ApxCGImageCreateDecoded(s, TYPES[m->png ? PNG : m->webp ? WEBP : GIF], m->frames[i].opaque);
   } else if (to && m->costly) {
     apx_gap("image: a frame of an animation that needs billions of pixels of the frames before it");
   }
@@ -194,7 +196,7 @@ static CGImageRef decode(NSData *data, Kind kind) CF_RETURNS_RETAINED {
                                     : NULL;
   CGDataProviderRelease(p);
   if (image || kind == JPEG) return image;
-  // A GIF, or a PNG that is cut off, for which the host's decoder gives nothing.
+  // A GIF or WebP, or a PNG that is cut off, for which the host's decoder gives nothing.
   ApxMovie *m = ApxMovieRead(data.bytes, data.length);
   image = frame(m, 0);
   ApxMovieFree(m);
@@ -240,9 +242,15 @@ CGImageRef ApxImagePage(NSData *data, CGFloat scale) {
   CGDataProviderRelease(from);
   return image;
 }
+static int webp_orientation(NSData *data) {
+  size_t n = 0;
+  const uint8_t *t = ApxWebpChunk(data.bytes, data.length, "EXIF", &n);
+  if (t && n > 6 && !memcmp(t, "Exif\0\0", 6)) t += 6, n -= 6;  // some writers put the mark of a JPEG before it
+  return t ? exif_orientation(t, n) : 1;
+}
 static int orientation_of(NSData *data, Kind kind, int page) {
   ApxFlat f;
-  return kind == JPEG ? jpeg_orientation(data.bytes, data.length) : kind == TIFF && !flat_info(data, kind, page, &f) ? f.turn : 1;
+  return kind == JPEG ? jpeg_orientation(data.bytes, data.length) : kind == TIFF && !flat_info(data, kind, page, &f) ? f.turn : kind == WEBP ? webp_orientation(data) : 1;
 }
 CGImageRef ApxImageDecode(NSData *data, int *orientation) {
   Kind kind = kind_of(data);
@@ -276,7 +284,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
   NSData *data;
   Kind kind;
   BOOL incomplete;
-  ApxMovie *movie;  // what is known of the frames of a GIF or PNG; it borrows the data
+  ApxMovie *movie;  // what is known of the frames of a GIF, PNG or WebP; it borrows the data
   CGPDFDocumentRef document;
   NSMutableDictionary<NSNumber *, id> *images;
   NSMutableArray<NSNumber *> *kept;  // which images there are, the oldest first
@@ -303,7 +311,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     ApxMovie *before = movie;
     data = [d copy];
     kind = kind_of(data);
-    movie = kind == GIF || kind == PNG ? ApxMovieRead(data.bytes, data.length) : NULL;
+    movie = kind == GIF || kind == PNG || kind == WEBP ? ApxMovieRead(data.bytes, data.length) : NULL;
     CGPDFDocumentRelease(document);
     document = NULL;
     if (kind == PDF) {
@@ -331,6 +339,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
     CGPDFPageRef page = kind == PDF ? CGPDFDocumentGetPage(document, i + 1) : NULL;
     if (kind == PDF && !page) return nil;
     if (page) w = (int)fmin(fmax(1, page_size(page).width), 1 << 20), h = (int)fmin(fmax(1, page_size(page).height), 1 << 20);
+    else if (kind == WEBP && movie) w = movie->width, h = movie->height;
     else size_of(data, kind, &w, &h, &passes);
     if (kind == TIFF) {
       ApxFlat f;
@@ -349,7 +358,7 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
 static ApxCGImageSource *src(CGImageSourceRef s) { return (__bridge ApxCGImageSource *)s; }
 CFTypeID CGImageSourceGetTypeID(void) { return (CFTypeID)(__bridge void *)[ApxCGImageSource class]; }
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {
-  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"public.tiff", @"com.microsoft.bmp", @"com.adobe.pdf" ];
+  return (__bridge_retained CFArrayRef) @[ @"public.png", @"public.jpeg", @"com.compuserve.gif", @"public.tiff", @"com.microsoft.bmp", @"com.adobe.pdf", @"org.webmproject.webp" ];
 }
 CGImageSourceRef CGImageSourceCreateWithData(CFDataRef data, CFDictionaryRef options) {
   if (!data) return NULL;
@@ -399,16 +408,17 @@ void CGImageSourceRemoveCacheAtIndex(CGImageSourceRef s, size_t index) {
   if (!s) return;
   @synchronized(src(s)) { [src(s) forget:@(index)]; }
 }
+static CFStringRef own_key(Kind k) { return k == GIF ? kCGImagePropertyGIFDictionary : k == WEBP ? kCGImagePropertyWebPDictionary : kCGImagePropertyPNGDictionary; }
 static NSDictionary *common_properties(ApxCGImageSource *o) {
   if (!o->kind) return nil;
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
   d[(__bridge id)kCGImagePropertyFileSize] = @(o->data.length);
   if (o->movie && [o moving]) {
     NSMutableDictionary *own = [NSMutableDictionary dictionary];
-    // The key is the same for both.
+    // The key is the same for all.
     if (o->movie->loops >= 0) own[(__bridge id)kCGImagePropertyGIFLoopCount] = @(o->movie->loops);
     if (o->kind == GIF) own[(__bridge id)kCGImagePropertyGIFHasGlobalColorMap] = @(o->movie->colours);
-    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = [own copy];
+    d[(__bridge id)own_key(o->kind)] = [own copy];
   }
   return [d copy];
 }
@@ -452,7 +462,10 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   bool passes = false;
   bool alpha = f && !f->opaque;  // whether the format has room for it: nothing is decoded to answer this
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  if (!size_of(o->data, o->kind, &w, &h, &passes)) {
+  if (o->kind == WEBP) {
+    if (!o->movie) return nil;
+    w = o->movie->width, h = o->movie->height;
+  } else if (!size_of(o->data, o->kind, &w, &h, &passes)) {
     CGImageRef image = (__bridge CGImageRef)[o imageAt:index];
     if (!image) return nil;
     CGImageAlphaInfo a = CGImageGetAlphaInfo(image);
@@ -465,8 +478,8 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   d[(__bridge id)kCGImagePropertyDepth] = @8;
   d[(__bridge id)kCGImagePropertyColorModel] = (__bridge id)kCGImagePropertyColorModelRGB;
   d[(__bridge id)kCGImagePropertyHasAlpha] = @(alpha);
-  if (o->kind == JPEG) {
-    int turn = jpeg_orientation(o->data.bytes, o->data.length);
+  if (o->kind == JPEG || o->kind == WEBP) {
+    int turn = orientation_of(o->data, o->kind, 0);
     if (turn > 1) {
       d[(__bridge id)kCGImagePropertyOrientation] = @(turn);
       d[(__bridge id)kCGImagePropertyTIFFDictionary] = @{(__bridge id)kCGImagePropertyTIFFOrientation : @(turn)};
@@ -476,13 +489,13 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   if (o->kind == PNG) own[(__bridge id)kCGImagePropertyPNGInterlaceType] = @(passes);
   if (o->kind == JPEG && passes)
     d[(__bridge id)kCGImagePropertyJFIFDictionary] = @{(__bridge id)kCGImagePropertyJFIFIsProgressive : @YES};
-  if (f && [o moving]) {  // the keys are the same for both
-    double least = o->kind == GIF ? 0.1 : 0.05;  // as Apple documents the two keys
+  if (f && [o moving]) {  // the keys are the same for all
+    double least = o->kind == PNG ? 0.05 : 0.1;  // as Apple documents the two keys
     own[(__bridge id)kCGImagePropertyGIFDelayTime] = @(f->delay < least ? least : f->delay);
     own[(__bridge id)kCGImagePropertyGIFUnclampedDelayTime] = @(f->delay);
   }
   if (own.count)
-    d[(__bridge id)(o->kind == GIF ? kCGImagePropertyGIFDictionary : kCGImagePropertyPNGDictionary)] = [own copy];
+    d[(__bridge id)own_key(o->kind)] = [own copy];
   return [d copy];
 }
 CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef s, size_t index, CFDictionaryRef options) {

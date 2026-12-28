@@ -263,6 +263,19 @@ static void check_site(void) {
   [w load:at(@"HTTP", @"/other")];
   SAME(w.order, @"action start response commit finish title other");
   [feed close];
+  // What is longer than one message to the engine
+  NSString *much = [@"" stringByPaddingToLength:20 << 20 withString:@"much" startingAtIndex:0];
+  r = [NSMutableURLRequest requestWithURL:at(@"HTTP", @"/seen")];
+  r.HTTPMethod = @"POST";
+  r.HTTPBodyStream = [NSInputStream inputStreamWithData:[much dataUsingEncoding:NSUTF8StringEncoding]];
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK([w waitFor:@"finish"]);
+  SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @(20 << 20));
+  [w html:[NSString stringWithFormat:@"<title>long</title><p id=a>%@</p><p id=b>end</p>", much]];
+  SAME([w run:@"[document.title, a.textContent.length, b.textContent].join()"], @"long,20971520,end");
+  [w html:@"<title>short</title>"];
+  CHECK([w waitFor:@"title short"]);  // the engine may tell it after the end of the load
   // The app's own cookies are others
   CHECK([NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:at(@"HTTP", @"/")].count == 0);
   // Errors of the server are pages; large answers come whole; a login

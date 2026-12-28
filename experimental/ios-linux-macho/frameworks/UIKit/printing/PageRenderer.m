@@ -122,7 +122,8 @@
   NSUInteger from = 0;
   for (NSUInteger i = 0; i < lines.count; i++) {
     CGFloat room = (_pages.count ? next : first).size.height;
-    if (i > from && CGRectGetMaxY(lines[i].rect) - lines[from].rect.origin.y > room + 0.01) {
+    if (i > from && lines[i].rowTop == lines[i - 1].rowTop) continue;  // a table's row stays whole
+    if (i > from && lines[i].rowBottom - lines[from].rowTop > room + 0.01) {
       [_pages addObject:[NSValue valueWithRange:NSMakeRange(from, i - from)]];
       from = i;
     }
@@ -136,7 +137,7 @@
 // Of the content on its page `index`.
 - (CGFloat)_apxHeight:(NSInteger)index {
   NSRange r = _pages[index].rangeValue;
-  return CGRectGetMaxY(_layout.lines[NSMaxRange(r) - 1].rect) - _layout.lines[r.location].rect.origin.y;
+  return _layout.lines[NSMaxRange(r) - 1].rowBottom - _layout.lines[r.location].rowTop;
 }
 - (CGRect)rectForPageAtIndex:(NSInteger)pageIndex {
   NSInteger i = pageIndex - _startPage;
@@ -151,7 +152,7 @@
   NSRange r = _pages[i].rangeValue;
   ApxTextLine *first = _layout.lines[r.location], *last = _layout.lines[NSMaxRange(r) - 1];
   [_layout drawRange:NSMakeRange(first.range.location, NSMaxRange(last.range) - first.range.location)
-             atPoint:CGPointMake(rect.origin.x, rect.origin.y - first.rect.origin.y) color:nil];
+             atPoint:CGPointMake(rect.origin.x, rect.origin.y - first.rowTop) color:nil];
 }
 @end
 

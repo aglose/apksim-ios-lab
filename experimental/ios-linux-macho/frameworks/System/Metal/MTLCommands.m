@@ -874,9 +874,10 @@ static MTLSize sizeOf(ApxTexture *t, NSUInteger level) { return MTLSizeMake(apxg
   [_buffer _apxKeep:b];
   [self _apxDo:^const char * {
     const GxFormat *f = a->_gx.format;
-    size_t wide = (n.width + f->block_w - 1) / f->block_w * f->bytes * a->_gx.samples, high = (n.height + f->block_h - 1) / f->block_h;
+    size_t wide = ApxBlocks(f, n.width, NO) * f->bytes * a->_gx.samples, high = ApxBlocks(f, n.height, YES);
     for (NSUInteger z = 0; z < n.depth; z++) for (size_t y = 0; y < high; y++)
       memmove([b _apxAt:MTLOriginMake(ob.x, ob.y / f->block_h + y, ob.z + z) level:lb slice:sb], [a _apxAt:MTLOriginMake(oa.x, oa.y / f->block_h + y, oa.z + z) level:la slice:sa], wide);
+    [b _apxDecode:(MTLRegion){ob, n} level:lb slice:sb];
     return NULL;
   }];
 }
@@ -889,7 +890,8 @@ static MTLSize sizeOf(ApxTexture *t, NSUInteger level) { return MTLSizeMake(apxg
   const GxFormat *f = t->_gx.format;
   BOOL both = f->depth && f->stencil, stencil = both && options & MTLBlitOptionStencilFromDepthStencil;
   if (both && !(options & (MTLBlitOptionDepthFromDepthStencil | MTLBlitOptionStencilFromDepthStencil))) ApxMetalMisuse(@"a copy of a texture with depth and stencil has to say which of them");
-  size_t each = stencil ? 1 : both ? 4 : f->bytes, wide = (n.width + f->block_w - 1) / f->block_w * each * t->_gx.samples, high = (n.height + f->block_h - 1) / f->block_h;
+  size_t each = stencil ? 1 : both ? 4 : f->bytes, wide = ApxBlocks(f, n.width, NO) * each * t->_gx.samples, high = ApxBlocks(f, n.height, YES);
+  if (f->number >= 160 && f->number <= 167) row = wide;  // PVRTC has no rows
   if (!n.width || !n.height || !n.depth) return;
   if ((high > 1 && row < wide) || offset + image * (n.depth - 1) + row * (high - 1) + wide > b->_length) ApxMetalMisuse([NSString stringWithFormat:@"a copy between a buffer and a texture reaches beyond the buffer (%lu bytes)", b->_length]);
   [_buffer _apxKeep:b];

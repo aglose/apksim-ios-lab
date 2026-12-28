@@ -122,6 +122,7 @@ static void said(void *ctx, int op, uint32_t view, uint64_t number, const uint8_
     // The network does not wait for the app's main thread
     if (op == APXWEB_TAKEN) { [e->_requests taken:apxweb_u32(&in) of:number]; return; }
     if (op == APXWEB_REQUEST_STOP) { [e->_requests stop:number]; return; }
+    if (op == APXWEB_BODY) { [e->_requests part:number in:in]; return; }
     if (op == APXWEB_REQUEST) { [e->_requests begin:number view:view in:in]; return; }
     APXWebSaid *s = [APXWebSaid new];
     s->op = op; s->view = view; s->number = number;
@@ -246,6 +247,7 @@ static BOOL engine_scheme(NSString *s) {
 - (APXWebPage *)pageOfRequest:(uint32_t)number { return [self page:number]; }
 - (void)removePage:(uint32_t)number {
   @synchronized(_pages) { [_pages removeObjectForKey:@(number)]; }
+  [_requests forgetKeptOf:number];
   for (NSNumber *question in _answers.allKeys) if ([_answers[question][0] unsignedIntValue] == number) [self _apxAnswer:question.unsignedLongLongValue in:NULL];
   [self _apxRest];
 }
@@ -270,6 +272,7 @@ static BOOL engine_scheme(NSString *s) {
   }];
 }
 - (void)stop:(NSString *)url of:(uint32_t)page { [_requests stop:url of:page]; }
+- (uint64_t)keep:(NSData *)body of:(uint32_t)page { return [_requests keep:body of:page]; }
 - (void)storeGone { [self _apxQuit]; }
 - (void)_apxQuit {
   @synchronized(self) {

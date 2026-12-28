@@ -51,7 +51,7 @@ and Linux does not.
 
 ## What is not
 
-- OpenGL ES 1 (gap `EAGLContext: OpenGL ES 1 is not available`), PVRTC and ASTC textures (not among the extensions; an error and a gap on use), shaders
+- OpenGL ES 1 (gap `EAGLContext: OpenGL ES 1 is not available`), ASTC blocks of the HDR kind (magenta, with a gap; other ASTC textures and PVRTC are decoded to RGBA8 before Mesa gets them, `runtime/blocks.c`), shaders
   of 3.1. Of GLKit the mathematics, effects and texture loader.
 - `presentRenderbuffer:atTime:` and `afterMinimumDuration:` present at once. The contents of a renderbuffer stay after it was presented,
   also without retained backing.

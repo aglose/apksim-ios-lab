@@ -120,7 +120,7 @@ NSString *const CNContainerIdentifierKey = @"identifier", *const CNContainerName
 }
 - (instancetype)initWithCoder:(NSCoder *)c {
   NSSet *kinds = [NSSet setWithObjects:[NSString class], [NSDateComponents class], [CNPhoneNumber class],
-                                       [CNPostalAddress class], nil];
+                                       [CNPostalAddress class], [CNSocialProfile class], [CNInstantMessageAddress class], [CNContactRelation class], nil];
   NSString *label = [c decodeObjectOfClass:[NSString class] forKey:@"label"];
   if ((self = [self initWithLabel:label value:[c decodeObjectOfClasses:kinds forKey:@"value"]]))
     _identifier = [c decodeObjectOfClass:[NSString class] forKey:@"identifier"] ?: _identifier;
@@ -356,8 +356,14 @@ static NSString *digitsOf(NSString *s) {
 + (NSPredicate *)predicateForContactsInContainerWithIdentifier:(NSString *)identifier {
   return [NSPredicate predicateWithValue:[identifier isEqual:ApxContactContainer]];
 }
-+ (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)identifier {  // there are no groups
-  return [NSPredicate predicateWithValue:NO];
+// UNDOCUMENTED: not those of its subgroups.
++ (NSPredicate *)predicateForContactsInGroupWithIdentifier:(NSString *)identifier {
+  __block NSSet *members = nil;
+  __block BOOL asked = NO;
+  return matching(^BOOL(CNContact *c) {
+    if (!asked) asked = YES, members = ApxContactMembers(identifier);  // a predicate is for one search
+    return [members containsObject:c.identifier];
+  });
 }
 + (NSComparator)comparatorForNameSortOrder:(CNContactSortOrder)order {
   return ^NSComparisonResult(CNContact *a, CNContact *b) {
