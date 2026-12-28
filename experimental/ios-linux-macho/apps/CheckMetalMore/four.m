@@ -137,6 +137,31 @@ void four(void) {
   if (one != 0x80000080 || two != 0x80008000 || below != 0xffff0000) NSLog(@"FAIL %x %x %x", one, two, below);
   CHECK(one == 0x80000080 && two == 0x80008000 && below == 0xffff0000);
 
+  // Without options, as most apps commit. A stride that comes with a buffer is over with the next buffer that has none.
+  td.supportAttributeStrides = YES;
+  id<MTL4ArgumentTable> strides = [device newArgumentTableWithDescriptor:td error:&error];
+  [strides setTexture:white.gpuResourceID atIndex:1];
+  [strides setSamplerState:s.gpuResourceID atIndex:0];
+  float wide[4][12] = {0};
+  for (int k = 0; k < 4; k++) memcpy(wide[k], v[k], 24);
+  id<MTLBuffer> apart = [device newBufferWithBytes:wide length:sizeof wide options:0];
+  [b beginCommandBufferWithAllocator:allocator];
+  id<MTL4RenderCommandEncoder> e = [b renderCommandEncoderWithDescriptor:pass];
+  [e setRenderPipelineState:paint];
+  [e setArgumentTable:strides atStages:MTLRenderStageVertex | MTLRenderStageFragment];
+  [strides setAddress:apart.gpuAddress attributeStride:48 atIndex:4];
+  [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+  [strides setAddress:right.gpuAddress atIndex:4];
+  [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+  [e endEncoding];
+  [b endCommandBuffer];
+  [q commit:&b count:1];
+  [q signalEvent:event value:7];
+  CHECK([event waitUntilSignaledValue:7 timeoutMS:20000]);
+  one = pixel(to, 1, 1), two = pixel(to, 6, 6);
+  if (one != 0x80000080 || two != 0x80008000) NSLog(@"FAIL %x %x", one, two);
+  CHECK(one == 0x80000080 && two == 0x80008000);
+
   // Addresses where there is no buffer are an error of the work, not the end of the app.
   [b beginCommandBufferWithAllocator:allocator];
   c = [b computeCommandEncoder];

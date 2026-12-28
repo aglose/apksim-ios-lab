@@ -184,9 +184,10 @@ exact sum, so its cost grows with sigma. Not there: `MPSImage` and neural networ
 
 - Descriptors of indirect command buffers inherit the pipeline state by default and not the buffers. A sample that was not taken is `MTLCounterErrorValue`; the samples of the vertex and the
   fragment stage are both those of the whole pass. A binary archive is a file of our own kind. `containsAllocation:` counts what was committed.
+- `copyStatusToBuffer:` writes the status of the commands before it, also after one that failed or was cancelled. `MTLBufferLayoutStrideDynamic` is the same number as `MTLAttributeStrideStatic`.
 - Metal 4: which error a table that is too large gives; invalidated entries of a counter heap are 0; `stages` of a compute encoder says what it can do.
 - MetalPerformanceShaders: mirrored edges with and without the pixel at the edge; Lanczos of three lobes, widened to shrink; weights of a convolution are not turned round; Sobel is the length of both
-  differences; the order of arithmetic is scale, operation, bias, limits; the layout of a histogram is colour by colour; `rowBytes` a multiple of 16.
+  differences; the order of arithmetic is scale, operation, bias, limits; the layout of a histogram is colour by colour; `rowBytes` a multiple of 16; a median larger than `maxKernelDiameter` works too.
 - A fresh or reset render pipeline descriptor has a mutable, empty vertex descriptor. Assigning a descriptor copies it.
   [MoltenVK 1.2.7's command factory](https://github.com/KhronosGroup/MoltenVK/blob/v1.2.7/MoltenVK/MoltenVK/Commands/MVKCommandResourceFactory.mm)
   configures the default descriptor in place for blits and clears (Apache 2.0, SHA-256

@@ -17,6 +17,10 @@ static NSString *const source = @"#include <metal_stdlib>\nusing namespace metal
 "kernel void add(device uint *a [[buffer(0)]], constant uint &b [[buffer(1)]], uint i [[thread_position_in_grid]]) { a[i] += b; }\n"
 "kernel void look(texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], device float4 *out [[buffer(0)]], constant float2 *at [[buffer(1)]], uint i [[thread_position_in_grid]]) {\n"
 "  out[i] = t.sample(s, at[i], level(0)); }\n"
+"struct Flat { float2 at [[attribute(0)]]; };\n"
+"vertex O strided(Flat v [[stage_in]]) { return {float4(v.at, 0.5, 1), float4(0, 1, 0, 1)}; }\n"
+"struct Number { uint n [[attribute(0)]]; };\n"
+"kernel void fetched(Number k [[stage_in]], device uint *out [[buffer(1)]], uint i [[thread_position_in_grid]]) { out[i] = k.n; }\n"
 "kernel void deep(texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], device float4 *out [[buffer(0)]]) { out[0] = t.sample(s, float2(0.5), level(1)); }\n";
 
 id<MTLTexture> texture(MTLPixelFormat f, NSUInteger w, NSUInteger h) {
@@ -29,6 +33,11 @@ void finish(id<MTLCommandBuffer> b) {
   [b waitUntilCompleted];
   if (b.error) NSLog(@"FAIL %@", b.error);
   CHECK(b.status == MTLCommandBufferStatusCompleted && !b.error);
+}
+void failed(id<MTLCommandBuffer> b) {
+  [b commit];
+  [b waitUntilCompleted];
+  CHECK(b.status == MTLCommandBufferStatusError && b.error);
 }
 void missing(id object, Protocol *p) {  // every method that the protocol has
   unsigned n = 0;
@@ -187,6 +196,73 @@ static void drawn(void) {
   finish(work);
   CHECK(pixel(t, 1, 1) == 0xff000000 && pixel(t, 6, 1) == 0xff00ff00);
 }
+// A pipeline of the command's own leaves the stride open: it is that of the buffer, whoever gave it.
+static void strided(void) {
+  MTLRenderPipelineDescriptor *rd = [MTLRenderPipelineDescriptor new];
+  rd.vertexFunction = [library newFunctionWithName:@"strided"], rd.fragmentFunction = [library newFunctionWithName:@"paint"];
+  rd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm, rd.supportIndirectCommandBuffers = YES;
+  rd.vertexDescriptor.attributes[0].format = MTLVertexFormatFloat2;
+  rd.vertexDescriptor.layouts[0].stride = MTLBufferLayoutStrideDynamic;
+  id<MTLRenderPipelineState> p = [device newRenderPipelineStateWithDescriptor:rd error:NULL];
+  MTLComputePipelineDescriptor *cd = [MTLComputePipelineDescriptor new];
+  cd.computeFunction = [library newFunctionWithName:@"fetched"], cd.supportIndirectCommandBuffers = YES;
+  cd.stageInputDescriptor = [MTLStageInputOutputDescriptor stageInputOutputDescriptor];
+  cd.stageInputDescriptor.attributes[0].format = MTLAttributeFormatUInt;
+  cd.stageInputDescriptor.layouts[0].stride = MTLBufferLayoutStrideDynamic, cd.stageInputDescriptor.layouts[0].stepFunction = MTLStepFunctionThreadPositionInGridX;
+  id<MTLComputePipelineState> c = [device newComputePipelineStateWithDescriptor:cd options:0 reflection:NULL error:NULL];
+  CHECK(p && c);
+  id<MTLBuffer> corners = [device newBufferWithBytes:(float[]){-1, -1, 9, 9, 1, -1, 9, 9, -1, 1, 9, 9, 1, 1, 9, 9} length:64 options:0];
+  id<MTLBuffer> numbers = [device newBufferWithBytes:(uint32_t[]){5, 0, 0, 6, 0, 0, 7, 0, 0} length:36 options:0], out = [device newBufferWithLength:12 options:0];
+  for (int inherits = 0; inherits < 2; inherits++) {
+    MTLIndirectCommandBufferDescriptor *d = [MTLIndirectCommandBufferDescriptor new];
+    d.commandTypes = MTLIndirectCommandTypeDraw, d.inheritPipelineState = NO, d.inheritBuffers = inherits, d.maxVertexBufferBindCount = 1, d.maxKernelBufferBindCount = 2;
+    id<MTLIndirectCommandBuffer> draws = [device newIndirectCommandBufferWithDescriptor:d maxCommandCount:1 options:0];
+    d.commandTypes = MTLIndirectCommandTypeConcurrentDispatchThreads;
+    id<MTLIndirectCommandBuffer> dispatches = [device newIndirectCommandBufferWithDescriptor:d maxCommandCount:1 options:0];
+    id<MTLIndirectRenderCommand> draw = [draws indirectRenderCommandAtIndex:0];
+    id<MTLIndirectComputeCommand> dispatch = [dispatches indirectComputeCommandAtIndex:0];
+    [draw setRenderPipelineState:p];
+    [dispatch setComputePipelineState:c];
+    if (!inherits) [draw setVertexBuffer:corners offset:0 attributeStride:16 atIndex:0], [dispatch setKernelBuffer:numbers offset:0 attributeStride:12 atIndex:0], [dispatch setKernelBuffer:out offset:0 atIndex:1];
+    [draw drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:1 baseInstance:0];
+    [dispatch concurrentDispatchThreads:MTLSizeMake(3, 1, 1) threadsPerThreadgroup:MTLSizeMake(3, 1, 1)];
+    id<MTLTexture> t = texture(MTLPixelFormatRGBA8Unorm, 8, 8);
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = t, pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    memset(out.contents, 0, 12);
+    id<MTLCommandBuffer> work = [queue commandBuffer];
+    id<MTLRenderCommandEncoder> e = [work renderCommandEncoderWithDescriptor:pass];
+    if (inherits) [e setVertexBuffer:corners offset:0 attributeStride:16 atIndex:0];
+    [e executeCommandsInBuffer:draws withRange:NSMakeRange(0, 1)];
+    [e endEncoding];
+    id<MTLComputeCommandEncoder> k = [work computeCommandEncoder];
+    if (inherits) [k setBuffer:numbers offset:0 attributeStride:12 atIndex:0], [k setBuffer:out offset:0 atIndex:1];
+    [k executeCommandsInBuffer:dispatches withRange:NSMakeRange(0, 1)];
+    [k endEncoding];
+    finish(work);
+    CHECK(pixel(t, 1, 1) == 0xff00ff00 && pixel(t, 6, 6) == 0xff00ff00);
+    const uint32_t *n = out.contents;
+    CHECK(n[0] == 5 && n[1] == 6 && n[2] == 7);
+  }
+}
+// Sizes and places whose sum or product goes round the end of the numbers are an error of the work.
+static void enormous(void) {
+  MTLIndirectCommandBufferDescriptor *d = [MTLIndirectCommandBufferDescriptor new];
+  d.commandTypes = MTLIndirectCommandTypeConcurrentDispatchThreads, d.inheritPipelineState = NO, d.maxKernelBufferBindCount = 2;
+  id<MTLIndirectCommandBuffer> all = [device newIndirectCommandBufferWithDescriptor:d maxCommandCount:1 options:0];
+  id<MTLIndirectComputeCommand> c = [all indirectComputeCommandAtIndex:0];
+  [c setComputePipelineState:kernel(@"add")];
+  [c concurrentDispatchThreads:MTLSizeMake(3, 1, 1) threadsPerThreadgroup:MTLSizeMake(3, 0xaaaaaaaaaaaaaaab, 1)];  // 1, if it goes round
+  id<MTLBuffer> range = [device newBufferWithBytes:&(MTLIndirectCommandBufferExecutionRange){0, 1} length:8 options:0];
+  for (int k = 0; k < 2; k++) {
+    id<MTLCommandBuffer> work = [queue commandBuffer];
+    id<MTLComputeCommandEncoder> e = [work computeCommandEncoder];
+    [e executeCommandsInBuffer:all indirectBuffer:range indirectBufferOffset:k ? NSUIntegerMax - 3 : 0];
+    [e endEncoding];
+    failed(work);
+    CHECK([work.error.localizedDescription containsString:k ? @"range of commands" : @"threadgroup"]);
+  }
+}
 static void computed(void) {
   MTLIndirectCommandBufferDescriptor *d = [MTLIndirectCommandBufferDescriptor new];
   d.commandTypes = MTLIndirectCommandTypeConcurrentDispatchThreads;
@@ -321,6 +397,42 @@ static void loaded(void) {
   [b commit];
   [b waitUntilCompleted];
   CHECK(b.status == MTLIOStatusError && b.error);
+  // Who asks for the status in a buffer is told of a failure and of a cancelled load too, and nothing is loaded after them.
+  id<MTLBuffer> says = [device newBufferWithLength:3 * sizeof(MTLIOStatus) options:0];
+  const MTLIOStatus *s = says.contents;
+  ((uint32_t *)to.contents)[2] = 9;
+  b = [q commandBuffer];
+  [b copyStatusToBuffer:says offset:0];
+  [b loadBuffer:to offset:0 size:16 sourceHandle:h sourceHandleOffset:72];
+  [b loadBuffer:to offset:8 size:4 sourceHandle:h sourceHandleOffset:4];
+  [b copyStatusToBuffer:says offset:sizeof *s];
+  [b commit];
+  [b waitUntilCompleted];
+  CHECK(b.status == MTLIOStatusError && s[0] == MTLIOStatusComplete && s[1] == MTLIOStatusError && ((uint32_t *)to.contents)[2] == 9);
+  b = [q commandBuffer];
+  [b waitForEvent:event value:4];
+  [b loadBuffer:to offset:8 size:4 sourceHandle:h sourceHandleOffset:4];
+  [b copyStatusToBuffer:says offset:2 * sizeof *s];
+  [b commit];
+  [b tryCancel];
+  event.signaledValue = 4;
+  [b waitUntilCompleted];
+  CHECK(b.status == MTLIOStatusCancelled && s[2] == MTLIOStatusCancelled && ((uint32_t *)to.contents)[2] == 9);
+  // Four samples need four times the bytes; and an image so large that two of them are none.
+  MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+  td.textureType = MTLTextureType2DMultisample, td.width = td.height = 4, td.sampleCount = 4, td.usage = MTLTextureUsageRenderTarget;
+  b = [q commandBuffer];
+  [b loadTexture:[device newTextureWithDescriptor:td] slice:0 level:0 size:MTLSizeMake(4, 4, 1) sourceBytesPerRow:16 sourceBytesPerImage:64 destinationOrigin:MTLOriginMake(0, 0, 0) sourceHandle:h sourceHandleOffset:0];
+  [b commit];
+  [b waitUntilCompleted];
+  CHECK(b.status == MTLIOStatusError);
+  td = [MTLTextureDescriptor new];
+  td.textureType = MTLTextureType3D, td.width = td.height = 2, td.depth = 3;
+  b = [q commandBuffer];
+  [b loadTexture:[device newTextureWithDescriptor:td] slice:0 level:0 size:MTLSizeMake(2, 2, 3) sourceBytesPerRow:8 sourceBytesPerImage:1ul << 63 destinationOrigin:MTLOriginMake(0, 0, 0) sourceHandle:h sourceHandleOffset:0];
+  [b commit];
+  [b waitUntilCompleted];
+  CHECK(b.status == MTLIOStatusError);
   CHECK(![device newIOFileHandleWithURL:[NSURL fileURLWithPath:@"/nowhere"] error:&error] && error.domain == MTLIOErrorDomain);
 }
 
@@ -336,11 +448,17 @@ static void loaded(void) {
 @implementation AppDelegate {
   CAMetalDisplayLink *_link;
   UILabel *_state;
-  int _frames;
+  __weak CAMetalDisplayLink *_alone;  // one that only its run loop keeps
+  int _frames, _aloneFrames;
   CFTimeInterval _last;
 }
 - (void)metalDisplayLink:(CAMetalDisplayLink *)link needsUpdate:(CAMetalDisplayLinkUpdate *)u {
-  CHECK(link == _link && u.drawable.texture && u.targetTimestamp > _last && u.targetPresentationTimestamp > u.targetTimestamp);
+  if (link != _link) {
+    CHECK(link == _alone && _aloneFrames < 3);
+    if (++_aloneFrames == 3) [link invalidate];
+    return;
+  }
+  CHECK(u.drawable.texture && u.targetTimestamp > _last && u.targetPresentationTimestamp > u.targetTimestamp);
   _last = u.targetTimestamp;
   MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
   pass.colorAttachments[0].texture = u.drawable.texture;
@@ -350,7 +468,7 @@ static void loaded(void) {
   [[b renderCommandEncoderWithDescriptor:pass] endEncoding];
   [b commit];
   [u.drawable present];
-  if (++_frames == 10) { link.paused = YES; _state.text = @"Ten frames"; }
+  if (++_frames >= 10 && _aloneFrames == 3 && !_alone) { link.paused = YES; _state.text = @"Ten frames"; }
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
   device = MTLCreateSystemDefaultDevice();
@@ -362,6 +480,8 @@ static void loaded(void) {
   compressed();
   biased();
   drawn();
+  strided();
+  enormous();
   computed();
   timed();
   kept();
@@ -390,6 +510,14 @@ static void loaded(void) {
   _link.delegate = self;
   CHECK(!_link.paused && _link.preferredFrameLatency == 1);
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+  @autoreleasepool {
+    CAMetalLayer *small = [CAMetalLayer layer];
+    small.device = device, small.drawableSize = CGSizeMake(4, 4);
+    CAMetalDisplayLink *l = [[CAMetalDisplayLink alloc] initWithMetalLayer:small];
+    l.delegate = self;
+    [l addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    _alone = l;
+  }
   return YES;
 }
 @end

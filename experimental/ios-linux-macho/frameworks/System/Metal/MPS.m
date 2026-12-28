@@ -153,7 +153,7 @@ static Band separable(NSData *across, NSData *down, Join join) {
   return ^(const F4 *in, long row, long w, long h, F4 *out) {
     const float *fx = across.bytes, *fy = down.bytes;
     F4 *line = aligned_alloc(16, (size_t)(w * (h + kh - 1)) * 16);
-    if (!line) return;  // the picture before it is as large: what is left is then black
+    if (!line) { memset(out, 0, (size_t)(w * h) * 16); return; }  // as large as what was there already: black is all that is left
     for (int pass = 0; pass < 2; pass++) for (long y = 0; y < (pass ? h : h + kh - 1); y++) {
       F4 *to = pass ? out + y * w : line + y * w;
       for (long k = 0; k < (pass ? kh : kw); k++) {
@@ -209,7 +209,7 @@ static float gray(F4 c, const float *t) { return c[0] * t[0] + c[1] * t[1] + c[2
   MPSKernel *k = [[self.class alloc] initWithDevice:device ?: _device];
   k.options = _options, k.label = self.label;
   k->_w = _w, k->_h = _h, k->_values = _values, k->_a = _a, k->_b = _b, k->_c = _c, k->_d = _d, k->_e = _e, k->_clip = _clip, k->_from = _from, k->_scale = _scale, k->_scaled = _scaled,
-  k->_flag = _flag, k->_info = _info, k->_least = _least, k->_curve = [_curve mutableCopy];
+  k->_flag = _flag, k->_info = _info, k->_least = _least, k->_curve = _curve;  // the curve is filled when the commands run, and never changed after that: each encodeTransform… makes another
   for (int i = 0; i < 2; i++) k->_at[i] = _at[i], k->_edges[i] = _edges[i], k->_strides[i] = _strides[i], k->_alphas[i] = _alphas[i];
   return k;
 }
@@ -333,7 +333,7 @@ static bool taps(long n, double scale, double move, bool lanczos, long *count, l
 }
 - (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {  // of a source whose size nobody told, so only with a transform
   if (!_scaled) return region(_at[0], _clip, size, (Around){0});
-  Box b = meet(_clip, (long)size.width, (long)size.height, (long)size.depth);
+  Box b = meet(_clip, (long)MIN(size.width, 1ul << 40), (long)MIN(size.height, 1ul << 40), (long)MIN(size.depth, 1ul << 40));
   double more = [self _apxLanczos] ? 3 * MAX(1.0, 1 / _scale.scaleX) : 0.5, high = [self _apxLanczos] ? 3 * MAX(1.0, 1 / _scale.scaleY) : 0.5;
   return (MPSRegion){{(double)_at[0].x + (0.5 - _scale.translateX) / _scale.scaleX - more, (double)_at[0].y + (0.5 - _scale.translateY) / _scale.scaleY - high, _at[0].z},
                      {(double)(b.w - 1) / _scale.scaleX + 2 * more, (double)(b.h - 1) / _scale.scaleY + 2 * high, b.d}};
@@ -345,6 +345,10 @@ static bool taps(long n, double scale, double move, bool lanczos, long *count, l
 - (BOOL)_apxLanczos { return YES; }
 @end
 @implementation MPSImageTranspose
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {
+  MPSRegion r = [super sourceRegionForDestinationSize:size];
+  return (MPSRegion){r.origin, {r.size.height, r.size.width, r.size.depth}};
+}
 - (const char *(^)(void))_apxWork:(const GxTexture *)from to:(const GxTexture *)to {
   Source s = [self _apxSource:from];
   MTLRegion clip = _clip;
@@ -495,7 +499,7 @@ WINDOW
 @end
 @implementation MPSImageMedian
 + (NSUInteger)minKernelDiameter { return 3; }
-+ (NSUInteger)maxKernelDiameter { return 9; }  // UNDOCUMENTED, both
++ (NSUInteger)maxKernelDiameter { return 9; }  // UNDOCUMENTED, both; so a larger one works too, only slowly
 - (instancetype)initWithDevice:(id<MTLDevice>)d kernelDiameter:(NSUInteger)n {
   if ((self = [super initWithDevice:d])) [self _apxWindow:n by:n values:NULL];
   return self;
@@ -509,7 +513,7 @@ WINDOW
   return ^(const F4 *in, long row, long w, long h, F4 *out) {
 #define STEP(v) (uint8_t)((k < 3 && curved ? apxg_to_srgb(v) : (v)) * 255 + 0.5f)
     for (int k = 0; k < 4; k++) for (long y = 0; y < h; y++) {  // the counts of a window that moves along the row
-      uint16_t counts[256] = {0};
+      uint32_t counts[256] = {0};
       for (long j = -r; j <= r; j++) for (long i = -r; i < r; i++) counts[STEP(in[(y + j) * row + i][k])]++;
       for (long x = 0; x < w; x++) {
         for (long j = -r; j <= r; j++) counts[STEP(in[(y + j) * row + x + r][k])]++;
@@ -923,7 +927,10 @@ static const char *(^statistics(MPSKernel *k, const GxTexture *from, const GxTex
   };
 }
 #define PART - (MTLRegion)clipRectSource { return _from; } \
-- (void)setClipRectSource:(MTLRegion)r { _from = r; }
+- (void)setClipRectSource:(MTLRegion)r { _from = r; } \
+- (MPSRegion)sourceRegionForDestinationSize:(MTLSize)size {  /* all of the part, however little is written */ \
+  return (MPSRegion){{_from.origin.x, _from.origin.y, _from.origin.z}, {_from.size.width, _from.size.height, _from.size.depth}}; \
+}
 #define STATISTICS(name, first, second) @implementation MPSImageStatistics##name \
 PART \
 - (const char *(^)(void))_apxWork:(const GxTexture *)from to:(const GxTexture *)to { return statistics(self, from, to, first, second); } \

@@ -1,5 +1,7 @@
 """What Metal has beside drawing and computing, the filters of MetalPerformanceShaders, Metal 4, a screen that may not be recorded, and the picture that a Metal display link draws."""
-GAPS = {"Metal: a command buffer failed: the arguments of a command do not lie in a buffer"}  # asked for on purpose
+GAPS = {"Metal: a command buffer failed: " + why for why in (  # asked for on purpose
+    "the arguments of a command do not lie in a buffer", "a range of commands lies beyond the end of its buffer",
+    "an indirect dispatch with a threadgroup of a size that its pipeline does not allow")}
 
 
 def check(app):

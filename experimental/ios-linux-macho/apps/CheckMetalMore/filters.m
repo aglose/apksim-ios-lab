@@ -48,6 +48,15 @@ static void sizes(void) {
   for (int k = 0; k < 21; k++) NEAR(value(t, (NSUInteger)k % 7, (NSUInteger)k / 7), .5, 1e-5);
   t = same([[MPSImageTranspose alloc] initWithDevice:device], slope);
   NEAR(value(t, 2, 5), 25, 0);
+  // What is read for a picture of 4 x 8 lies on its side; and a sum over a part reads that part.
+  MPSImageTranspose *side = [[MPSImageTranspose alloc] initWithDevice:device];
+  side.offset = (MPSOffset){1, 2, 0};
+  MPSRegion r = [side sourceRegionForDestinationSize:MTLSizeMake(4, 8, 1)];
+  CHECK(r.origin.x == 1 && r.origin.y == 2 && r.size.width == 8 && r.size.height == 4 && r.size.depth == 1);
+  MPSImageReduceRowSum *sum = [[MPSImageReduceRowSum alloc] initWithDevice:device];
+  sum.clipRectSource = MTLRegionMake2D(2, 3, 4, 5);
+  r = [sum sourceRegionForDestinationSize:MTLSizeMake(1, 5, 1)];
+  CHECK(r.origin.x == 2 && r.origin.y == 3 && r.size.width == 4 && r.size.height == 5);
   // Every other pixel of each filtered level; a slope stays one away from the edges.
   MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Float width:16 height:16 mipmapped:YES];
   d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
@@ -222,6 +231,10 @@ static void sums(void) {
   [s encodeTransformToCommandBuffer:b sourceTexture:dark sourceHistogram:counts sourceHistogramOffset:256 desiredHistogram:counts desiredHistogramOffset:256];
   id<MTLTexture> as_was = texture(MTLPixelFormatRGBA8Unorm, 16, 100);
   [s encodeToCommandBuffer:b sourceTexture:dark destinationTexture:as_was];
+  // Copies that are made before the curves are known have them too.
+  id<MTLTexture> even2 = texture(MTLPixelFormatRGBA8Unorm, 16, 100), as_was2 = texture(MTLPixelFormatRGBA8Unorm, 16, 100);
+  [[e copy] encodeToCommandBuffer:b sourceTexture:dark destinationTexture:even2];
+  [[s copy] encodeToCommandBuffer:b sourceTexture:dark destinationTexture:as_was2];
   finish(b);
   const uint32_t *n = (const uint32_t *)counts.contents + 64;
   CHECK(n[10] == 416 && n[20] == 1200 && n[256 + 7] == 1616 && n[512] == 101 && n[512 + 15] == 101 && !n[512 + 16]);
@@ -230,7 +243,25 @@ static void sums(void) {
   CHECK(labs((long)(q[0] & 255) - 66) <= 1 && (q[1599] & 255) == 255 && labs((long)(q[7] >> 16 & 255) - 128) <= 1 && q[0] >> 24 == 255);  // 416 of 1616; 8 of 16
   [as_was getBytes:q bytesPerRow:64 fromRegion:MTLRegionMake2D(0, 0, 16, 100) mipmapLevel:0];
   CHECK(!memcmp(p, q, 6400));  // the histogram that it has already
+  [as_was2 getBytes:q bytesPerRow:64 fromRegion:MTLRegionMake2D(0, 0, 16, 100) mipmapLevel:0];
+  CHECK(!memcmp(p, q, 6400));
+  [even2 getBytes:q bytesPerRow:64 fromRegion:MTLRegionMake2D(0, 0, 16, 100) mipmapLevel:0];
+  CHECK(labs((long)(q[0] & 255) - 66) <= 1 && (q[1599] & 255) == 255);
   free(p);
+}
+
+// A window of more pixels than 16 bits can count: an even image stays as it is.
+static void crowded(void) {
+  id<MTLTexture> flat = texture(MTLPixelFormatR8Unorm, 5, 5);
+  uint8_t p[25];
+  memset(p, 100, sizeof p);
+  [flat replaceRegion:MTLRegionMake2D(0, 0, 5, 5) mipmapLevel:0 withBytes:p bytesPerRow:5];
+  MPSImageMedian *m = [[MPSImageMedian alloc] initWithDevice:device kernelDiameter:257];
+  m.edgeMode = MPSImageEdgeModeClamp;
+  id<MTLTexture> t = same(m, flat);
+  memset(p, 0, sizeof p);
+  [t getBytes:p bytesPerRow:5 fromRegion:MTLRegionMake2D(0, 0, 5, 5) mipmapLevel:0];
+  for (int k = 0; k < 25; k++) CHECK(p[k] == 100);
 }
 
 static void matrices(void) {
@@ -256,5 +287,6 @@ void filters(void) {
   neighbours();
   points();
   sums();
+  crowded();
   matrices();
 }

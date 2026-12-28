@@ -143,11 +143,15 @@ static NSString *const HEAD = @"APXMETALARCHIVE 1";
 @interface ApxFileQueue : NSObject <MTLIOCommandQueue> { @package dispatch_queue_t _work; }
 @end
 typedef NSString *(^Load)(void);  // what went wrong, or nil
+@interface ApxFileStep : NSObject { @package Load _load; ApxBuffer *_told; NSUInteger _at; }  // told: no load, but where the status of those before it goes
+@end
+@implementation ApxFileStep
+@end
 @interface ApxFileCommands : NSObject <MTLIOCommandBuffer>
 @end
 @implementation ApxFileCommands {
   ApxFileQueue *_queue;
-  NSMutableArray<Load> *_loads;
+  NSMutableArray<ApxFileStep *> *_steps;
   NSMutableArray<MTLIOCommandBufferHandler> *_handlers;
   dispatch_group_t _done;
   BOOL _committed;
@@ -156,14 +160,18 @@ typedef NSString *(^Load)(void);  // what went wrong, or nil
 }
 @synthesize label = _label, error = _error;
 - (instancetype)initWithQueue:(ApxFileQueue *)q {
-  if ((self = [super init])) _queue = q, _loads = [NSMutableArray new], _handlers = [NSMutableArray new], _done = dispatch_group_create();
+  if ((self = [super init])) _queue = q, _steps = [NSMutableArray new], _handlers = [NSMutableArray new], _done = dispatch_group_create();
   return self;
 }
 - (MTLIOStatus)status { return _status; }
-- (void)_apxAdd:(Load)load {
+- (void)_apxAdd:(Load)load told:(id<MTLBuffer>)b at:(NSUInteger)at {
   if (_committed) ApxMetalMisuse(@"MTLIOCommandBuffer: a command after commit");
-  [_loads addObject:load];
+  ApxFileStep *s = [ApxFileStep new];
+  s->_load = load, s->_told = (ApxBuffer *)b, s->_at = at;
+  [_steps addObject:s];
 }
+- (void)_apxAdd:(Load)load { [self _apxAdd:load told:nil at:0]; }
+static void opened(id h) { if (!h) ApxMetalMisuse(@"MTLIOCommandBuffer: a load without a file"); }
 static BOOL whole(ApxFileHandle *h, void *to, size_t n, size_t offset) {
   for (size_t at = 0; at < n;) {
     ssize_t got = pread(h->_file, (uint8_t *)to + at, n - at, (off_t)(offset + at));
@@ -174,26 +182,27 @@ static BOOL whole(ApxFileHandle *h, void *to, size_t n, size_t offset) {
 }
 static NSString *const SHORT = @"The file ends before what is to be loaded.";
 - (void)loadBytes:(void *)to size:(NSUInteger)n sourceHandle:(id<MTLIOFileHandle>)h sourceHandleOffset:(NSUInteger)offset {
+  opened(h);
   [self _apxAdd:^NSString * { return whole((ApxFileHandle *)h, to, n, offset) ? nil : SHORT; }];
 }
 - (void)loadBuffer:(id<MTLBuffer>)b offset:(NSUInteger)at size:(NSUInteger)n sourceHandle:(id<MTLIOFileHandle>)h sourceHandleOffset:(NSUInteger)offset {
-  if (!b || at > b.length || n > b.length - at) ApxMetalMisuse(@"loadBuffer: the range lies beyond the end of the buffer");
+  opened(h);
+  if (!b || !ApxInside(at, n, b.length)) ApxMetalMisuse(@"loadBuffer: the range lies beyond the end of the buffer");
   [self _apxAdd:^NSString * { return whole((ApxFileHandle *)h, ((ApxBuffer *)b)->_bytes + at, n, offset) ? nil : SHORT; }];
 }
 - (void)loadTexture:(id<MTLTexture>)texture slice:(NSUInteger)slice level:(NSUInteger)level size:(MTLSize)size sourceBytesPerRow:(NSUInteger)row sourceBytesPerImage:(NSUInteger)image
   destinationOrigin:(MTLOrigin)origin sourceHandle:(id<MTLIOFileHandle>)h sourceHandleOffset:(NSUInteger)offset {
   ApxTexture *t = (ApxTexture *)texture;
+  opened(h);
   if (!t) ApxMetalMisuse(@"loadTexture: there is no texture");
   MTLRegion r = {origin, size};
   [t _apxCheck:r level:level slice:slice];
   [self _apxAdd:^NSString * {
     const GxFormat *f = t->_gx.format;
-    size_t wide = ApxBlocks(f, size.width, NO) * f->bytes, high = ApxBlocks(f, size.height, YES), all;
+    size_t wide = ApxBlocks(f, size.width, NO) * f->bytes * t->_gx.samples, high = ApxBlocks(f, size.height, YES), all;
     if (!wide || !high || !size.depth) return nil;
     struct stat s;
-    // The last row and the last image are no longer than they have to be
-    if (__builtin_mul_overflow(row, high - 1, &all) || __builtin_add_overflow(all, wide, &all) || __builtin_add_overflow(all, image * (size.depth - 1), &all)) return SHORT;
-    if (fstat(((ApxFileHandle *)h)->_file, &s) || (high > 1 && row < wide) || offset > (size_t)s.st_size || all > (size_t)s.st_size - offset) return SHORT;
+    if (!ApxSpan(wide, row, high, image, size.depth, &all) || fstat(((ApxFileHandle *)h)->_file, &s) || (high > 1 && row < wide) || !ApxInside(offset, all, (size_t)s.st_size)) return SHORT;
     NSMutableData *d = [NSMutableData dataWithLength:all];
     if (!d || !whole((ApxFileHandle *)h, d.mutableBytes, all, offset)) return SHORT;
     [t _apxCopy:d.mutableBytes row:row image:image region:r level:level slice:slice in:YES];
@@ -201,9 +210,9 @@ static NSString *const SHORT = @"The file ends before what is to be loaded.";
   }];
 }
 - (void)copyStatusToBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset {
-  if (!b || offset > b.length || b.length - offset < sizeof(MTLIOStatus)) ApxMetalMisuse(@"copyStatusToBuffer: there is no room for it");
+  if (!b || !ApxInside(offset, sizeof(MTLIOStatus), b.length)) ApxMetalMisuse(@"copyStatusToBuffer: there is no room for it");
   // UNDOCUMENTED: that of the commands before this one, in the size of the type
-  [self _apxAdd:^NSString * { MTLIOStatus s = MTLIOStatusComplete; memcpy(((ApxBuffer *)b)->_bytes + offset, &s, sizeof s); return nil; }];
+  [self _apxAdd:nil told:b at:offset];
 }
 - (void)waitForEvent:(id<MTLSharedEvent>)e value:(uint64_t)v { [self _apxAdd:^NSString * { return [(ApxEvent *)e _apxWait:v] ? nil : @"Nobody signalled the event that is waited for."; }]; }
 - (void)signalEvent:(id<MTLSharedEvent>)e value:(uint64_t)v { [self _apxAdd:^NSString * { e.signaledValue = v; return nil; }]; }
@@ -222,10 +231,14 @@ static NSString *const SHORT = @"The file ends before what is to be loaded.";
   dispatch_group_async(_done, _queue->_work, ^{
     @autoreleasepool {
       NSString *why = nil;
-      for (Load load in self->_loads) if (self->_cancelled || (why = load())) break;
-      [self->_loads removeAllObjects];
+      MTLIOStatus status = MTLIOStatusComplete;
+      for (ApxFileStep *s in self->_steps) {  // nothing is loaded after a failure, but who asked for the status is told of it
+        if (s->_told) memcpy(s->_told->_bytes + s->_at, &status, sizeof status);
+        else if (status == MTLIOStatusComplete) status = self->_cancelled ? MTLIOStatusCancelled : (why = s->_load()) ? MTLIOStatusError : status;
+      }
+      [self->_steps removeAllObjects];
       if (why) self->_error = ApxMetalError(MTLIOErrorDomain, MTLIOErrorInternal, why);
-      self->_status = why ? MTLIOStatusError : self->_cancelled ? MTLIOStatusCancelled : MTLIOStatusComplete;
+      self->_status = status;
       for (MTLIOCommandBufferHandler h in self->_handlers) h(self);
       [self->_handlers removeAllObjects];
     }

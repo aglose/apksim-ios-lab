@@ -12,7 +12,7 @@ enum { VERTEX, FRAGMENT, KERNEL };
   id _pipeline;  // ApxRenderPipeline or ApxComputePipeline
   ApxBuffer *_buffers[3][31], *_indices;
   NSUInteger _offsets[3][31], _indexOffset;
-  uint32_t _strides[31], _lengths[31];  // 0: what the pipeline says
+  uint32_t _strides[31], _lengths[31];  // UINT32_MAX, 0: what the pipeline says
   ApxDepthStencil *_depth;
   float _bias[3];
   MTLDepthClipMode _clip;
@@ -28,7 +28,7 @@ enum { VERTEX, FRAGMENT, KERNEL };
 }
 @end
 @implementation ApxIndirectCommand
-- (instancetype)initWithShape:(MTLIndirectCommandBufferDescriptor *)shape { if ((self = [super init])) _shape = shape, _front = MTLWindingClockwise; return self; }
+- (instancetype)initWithShape:(MTLIndirectCommandBufferDescriptor *)shape { if ((self = [super init])) _shape = shape, [self reset]; return self; }
 - (void)_apxAllow:(MTLIndirectCommandType)type { if (!(_shape.commandTypes & type)) ApxMetalMisuse(@"a command of an indirect command buffer whose descriptor does not have it among its commandTypes"); }
 - (void)_apxBuffer:(id<MTLBuffer>)b offset:(NSUInteger)offset at:(NSUInteger)i stage:(int)stage stride:(NSUInteger)stride {
   NSUInteger most = stage == VERTEX ? _shape.maxVertexBufferBindCount : stage == FRAGMENT ? _shape.maxFragmentBufferBindCount : _shape.maxKernelBufferBindCount;
@@ -36,7 +36,7 @@ enum { VERTEX, FRAGMENT, KERNEL };
   if (i >= MIN(most, 31ul)) ApxMetalMisuse([NSString stringWithFormat:@"a buffer at index %lu of an indirect command: its descriptor allows %lu", i, most]);
   if (b && offset > b.length) ApxMetalMisuse([NSString stringWithFormat:@"the offset %lu lies beyond the end of a buffer of %lu bytes", offset, b.length]);
   _buffers[stage][i] = (ApxBuffer *)b, _offsets[stage][i] = offset;
-  if (stage != FRAGMENT) _strides[i] = stride == MTLAttributeStrideStatic ? 0 : (uint32_t)stride;
+  if (stage != FRAGMENT) _strides[i] = stride == MTLAttributeStrideStatic ? UINT32_MAX : (uint32_t)stride;
 }
 - (void)_apxPipeline:(id)p can:(BOOL)can {
   if (_shape.inheritPipelineState) ApxMetalMisuse(@"a pipeline for a command of an indirect command buffer that inherits its pipeline");
@@ -80,9 +80,16 @@ enum { VERTEX, FRAGMENT, KERNEL };
 - (void)reset {
   _kind = NOTHING, _pipeline = nil, _indices = nil, _depth = nil, _clip = 0, _cull = 0, _front = MTLWindingClockwise, _fill = 0, _stageIn = (MTLOrigin){0, 0, 0};
   for (int s = 0; s < 3; s++) for (int k = 0; k < 31; k++) _buffers[s][k] = nil;
-  memset(_bias, 0, sizeof _bias), memset(_strides, 0, sizeof _strides), memset(_lengths, 0, sizeof _lengths);
+  memset(_bias, 0, sizeof _bias), memset(_strides, 0xff, sizeof _strides), memset(_lengths, 0, sizeof _lengths);
 }
 - (void)_apxTable:(GxTable *)t stage:(int)stage { for (int k = 0; k < 31; k++) t->buffers[k] = _buffers[stage][k] ? (uintptr_t)_buffers[stage][k]->_bytes + _offsets[stage][k] : 0; }
+// After the layouts are those of the pipeline that runs: a stride that it leaves open is that of the command's buffer, or of the encoder's when that is taken.
+- (void)_apxStrides:(GxLayout *)layouts from:(const GxLayout *)encoder {
+  for (int k = 0; k < 31; k++) {
+    if (_shape.inheritBuffers) { if (layouts[k].stride == UINT32_MAX) layouts[k].stride = encoder[k].stride; }
+    else if (_strides[k] != UINT32_MAX) layouts[k].stride = _strides[k];
+  }
+}
 - (const char *)_apxDraw:(const GxDraw *)base ready:(BOOL)ready {
   if (_kind == NOTHING) return NULL;
   if (_kind > DRAW_INDEXED) return "a dispatch of an indirect command buffer in a render pass";
@@ -96,8 +103,8 @@ enum { VERTEX, FRAGMENT, KERNEL };
   if (!_shape.inheritBuffers) {
     [self _apxTable:&d.vertex_table stage:VERTEX];
     [self _apxTable:&d.fragment_table stage:FRAGMENT];
-    for (int k = 0; k < 31; k++) if (_strides[k]) d.layouts[k].stride = _strides[k];
   }
+  [self _apxStrides:d.layouts from:base->layouts];
   if (!_shape.inheritDepthStencilState && _depth) {
     const GxDraw *s = &_depth->_draw;
     uint32_t front = d.front.reference, back = d.back.reference;
@@ -129,16 +136,14 @@ enum { VERTEX, FRAGMENT, KERNEL };
     memcpy(d.attributes, p->_dispatch.attributes, sizeof d.attributes);
     memcpy(d.layouts, p->_dispatch.layouts, sizeof d.layouts);
   }
-  if (!_shape.inheritBuffers) {
-    [self _apxTable:&d.table stage:KERNEL];
-    for (int k = 0; k < 31; k++) if (_strides[k]) d.layouts[k].stride = _strides[k];
-  }
+  if (!_shape.inheritBuffers) [self _apxTable:&d.table stage:KERNEL];
+  [self _apxStrides:d.layouts from:base->layouts];
   for (int k = 0; k < 31; k++) if (_lengths[k]) d.threadgroup_lengths[k] = _lengths[k];
   d.stage_in[0] = (uint32_t)_stageIn.x, d.stage_in[1] = (uint32_t)_stageIn.y, d.stage_in[2] = (uint32_t)_stageIn.z;
   const NSUInteger n[3] = {_size.width, _size.height, _size.depth}, g[3] = {_group.width, _group.height, _group.depth};
-  NSUInteger all = g[0] * g[1] * g[2];
-  if (!all || all > p->_most) return "an indirect dispatch with a threadgroup of a size that its pipeline does not allow";
+  if (!ApxGroupFits(_group, p->_most)) return "an indirect dispatch with a threadgroup of a size that its pipeline does not allow";
   if (!n[0] || !n[1] || !n[2]) return NULL;
+  for (int k = 0; k < 3; k++) if (n[k] > UINT32_MAX / (_kind == THREADS ? 1 : g[k])) return "an indirect dispatch of more threads than there can be";
   for (int k = 0; k < 3; k++) {
     d.group[k] = (uint32_t)g[k];
     d.groups[k] = (uint32_t)(_kind == THREADS ? (n[k] + g[k] - 1) / g[k] : n[k]);

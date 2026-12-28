@@ -357,13 +357,15 @@ void ApxEncode(id<MTLCommandBuffer> buffer, NSArray *uses, const char *(^work)(v
 - (void)barrierAfterQueueStages:(MTLStages)after beforeStages:(MTLStages)before visibilityOptions:(MTL4VisibilityOptions)o {}
 - (void)barrierAfterStages:(MTLStages)after beforeQueueStages:(MTLStages)before visibilityOptions:(MTL4VisibilityOptions)o {}
 - (void)barrierAfterEncoderStages:(MTLStages)after beforeEncoderStages:(MTLStages)before visibilityOptions:(MTL4VisibilityOptions)o {}
+static const GxLayout open_strides[31];  // of no pipeline
 // A draw or a dispatch takes what the table has when it is encoded; the table may be changed for the next.
-- (void)_apxFill:(GxTable *)t layouts:(GxLayout *)layouts from:(ApxArgumentTable *)a {
+- (void)_apxFill:(GxTable *)t layouts:(GxLayout *)layouts of:(const GxLayout *)own from:(ApxArgumentTable *)a {
   if (!a) return;
   memcpy(t->buffers, a->_buffers, sizeof t->buffers);
   memcpy(t->textures, a->_textures, sizeof t->textures);
   memcpy(t->samplers, a->_samplers, sizeof t->samplers);
-  if (layouts) for (int k = 0; k < 31; k++) if (a->_strides[k] != UINT32_MAX) layouts[k].stride = a->_strides[k];
+  // One without a stride is that of the pipeline again, whatever the table said for the draw before.
+  if (layouts) for (int k = 0; k < 31; k++) layouts[k].stride = a->_strides[k] != UINT32_MAX ? a->_strides[k] : own[k].stride;
 }
 static const char *at_address(MTLGPUAddress at, void *to, size_t n) {
   if (!apxg_reachable(at, n)) return "the arguments of a command do not lie in a buffer";
@@ -447,7 +449,7 @@ static const char *at_address(MTLGPUAddress at, void *to, size_t n) {
 
 // ---- Drawing ----
 // What an encoder has set when a draw comes. Draws share it until something is set again.
-@interface ApxDrawState : NSObject { @package GxDraw _d; uint32_t _strides[31]; BOOL _pipeline; }
+@interface ApxDrawState : NSObject { @package GxDraw _d; uint32_t _strides[31]; ApxRenderPipeline *_pipeline; }
 @end
 @implementation ApxDrawState
 @end
@@ -601,14 +603,14 @@ static BOOL resolves(MTLStoreAction a) { return a == MTLStoreActionMultisampleRe
 }
 static const char *range_in(ApxBuffer *b, NSUInteger offset, NSRange *r) {
   MTLIndirectCommandBufferExecutionRange a;
-  if (!b || offset + sizeof a > b->_length) return "a range of commands lies beyond the end of its buffer";
+  if (!b || !ApxInside(offset, sizeof a, b->_length)) return "a range of commands lies beyond the end of its buffer";
   memcpy(&a, b->_bytes + offset, sizeof a);
   *r = NSMakeRange(a.location, a.length);
   return NULL;
 }
 static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexType type, NSUInteger count) {
   int n = type == MTLIndexTypeUInt32 ? 4 : 2;
-  if (offset + count * (NSUInteger)n > b->_length) return "a draw takes indices from beyond the end of their buffer";
+  if (!b || offset > b->_length || count > (b->_length - offset) / (NSUInteger)n) return "a draw takes indices from beyond the end of their buffer";
   d->indices = b->_bytes + offset, d->index_bytes = n, d->count = (uint32_t)count;
   return NULL;
 }
@@ -621,7 +623,7 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   [_buffer _apxKeep:b];
   [self _apxDraw:type set:^const char *(GxDraw *d) {
     MTLDrawPrimitivesIndirectArguments a;
-    if (offset + sizeof a > b.length) return "the arguments of a draw lie beyond the end of their buffer";
+    if (!ApxInside(offset, sizeof a, b.length)) return "the arguments of a draw lie beyond the end of their buffer";
     memcpy(&a, ((ApxBuffer *)b)->_bytes + offset, sizeof a);
     d->start = a.vertexStart, d->count = a.vertexCount, d->instances = a.instanceCount, d->base_instance = a.baseInstance;
     return NULL;
@@ -645,10 +647,12 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   [_buffer _apxKeep:args];
   [self _apxDraw:type set:^const char *(GxDraw *d) {
     MTLDrawIndexedPrimitivesIndirectArguments a;
-    if (at + sizeof a > args.length) return "the arguments of a draw lie beyond the end of their buffer";
+    if (!ApxInside(at, sizeof a, args.length)) return "the arguments of a draw lie beyond the end of their buffer";
     memcpy(&a, ((ApxBuffer *)args)->_bytes + at, sizeof a);
     d->instances = a.instanceCount, d->base_vertex = a.baseVertex, d->base_instance = a.baseInstance;
-    return indices(d, (ApxBuffer *)b, offset + a.indexStart * (it == MTLIndexTypeUInt32 ? 4ul : 2ul), it, a.indexCount);
+    NSUInteger from;
+    if (__builtin_add_overflow(offset, a.indexStart * (it == MTLIndexTypeUInt32 ? 4ul : 2ul), &from)) from = NSUIntegerMax;  // beyond any end
+    return indices(d, (ApxBuffer *)b, from, it, a.indexCount);
   }];
 }
 - (void)_apxIndirect:(ApxIndirectBuffer *)b range:(const char *(^)(NSRange *))range {
@@ -657,7 +661,7 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
   ApxDrawState *s = _state;
   [self _apxDo:^const char * {
     NSRange r;
-    return range(&r) ?: [b _apxDraw:r with:&s->_d ready:s->_pipeline];
+    return range(&r) ?: [b _apxDraw:r with:&s->_d ready:s->_pipeline != nil];
   }];
 }
 - (void)executeCommandsInBuffer:(id<MTLIndirectCommandBuffer>)b withRange:(NSRange)range {
@@ -670,9 +674,10 @@ static const char *indices(GxDraw *d, ApxBuffer *b, NSUInteger offset, MTLIndexT
 }
 - (void)_apxFromTables {
   if (!_tables[0] && !_tables[1]) return;
+  ApxRenderPipeline *p = _state->_pipeline;  // none: all is in an indirect command buffer
   GxDraw *d = [self _apxChange];
-  [self _apxFill:&d->vertex_table layouts:d->layouts from:_tables[0]];
-  [self _apxFill:&d->fragment_table layouts:NULL from:_tables[1]];
+  [self _apxFill:&d->vertex_table layouts:d->layouts of:p ? p->_draw.layouts : open_strides from:_tables[0]];
+  [self _apxFill:&d->fragment_table layouts:NULL of:NULL from:_tables[1]];
 }
 - (void)setArgumentTable:(id<MTL4ArgumentTable>)t atStages:(MTLRenderStages)stages {
   if (stages & MTLRenderStageVertex) _tables[0] = (ApxArgumentTable *)t;
@@ -727,7 +732,7 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
   const GxDraw *from = &p->_draw;
   ApxUsePipeline(d, from);
   if (from->samples != _pass->_t.samples && from->rasterize) ApxMetalMisuse([NSString stringWithFormat:@"a pipeline for %d samples in a pass of %d", from->samples, _pass->_t.samples]);
-  _state->_pipeline = YES;
+  _state->_pipeline = p;
   [self _apxStrides];
   [_buffer _apxKeep:p];
 }
@@ -775,7 +780,7 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
   d->visible = NULL;
   ApxBuffer *b = (ApxBuffer *)_pass->_d.visibilityResultBuffer;
   if (mode == MTLVisibilityResultModeDisabled) return;
-  if (!b || offset % 8 || offset + 8 > b->_length) ApxMetalMisuse(@"setVisibilityResultMode: there is no place for the result");
+  if (!b || offset % 8 || !ApxInside(offset, 8, b->_length)) ApxMetalMisuse(@"setVisibilityResultMode: there is no place for the result");
   uint64_t *at = d->visible = (uint64_t *)(void *)(b->_bytes + offset);
   [self _apxDo:^const char * { *at = 0; return NULL; }];
 }
@@ -788,7 +793,7 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
 - (void)_apxStride:(NSUInteger)stride at:(NSUInteger)i {
   [self _apxChange];
   _state->_strides[i] = stride == MTLAttributeStrideStatic ? NO_STRIDE : (uint32_t)stride;
-  if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride;
+  if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride; else if (_state->_pipeline) _state->_d.layouts[i].stride = _state->_pipeline->_draw.layouts[i].stride;
 }
 - (void)setVertexBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->vertex_table stage:0 offset:offset at:i]; }
 - (void)setVertexBufferOffset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setVertexBufferOffset:offset atIndex:i]; [self _apxStride:stride at:i]; }
@@ -915,7 +920,7 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
 - (void)_apxStride:(NSUInteger)stride at:(NSUInteger)i {
   [self _apxChange];
   _state->_strides[i] = stride == MTLAttributeStrideStatic ? NO_STRIDE : (uint32_t)stride;
-  if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride;
+  if (stride != MTLAttributeStrideStatic) _state->_d.layouts[i].stride = (uint32_t)stride; else if (_state->_pipeline) _state->_d.layouts[i].stride = _state->_pipeline->_dispatch.layouts[i].stride;
 }
 - (void)setBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)i { [self _apxMove:&[self _apxChange]->table stage:0 offset:offset at:i]; }
 - (void)setBufferOffset:(NSUInteger)offset attributeStride:(NSUInteger)stride atIndex:(NSUInteger)i { [self setBufferOffset:offset atIndex:i]; [self _apxStride:stride at:i]; }
@@ -934,8 +939,7 @@ static const char *range_at(MTLGPUAddress at, NSRange *r) {
 }
 - (void)_apxDispatch:(const char *(^)(GxDispatch *))set group:(MTLSize)group {
   if (!_state->_pipeline) ApxMetalMisuse(@"a dispatch without a compute pipeline state");
-  NSUInteger n = group.width * group.height * group.depth;
-  if (!n || n > _state->_pipeline->_most) ApxMetalMisuse([NSString stringWithFormat:@"a threadgroup of %lu x %lu x %lu threads; this pipeline allows %lu", group.width, group.height, group.depth, _state->_pipeline->_most]);
+  if (!ApxGroupFits(group, _state->_pipeline->_most)) ApxMetalMisuse([NSString stringWithFormat:@"a threadgroup of %lu x %lu x %lu threads; this pipeline allows %lu", group.width, group.height, group.depth, _state->_pipeline->_most]);
   [self _apxFromTables];
   _shared = YES;
   ApxDispatchState *s = _state;
@@ -961,7 +965,7 @@ static void groups(GxDispatch *d, const uint32_t n[3]) { for (int k = 0; k < 3; 
   [_buffer _apxKeep:b];
   [self _apxDispatch:^const char *(GxDispatch *d) {
     uint32_t n[3];
-    if (offset + sizeof n > b.length) return "the arguments of a dispatch lie beyond the end of their buffer";
+    if (!ApxInside(offset, sizeof n, b.length)) return "the arguments of a dispatch lie beyond the end of their buffer";
     memcpy(n, ((ApxBuffer *)b)->_bytes + offset, sizeof n);
     groups(d, n);
     return NULL;
@@ -984,7 +988,12 @@ static void groups(GxDispatch *d, const uint32_t n[3]) { for (int k = 0; k < 3; 
   [_buffer _apxKeep:from];
   [self _apxIndirect:(ApxIndirectBuffer *)b range:^const char *(NSRange *r) { return range_in((ApxBuffer *)from, offset, r); }];
 }
-- (void)_apxFromTables { if (_tables[0]) { GxDispatch *d = [self _apxChange]; [self _apxFill:&d->table layouts:d->layouts from:_tables[0]]; } }
+- (void)_apxFromTables {
+  if (!_tables[0]) return;
+  ApxComputePipeline *p = _state->_pipeline;
+  GxDispatch *d = [self _apxChange];
+  [self _apxFill:&d->table layouts:d->layouts of:p ? p->_dispatch.layouts : open_strides from:_tables[0]];
+}
 - (void)setArgumentTable:(id<MTL4ArgumentTable>)t { _tables[0] = (ApxArgumentTable *)t; }
 - (MTLStages)stages { return MTLStageDispatch | MTLStageBlit; }  // what it can do; UNDOCUMENTED whether only what was encoded counts
 - (void)dispatchThreadgroupsWithIndirectBuffer:(MTLGPUAddress)at threadsPerThreadgroup:(MTLSize)group {
@@ -996,20 +1005,21 @@ static void groups(GxDispatch *d, const uint32_t n[3]) { for (int k = 0; k < 3; 
   } group:group];
 }
 - (void)dispatchThreadsWithIndirectBuffer:(MTLGPUAddress)at {
-  uint64_t most = _state->_pipeline->_most;
+  if (!_state->_pipeline) ApxMetalMisuse(@"a dispatch without a compute pipeline state");
+  NSUInteger most = _state->_pipeline->_most;
   [self _apxDispatch:^const char *(GxDispatch *d) {
     MTLDispatchThreadsIndirectArguments a;
     const char *why = at_address(at, &a, sizeof a);
     if (why) return why;
     const uint32_t *g = a.threadsPerThreadgroup;
-    if (!g[0] || !g[1] || !g[2] || g[0] > most || g[1] > most || g[2] > most || (uint64_t)g[0] * g[1] * g[2] > most) return "a dispatch has a threadgroup that its pipeline does not allow";
+    if (!ApxGroupFits(MTLSizeMake(g[0], g[1], g[2]), most)) return "a dispatch has a threadgroup that its pipeline does not allow";
     for (int k = 0; k < 3; k++) d->group[k] = g[k], d->grid[k] = a.threadsPerGrid[k], d->groups[k] = (uint32_t)(((uint64_t)d->grid[k] + g[k] - 1) / g[k]);
     return NULL;
   } group:MTLSizeMake(1, 1, 1)];
 }
 - (void)executeCommandsInBuffer:(id<MTLIndirectCommandBuffer>)b indirectBuffer:(MTLGPUAddress)at { [self _apxIndirect:(ApxIndirectBuffer *)b range:^const char *(NSRange *r) { return range_at(at, r); }]; }
 // Metal 4 copies with this encoder too. One for copies that puts its work beside this one's does it.
-- (id)_apxCopies { if (!_copies && _four) _copies = [[ApxBlitEncoder alloc] _apxInitBeside:self]; return _copies; }
+- (id)_apxCopies { if (_ended) ApxMetalMisuse(@"MTLCommandEncoder: a command after endEncoding"); if (!_copies && _four) _copies = [[ApxBlitEncoder alloc] _apxInitBeside:self]; return _copies; }
 - (id)forwardingTargetForSelector:(SEL)s { return [ApxBlitEncoder instancesRespondToSelector:s] ? self._apxCopies : nil; }
 - (BOOL)respondsToSelector:(SEL)s { return [super respondsToSelector:s] || (_four && [ApxBlitEncoder instancesRespondToSelector:s]); }
 - (void)setBuffers:(id<MTLBuffer> const[])b offsets:(const NSUInteger[])offsets withRange:(NSRange)r { for (NSUInteger k = 0; k < r.length; k++) [self setBuffer:b[k] offset:offsets[k] atIndex:r.location + k]; }
@@ -1033,13 +1043,13 @@ static void groups(GxDispatch *d, const uint32_t n[3]) { for (int k = 0; k < 3; 
   [self _apxDo:^const char * { apxg_mipmaps(&((ApxTexture *)t)->_gx); return NULL; }];
 }
 - (void)copyFromBuffer:(id<MTLBuffer>)a sourceOffset:(NSUInteger)from toBuffer:(id<MTLBuffer>)b destinationOffset:(NSUInteger)to size:(NSUInteger)n {
-  if (!a || !b || from + n > a.length || to + n > b.length) ApxMetalMisuse([NSString stringWithFormat:@"copyFromBuffer: %lu bytes from %lu of %lu to %lu of %lu", n, from, a.length, to, b.length]);
+  if (!a || !b || !ApxInside(from, n, a.length) || !ApxInside(to, n, b.length)) ApxMetalMisuse([NSString stringWithFormat:@"copyFromBuffer: %lu bytes from %lu of %lu to %lu of %lu", n, from, a.length, to, b.length]);
   [_buffer _apxKeep:a];
   [_buffer _apxKeep:b];
   [self _apxDo:^const char * { memmove(((ApxBuffer *)b)->_bytes + to, ((ApxBuffer *)a)->_bytes + from, n); return NULL; }];
 }
 - (void)fillBuffer:(id<MTLBuffer>)b range:(NSRange)r value:(uint8_t)v {
-  if (!b || NSMaxRange(r) > b.length) ApxMetalMisuse(@"fillBuffer: the range lies beyond the end of the buffer");
+  if (!b || !ApxInside(r.location, r.length, b.length)) ApxMetalMisuse(@"fillBuffer: the range lies beyond the end of the buffer");
   [_buffer _apxKeep:b];
   [self _apxDo:^const char * { memset(((ApxBuffer *)b)->_bytes + r.location, v, r.length); return NULL; }];
 }
@@ -1087,7 +1097,8 @@ static MTLSize sizeOf(ApxTexture *t, NSUInteger level) { return MTLSizeMake(apxg
   size_t each = stencil ? 1 : both ? 4 : f->bytes, wide = ApxBlocks(f, n.width, NO) * each * t->_gx.samples, high = ApxBlocks(f, n.height, YES);
   if (f->number >= 160 && f->number <= 167) row = wide;  // PVRTC has no rows
   if (!n.width || !n.height || !n.depth) return;
-  if ((high > 1 && row < wide) || offset + image * (n.depth - 1) + row * (high - 1) + wide > b->_length) ApxMetalMisuse([NSString stringWithFormat:@"a copy between a buffer and a texture reaches beyond the buffer (%lu bytes)", b->_length]);
+  size_t all;
+  if ((high > 1 && row < wide) || !ApxSpan(wide, row, high, image, n.depth, &all) || !ApxInside(offset, all, b->_length)) ApxMetalMisuse([NSString stringWithFormat:@"a copy between a buffer and a texture reaches beyond the buffer (%lu bytes)", b->_length]);
   [_buffer _apxKeep:b];
   [_buffer _apxKeep:t];
   [self _apxDo:^const char * {
@@ -1121,7 +1132,7 @@ static MTLSize sizeOf(ApxTexture *t, NSUInteger level) { return MTLSizeMake(apxg
 - (void)optimizeContentsForCPUAccess:(id<MTLTexture>)t slice:(NSUInteger)slice level:(NSUInteger)level {}
 - (void)resolveCounters:(id<MTLCounterSampleBuffer>)b inRange:(NSRange)r destinationBuffer:(id<MTLBuffer>)to destinationOffset:(NSUInteger)offset {
   ApxCounterBuffer *samples = (ApxCounterBuffer *)b;
-  if (!samples || r.location > samples->_count || r.length > samples->_count - r.location) ApxMetalMisuse(@"resolveCounters: samples that the buffer does not have");
+  if (!samples || !ApxInside(r.location, r.length, samples->_count)) ApxMetalMisuse(@"resolveCounters: samples that the buffer does not have");
   if (!to || offset > to.length || r.length > (to.length - offset) / 8) ApxMetalMisuse(@"resolveCounters: the destination is too short");
   [_buffer _apxKeep:to];
   [self _apxDo:^const char * { memcpy(((ApxBuffer *)to)->_bytes + offset, samples->_at + r.location, r.length * 8); return NULL; }];
@@ -1131,6 +1142,7 @@ static MTLSize sizeOf(ApxTexture *t, NSUInteger level) { return MTLSizeMake(apxg
   [self _apxDo:^const char * { [b resetWithRange:r]; return NULL; }];
 }
 - (void)copyIndirectCommandBuffer:(id<MTLIndirectCommandBuffer>)from sourceRange:(NSRange)r destination:(id<MTLIndirectCommandBuffer>)to destinationIndex:(NSUInteger)i {
+  if (!from || !to) ApxMetalMisuse(@"copyIndirectCommandBuffer: one is missing");
   [(ApxIndirectBuffer *)from _apxCheck:r];
   [(ApxIndirectBuffer *)to _apxCheck:NSMakeRange(i, r.length)];
   [self _apxDo:^const char * { [(ApxIndirectBuffer *)from _apxCopy:r to:(ApxIndirectBuffer *)to at:i]; return NULL; }];

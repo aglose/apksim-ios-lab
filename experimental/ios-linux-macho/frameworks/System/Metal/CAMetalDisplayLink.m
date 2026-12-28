@@ -25,7 +25,7 @@
 @interface CAMetalDisplayLink ()
 - (void)_apxTick:(CADisplayLink *)link;
 @end
-@interface ApxMetalTicks : NSObject { @package __weak CAMetalDisplayLink *_whose; }  // a CADisplayLink keeps its target, and this one is not to be kept
+@interface ApxMetalTicks : NSObject { @package __weak CAMetalDisplayLink *_whose; CAMetalDisplayLink *_held; }  // held: while it is on a run loop, which keeps it as long
 @end
 @implementation ApxMetalTicks
 - (void)tick:(CADisplayLink *)link { CAMetalDisplayLink *l = _whose; if (l) [l _apxTick:link]; else [link invalidate]; }
@@ -33,18 +33,35 @@
 @implementation CAMetalDisplayLink {
   CAMetalLayer *_layer;
   CADisplayLink *_link;
+  ApxMetalTicks *_ticks;
+  BOOL _over;
 }
 - (instancetype)initWithMetalLayer:(CAMetalLayer *)layer {
   if (!(self = [super init])) return nil;
   ApxMetalTicks *t = [ApxMetalTicks new];
-  t->_whose = self;
+  t->_whose = self, _ticks = t;
   _layer = layer, _preferredFrameLatency = 1, _link = [CADisplayLink displayLinkWithTarget:t selector:@selector(tick:)];  // UNDOCUMENTED: a latency of 1 at first
   return self;
 }
 - (void)dealloc { [_link invalidate]; }
-- (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode { [_link addToRunLoop:loop forMode:mode]; }
-- (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode { [_link removeFromRunLoop:loop forMode:mode]; }
-- (void)invalidate { [_link invalidate]; }
+// "The run loop releases the display link if it no longer associates with any run modes": until then an app need not keep it. A CADisplayLink here is taken
+// from all modes at once.
+- (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  if (!loop || _over) return;
+  _ticks->_held = self;
+  [_link addToRunLoop:loop forMode:mode];
+}
+- (void)removeFromRunLoop:(NSRunLoop *)loop forMode:(NSRunLoopMode)mode {
+  CAMetalDisplayLink *keep = self;
+  [_link removeFromRunLoop:loop forMode:mode];
+  keep->_ticks->_held = nil;
+}
+- (void)invalidate {
+  CAMetalDisplayLink *keep = self;
+  _over = YES;
+  [_link invalidate];
+  keep->_ticks->_held = nil;
+}
 - (BOOL)isPaused { return _link.paused; }
 - (void)setPaused:(BOOL)paused { _link.paused = paused; }
 - (CAFrameRateRange)preferredFrameRateRange { return _link.preferredFrameRateRange; }

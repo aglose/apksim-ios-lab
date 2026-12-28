@@ -205,7 +205,8 @@ static void side_by_side(int n, void (*work)(void *, int), void *context) {
   NSString *fault = ApxTextureFault(d);
   const GxFormat *f = apxg_format((int)d.pixelFormat);
   if (!fault && (d.mipmapLevelCount != 1 || d.arrayLength != 1 || d.depth != 1 || (d.textureType != MTLTextureType2D && d.textureType != MTLTextureTypeTextureBuffer))) fault = @"a texture over a buffer has two dimensions and one level";
-  if (!fault && (row < d.width * f->bytes || offset + row * d.height > _length)) fault = @"a texture reaches beyond its buffer";
+  size_t all;
+  if (!fault && (row < d.width * f->bytes || !ApxSpan(row, row, d.height, 0, 1, &all) || !ApxInside(offset, all, _length))) fault = @"a texture reaches beyond its buffer";
   if (fault) ApxMetalMisuse(fault);
   ApxTexture *t = [[ApxTexture alloc] initWithDescriptor:d bytes:_bytes + offset row:row keeping:self];
   t->_start = offset;
@@ -345,7 +346,7 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   const GxFormat *f = apxg_format((int)number);
   BOOL part = _gx.format->depth && _gx.format->stencil && (number == MTLPixelFormatX32_Stencil8 || number == MTLPixelFormatX24_Stencil8);
   if (!f || (f->bytes != _gx.format->bytes && !part) || f->block_w != _gx.format->block_w) ApxMetalMisuse([NSString stringWithFormat:@"newTextureViewWithPixelFormat: format %lu does not go with %lu", number, self.pixelFormat]);
-  if (!levels.length || NSMaxRange(levels) > _gx.levels || !slices.length || NSMaxRange(slices) > _gx.slices) ApxMetalMisuse(@"newTextureViewWithPixelFormat: levels or slices that the texture does not have");
+  if (!levels.length || !ApxInside(levels.location, levels.length, _gx.levels) || !slices.length || !ApxInside(slices.location, slices.length, _gx.slices)) ApxMetalMisuse(@"newTextureViewWithPixelFormat: levels or slices that the texture does not have");
   MTLTextureDescriptor *d = [_shape copy];
   BOOL cube = type == MTLTextureTypeCube || type == MTLTextureTypeCubeArray;
   if (cube && slices.length % 6) ApxMetalMisuse(@"newTextureViewWithPixelFormat: a cube has six slices");
@@ -383,7 +384,8 @@ static NSUInteger lay(GxTexture *t, MTLTextureDescriptor *d) {  // where each le
   return [self newTextureViewWithPixelFormat:d.pixelFormat textureType:d.textureType levels:d.levelRange slices:d.sliceRange swizzle:d.swizzle];
 }
 - (void)_apxCheck:(MTLRegion)r level:(NSUInteger)level slice:(NSUInteger)slice {
-  if (level >= _gx.levels || slice >= _gx.slices || r.origin.x + r.size.width > apxg_mip(_gx.width, (unsigned)level) || r.origin.y + r.size.height > apxg_mip(_gx.height, (unsigned)level) || r.origin.z + r.size.depth > apxg_mip(_gx.depth, (unsigned)level))
+  if (level >= _gx.levels || slice >= _gx.slices || !ApxInside(r.origin.x, r.size.width, apxg_mip(_gx.width, (unsigned)level)) || !ApxInside(r.origin.y, r.size.height, apxg_mip(_gx.height, (unsigned)level)) ||
+      !ApxInside(r.origin.z, r.size.depth, apxg_mip(_gx.depth, (unsigned)level)))
     ApxMetalMisuse([NSString stringWithFormat:@"a region of a texture lies outside of it (%lu x %lu at %lu, %lu, level %lu, slice %lu)", r.size.width, r.size.height, r.origin.x, r.origin.y, level, slice]);
 }
 - (uint8_t *)_apxAt:(MTLOrigin)o level:(NSUInteger)l slice:(NSUInteger)slice {

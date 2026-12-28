@@ -7,6 +7,7 @@ extern id<MTLDevice> device;
 extern id<MTLCommandQueue> queue;
 id<MTLTexture> texture(MTLPixelFormat f, NSUInteger w, NSUInteger h);
 void finish(id<MTLCommandBuffer> b);  // and that nothing went wrong
+void failed(id<MTLCommandBuffer> b);  // and that it did not work
 void missing(id object, Protocol *p);
 void filters(void);   // filters.m: MetalPerformanceShaders
 void four(void), screen(void);  // four.m: Metal 4, ScreenCaptureKit

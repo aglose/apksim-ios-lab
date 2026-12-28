@@ -177,7 +177,10 @@ COPY(c->_d = [_d copy])
   _over = YES;
 }
 - (id<MTL4RenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTL4RenderPassDescriptor *)d { return [self renderCommandEncoderWithDescriptor:d options:0]; }
-- (id<MTL4RenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTL4RenderPassDescriptor *)d options:(MTL4RenderEncoderOptions)o { return [self._apxOpen _apxRender:d->_d options:o for:self]; }
+- (id<MTL4RenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTL4RenderPassDescriptor *)d options:(MTL4RenderEncoderOptions)o {
+  if (!d) ApxMetalMisuse(@"MTL4CommandBuffer: a render pass without a descriptor");
+  return [self._apxOpen _apxRender:d->_d options:o for:self];
+}
 - (id<MTL4ComputeCommandEncoder>)computeCommandEncoder { return [self._apxOpen _apxComputeFor:self]; }
 - (void)useResidencySet:(id<MTLResidencySet>)s { [self._apxOpen useResidencySet:s]; }
 - (void)useResidencySets:(const id<MTLResidencySet>[])s count:(NSUInteger)n { [self._apxOpen useResidencySets:s count:n]; }
@@ -222,12 +225,12 @@ COPY(c->_d = [_d copy])
 - (void)commit:(const id<MTL4CommandBuffer>[])b count:(NSUInteger)n { [self commit:b count:n options:nil]; }
 - (void)commit:(const id<MTL4CommandBuffer>[])all count:(NSUInteger)n options:(MTL4CommitOptions *)o {
   if (!n) return;
-  NSArray<MTL4CommitFeedbackHandler> *handlers = [o->_handlers copy];  // nil: nobody asks
+  NSArray<MTL4CommitFeedbackHandler> *handlers = o ? [o->_handlers copy] : nil;
   ApxFeedback *f = [ApxFeedback new];
   dispatch_queue_t tell = _tell;
   for (NSUInteger k = 0; k < n; k++) {
     ApxCommandBuffer4 *four = (ApxCommandBuffer4 *)all[k];
-    ApxCommandBuffer *b = four->_b;
+    ApxCommandBuffer *b = four ? four->_b : nil;
     if (!b || !four->_over) ApxMetalMisuse(@"MTL4CommandQueue: commit of a command buffer that has not ended, or that was committed already");
     four->_b = nil;
     if (o) [b addCompletedHandler:^(id<MTLCommandBuffer> done) {  // one after the other

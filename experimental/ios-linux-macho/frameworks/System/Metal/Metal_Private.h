@@ -13,6 +13,14 @@ NSError *ApxMetalError(NSErrorDomain domain, NSInteger code, NSString *text);
 // Ends the app with a sentence, as Metal does for calls that its documentation forbids and that nothing sensible can come of.
 void ApxMetalMisuse(NSString *what) __attribute__((noreturn));
 
+// Sizes and offsets come from the app, and a sum of them may go round the end of the numbers: these say what is right without one.
+static inline BOOL ApxInside(NSUInteger offset, NSUInteger n, NSUInteger length) { return offset <= length && n <= length - offset; }
+// The bytes from the first of an image to the last: the last row and the last image are no longer than they have to be. NO: too many for a number.
+static inline BOOL ApxSpan(size_t wide, size_t row, size_t high, size_t image, size_t deep, size_t *all) {
+  size_t images;
+  return !__builtin_mul_overflow(row, high - 1, all) && !__builtin_mul_overflow(image, deep - 1, &images) && !__builtin_add_overflow(*all, images, all) && !__builtin_add_overflow(*all, wide, all);
+}
+static inline BOOL ApxGroupFits(MTLSize g, NSUInteger most) { return g.width && g.height && g.depth && g.width <= most && g.height <= most / g.width && g.depth <= most / (g.width * g.height); }
 
 @protocol ApxDrawable;
 @interface CAMetalLayer (Apx)
