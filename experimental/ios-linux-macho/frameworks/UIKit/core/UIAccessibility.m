@@ -64,6 +64,13 @@ NAME(UIAccessibilitySpeechAttributeLanguage);
 NAME(UIAccessibilitySpeechAttributePunctuation);
 NAME(UIAccessibilitySpeechAttributeQueueAnnouncement);
 NAME(UIAccessibilityTextAttributeHeadingLevel);
+NAME(UIAccessibilitySpeechAttributeIPANotation);
+NAME(UIAccessibilitySpeechAttributeAnnouncementPriority);
+NAME(UIAccessibilityTextAttributeCustom);
+NAME(UIAccessibilityTextAttributeContext);
+NAME(UIAccessibilityPriorityHigh);
+NAME(UIAccessibilityPriorityDefault);
+NAME(UIAccessibilityPriorityLow);
 
 CGRect UIAccessibilityConvertFrameToScreenCoordinates(CGRect rect, UIView *view) {
   return [view convertRect:rect toCoordinateSpace:[UIScreen mainScreen].coordinateSpace];
@@ -86,6 +93,11 @@ void UIAccessibilityPostNotification(UIAccessibilityNotifications notification, 
                     userInfo:@{UIAccessibilityAnnouncementKeyStringValue : text,
                                UIAccessibilityAnnouncementKeyWasSuccessful : @YES}];
   });
+}
+void _ApxAccessibilityPost(int what, id argument) {
+  UIAccessibilityNotifications all[] = {UIAccessibilityAnnouncementNotification, UIAccessibilityLayoutChangedNotification, UIAccessibilityScreenChangedNotification,
+                                        UIAccessibilityPageScrolledNotification};
+  if (what >= 0 && what < 4) UIAccessibilityPostNotification(all[what], argument);
 }
 // Everything is off, as on a phone out of its box. The control command `voiceover on` says that VoiceOver runs; nobody speaks, and VoiceOver.m
 // has its cursor.

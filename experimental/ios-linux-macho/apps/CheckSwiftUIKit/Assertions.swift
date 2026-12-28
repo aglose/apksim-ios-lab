@@ -1,4 +1,5 @@
 // What the Swift sides of ObjectiveC, Dispatch, CoreGraphics, os, Foundation and UIKit do that needs no touch.
+import Accessibility
 import UIKit
 import UniformTypeIdentifiers
 import os
@@ -27,6 +28,7 @@ final class AssertionsController: UIViewController {
       await queues()
       await isolation()
       await views()
+      await announcements()
       pointers(self)
       if #available(iOS 17.0, *) { traits(self) }
       label.text = "\(passed) passed, \(failed) failed"
@@ -499,4 +501,27 @@ private final class Listener: UIView {
   expect(view.heard, before + 1)
   controller.traitOverrides.remove(FlavorTrait.self)
   view.removeFromSuperview()
+}
+
+@MainActor func announcements() async {
+  guard #available(iOS 17.0, *) else { return }
+  var said: [String] = []
+  let seen = NotificationCenter.default.addObserver(forName: UIAccessibility.announcementDidFinishNotification, object: nil, queue: nil) {
+    if let text = $0.userInfo?[UIAccessibility.announcementStringValueUserInfoKey] as? String { said.append(text) }
+  }
+  AccessibilityNotification.Announcement("one").post()
+  var two = AttributedString("two")
+  two.accessibilitySpeechAnnouncementPriority = .high
+  two.accessibilitySpeechSpellsOutCharacters = true
+  AccessibilityNotification.Announcement(two).post()
+  let spoken = try? NSAttributedString(two, including: \.accessibility)
+  expect(spoken?.attribute(.accessibilitySpeechAnnouncementPriority, at: 0, effectiveRange: nil) as? String, UIAccessibilityPriority.high.rawValue)
+  expect(spoken?.attribute(.accessibilitySpeechSpellOut, at: 0, effectiveRange: nil) as? Bool, true)
+  expect(spoken.flatMap { try? AttributedString($0, including: \.accessibility) }?.accessibilitySpeechAnnouncementPriority, .high)
+  AccessibilityNotification.Announcement(NSAttributedString(string: "three")).post()
+  AccessibilityNotification.PageScrolled("Page 2 of 3").post()
+  AccessibilityNotification.LayoutChanged().post()
+  try? await Task.sleep(nanoseconds: 100_000_000)
+  NotificationCenter.default.removeObserver(seen)
+  expect(said, ["one", "two", "three"])
 }

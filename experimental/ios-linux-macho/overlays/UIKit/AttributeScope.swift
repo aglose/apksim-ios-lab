@@ -1,10 +1,11 @@
 // UIKit's attributes for AttributedString, with the names of the keys that NSAttributedString has for them. Foundation finds the scope by its symbol.
 @_exported import UIKit
+import Accessibility
 import Foundation
 
 extension AttributeScopes {
   public var uiKit: UIKitAttributes.Type { UIKitAttributes.self }
-  /// What UIKit's text views draw. Not here: Accessibility's attributes, whose framework has no Swift side yet.
+  /// What UIKit's text views draw.
   public struct UIKitAttributes: AttributeScope {
     public let font: FontAttribute
     public let paragraphStyle: ParagraphStyleAttribute
@@ -25,6 +26,7 @@ extension AttributeScopes {
     public let strikethroughColor: StrikethroughColorAttribute
     public let obliqueness: ObliquenessAttribute
     public let expansion: ExpansionAttribute
+    public let accessibility: AccessibilityAttributes
     public let foundation: FoundationAttributes
   }
 }

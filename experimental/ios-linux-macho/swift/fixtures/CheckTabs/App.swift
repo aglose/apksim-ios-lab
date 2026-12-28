@@ -1,5 +1,6 @@
 // The tabs of an iPad: the bar at the top, and the sidebar that it turns into. First with UIKit (Kit.swift), then with SwiftUI (Views.swift).
 // checktabs://Kit and checktabs://Views open them; the paths of the links ask for changes.
+import Accessibility
 import SwiftUI
 import UIKit
 
@@ -25,7 +26,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     case "Old": window!.rootViewController = old()
     case "Six": window!.rootViewController = Six()
     case "Some": window!.rootViewController = UIHostingController(rootView: Some_())
-    case "Views": window!.rootViewController = UIHostingController(rootView: Views(isAdaptable: true))
+    case "Views":
+      AccessibilityNotification.ScreenChanged().post()  // nobody listens: it is here for the name that Xcode gives it
+      window!.rootViewController = UIHostingController(rootView: Views(isAdaptable: true))
     case "Plain": window!.rootViewController = UIHostingController(rootView: Views(isAdaptable: false))
     default: window!.rootViewController = UIHostingController(rootView: Text("page none"))
     }

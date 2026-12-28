@@ -91,5 +91,7 @@ typedef NS_ENUM(NSInteger, AXChartDescriptorContentDirection) {
 @protocol AXChart <NSObject>
 @property(nonatomic, strong, nullable) AXChartDescriptor *accessibilityChartDescriptor;
 @end
+// Not public: what AccessibilityNotification in Swift calls. 0: an announcement, 1: another layout, 2: another screen, 3: a page was scrolled
+FOUNDATION_EXPORT void _ApxAccessibilityPost(int what, id _Nullable argument);
 NS_ASSUME_NONNULL_END
 #endif
