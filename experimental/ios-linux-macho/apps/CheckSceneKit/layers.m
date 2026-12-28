@@ -156,6 +156,108 @@ static void moving(void) {
   saved(p, @"arm");
   DOT(p, 170, 100, UIColor.clearColor), DOT(p, 140, 70, UIColor.redColor), DOT(p, 110, 100, UIColor.redColor);
 }
+static NSString *const reset = @"def Xform \"Far\" { double3 xformOp:translate = (3, 3, 0)\n uniform token[] xformOpOrder = [\"xformOp:translate\"]\n"
+    @"def Mesh \"Free\" { point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]\n int[] faceVertexCounts = [4]\n int[] faceVertexIndices = [0, 1, 2, 3]\n rel material:binding = </Red>\n double3 xformOp:translate = (-3, -3, 0)\n uniform token[] xformOpOrder = [\"!resetXformStack!\", \"xformOp:translate\"] } }\n"
+    @"def Xform \"Dark\" { token visibility = \"invisible\"\n def Sphere \"Unseen\" { uniform token[] xformOpOrder = [\"!resetXformStack!\"] } }\n";
+static NSString *const lines = @"def BasisCurves \"Straight\" { uniform token type = \"linear\"\n int[] curveVertexCounts = [2, 3]\n point3f[] points = [(-4, 4, 0), (4, 4, 0), (-4, 3, 0), (0, 3, 0), (0, 2, 0)]\n rel material:binding = </Red> }\n"
+    @"def BasisCurves \"Bow\" { uniform token type = \"cubic\"\n uniform token basis = \"bezier\"\n int[] curveVertexCounts = [4]\n point3f[] points = [(-4, 0, 0), (-4, 2, 0), (0, 2, 0), (0, 0, 0)]\n float[] widths = [1, 0.2] ( interpolation = \"varying\" )\n rel material:binding = </Red> }\n"
+    @"def BasisCurves \"Pinned\" { uniform token basis = \"catmullRom\"\n uniform token wrap = \"pinned\"\n int[] curveVertexCounts = [3]\n point3f[] points = [(1, 0, 0), (2, 1, 0), (3, 0, 0)]\n rel material:binding = </Red> }\n"
+    @"def BasisCurves \"Ring\" { uniform token basis = \"bspline\"\n uniform token wrap = \"periodic\"\n int[] curveVertexCounts = [4]\n point3f[] points = [(4, -1, 0), (4, 1, 0), (2, 1, 0), (2, -1, 0)]\n color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (1, 0, 0), (0, 1, 0)] ( interpolation = \"vertex\" ) }\n"
+    @"def NurbsCurves \"Quarter\" { int[] curveVertexCounts = [3]\n int[] order = [3]\n double[] knots = [0, 0, 0, 1, 1, 1]\n double[] pointWeights = [1, 0.70710678, 1]\n point3f[] points = [(-1, -4, 0), (-1, -1, 0), (-4, -1, 0)]\n float[] widths = [0.4] ( interpolation = \"constant\" )\n rel material:binding = </Red> }\n"
+    @"def HermiteCurves \"Hermite\" { int[] curveVertexCounts = [2]\n point3f[] points = [(1, -4, 0), (3, -4, 0)]\n vector3f[] tangents = [(0, 8, 0), (0, -8, 0)]\n rel material:binding = </Red> }\n"
+    @"def Points \"Dots\" { point3f[] points = [(1, -2, 0), (4, -3, 0)]\n float[] widths = [1, 0.2]\n rel material:binding = </Red> }\n";
+static NSString *const shapes_ = @"( endTimeCode = 24\n timeCodesPerSecond = 24 )\ndef SkelRoot \"Face\" { rel skel:animationSource = </Face/Smile>\n"
+    @"def Mesh \"Skin\" ( prepend apiSchemas = [\"SkelBindingAPI\"] ) { point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]\n int[] faceVertexCounts = [4]\n int[] faceVertexIndices = [0, 1, 2, 3]\n rel material:binding = </Red>\n"
+    @"uniform token[] skel:blendShapes = [\"wide\", \"up\"]\n rel skel:blendShapeTargets = [</Face/Skin/Wide>, </Face/Skin/Up>]\n"
+    @"def BlendShape \"Wide\" { uniform vector3f[] offsets = [(2, 0, 0), (2, 0, 0)]\n uniform int[] pointIndices = [1, 2] }\n"
+    @"def BlendShape \"Up\" { uniform vector3f[] offsets = [(0, 0, 0), (0, 0, 0), (0, 1, 0), (0, 1, 0)]\n uniform vector3f[] normalOffsets = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]\n uniform vector3f[] inbetweens:half = [(0, 0, 0), (0, 0, 0), (0, 3, 0), (0, 3, 0)] ( weight = 0.5 ) } }\n"
+    @"def SkelAnimation \"Smile\" { uniform token[] blendShapes = [\"up\", \"wide\"]\n float[] blendShapeWeights.timeSamples = { 0: [0, 1], 24: [1, 0] } } }\n";
+static NSString *picture(NSString *name, NSString *file) {
+  return [NSString stringWithFormat:@"def Shader \"%@\" { uniform token info:id = \"UsdUVTexture\"\n asset inputs:file = @%@@\n float2 inputs:st.connect = <../St.outputs:result>\n float3 outputs:rgb }\n", name, file];
+}
+static NSString *painted(NSString *shader, NSString *more) {
+  return [NSString stringWithFormat:@"def Material \"M\" { token outputs:surface.connect = <Surface.outputs:surface>\n def Shader \"Surface\" { uniform token info:id = \"UsdPreviewSurface\"\n %@ token outputs:surface\n }\n"
+                                    @"def Shader \"St\" { uniform token info:id = \"UsdPrimvarReader_float2\"\n string inputs:varname = \"st\"\n float2 outputs:result }\n %@ }\n", shader, more];
+}
+static NSString *const corners = @"rel material:binding = </M>\n texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 2), (0, 2)] ( interpolation = \"vertex\" )";
+static void puts_(NSString *name, UIColor *color) {
+  UIGraphicsBeginImageContextWithOptions(CGSizeMake(4, 4), YES, 1);
+  [color setFill], UIRectFill(CGRectMake(0, 0, 4, 4));
+  [UIImagePNGRepresentation(UIGraphicsGetImageFromCurrentImageContext()) writeToFile:[NSTemporaryDirectory() stringByAppendingPathComponent:name] atomically:YES];
+  UIGraphicsEndImageContext();
+}
+static void rest(void) {
+  NSString *red = glowing(@"Red", @"(1, 0, 0)");
+  SCNScene *s = loaded([red stringByAppendingString:reset]);
+  NEED(s != nil);
+  UIImage *p = shown(s, 0);
+  DOT(p, 40, 160, UIColor.redColor), DOT(p, 100, 100, UIColor.clearColor), DOT(p, 160, 40, UIColor.clearColor);
+  AT(named(s, @"Free").worldPosition, -3, -3, 0, 1e-6);
+  CHECK(named(s, @"Unseen").hidden);
+  // curves and dots
+  s = loaded([red stringByAppendingString:lines]);
+  NEED(s != nil);
+  p = shown(s, 0);
+  saved(p, @"curves");
+  BOOL (^line)(double, double) = ^BOOL(double x, double y) {
+    CGFloat most = 0, a = 0;
+    for (int i = -1; i < 2; i++) for (int k = -1; k < 2; k++) [dot(p, 100 + x * 20 + i, 100 - y * 20 + k) getRed:NULL green:NULL blue:NULL alpha:&a], most = MAX(most, a);
+    return most > .3;
+  };
+  CHECK(line(-3, 4) && line(3, 4) && line(-2, 3) && line(0, 2.5) && !line(1, 3) && !line(-2, 2.4));
+  CHECK(line(-2, 1.5) && line(-3.98, .1) && line(-3.6, .1) && line(0, .1) && !line(-.35, .1));  // thick where it begins, thin at its end
+  CHECK(line(1, 0) && line(2, 1) && line(3, 0) && line(1.5, .625) && !line(1.8, 0));
+  CHECK(line(3.917, 0) && line(3, .917) && line(3, -.917) && line(3.667, .667));
+  CHECK(line(-1.879, -1.879) && line(-1.05, -3.8) && !line(-1.3, -1.3) && !line(-2.4, -2.4));
+  CHECK(line(2, -2) && line(1, -3.9) && !line(2, -3));
+  CHECK(line(1.3, -2.3) && line(4, -3) && !line(4.4, -3));
+  SCNGeometry *g = named(s, @"Ring").geometry;
+  CHECK([g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].count == 1 && g.geometryElements[0].primitiveType == SCNGeometryPrimitiveTypeLine);
+  CHECK(named(s, @"Dots").geometry.geometryElements.count == 2);
+  NEAR(named(s, @"Dots").geometry.geometryElements[0].pointSize, .2, 1e-6);
+  // shapes
+  s = loaded([shapes_ stringByAppendingString:red]);
+  SCNNode *skin = named(s, @"Skin");
+  NEED(skin.morpher.targets.count == 3);
+  SAME(skin.morpher.targets[0].name, @"wide"), SAME(skin.morpher.targets[1].name, @"up 0.5"), SAME(skin.morpher.targets[2].name, @"up");
+  NEAR([skin.morpher weightForTargetNamed:@"wide"], 1, 1e-6), NEAR([skin.morpher weightForTargetNamed:@"up"], 0, 1e-6);
+  SCNNode *eye;
+  flat(&eye), [s.rootNode addChildNode:eye];
+  for (NSString *k in skin.animationKeys) [skin animationPlayerForKey:k].animation.usesSceneTimeBase = YES;
+  CHECK(skin.animationKeys.count == 3);
+  SCNRenderer *r = [SCNRenderer rendererWithDevice:nil options:nil];
+  r.scene = s;
+  UIImage *(^at)(double) = ^(double t) { r.sceneTime = t; return [r snapshotAtTime:t withSize:CGSizeMake(200, 200) antialiasingMode:SCNAntialiasingModeNone]; };
+  p = at(0);
+  DOT(p, 150, 100, UIColor.redColor), DOT(p, 165, 100, UIColor.clearColor), DOT(p, 90, 70, UIColor.clearColor);
+  p = at(.5);
+  saved(p, @"shapes");
+  DOT(p, 135, 100, UIColor.redColor), DOT(p, 145, 100, UIColor.clearColor), DOT(p, 100, 25, UIColor.redColor), DOT(p, 100, 15, UIColor.clearColor);
+  p = at(.75);  // between the two
+  DOT(p, 90, 45, UIColor.redColor), DOT(p, 90, 35, UIColor.clearColor);
+  // pictures in tiles
+  puts_(@"tile.1001.png", UIColor.redColor), puts_(@"tile.1002.png", UIColor.greenColor), puts_(@"tile.1011.png", UIColor.blueColor), puts_(@"gold.png", [UIColor colorWithRed:1 green:.5 blue:0 alpha:1]);
+  s = loaded([painted(@"color3f inputs:diffuseColor = (0, 0, 0)\n color3f inputs:emissiveColor.connect = </M/Tiles.outputs:rgb>\n", picture(@"Tiles", @"tile.<UDIM>.png")) stringByAppendingString:square(@"Wall", corners)]);
+  NEED(s != nil);
+  p = shown(s, 0);
+  saved(p, @"tiles");
+  DOT(p, 90, 110, UIColor.redColor), DOT(p, 110, 110, UIColor.greenColor), DOT(p, 90, 90, UIColor.blueColor);
+  // what is mirrored, as metal
+  s = loaded([painted(@"int inputs:useSpecularWorkflow = 1\n color3f inputs:diffuseColor = (0, 0, 0)\n color3f inputs:specularColor = (1, 0.25, 0)\n", @"") stringByAppendingString:square(@"Wall", corners)]);
+  SCNMaterial *m = named(s, @"Wall").geometry.firstMaterial;
+  NEED(m != nil);
+  NEAR([m.metalness.contents doubleValue], 1, .01);
+  CGFloat red_ = 0, green = 0, blue = 0;
+  [m.diffuse.contents getRed:&red_ green:&green blue:&blue alpha:NULL];
+  NEAR(red_, 1, .01), NEAR(green, .537, .01), NEAR(blue, 0, .01);
+  s = loaded([painted(@"int inputs:useSpecularWorkflow = 1\n color3f inputs:diffuseColor = (0.5, 0.5, 0.5)\n color3f inputs:specularColor = (0.04, 0.04, 0.04)\n", @"") stringByAppendingString:square(@"Wall", corners)]);
+  m = named(s, @"Wall").geometry.firstMaterial;
+  NEAR([m.metalness.contents doubleValue], 0, .01);
+  s = loaded([painted(@"int inputs:useSpecularWorkflow = 1\n color3f inputs:diffuseColor = (0, 0, 0)\n color3f inputs:specularColor.connect = </M/Gold.outputs:rgb>\n", picture(@"Gold", @"gold.png")) stringByAppendingString:square(@"Wall", corners)]);
+  m = named(s, @"Wall").geometry.firstMaterial;
+  CHECK([m.diffuse.contents isKindOfClass:UIImage.class] && [m.metalness.contents isKindOfClass:UIImage.class]);
+  if ([m.diffuse.contents isKindOfClass:UIImage.class]) DOT(m.diffuse.contents, 2, 2, ([UIColor colorWithRed:1 green:.5 blue:0 alpha:1])), DOT(m.metalness.contents, 2, 2, UIColor.whiteColor);
+}
 static void packed(void) {
   NSURL *whole = [NSBundle.mainBundle URLForResource:@"whole" withExtension:@"usdz"], *binary = [NSBundle.mainBundle URLForResource:@"binary" withExtension:@"usdc"];
   NEED(whole && binary);
@@ -255,9 +357,11 @@ static void damaged(void) {
   NSUInteger rounds = MAX(150, NSProcessInfo.processInfo.environment[@"CHECK_ROUNDS"].integerValue);
   uint32_t r = NSProcessInfo.processInfo.environment[@"CHECK_SEED"].intValue ?: 1;
 #define ANY(n) ((r = r * 1664525 + 1013904223) >> 8) % (uint32_t)(n)
+  NSArray<NSString *> *more = @[reset, lines, [shapes_ stringByReplacingOccurrencesOfString:@"( endTimeCode = 24\n timeCodesPerSecond = 24 )\n" withString:@""],
+                                [painted(@"int inputs:useSpecularWorkflow = 1\n color3f inputs:diffuseColor = (0, 0, 0)\n color3f inputs:specularColor.connect = </M/Tiles.outputs:rgb>\n", picture(@"Tiles", @"tile.<UDIM>.png")) stringByAppendingString:square(@"Wall", corners)]];
   for (NSUInteger k = 0; k < rounds; k++) @autoreleasepool {
     NSMutableString *t = [NSMutableString new];
-    for (int n = 1 + ANY(3); n; n--) [t appendString:seeds[ANY(seedCount)]];
+    for (int n = 1 + ANY(3); n; n--) { uint32_t i = ANY(seedCount + 8); [t appendString:i < (uint32_t)seedCount ? seeds[i] : more[(i - seedCount) % 4]]; }  // curves and shapes more often
     NSMutableArray<NSString *> *words = [[t stringByReplacingOccurrencesOfString:@"\n" withString:@" \n "] componentsSeparatedByString:@" "].mutableCopy;
     for (int n = ANY(5); n; n--) {
       NSUInteger at = ANY(words.count);
@@ -278,4 +382,4 @@ static void damaged(void) {
     if (-begin.timeIntervalSinceNow > 5 * MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue)) { CHECK(!"a small file took long"); NSLog(@"%@", text); break; }
   }
 }
-void layers(void) { places(), surfaces(), arcs(), moving(), packed(), damaged(); }
+void layers(void) { places(), surfaces(), arcs(), moving(), rest(), packed(), damaged(); }

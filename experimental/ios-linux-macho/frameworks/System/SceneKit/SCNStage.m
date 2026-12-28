@@ -1,8 +1,9 @@
 // Scenes from OpenUSD: .usda, .usdc, .usd, and the packages .usdz. Stage.c reads each layer; here the layers become one scene. By the public specifications of OpenUSD
 // (openusd.org and aousd.org): the core for how layers refer to one another, UsdGeom, UsdShade with UsdPreviewSurface, UsdSkel and UsdLux for what the parts mean.
-// Not read, and said so once: curves, points and patches, blend shapes, splines as animations, MaterialX.
+// Not read, and said so once: patches, tetrahedra and volumes, splines as animations, MaterialX.
 #import "Files_Private.h"
 #import "Stage.h"
+#include "Curves.h"
 enum { MOST_SITES = 500000, MOST_ARCS = 24, MOST_CORNERS = 30000000, MOST_UNDER = 1000, MOST_KEYS = 3000000, MOST_BONED = 30000000 };
 
 static NSString *text(const char *s) { return [NSString stringWithUTF8String:s ?: ""] ?: [NSString stringWithCString:s encoding:NSISOLatin1StringEncoding] ?: @""; }
@@ -96,6 +97,11 @@ static NSString *straight(NSString *path) {  // without . and ..
   }
   return @[];
 }
+- (NSArray<NSString *> *)propertiesFrom:(const char *)prefix {
+  NSMutableOrderedSet *all = [NSMutableOrderedSet new];
+  for (ApxSCNSite *s in _sites) for (const ApxSpec *c = s->_spec->first; c; c = c->next) if (c->kind == APX_PROPERTY && !strncmp(c->name, prefix, strlen(prefix))) [all addObject:text(c->name)];
+  return all.array;
+}
 - (NSArray<NSString *> *)targets:(NSString *)property { return [self paths:"targetPaths" of:property]; }
 // The strongest that says something about a property: its samples, or what it is at all times.
 - (ApxSCNSite *)says:(NSString *)property samples:(const ApxDatum **)samples plain:(const ApxDatum **)plain {
@@ -129,6 +135,8 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   int _count, _arcs, _logged;
   long _keys, _boned;  // samples that were looked at and keys that were made; points that were given bones
   double _start, _rate, _now, _end;
+  NSMutableArray<SCNNode *> *_free;                 // that leave the place of their parents
+  int _within;                                      // prototypes of an instancer
 }
 + (BOOL)reads:(NSData *)data {
   const uint8_t *b = data.bytes, *file;
@@ -141,7 +149,7 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
 - (void)dealloc { [self close]; }
 - (void)close {  // layers that lie under each other would hold each other
   for (ApxSCNSheet *s in _sheets.allValues) if ([s isKindOfClass:ApxSCNSheet.class]) [s->_under removeAllObjects];
-  _sheets = nil, _packages = nil, _made = nil, _placed = nil, _skins = nil, _numbers = nil, _top = nil, _root = nil;
+  _sheets = nil, _packages = nil, _made = nil, _placed = nil, _skins = nil, _free = nil, _numbers = nil, _top = nil, _root = nil;
 }
 - (void)log:(NSString *)what { if (_logged++ < 100) NSLog(@"SCNSceneSource: %@", what); }  // a file can be wrong a million times
 - (ApxSCNSheet *)known:(NSString *)key { id s = _sheets[key]; return [s isKindOfClass:ApxSCNSheet.class] ? s : nil; }
@@ -392,12 +400,13 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
 }
 
 // ---- Places ----
+static NSString *const RESET = @"!resetXformStack!";
 - (M4)place:(ApxSCNPrim *)p at:(double)time turns:(BOOL *)turns {
   M4 m = matrix_identity_float4x4;
   Said order = [self what:@"xformOpOrder" of:p at:time];
   for (uint32_t i = 0; order.words && i < order.count && i < 256; i++) {
     NSString *op = text(order.words[i]);
-    if ([op isEqual:@"!resetXformStack!"]) { apx_gap("SceneKit: a prim of an OpenUSD file that leaves the place of its parent stays in it"); continue; }
+    if ([op isEqual:RESET]) { m = matrix_identity_float4x4; continue; }  // see _free
     BOOL back = [op hasPrefix:@"!invert!"];
     if (back) op = [op substringFromIndex:8];
     NSArray<NSString *> *parts = [op componentsSeparatedByString:@":"];
@@ -424,19 +433,22 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   return m;
 }
 - (void)move:(SCNNode *)node as:(NSString *)name times:(NSMutableIndexSet *)times turns:(BOOL)turns with:(M4 (^)(double))place {
+  [self move:node key:@"transform" as:name times:times turns:turns with:^id(double t) { return [NSValue valueWithSCNMatrix4:M4To(place(t))]; }];
+}
+- (void)move:(SCNNode *)node key:(NSString *)path as:(NSString *)name times:(NSMutableIndexSet *)times turns:(BOOL)turns with:(id (^)(double))value {  // turns: places in between are needed
   if (_keys + (long)MAX(2, times.count) * 4 > MOST_KEYS) { apx_gap("SceneKit: a file of OpenUSD moves too much: some of it stands still"); return; }
   if (times.count < 2) return;
   NSMutableArray<NSNumber *> *keys = [NSMutableArray new];
-  NSMutableArray<NSValue *> *values = [NSMutableArray new];
+  NSMutableArray *values = [NSMutableArray new];
   double end = MAX(_end, times.lastIndex / 1000.0), last = -1;
   [times addIndex:0];
   for (NSUInteger i = times.firstIndex; i != NSNotFound && values.count < 20000; i = [times indexGreaterThanIndex:i]) {
     double t = i / 1000.0;
-    if (turns && last >= 0) for (double x = last + 1 / 30.0; x < t - 1 / 60.0 && values.count < 20000 && _keys + (long)values.count * 4 < MOST_KEYS; x += 1 / 30.0) [keys addObject:@(x / end)], [values addObject:[NSValue valueWithSCNMatrix4:M4To(place(x))]];
-    [keys addObject:@(t / end)], [values addObject:[NSValue valueWithSCNMatrix4:M4To(place(t))]], last = t;
+    if (turns && last >= 0) for (double x = last + 1 / 30.0; x < t - 1 / 60.0 && values.count < 20000 && _keys + (long)values.count * 4 < MOST_KEYS; x += 1 / 30.0) [keys addObject:@(x / end)], [values addObject:value(x)];
+    [keys addObject:@(t / end)], [values addObject:value(t)], last = t;
   }
   _keys += (long)values.count * 4;
-  CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+  CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:path];
   a.values = values, a.keyTimes = keys, a.duration = end, a.removedOnCompletion = NO;
   [self enter:a as:name], [_moves addObject:@[node, a, name]];
 }
@@ -481,6 +493,34 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   if (i) _made[key] = i;
   return i;
 }
+// The pictures 1001, 1002 and so on, ten in a row and each row above the one before, as one picture of the rows and columns there are. At most 8192 points a side: more are drawn smaller.
+- (UIImage *)tiles:(NSString *)file from:(ApxSCNSheet *)sheet across:(int *)across up:(int *)up {
+  NSString *key = [NSString stringWithFormat:@"tiles %p %@", sheet, file];
+  NSArray *known = _made[key];
+  if ([known isKindOfClass:NSArray.class]) return *across = [known[1] intValue], *up = [known[2] intValue], known[0];
+  if (known) return nil;
+  _made[key] = NSNull.null;
+  UIImage *all[100] = {nil};
+  size_t w = 0, h = 0;
+  for (int i = 0; i < 100; i++) {
+    id found = [self named:[file stringByReplacingOccurrencesOfString:@"<UDIM>" withString:[NSString stringWithFormat:@"%d", 1001 + i]] from:sheet package:NULL folder:NULL];
+    if (!found) continue;
+    all[i] = [found isKindOfClass:NSData.class] ? [UIImage imageWithData:found] : [UIImage imageWithContentsOfFile:[found path]];
+    if (all[i].CGImage) *across = MAX(*across, i % 10 + 1), *up = MAX(*up, i / 10 + 1), w = MAX(w, CGImageGetWidth(all[i].CGImage)), h = MAX(h, CGImageGetHeight(all[i].CGImage));
+  }
+  if (!w || !h) return nil;
+  w = MIN(w, 8192 / (size_t)*across), h = MIN(h, 8192 / (size_t)*up);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef g = CGBitmapContextCreate(NULL, w * *across, h * *up, 8, 0, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(space);
+  if (!g) return nil;
+  for (int i = 0; i < 100; i++) if (all[i].CGImage) CGContextDrawImage(g, CGRectMake(i % 10 * w, i / 10 * h, w, h), all[i].CGImage);  // it counts from the bottom, as they do
+  CGImageRef c = CGBitmapContextCreateImage(g);
+  UIImage *whole = c ? [UIImage imageWithCGImage:c] : nil;
+  CGImageRelease(c), CGContextRelease(g);
+  if (whole) _made[key] = @[whole, @(*across), @(*up)];
+  return whole;
+}
 // Fills a property from an input; NO if the input says nothing. `alone`: the property is a number, not a color.
 - (BOOL)fill:(SCNMaterialProperty *)to from:(NSString *)input of:(ApxSCNPrim *)shader alone:(BOOL)alone sets:(NSMutableArray<NSString *> *)sets picture:(NSString **)which {
   NSString *output = nil;
@@ -510,10 +550,10 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   if (samples) plain = apx_sample(site->_sheet->_layer, samples, 0);
   if (plain && plain->kind == APX_WORDS && plain->count) file = text(plain->words[0]);
   if (!file.length) return NO;
-  if ([file containsString:@"<UDIM>"]) apx_gap("SceneKit: of a picture in tiles only the first is shown"), file = [file stringByReplacingOccurrencesOfString:@"<UDIM>" withString:@"1001"];
   NSDictionary *package = nil;
   NSString *folder = nil;
-  id found = [self named:file from:site->_sheet package:&package folder:&folder];
+  int across = 1, up = 1;  // tiles
+  id found = [file containsString:@"<UDIM>"] ? [self tiles:file from:site->_sheet across:&across up:&up] : [self named:file from:site->_sheet package:&package folder:&folder];
   if ([found isKindOfClass:NSData.class]) {
     NSString *key = [NSString stringWithFormat:@"picture %p %@/%@", package, folder, file.lastPathComponent];
     id i = _made[key];
@@ -543,16 +583,21 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   // where on the picture: a set of coordinates, moved or not
   NSString *at = nil;
   ApxSCNPrim *reader = [self source:@"inputs:st" of:p output:&at];
-  if ([[self word:@"info:id" of:reader] isEqual:@"UsdTransform2d"]) {
+  M4 m = matrix_identity_float4x4, over = matrix_identity_float4x4;
+  BOOL moves = [[self word:@"info:id" of:reader] isEqual:@"UsdTransform2d"];
+  if (moves) {
     Said r = [self what:@"inputs:rotation" of:reader], s = [self what:@"inputs:scale" of:reader], t = [self what:@"inputs:translation" of:reader];
     double angle = r.n && r.count ? r.n[0] * M_PI / 180 : 0, sx = s.n && s.sides == 2 ? s.n[0] : 1, sy = s.n && s.sides == 2 ? s.n[1] : 1, tx = t.n && t.sides == 2 ? t.n[0] : 0, ty = t.n && t.sides == 2 ? t.n[1] : 0;
     // scaled, turned, moved; and as the coordinates of this framework count from the top: turned over before and after it
-    M4 m = matrix_identity_float4x4, over = matrix_identity_float4x4;
     m.columns[0] = (V4){sx * cos(angle), sx * sin(angle), 0, 0}, m.columns[1] = (V4){-sy * sin(angle), sy * cos(angle), 0, 0}, m.columns[3] = (V4){tx, ty, 0, 1};
-    over.columns[1].y = -1, over.columns[3].y = 1;
-    to.contentsTransform = M4To(simd_mul(over, simd_mul(m, over)));
     reader = [self source:@"inputs:in" of:reader output:&at];
   }
+  if (across > 1 || up > 1) {  // all tiles are one picture
+    M4 tile = matrix_identity_float4x4;
+    tile.columns[0].x = 1.f / across, tile.columns[1].y = 1.f / up, m = simd_mul(tile, m), moves = YES;
+  }
+  over.columns[1].y = -1, over.columns[3].y = 1;
+  if (moves) to.contentsTransform = M4To(simd_mul(over, simd_mul(m, over)));
   NSString *set = nil, *var = nil;
   if ([[self word:@"info:id" of:reader] hasPrefix:@"UsdPrimvarReader"]) { ApxSCNPrim *h = [self source:@"inputs:varname" of:reader output:&var]; set = [self word:var ?: @"" of:h]; }
   set = set.length ? set : @"st";
@@ -560,6 +605,64 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
   if (channel == NSNotFound) { if (sets.count < 2) channel = sets.count, [sets addObject:set]; else channel = 0, apx_gap("SceneKit: a material has two sets of coordinates at most"); }
   to.mappingChannel = channel;
   return YES;
+}
+// A material that says what it mirrors, as one that says how much of it is metal: of all colors that would give both, the one that fits best. Where the pictures
+// have different places on the surface, that of the color counts.
+static float lightOf(uint8_t v) { float f = v / 255.f; return f <= 0.04045f ? f / 12.92f : powf((f + 0.055f) / 1.055f, 2.4f); }
+static uint8_t shownOf(float f) { f = MAX(0, MIN(1, f)); return (uint8_t)lrintf(255 * (f <= 0.0031308f ? f * 12.92f : 1.055f * powf(f, 1 / 2.4f) - 0.055f)); }
+static float metalOf(V3 diffuse, V3 mirrored, V3 *color) {
+  const float LEAST = 0.04f;  // what is no metal mirrors so much
+  float d = simd_reduce_max(diffuse), s = simd_reduce_max(mirrored), metal = 0;
+  // d = c (1 - m), s = LEAST (1 - m) + c m; without c this is LEAST m2 + (d + s - 2 LEAST) m + LEAST - s = 0
+  if (s > LEAST) { float b = d + s - 2 * LEAST; metal = MAX(0, MIN(1, (sqrtf(MAX(0, b * b + 4 * LEAST * (s - LEAST))) - b) / (2 * LEAST))); }
+  V3 fromDiffuse = diffuse / MAX(1e-3f, 1 - metal), fromMirrored = (mirrored - LEAST * (1 - metal)) / MAX(1e-3f, metal);
+  *color = simd_clamp(fromDiffuse + (fromMirrored - fromDiffuse) * metal * metal, 0.f, 1.f);
+  return metal;
+}
+- (void)metal:(SCNMaterial *)m from:(SCNMaterialProperty *)mirrored {
+  SCNMaterialProperty *all[2] = {m.diffuse, mirrored};
+  CGImageRef pictures[2] = {NULL, NULL};
+  __attribute__((objc_precise_lifetime)) UIImage *kept[2] = {nil, nil};
+  size_t w = 1, h = 1;
+  for (int i = 0; i < 2; i++) {
+    id from = all[i].contents;
+    UIImage *p = [from isKindOfClass:NSURL.class] ? [UIImage imageWithContentsOfFile:[from path]] : [from isKindOfClass:UIImage.class] ? from : nil;
+    kept[i] = p, pictures[i] = p.CGImage, w = MAX(w, CGImageGetWidth(pictures[i])), h = MAX(h, CGImageGetHeight(pictures[i]));
+  }
+  w = MIN(w, 4096), h = MIN(h, 4096);
+  NSMutableData *bytes[2] = {[NSMutableData dataWithLength:w * h * 4], [NSMutableData dataWithLength:w * h * 4]};
+  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef g[2];
+  for (int i = 0; i < 2; i++) {
+    g[i] = CGBitmapContextCreate(bytes[i].mutableBytes, w, h, 8, w * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    if (!g[i]) continue;
+    if (pictures[i]) CGContextDrawImage(g[i], CGRectMake(0, 0, w, h), pictures[i]);
+    else if ([all[i].contents isKindOfClass:UIColor.class]) CGContextSetFillColorWithColor(g[i], [all[i].contents CGColor]), CGContextFillRect(g[i], CGRectMake(0, 0, w, h));
+  }
+  uint8_t *a = bytes[0].mutableBytes, *b = bytes[1].mutableBytes;
+  float strong = all[1].intensity;
+  for (size_t i = 0; i < w * h; i++, a += 4, b += 4) {
+    V3 d, s, c;
+    for (int k = 0; k < 3; k++) d[k] = a[3] ? lightOf((uint8_t)MIN(255, a[k] * 255 / a[3])) : 0, s[k] = b[3] ? lightOf((uint8_t)MIN(255, b[k] * 255 / b[3])) * strong : 0;
+    float metal = metalOf(d, s, &c);
+    for (int k = 0; k < 3; k++) a[k] = (uint8_t)(shownOf(c[k]) * a[3] / 255);
+    b[0] = b[1] = b[2] = (uint8_t)lrintf(metal * 255), b[3] = 255;
+  }
+  if (!pictures[0] && !pictures[1]) {
+    a = bytes[0].mutableBytes, b = bytes[1].mutableBytes;
+    m.diffuse.contents = [UIColor colorWithRed:a[0] / 255. green:a[1] / 255. blue:a[2] / 255. alpha:1], m.metalness.contents = @(b[0] / 255.);
+  } else {
+    SCNMaterialProperty *place = pictures[0] ? all[0] : all[1];
+    for (int i = 0; i < 2; i++) {
+      CGImageRef c = g[i] ? CGBitmapContextCreateImage(g[i]) : NULL;
+      SCNMaterialProperty *to = i ? m.metalness : m.diffuse;
+      if (c) to.contents = [UIImage imageWithCGImage:c];
+      CGImageRelease(c);
+      to.wrapS = place.wrapS, to.wrapT = place.wrapT, to.contentsTransform = place.contentsTransform, to.mappingChannel = place.mappingChannel;
+      if (i) to.textureComponents = SCNColorMaskRed;
+    }
+  }
+  CGContextRelease(g[0]), CGContextRelease(g[1]), CGColorSpaceRelease(space);
 }
 - (SCNMaterial *)material:(NSString *)path sets:(NSArray<NSString *> **)sets {  // sets: the coordinates that its two channels are
   NSArray *known = path ? _made[[@"material " stringByAppendingString:path]] : nil;
@@ -587,7 +690,12 @@ typedef struct { const double *n; const char *const *words; uint32_t count, side
     NSString *from = nil;
     ApxSCNPrim *normal = [self source:@"inputs:normal" of:s output:&from];
     if ([from hasPrefix:@"outputs:"] && normal) [self fill:m.normal from:@"inputs:normal" of:s alone:NO sets:used picture:NULL];
-    if ([self number:@"inputs:useSpecularWorkflow" of:s or:0] == 1) apx_gap("SceneKit: materials of OpenUSD with a specular color are shown as ones without metal");
+    if ([self number:@"inputs:useSpecularWorkflow" of:s or:0] == 1) {
+      SCNMaterialProperty *mirrored = [SCNMaterialProperty new];
+      mirrored.contents = UIColor.blackColor;
+      [self fill:mirrored from:@"inputs:specularColor" of:s alone:NO sets:used picture:NULL];
+      [self metal:m from:mirrored];
+    }
     SCNMaterialProperty *coat = [SCNMaterialProperty new];
     if ([self fill:coat from:@"inputs:clearcoat" of:s alone:YES sets:used picture:NULL] && !([coat.contents isKindOfClass:NSNumber.class] && ![coat.contents doubleValue])) {
       m.clearCoatRoughness.contents = @0.01;
@@ -804,6 +912,197 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   return g;
 }
 
+// Lines and dots. With widths a curve is a tube, else a line of one pixel; a dot is as large as its width, or one pixel.
+- (SCNMaterial *)paint:(ApxSCNPrim *)p color:(const Carried *)color {
+  NSArray *sets = nil;
+  SCNMaterial *m = [self material:[self boundTo:p] sets:&sets];
+  if (m) return m;
+  m = [SCNMaterial material], m.lightingModelName = SCNLightingModelPhysicallyBased, m.roughness.contents = @0.5;
+  if (color->n && color->how == '1') m.diffuse.contents = [self color:color->n];
+  return m;
+}
+- (SCNGeometry *)dots:(ApxSCNPrim *)p {
+  NSMutableArray *keep = [NSMutableArray new];
+  NSData *points = [self floats:[self what:@"points" of:p] sides:3];
+  size_t n = points.length / 12;
+  if (!n || n > MOST_CORNERS) return nil;
+  Carried width = [self carried:@"widths" of:p sides:1 points:n faces:0 corners:0 keep:keep], color = [self carried:@"primvars:displayColor" of:p sides:3 points:n faces:0 corners:0 keep:keep];
+  if (!width.n) width = [self carried:@"primvars:widths" of:p sides:1 points:n faces:0 corners:0 keep:keep];
+  // an element has one size: those that differ by less than a tenth share one
+  NSMutableDictionary<NSNumber *, NSMutableData *> *lists = [NSMutableDictionary new];
+  NSMutableDictionary<NSNumber *, NSNumber *> *sizes = [NSMutableDictionary new];
+  NSMutableData *colors = color.n && color.how != '1' ? [NSMutableData dataWithLength:n * 12] : nil;
+  for (size_t i = 0; i < n; i++) {
+    int w = which(&width, i, 0, 0), c = which(&color, i, 0, 0);
+    float size = w < 0 ? 0 : width.n[w * width.sides];
+    NSNumber *key = size > 0 && size < 1e9f ? @(lrintf(log2f(size) * 7)) : @(INT_MIN);
+    if (!lists[key]) { if (lists.count > 64) continue; lists[key] = [NSMutableData new], sizes[key] = @(size); }
+    uint32_t k = (uint32_t)i;
+    [lists[key] appendBytes:&k length:4];
+    if (colors && c >= 0) memcpy((float *)colors.mutableBytes + i * 3, color.n + c * 3, 12);
+  }
+  NSMutableArray *elements = [NSMutableArray new];
+  for (NSNumber *key in [lists.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+    SCNGeometryElement *e = ApxSCNElementOf(lists[key], SCNGeometryPrimitiveTypePoint);
+    if (sizes[key].floatValue > 0) e.pointSize = sizes[key].floatValue, e.minimumPointScreenSpaceRadius = 0.5, e.maximumPointScreenSpaceRadius = 4096;
+    [elements addObject:e];
+  }
+  return [self made:p points:points normals:nil colors:colors elements:elements material:[self paint:p color:&color]];
+}
+- (SCNGeometry *)made:(ApxSCNPrim *)p points:(NSData *)points normals:(NSData *)normals colors:(NSData *)colors elements:(NSArray *)elements material:(SCNMaterial *)m {
+  SCNGeometrySource *(^of)(NSData *, NSString *) = ^(NSData *d, NSString *what) { return [SCNGeometrySource geometrySourceWithData:d semantic:what vectorCount:(NSInteger)(d.length / 12) floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12]; };
+  NSMutableArray *sources = [NSMutableArray arrayWithObject:of(points, SCNGeometrySourceSemanticVertex)];
+  if (normals) [sources addObject:of(normals, SCNGeometrySourceSemanticNormal)];
+  if (colors) [sources addObject:of(colors, SCNGeometrySourceSemanticColor)];
+  SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:elements];
+  g.materials = @[m], g.name = p->_name;
+  [self enter:g as:p->_path];
+  return g;
+}
+- (SCNGeometry *)curves:(ApxSCNPrim *)p {
+  NSMutableArray *keep = [NSMutableArray new];
+  NSData *points = [self floats:[self what:@"points" of:p] sides:3], *counts = [self floats:[self what:@"curveVertexCounts" of:p] sides:1];
+  size_t n = points.length / 12, curves = counts.length / 4, used = 0, knotsUsed = 0, varying = 0, total = 0;
+  if (!n || !curves || n > MOST_CORNERS) return nil;
+  NSString *type = p.type, *basis = [self word:@"basis" of:p] ?: @"bezier", *wrap = [self word:@"wrap" of:p];
+  ApxCurve all = {.kind = [type isEqual:@"NurbsCurves"] ? APX_CURVE_NURBS : [type isEqual:@"HermiteCurves"] ? APX_CURVE_HERMITE : [[self word:@"type" of:p] isEqual:@"linear"] ? APX_CURVE_LINEAR
+                                                   : [basis isEqual:@"bspline"] ? APX_CURVE_BSPLINE : [basis isEqual:@"catmullRom"] ? APX_CURVE_CATMULL : APX_CURVE_BEZIER,
+                  .wrap = [wrap isEqual:@"periodic"] ? APX_CURVE_PERIODIC : [wrap isEqual:@"pinned"] ? APX_CURVE_PINNED : APX_CURVE_OPEN};
+  NSData *tangents = all.kind == APX_CURVE_HERMITE ? [self floats:[self what:@"tangents" of:p] sides:3] : nil, *orders = nil, *weights = nil, *knots = nil;
+  if (all.kind == APX_CURVE_NURBS) {
+    orders = [self floats:[self what:@"order" of:p] sides:1], weights = [self floats:[self what:@"pointWeights" of:p] sides:1];
+    Said k = [self what:@"knots" of:p];
+    if (k.n && k.sides == 1) knots = [NSData dataWithBytes:k.n length:k.count * sizeof(double)];
+    if (weights.length / 4 < n) weights = nil;
+  }
+  if (all.kind == APX_CURVE_HERMITE && tangents.length < points.length) { [self log:[NSString stringWithFormat:@"the curves of %@ lack tangents", p->_path]]; return nil; }
+  // each curve, and how many points stand for it
+  NSMutableData *each = [NSMutableData dataWithLength:curves * sizeof(ApxCurve)];
+  ApxCurve *c = each.mutableBytes;
+  for (size_t i = 0; i < curves; i++) {
+    float count = ((const float *)counts.bytes)[i];
+    c[i] = all;
+    if (!(count >= 0 && count <= n - used)) { [self log:[NSString stringWithFormat:@"the curves of %@ have points that are not there", p->_path]]; return nil; }
+    c[i].count = (uint32_t)count, c[i].points = (const float *)points.bytes + used * 3, c[i].tangents = tangents ? (const float *)tangents.bytes + used * 3 : NULL;
+    if (knots) {
+      float order = orders.length / 4 > i ? ((const float *)orders.bytes)[i] : 0;
+      if (!(order >= 2 && order <= 16) || knots.length / sizeof(double) - knotsUsed < (size_t)count + (size_t)order) { [self log:[NSString stringWithFormat:@"the curves of %@ lack knots", p->_path]]; return nil; }
+      c[i].order = (int)order, c[i].knots = (const double *)knots.bytes + knotsUsed, c[i].weights = weights ? (const float *)weights.bytes + used : NULL, knotsUsed += (size_t)count + (size_t)order;
+    }
+    used += (size_t)count, total += apx_curve_points(c + i, NULL, 0), varying += apx_curve_segments(c + i) + (all.wrap != APX_CURVE_PERIODIC);
+  }
+  if (!total || total > MOST_CORNERS / 10) return nil;
+  Carried width = [self carried:@"widths" of:p sides:1 points:n faces:curves corners:varying keep:keep], color = [self carried:@"primvars:displayColor" of:p sides:3 points:n faces:curves corners:varying keep:keep];
+  if (!width.n) width = [self carried:@"primvars:widths" of:p sides:1 points:n faces:curves corners:varying keep:keep];
+  BOOL tubes = NO;
+  for (uint32_t i = 0; width.n && i < width.count; i++) tubes |= width.n[i * width.sides] > 0;
+  enum { SIDES = 8 };
+  int sides = tubes ? SIDES : 1;
+  size_t corners = 0;
+  for (size_t i = 0; i < curves; i++) { uint32_t k = apx_curve_points(c + i, NULL, 0); if (k) corners += tubes ? 6 * SIDES * (size_t)(k - 1) + 6 * (SIDES - 2) : 2 * (size_t)(k - 1); }
+  NSMutableData *made = [NSMutableData dataWithLength:total * sizeof(ApxCurvePoint)], *radius = [NSMutableData dataWithLength:total * 4], *at = [NSMutableData dataWithLength:total * sides * 12], *normals = tubes ? [NSMutableData dataWithLength:total * sides * 12] : nil;
+  NSMutableData *colors = color.n && color.how != '1' ? [NSMutableData dataWithLength:total * sides * 12] : nil, *index = [NSMutableData dataWithLength:corners * 4];
+  if (!made || !radius || !at || !index) return nil;
+  ApxCurvePoint *samples = made.mutableBytes;
+  float *r = radius.mutableBytes, *xyz = at.mutableBytes;
+  uint32_t first = 0, *to = index.mutableBytes;
+  size_t point = 0, vary = 0;
+  for (size_t i = 0; i < curves; i++) {
+    uint32_t segments = apx_curve_segments(c + i), k = apx_curve_points(c + i, samples + first, (uint32_t)(total - first)), ends = segments + (all.wrap != APX_CURVE_PERIODIC);
+    // a value at a point of the curve: mixed as its place is, or evenly along each segment
+    float (^value)(const Carried *, const ApxCurvePoint *, int) = ^float(const Carried *v, const ApxCurvePoint *q, int e) {
+      float sum = 0;
+      if (v->how == 'p') { for (int j = 0; j < 4; j++) { int x = q->w[j] ? which(v, point + q->k[j], 0, 0) : -1; if (x >= 0) sum += q->w[j] * v->n[x * v->sides + e]; } return sum; }
+      uint32_t s = (uint32_t)MIN(segments - 1, (uint32_t)q->along);
+      int a = which(v, 0, i, vary + s), b = which(v, 0, i, vary + (s + 1) % ends);
+      if (a < 0 || b < 0) return 0;
+      return v->n[a * v->sides + e] + (v->n[b * v->sides + e] - v->n[a * v->sides + e]) * (q->along - s);
+    };
+    for (uint32_t j = 0; j < k; j++) {
+      const ApxCurvePoint *q = samples + first + j;
+      if (tubes) r[first + j] = MAX(0, value(&width, q, 0)) / 2;
+      if (colors) for (int e = 0; e < 3; e++) { float f = MAX(0, value(&color, q, e)); for (int x = 0; x < sides; x++) ((float *)colors.mutableBytes)[((size_t)(first + j) * sides + x) * 3 + e] = f; }
+      if (!tubes) { memcpy(xyz + (size_t)(first + j) * 3, &q->at, 12); if (j) *to++ = first + j - 1, *to++ = first + j; }
+    }
+    if (tubes && k > 1) apx_curve_tube(samples + first, r + first, k, SIDES, first * SIDES, xyz + (size_t)first * SIDES * 3, (float *)normals.mutableBytes + (size_t)first * SIDES * 3, to), to += 6 * SIDES * (size_t)(k - 1) + 6 * (SIDES - 2);
+    first += k, point += c[i].count, vary += segments ? ends : 0;
+  }
+  return [self made:p points:at normals:normals colors:colors elements:@[ApxSCNElementOf(index, tubes ? SCNGeometryPrimitiveTypeTriangles : SCNGeometryPrimitiveTypeLine)] material:[self paint:p color:&color]];
+}
+
+// ---- Shapes that a mesh changes to ----
+// Each is a list of offsets, and may have others for weights in between: every one of them becomes a target, whose weight follows from the one that the file has.
+- (void)shapes:(ApxSCNPrim *)p node:(SCNNode *)n corners:(ApxSCNCorners *)corners {
+  NSArray<NSString *> *targets = [p targets:@"skel:blendShapeTargets"], *names = [self words:@"skel:blendShapes" of:p];
+  NSString *bones = [self inherited:@"skel:skeleton" of:p], *moves = (bones ? [self inherited:@"skel:animationSource" of:[self at:bones]] : nil) ?: [self inherited:@"skel:animationSource" of:p];
+  ApxSCNPrim *animation = moves ? [self at:moves] : nil;
+  NSArray<NSString *> *moved = [self words:@"blendShapes" of:animation];
+  size_t points = 0;
+  for (int i = 0; i < corners->_count; i++) points = MAX(points, (size_t)corners->_keys[(size_t)i * corners->_parts] + 1);
+  NSMutableArray<SCNGeometry *> *made = [NSMutableArray new];
+  NSMutableArray<double (^)(double)> *weights = [NSMutableArray new];
+  NSMutableIndexSet *bent = [NSMutableIndexSet new];
+  for (NSUInteger k = 0; k < targets.count; k++) {
+    ApxSCNPrim *b = [self at:targets[k]];
+    if (![b.type isEqual:@"BlendShape"]) continue;
+    NSData *which = [self floats:[self what:@"pointIndices" of:b] sides:1];
+    NSString *name = k < names.count ? names[k] : b->_name;
+    NSUInteger channel = [moved indexOfObject:name];
+    // the weights that it has offsets for, in order; at 0 there are none
+    NSMutableArray<NSArray *> *steps = [NSMutableArray arrayWithObject:@[@0.0, @"", @""]];
+    [steps addObject:@[@1.0, @"offsets", @"normalOffsets"]];
+    for (NSString *one in [b propertiesFrom:"inbetweens:"]) {
+      const ApxDatum *w = [b note:"weight" of:one];
+      if ([one hasSuffix:@":normalOffsets"] || steps.count > 32 || !w || w->kind != APX_NUMBERS || !w->count || !isfinite(w->numbers[0]) || w->numbers[0] == 0 || w->numbers[0] == 1) continue;
+      [steps addObject:@[@(w->numbers[0]), one, [one stringByAppendingString:@":normalOffsets"]]];
+    }
+    [steps sortUsingComparator:^NSComparisonResult(NSArray *x, NSArray *y) { return [x[0] compare:y[0]]; }];
+    NSMutableArray<NSNumber *> *at = [NSMutableArray new];
+    for (NSArray *s in steps) [at addObject:s[0]];
+    for (NSUInteger s = 0; s < steps.count; s++) {
+      if (![steps[s][1] length]) continue;
+      if ((_boned += (long)corners->_count) > MOST_BONED) { apx_gap("SceneKit: a file of OpenUSD has too many points with bones"); return; }
+      NSMutableData *all[2] = {nil, nil};
+      for (int e = 0; e < 2; e++) {
+        NSData *offsets = [self floats:[self what:steps[s][e + 1] of:b] sides:3];
+        size_t count = offsets.length / 12;
+        if (!count && e) continue;
+        all[e] = [NSMutableData dataWithLength:points * 12];
+        for (size_t i = 0; i < count; i++) {
+          float to = which ? (i < which.length / 4 ? ((const float *)which.bytes)[i] : -1) : i;
+          if (to >= 0 && to < points) memcpy((float *)all[e].mutableBytes + (size_t)to * 3, (const float *)offsets.bytes + i * 3, 12);
+        }
+      }
+      NSMutableArray *sources = [NSMutableArray arrayWithObject:ApxSCNGathered(corners, 0, all[0].bytes, points, 3, 0, 3, SCNGeometrySourceSemanticVertex)];
+      if (all[1]) [sources addObject:ApxSCNGathered(corners, 0, all[1].bytes, points, 3, 0, 3, SCNGeometrySourceSemanticNormal)];
+      SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:nil];
+      g.name = [steps[s][0] isEqual:@1.0] ? name : [NSString stringWithFormat:@"%@ %@", name, steps[s][0]];
+      if (steps.count > 2) [bent addIndex:made.count];
+      [made addObject:g];
+      [weights addObject:^double(double time) {
+        Said v = channel == NSNotFound ? (Said){0} : [self what:@"blendShapeWeights" of:animation at:time];
+        double w = v.n && v.sides == 1 && channel < v.count && isfinite(v.n[channel]) ? v.n[channel] : 0;
+        NSUInteger i = 1;
+        while (i + 1 < at.count && at[i].doubleValue < w) i++;  // between i - 1 and i, or beyond the ends as from there on
+        double low = at[i - 1].doubleValue, high = at[i].doubleValue, part = high > low ? (w - low) / (high - low) : 1;
+        return s == i ? part : s + 1 == i ? 1 - part : 0;
+      }];
+    }
+  }
+  if (!made.count) return;
+  SCNMorpher *m = [SCNMorpher new];
+  m.targets = made, m.calculationMode = SCNMorpherCalculationModeAdditive;
+  for (NSUInteger i = 0; i < made.count; i++) [m setWeight:weights[i](_now) forTargetAtIndex:i];
+  n.morpher = m;
+  [self enter:m as:[p->_path stringByAppendingString:@"-morpher"]];
+  NSMutableIndexSet *times = [NSMutableIndexSet new];
+  if (animation) [self times:@"blendShapeWeights" of:animation to:times];
+  for (NSUInteger i = 0; i < made.count; i++) {
+    double (^weight)(double) = weights[i];
+    [self move:n key:[NSString stringWithFormat:@"morpher.weights[%lu]", (unsigned long)i] as:[NSString stringWithFormat:@"%@-morpher-%lu", p->_path, (unsigned long)i] times:[times mutableCopy] turns:[bent containsIndex:i] with:^id(double t) { return @(weight(t)); }];
+  }
+}
+
 // ---- Lights and cameras ----
 - (SCNLight *)light:(ApxSCNPrim *)p {
   NSString *type = p.type;
@@ -865,7 +1164,7 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     silent = [NSSet setWithObjects:@"Material", @"Shader", @"NodeGraph", @"GeomSubset", @"SkelAnimation", @"BlendShape", @"Preliminary_Trigger", @"Preliminary_Action", @"Preliminary_Behavior", nil];
-    unread = [NSSet setWithObjects:@"BasisCurves", @"NurbsCurves", @"NurbsPatch", @"HermiteCurves", @"Points", @"TetMesh", @"Volume", nil];
+    unread = [NSSet setWithObjects:@"NurbsPatch", @"TetMesh", @"Volume", nil];
   });
   NSString *type = p.type;  // p: nil if its name is no text
   if (depth > MOST_DEPTH || _count > MOST_SITES || ++_nodes > MOST_NODES) { _error = _error ?: ApxSCNFailure(SCNConsistencyInvalidCountError, @"The file has too many nodes.", type, p ? p->_path : nil, 0); return nil; }
@@ -879,17 +1178,25 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   NSMutableIndexSet *times = [NSMutableIndexSet new];
   Said order = [self what:@"xformOpOrder" of:p];
   for (uint32_t i = 0; order.words && i < order.count && i < 256; i++) { NSString *op = text(order.words[i]); [self times:[op hasPrefix:@"!invert!"] ? [op substringFromIndex:8] : op of:p to:times]; }
+  BOOL leaves = NO;
+  for (uint32_t i = 0; order.words && i < order.count && i < 256 && !leaves; i++) leaves = !strcmp(order.words[i], "!resetXformStack!");
+  if (leaves && !_within) {  // it is hidden with what it is in, but its place is that of the scene
+    for (ApxSCNPrim *a = p->_above; a && !n.hidden; a = a->_above) n.hidden = [[self word:@"visibility" of:a] isEqual:@"invisible"];
+    [_free addObject:n];
+  }
   [self move:n as:[p->_path stringByAppendingString:@"-animation"] times:times turns:turns with:^M4(double t) { return [self place:p at:t turns:NULL]; }];
   if ([type isEqual:@"Mesh"]) {
     ApxSCNCorners *corners = nil;
     n.geometry = [self mesh:p corners:&corners];
     if (corners && [self what:@"primvars:skel:jointIndices" of:p].n) [_skins addObject:@[p, n, corners]];
-    if ([p targets:@"skel:blendShapeTargets"].count) apx_gap("SceneKit: blend shapes of OpenUSD files are not read");
+    if (corners && [p targets:@"skel:blendShapeTargets"].count) [self shapes:p node:n corners:corners];
   } else if ([type isEqual:@"Camera"]) n.camera = [self camera:p];
   else if ([type hasSuffix:@"Light"]) n.light = [self light:p];
   else if ([type isEqual:@"Skeleton"]) [self bones:p in:n];
   else if ([type isEqual:@"PointInstancer"]) { [self many:p in:n depth:depth]; return _error ? nil : n; }
-  else if ([unread containsObject:type]) apx_gap("SceneKit: curves, points and patches of OpenUSD files are not read");
+  else if ([unread containsObject:type]) apx_gap("SceneKit: patches, tetrahedra and volumes of OpenUSD files are not read");
+  else if ([type isEqual:@"Points"]) n.geometry = [self dots:p];
+  else if ([type hasSuffix:@"Curves"]) n.geometry = [self curves:p];
   else {
     NSString *axis = nil;
     SCNGeometry *g = [self shape:p axis:&axis];
@@ -911,7 +1218,9 @@ static int which(const Carried *c, size_t point, size_t face, size_t corner) {
   NSMutableArray *kinds = [NSMutableArray new];
   for (NSString *path in [p targets:@"prototypes"]) {
     ApxSCNPrim *k = [self at:path];
+    _within++;
     SCNNode *c = k ? [self node:k depth:depth + 1] : nil;
+    _within--;
     [kinds addObject:c ?: (id)NSNull.null];
   }
   Said which = [self what:@"protoIndices" of:p];
@@ -963,7 +1272,6 @@ static M4 matrix(const double *n) {
   NSArray<NSString *> *joints = [self words:@"joints" of:moves];
   NSMutableIndexSet *times = [NSMutableIndexSet new];
   for (NSString *k in @[@"translations", @"rotations", @"scales"]) [self times:k of:moves to:times];
-  if ([self words:@"blendShapes" of:moves].count) apx_gap("SceneKit: blend shapes of OpenUSD files are not read");
   // all bones of a time at once: the lists are long
   NSUInteger count = joints.count;
   if (count * (times.count + 1) > 2000000) apx_gap("SceneKit: a file of OpenUSD moves too much: some of it stands still"), [times removeAllIndexes];
@@ -1060,7 +1368,7 @@ static M4 matrix(const double *n) {
 }
 - (BOOL)read:(NSData *)data {
   _sheets = [NSMutableDictionary new], _packages = [NSMutableDictionary new], _made = [NSMutableDictionary new], _placed = [NSMutableDictionary new];
-  _skins = [NSMutableArray new], _numbers = [NSMutableArray new];
+  _free = [NSMutableArray new], _skins = [NSMutableArray new], _numbers = [NSMutableArray new];
   NSString *first = nil;
   NSDictionary *package = data.length > 4 && !memcmp(data.bytes, "PK\3\4", 4) ? [self unpacked:data first:&first] : nil;
   ApxSCNSheet *top = [self sheet:package ? package[first] : data folder:package ? first.stringByDeletingLastPathComponent : @"" package:package key:@"/" depth:0];
@@ -1073,6 +1381,7 @@ static M4 matrix(const double *n) {
     if (_error) return NO;
     if (n) [_scene.rootNode addChildNode:n];
   }
+  for (SCNNode *n in _free) [n removeFromParentNode], [_scene.rootNode addChildNode:n];
   [self dress];
   [self turned];
   [self close];
