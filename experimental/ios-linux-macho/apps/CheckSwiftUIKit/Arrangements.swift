@@ -102,6 +102,12 @@ import UIKit
   } else { expect("no event", "an event") }
   let first = await both.next()
   expect(first?.0 is AVMetricPlayerItemRateChangeEvent && first?.1 === item, true)
+  // A seek is a change of the rate too, by its class. It comes once.
+  _ = await item.seek(to: CMTime(seconds: 0.2, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+  var heard: [AVMetricEvent] = []
+  while !(heard.last is AVMetricPlayerItemSeekDidCompleteEvent), heard.count < 20, let e = await both.next()?.0 { heard.append(e) }
+  expect(heard.filter { $0 is AVMetricPlayerItemSeekEvent }.count, 1)
+  expect(Set(heard.map(ObjectIdentifier.init)).count, heard.count)
   let same = await three.next()
   expect(same?.0 is AVMetricPlayerItemRateChangeEvent, true)
   // Who is cancelled gets the end instead of waiting for good.

@@ -2,15 +2,15 @@
 import AVFoundation
 import Foundation
 
-/// Hears one kind of events of one publisher, and hands on what comes.
+/// Hears kinds of events of one publisher, and hands on what comes: each event once, also one that is of two of the kinds.
 private final class Ear: NSObject, AVMetricEventStreamSubscriber, @unchecked Sendable {
   private let stream = AVMetricEventStream()
   private let tell: (AVMetricEvent, any AVMetricEventStreamPublisher) -> Void
-  init(_ publisher: any AVMetricEventStreamPublisher, _ kind: AVMetricEvent.Type, on queue: DispatchQueue, tell: @escaping (AVMetricEvent, any AVMetricEventStreamPublisher) -> Void) {
+  init(_ publisher: any AVMetricEventStreamPublisher, _ kinds: [AVMetricEvent.Type], on queue: DispatchQueue, tell: @escaping (AVMetricEvent, any AVMetricEventStreamPublisher) -> Void) {
     self.tell = tell
     super.init()
     stream.setSubscriber(self, queue: queue)  // which it does not keep
-    stream.subscribe(toMetricEvent: kind)
+    for kind in kinds { stream.subscribe(toMetricEvent: kind) }
     stream.add(publisher)
   }
   func publisher(_ publisher: any AVMetricEventStreamPublisher, didReceive event: AVMetricEvent) { tell(event, publisher) }
@@ -27,8 +27,11 @@ private struct Pair: @unchecked Sendable {
 private func events(_ sources: [Source]) -> AsyncStream<Pair> {
   AsyncStream { to in
     let queue = DispatchQueue(label: "dev.apksim.metrics")
-    let ears = sources.map { s in Ear(s.publisher, s.kind, on: queue) { to.yield(Pair(event: $0, publisher: $1)) } }
-    to.onTermination = { _ in withExtendedLifetime(ears) {} }
+    var ears: [Ear] = []
+    for (i, s) in sources.enumerated() where !sources[..<i].contains(where: { $0.publisher === s.publisher }) {
+      ears.append(Ear(s.publisher, sources.filter { $0.publisher === s.publisher }.map(\.kind), on: queue) { to.yield(Pair(event: $0, publisher: $1)) })
+    }
+    to.onTermination = { [ears] _ in withExtendedLifetime(ears) {} }
   }
 }
 
