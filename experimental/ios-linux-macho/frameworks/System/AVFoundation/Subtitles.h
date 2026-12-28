@@ -11,11 +11,17 @@
   double _line;          // where its first line lies, of the film's height; NAN: at the bottom
   double _lines;         // or in lines, negative ones from the bottom; NAN: not said
   NSTextAlignment _align;
+  BOOL _above;           // `_line` is where its last line ends
+  NSString *_how;        // its settings, as they were written
+  NSArray<NSString *> *_skipped;  // marks and settings that are not in the above; nil: none
 }
 @end
 enum { APX_CUE_BOLD = 1, APX_CUE_ITALIC = 2, APX_CUE_UNDERLINE = 4 };
 
 NSArray<ApxCue *> *ApxCuesOfVTT(NSString *text, double *local, double *clock);  // local, clock: of X-TIMESTAMP-MAP in seconds, or unchanged. nil: it is none
+
+ApxCue *ApxCueWith(NSString *marked, NSString *settings);            // without times
+NSArray<ApxCue *> *ApxCuesOfSample(uint32_t codec, NSData *sample);  // the same
 
 @interface ApxTexts : NSObject
 - (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track changed:(dispatch_block_t)changed;  // which runs on a thread of its own

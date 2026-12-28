@@ -21,7 +21,7 @@ typedef struct { int64_t lasts, from; } ApxEdit;  // in the film's timescale, an
 @interface ApxMovieTrack : NSObject {
  @package
   // Set before the first sample.
-  uint32_t _kind;  // 'vide', 'soun' or 'meta'
+  uint32_t _kind;  // 'vide', 'soun', 'meta', or 'sbtl' or 'text' for captions
   uint32_t _number;  // in the file, once that is written
   // What a film that is only described says beside that.
   uint32_t _id;            // 0: its place in the file

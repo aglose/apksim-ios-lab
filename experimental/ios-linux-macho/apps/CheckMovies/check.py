@@ -5,6 +5,7 @@ SLOW = max(1.0, float(os.environ.get("APKSIM_TEST_SLOW", "1") or 1))
 ENV = {"CHECKMOVIES_SLOW": str(SLOW), **({"CHECKMOVIES_ONLY": os.environ["ONLY"]} if os.environ.get("ONLY") else {})}
 GAPS = {'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)',
         # asked for on purpose: these are refused with an error
+        "AVFoundation: the region of a caption in a track of 3GPP timed text (it is at the bottom)",
         "AVFoundation: a movie header for samples that are on a server, in memory, or come from the app"}
 
 

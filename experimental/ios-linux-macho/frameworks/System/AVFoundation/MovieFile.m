@@ -1,4 +1,5 @@
 #import "MovieFile.h"
+#import "Captions.h"
 #import "VideoComposition_Private.h"
 #import "AudioFile_Private.h"
 #import "../../CoreGraphics/CGPrivate.h"
@@ -231,6 +232,10 @@ static NSData *esdsOf(uint32_t codec, NSData *cookie, const AudioStreamBasicDesc
     [d appendData:ApxMetadataEntry(_format, 1)];
     return;
   }
+  if (_kind != 'soun') {
+    [d appendData:ApxTextEntry(codec)];
+    return;
+  }
   const AudioStreamBasicDescription *a = CMAudioFormatDescriptionGetStreamBasicDescription(_format);
   BOOL pcm = _each != 0, big = (a->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0, real = (a->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
   BOOL two = pcm && a->mBitsPerChannel == 16 && !real && a->mChannelsPerFrame <= 2 && a->mSampleRate < 65535.5;  // no higher rate has a place in the first version
@@ -372,8 +377,8 @@ static void metadata(NSMutableData *d, NSArray<AVMetadataItem *> *items, BOOL mo
   matrix(d, _turn);
   CGSize size = _size;
   if (_kind == 'vide' && !(size.width > 0 && size.height > 0)) size = CMVideoFormatDescriptionGetPresentationDimensions(_format, YES, YES);
-  [d _apxFixed:_kind == 'vide' ? size.width : 0 ones:65536];
-  [d _apxFixed:_kind == 'vide' ? size.height : 0 ones:65536];
+  [d _apxFixed:_kind != 'soun' && _kind != 'meta' ? size.width : 0 ones:65536];
+  [d _apxFixed:_kind != 'soun' && _kind != 'meta' ? size.height : 0 ones:65536];
   [d _apxClose:b];
 
   // Where in the samples the film begins, and how long it waits for the first one.
@@ -644,6 +649,7 @@ static NSError *unlike(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   CMItemCount count = CMSampleBufferGetNumSamples(buffer);
   if (!count) return nil;  // it only carries attachments
   if (!format || !block || count < 0 || CMFormatDescriptionGetMediaType(format) != t->_kind) return unlike();
+  if (t->_kind != 'vide' && t->_kind != 'soun' && t->_kind != 'meta' && !t->_entry && !ApxTextEntry(CMFormatDescriptionGetMediaSubType(format))) return unlike();
   CMSampleTimingInfo time;
   if (CMSampleBufferGetSampleTimingInfo(buffer, 0, &time) || !CMTIME_IS_NUMERIC(time.presentationTimeStamp)) return ApxMediaError(AVErrorInvalidSourceMedia, @"Cannot Save", @"A sample has no time.");
   if (!t->_format) {
@@ -886,7 +892,7 @@ enum { MOST_HELD = 64 << 20 };  // bytes that wait for a track that is behind
       [d _apxClose:b];
       [d _apxClose:traf];
     }
-    [reports addObject:@[ @(number), t->_kind == 'vide' ? AVMediaTypeVideo : t->_kind == 'meta' ? AVMediaTypeMetadata : AVMediaTypeAudio, [NSValue valueWithCMTime:CMTimeMake(from, t->_scale)], [NSValue valueWithCMTime:CMTimeMake(to - from, t->_scale)] ]];
+    [reports addObject:@[ @(number), t->_kind == 'vide' ? AVMediaTypeVideo : t->_kind == 'soun' ? AVMediaTypeAudio : ApxMediaCode(t->_kind), [NSValue valueWithCMTime:CMTimeMake(from, t->_scale)], [NSValue valueWithCMTime:CMTimeMake(to - from, t->_scale)] ]];
     [firsts addObject:t->_kind == 'vide' ? @[ [NSValue valueWithCMTime:CMTimeMake(w[0].at + w[0].shift, t->_scale)], @(payload.length), @(w[0].size), @(w[0].key) ] : NSNull.null];
     [payload appendBytes:t->_payload.bytes length:(NSUInteger)taken];
     [t->_payload replaceBytesInRange:NSMakeRange(0, (NSUInteger)taken) withBytes:NULL length:0];

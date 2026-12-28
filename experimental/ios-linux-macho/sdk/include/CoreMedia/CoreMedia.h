@@ -60,6 +60,10 @@ extern const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensio
 
 // ---- Attachments ----
 // Of the attributed strings that subtitles are. GUESS: the text of the names.
+typedef FourCharCode CMSubtitleFormatType;
+enum { kCMSubtitleFormatType_3GText = 'tx3g', kCMSubtitleFormatType_WebVTT = 'wvtt' };
+typedef FourCharCode CMClosedCaptionFormatType;
+enum { kCMClosedCaptionFormatType_CEA608 = 'c608', kCMClosedCaptionFormatType_CEA708 = 'c708' };
 extern const CFStringRef kCMTextMarkupAttribute_BoldStyle, kCMTextMarkupAttribute_ItalicStyle, kCMTextMarkupAttribute_UnderlineStyle,
     kCMTextMarkupAttribute_ForegroundColorARGB;
 void CMSetAttachment(CMAttachmentBearerRef target, CFStringRef key, CFTypeRef _Nullable value, CMAttachmentMode attachmentMode);

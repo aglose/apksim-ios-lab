@@ -836,4 +836,5 @@ NS_ASSUME_NONNULL_END
 #import <AVFoundation/AVPlaybackMore.h>
 #import <AVFoundation/AVCaptureMore.h>
 #import <AVFoundation/AVMovie.h>
+#import <AVFoundation/AVCaption.h>
 #endif

@@ -1,7 +1,7 @@
 // Films that are more than pictures and sound: tracks of metadata, films that are edited in place. The app makes all its files itself.
 #import "Check.h"
 
-#define PARTS(X) X(describes) X(tracks) X(plays) X(opens) X(edits) X(refers) X(adds) X(grows)
+#define PARTS(X) X(describes) X(tracks) X(plays) X(opens) X(edits) X(refers) X(adds) X(grows) X(captions) X(draws) X(subtitles) X(timedtext)
 #define DECLARE(name) void check_##name(void);
 PARTS(DECLARE)
 

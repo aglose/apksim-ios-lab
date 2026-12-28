@@ -1,6 +1,7 @@
 // Films and sounds that an app writes. Pictures become H.264 with the small encoder that is here; sound becomes PCM, for there is no encoder for it: what an
 // app asks for as AAC is PCM in the same file. What is compressed already goes into the file as it is.
 #import "MovieFile.h"
+#import "Captions.h"
 #import "AudioFile_Private.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -25,6 +26,7 @@ AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationInt
 static BOOL isMovie(AVFileType t) {
   return [@[ AVFileTypeQuickTimeMovie, AVFileTypeMPEG4, AVFileTypeAppleM4V, AVFileTypeAppleM4A, AVFileType3GPP, AVFileType3GPP2 ] containsObject:t ?: @""];
 }
+static BOOL isText(AVFileType t) { return [t isEqual:AVFileTypeAppleiTT]; }
 static AudioFileTypeID soundType(AVFileType t) {
   return [t isEqual:AVFileTypeWAVE] ? kAudioFileWAVEType : [t isEqual:AVFileTypeAIFF] ? kAudioFileAIFFType : [t isEqual:AVFileTypeAIFC] ? kAudioFileAIFCType
        : [t isEqual:AVFileTypeCoreAudioFormat] ? kAudioFileCAFType : 0;
@@ -59,6 +61,8 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   unsigned _appended;
   int _group;
   BOOL _notFirst;
+  dispatch_block_t _atEnd;
+  NSMutableArray<AVCaption *> *_texts;
   NSMutableArray<NSArray *> *_beside;  // [another input, the four letters that say what it is for this one] each
 }
 @synthesize sourceFormatHint = _hint;
@@ -115,7 +119,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (ApxMovieTrack *)_apxTrack {
   if (_track) return _track;
   _track = [ApxMovieTrack new];
-  _track->_kind = [_mediaType isEqual:AVMediaTypeVideo] ? 'vide' : [_mediaType isEqual:AVMediaTypeMetadata] ? 'meta' : 'soun';
+  _track->_kind = [_mediaType isEqual:AVMediaTypeVideo] ? 'vide' : [_mediaType isEqual:AVMediaTypeMetadata] ? 'meta' : [_mediaType isEqual:AVMediaTypeSubtitle] ? 'sbtl' : [_mediaType isEqual:AVMediaTypeText] ? 'text' : 'soun';
   _track->_scale = _mediaTimeScale;
   _track->_turn = _transform;
   _track->_size = _naturalSize;
@@ -166,6 +170,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
   AVAssetWriter *w = _writer;
   if (!w || w.status == AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriterInput markAsFinished] Cannot call method when status is 0"];
   if (_finished) return;
+  if (_atEnd && w._apxBegun) _atEnd();
   [w _apxAppend:^BOOL(NSError **error) {
     *error = [self _apxDrain];
     self._apxTrack->_ended = YES;
@@ -179,6 +184,24 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 }
 
 // ---- Appending ----
+- (void)set_apxAtEnd:(dispatch_block_t)block { _atEnd = [block copy]; }
+- (dispatch_block_t)_apxAtEnd { return _atEnd; }
+- (BOOL)_apxText { return isText(_writer._apxType); }
+- (NSArray *)_apxTexts { return _texts ?: @[]; }
+- (BOOL)_apxCaption:(AVCaption *)caption {
+  CMTimeRange r = caption.timeRange;
+  if (!CMTIME_IS_NUMERIC(r.start) || !CMTIME_IS_NUMERIC(r.duration) || r.duration.value <= 0) return NO;
+  return [_writer _apxAppend:^BOOL(NSError **error) {
+    if (!self->_texts) self->_texts = [NSMutableArray array];
+    self->_appended++;
+    if (self->_texts.count >= 100000) {
+      *error = ApxMediaError(AVErrorOperationNotAllowed, @"Cannot Save", @"These are too many captions for a file.");
+      return NO;
+    }
+    [self->_texts addObject:[caption copy]];
+    return YES;
+  }];
+}
 - (BOOL)_apxMay:(SEL)what {  // raises for a mistake of the app's
   AVAssetWriter *w = _writer;
   AVAssetWriterStatus status = w ? w.status : AVAssetWriterStatusUnknown;
@@ -190,7 +213,8 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (BOOL)appendSampleBuffer:(CMSampleBufferRef)sample {
   if (!sample) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriterInput appendSampleBuffer:] invalid parameter not satisfying: sampleBuffer != NULL"];
   if (![self _apxMay:_cmd]) return NO;
-  if (!_outputSettings && CMSampleBufferGetImageBuffer(sample) == NULL) {
+  BOOL text = [@[ AVMediaTypeText, AVMediaTypeSubtitle ] containsObject:_mediaType];  // its settings are for an adaptor
+  if ((!_outputSettings || text) && CMSampleBufferGetImageBuffer(sample) == NULL) {
     CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(sample);
     const AudioStreamBasicDescription *a = format && [_mediaType isEqual:AVMediaTypeAudio] ? CMAudioFormatDescriptionGetStreamBasicDescription(format) : NULL;
     if (!a || a->mFormatID != kAudioFormatLinearPCM)
@@ -472,7 +496,7 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 }
 - (instancetype)initWithURL:(NSURL *)url fileType:(AVFileType)type error:(NSError **)error {
   if (!url.isFileURL) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriter initWithURL:fileType:error:] invalid parameter not satisfying: [outputURL isFileURL]"];
-  if (!isMovie(type) && !soundType(type)) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriter initWithURL:fileType:error:] Invalid file type UTI"];
+  if (!isMovie(type) && !soundType(type) && !isText(type)) [NSException raise:NSInvalidArgumentException format:@"*** -[AVAssetWriter initWithURL:fileType:error:] Invalid file type UTI"];
   if ((self = [super init])) {
     [self _apxBase];
     _outputURL = [url copy];
@@ -511,11 +535,19 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 - (NSArray *)inputs { return [_inputs copy]; }
 - (NSArray *)inputGroups { return [_groups copy]; }
 - (NSArray *)availableMediaTypes {
-  return !isMovie(_outputFileType) || [_outputFileType isEqual:AVFileTypeAppleM4A] ? @[ AVMediaTypeAudio ] : @[ AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeMetadata ];
+  if (isText(_outputFileType)) return @[ AVMediaTypeText ];
+  return !isMovie(_outputFileType) || [_outputFileType isEqual:AVFileTypeAppleM4A] ? @[ AVMediaTypeAudio ] : @[ AVMediaTypeVideo, AVMediaTypeAudio, AVMediaTypeMetadata, AVMediaTypeSubtitle, AVMediaTypeText ];
 }
 - (BOOL)canApplyOutputSettings:(NSDictionary *)s forMediaType:(AVMediaType)type {
   if (![self.availableMediaTypes containsObject:type ?: @""]) return NO;
+  if (isText(_outputFileType)) return YES;
   if (!s) return isMovie(_outputFileType);
+  if ([@[ AVMediaTypeText, AVMediaTypeSubtitle ] containsObject:type]) {
+    uint32_t format = ApxCaptionFormat(s);
+    if (!format || ApxTextEntry(format)) return YES;
+    apx_gap([NSString stringWithFormat:@"AVFoundation: writing captions of the kind '%@'", ApxMediaCode(format)].UTF8String);
+    return NO;
+  }
   if ([type isEqual:AVMediaTypeMetadata]) return NO;  // it is written as it comes
   if ([type isEqual:AVMediaTypeVideo]) {
     id codec = s[AVVideoCodecKey];
@@ -672,6 +704,22 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
 }
 - (int64_t)_apxLength { return _file ? _file.length : _heard * _frame; }
 - (int64_t)_apxTables { return [_file tables:_metadata]; }
+// Its times begin with the session.
+- (NSError *)_apxWriteTexts {
+  AVAssetWriterInput *input = _inputs.firstObject;
+  NSMutableArray *all = [NSMutableArray array];
+  CMTimeRange session = CMTimeRangeFromTimeToTime(_from, CMTIME_IS_NUMERIC(_until) ? _until : kCMTimePositiveInfinity);
+  for (AVCaption *c in input._apxTexts) {
+    CMTimeRange r = CMTimeRangeGetIntersection(session, c.timeRange);
+    if (CMTIMERANGE_IS_EMPTY(r) || !CMTIMERANGE_IS_VALID(r)) continue;
+    AVMutableCaption *own = [c mutableCopy];
+    own.timeRange = CMTimeRangeMake(CMTimeSubtract(r.start, _from), r.duration);
+    [all addObject:own];
+  }
+  [all sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(AVCaption *a, AVCaption *b) { return (NSComparisonResult)CMTimeCompare(a.timeRange.start, b.timeRange.start); }];
+  NSData *d = [ApxTTML(all, input.outputSettings, input.extendedLanguageTag ?: input.languageCode) dataUsingEncoding:NSUTF8StringEncoding];
+  return [d writeToURL:_outputURL options:NSDataWritingAtomic error:NULL] ? nil : ApxMediaError(AVErrorUnknown, @"Cannot Save", @"The file could not be written.");
+}
 - (BOOL)finishWriting {
   if (self.status == AVAssetWriterStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetWriter finishWriting] Cannot call method when status is 0"];
   for (AVAssetWriterInput *i in _inputs)
@@ -681,6 +729,8 @@ static NSError *misfit(void) { return ApxMediaError(AVErrorInvalidSourceMedia, @
     NSError *e = nil;
     if (!self._apxBegun) {
       e = ApxMediaError(AVErrorUnknown, @"Cannot Save", @"There was no session.");
+    } else if (isText(_outputFileType)) {
+      e = [self _apxWriteTexts];
     } else if (_file) {
       e = [_file closeFrom:_from to:_until scale:_movieTimeScale metadata:_metadata first:_shouldOptimizeForNetworkUse];
     } else if (_sound) {
