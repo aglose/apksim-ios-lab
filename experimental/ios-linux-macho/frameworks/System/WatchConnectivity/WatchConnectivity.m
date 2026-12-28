@@ -10,6 +10,7 @@ static const double kReplyWithin = 60;            // UNDOCUMENTED: seconds befor
 static BOOL gPaired, gInstalled, gReachable, gComplication;
 static NSMutableArray<NSString *> *gReceived;  // what the watch got, until it is asked
 static void (^gReplies[kReceivedMost])(id reply, NSError *error);  // of the messages that wait for an answer, by number
+static BOOL gWantsData[kReceivedMost];  // the message was data, so its answer is too
 #define WATCH @synchronized([WCSession class])
 
 // For the command: a dictionary as JSON, with data in hex and dates as text.
@@ -182,6 +183,7 @@ static void received(NSString *line) {
   if (reply) {
     WATCH {
       while (n < kReceivedMost && gReplies[n]) n++;
+      if (n < kReceivedMost) gWantsData[n] = [word isEqual:@"data"];
       if (n < kReceivedMost) gReplies[n] = ^(id answer, NSError *error) {
         dispatch_async(self->_queue, ^{
           if (answer) reply(answer);
@@ -271,14 +273,14 @@ static NSString *tell(SEL method, void (^block)(WCSession *s, id<WCSessionDelega
 }
 static NSString *change(void (^set)(void)) {
   WCSession *s = WCSession.defaultSession;
-  BOOL reachable = gPaired && gInstalled && gReachable;
+  BOOL paired = gPaired, installed = gInstalled, complication = gComplication, reachable = gReachable;
   set();
   if (!gPaired) gInstalled = NO;
   if (!gInstalled) gReachable = gComplication = NO;
-  BOOL reach = reachable != (gPaired && gInstalled && gReachable);
+  BOOL state = paired != gPaired || installed != gInstalled || complication != gComplication, reach = reachable != gReachable;
   if (s.apxState != WCSessionActivationStateActivated) return @"ok";
   dispatch_async(s->_queue, ^{
-    if (!reach && [s.delegate respondsToSelector:@selector(sessionWatchStateDidChange:)]) [s.delegate sessionWatchStateDidChange:s];
+    if (state && [s.delegate respondsToSelector:@selector(sessionWatchStateDidChange:)]) [s.delegate sessionWatchStateDidChange:s];
     if (reach && [s.delegate respondsToSelector:@selector(sessionReachabilityDidChange:)]) [s.delegate sessionReachabilityDidChange:s];
   });
   return @"ok";
@@ -320,7 +322,8 @@ static NSString *run(NSArray<NSString *> *w, NSString *json) {
   }
   BOOL answer = [verb isEqual:@"reply"];
   if (answer || [verb isEqual:@"fail"]) {
-    int n = w.count > 1 ? w[1].intValue : 0;
+    long n = 0;
+    BOOL known = w.count > 1 && ApxInteger(w[1], 1, kReceivedMost, &n);
     void (^reply)(id, NSError *) = nil;
     id v = nil;
     if (answer && w.count > 2) {
@@ -330,7 +333,9 @@ static NSString *run(NSArray<NSString *> *w, NSString *json) {
     }
     if (answer && ![v isKindOfClass:[NSDictionary class]] && ![v isKindOfClass:[NSData class]]) return @"error: watch reply N JSON, or text:… to data";
     WATCH {
-      if (n < 1 || n > kReceivedMost || !(reply = gReplies[n - 1])) return @"error: no message with that number waits for an answer";
+      if (!known || !(reply = gReplies[n - 1])) return @"error: no message with that number waits for an answer";
+      if (answer && gWantsData[n - 1] != [v isKindOfClass:[NSData class]])
+        return gWantsData[n - 1] ? @"error: that message is data, so its answer is text:…" : @"error: that message is a dictionary, so its answer is JSON";
       gReplies[n - 1] = nil;
     }
     reply(v, answer ? nil : failure(WCErrorCodeMessageReplyFailed));

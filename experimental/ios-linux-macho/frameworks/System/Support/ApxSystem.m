@@ -77,6 +77,21 @@ BOOL ApxStoreWrite(NSString *name, id plist) {
   apx_log([NSString stringWithFormat:@"cannot save %@: %@", path, error].UTF8String);
   return NO;
 }
+BOOL ApxNumber(NSString *word, double *to) {
+  const char *s = word.UTF8String;
+  char *end;
+  if (!s || !*s || s[strspn(s, "0123456789+-.eE")]) return NO;  // no spaces, "inf" or "0x"
+  *to = strtod(s, &end);
+  return !*end && isfinite(*to);
+}
+BOOL ApxInteger(NSString *word, long low, long high, long *to) {
+  const char *s = word.UTF8String;
+  char *end;
+  if (!s || !*s || s[strspn(s, "0123456789+-")]) return NO;
+  errno = 0;
+  *to = strtol(s, &end, 10);
+  return !*end && !errno && *to >= low && *to <= high;
+}
 static struct { os_unfair_lock *lock; void (*load)(void); } gKept[16];
 static int gKeptCount;
 void ApxStoreKeep(os_unfair_lock *lock, void (*load)(void)) {

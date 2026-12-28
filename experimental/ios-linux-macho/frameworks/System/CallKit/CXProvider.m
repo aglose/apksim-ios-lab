@@ -112,7 +112,9 @@ static void show_ringing(void);
 @interface ApxCallScreen : UIViewController {
  @package
   ApxCall *_call;
+  UILabel *_name, *_what;
 }
+- (void)_apxWords;
 @end
 static ApxSystemWindow *gWindow;
 static void press(ApxCall *call, BOOL accept);
@@ -124,19 +126,14 @@ static void press(ApxCall *call, BOOL accept);
   panel.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
   panel.layer.cornerRadius = 28;
   panel.clipsToBounds = YES;
-  ApxCallsLock();
-  NSString *who = [_call _apxCaller], *app = _call->_provider.configuration.localizedName;
-  BOOL video = _call->_update.hasVideo, cellular = _call->_cellular;
-  ApxCallsUnlock();
-  UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(20, 12, width - 40, 24)];
-  name.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
-  name.text = who;
-  UILabel *what = [[UILabel alloc] initWithFrame:CGRectMake(20, 36, width - 40, 20)];
-  what.font = [UIFont systemFontOfSize:14];
-  what.textColor = UIColor.secondaryLabelColor;
-  what.text = cellular ? @"iPhone" : [NSString stringWithFormat:@"%@ %@", app, video ? @"Video" : @"Audio"];
-  [panel addSubview:name];
-  [panel addSubview:what];
+  _name = [[UILabel alloc] initWithFrame:CGRectMake(20, 12, width - 40, 24)];
+  _name.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+  _what = [[UILabel alloc] initWithFrame:CGRectMake(20, 36, width - 40, 20)];
+  _what.font = [UIFont systemFontOfSize:14];
+  _what.textColor = UIColor.secondaryLabelColor;
+  [self _apxWords];
+  [panel addSubview:_name];
+  [panel addSubview:_what];
   NSString *const titles[] = {@"Decline", @"Accept"};
   UIColor *const colors[] = {UIColor.systemRedColor, UIColor.systemGreenColor};
   for (int i = 0; i < 2; i++) {
@@ -150,6 +147,14 @@ static void press(ApxCall *call, BOOL accept);
     [panel addSubview:b];
   }
 }
+- (void)_apxWords {  // again after each update of the call
+  ApxCallsLock();
+  NSString *who = [_call _apxCaller], *app = _call->_provider.configuration.localizedName;
+  BOOL video = _call->_update.hasVideo, cellular = _call->_cellular;
+  ApxCallsUnlock();
+  _name.text = who;
+  _what.text = cellular ? @"iPhone" : [NSString stringWithFormat:@"%@ %@", app, video ? @"Video" : @"Audio"];
+}
 - (void)_apxPress:(UIButton *)b {
   gWindow.userInteractionEnabled = NO;  // once
   press(_call, b.tag == 1);
@@ -161,7 +166,7 @@ static void show_ringing(void) {  // on the main thread: the first call that rin
   for (ApxCall *c in gCalls) if (!rings && !c->_outgoing && !c->_connected) rings = c;
   ApxCallsUnlock();
   ApxCallScreen *now = (ApxCallScreen *)gWindow.rootViewController;
-  if (now && now->_call == rings) return;
+  if (now && now->_call == rings) return [now _apxWords];
   gWindow.hidden = YES;
   gWindow = nil;
   if (!rings) return;
@@ -347,7 +352,10 @@ void ApxActionSettled(CXAction *a, BOOL ok) {
   }];
 }
 - (void)reportCallWithUUID:(NSUUID *)uuid updated:(CXCallUpdate *)update {
-  [self _apxCall:uuid change:^(ApxCall *c) { [c->_update _apxMerge:update]; }];
+  [self _apxCall:uuid change:^(ApxCall *c) {
+    [c->_update _apxMerge:update];
+    ApxOnMain(^{ show_ringing(); });
+  }];
 }
 - (void)reportCallWithUUID:(NSUUID *)uuid endedAtDate:(NSDate *)date reason:(CXCallEndedReason)reason {
   [self _apxCall:uuid change:^(ApxCall *c) { end(c); }];
@@ -481,18 +489,26 @@ static NSInteger request(CXTransaction *asked) {
 
 // ---- The call screen ----
 // What the user does there goes to the provider, and to nobody for a cellular call. Several actions of one touch are
-// one transaction.
+// one transaction for each provider.
 static void act(NSArray<CXCallAction *> *actions) {
-  NSMutableArray *asks = [NSMutableArray array];
-  CXProvider *p = nil;
+  NSMutableArray<CXProvider *> *providers = [NSMutableArray array];
+  NSMutableArray<NSMutableArray *> *asks = [NSMutableArray array];
   for (CXCallAction *a in actions) {
     ApxCall *c = find(a.callUUID);
     if (!c) continue;
+    CXProvider *p = c->_provider;
     if (c->_cellular) apply(a, YES);
-    else if (c->_provider) p = c->_provider, [asks addObject:a];
-    else end(c);  // its provider is gone
+    else if (!p) end(c);  // its provider is gone
+    else {
+      NSUInteger i = [providers indexOfObjectIdenticalTo:p];
+      if (i != NSNotFound) [asks[i] addObject:a];
+      else {
+        [providers addObject:p];
+        [asks addObject:[NSMutableArray arrayWithObject:a]];
+      }
+    }
   }
-  if (p) [p _apxPerform:[[CXTransaction alloc] initWithActions:asks]];
+  for (NSUInteger i = 0; i < providers.count; i++) [providers[i] _apxPerform:[[CXTransaction alloc] initWithActions:asks[i]]];
 }
 static void press(ApxCall *call, BOOL accept) {
   ApxCallsLock();
@@ -518,8 +534,8 @@ static NSString *describe(ApxCall *c) {
 }
 static ApxCall *chosen(NSString *which, BOOL (^fits)(ApxCall *c)) {
   if (which.length) {
-    NSInteger n = which.integerValue;
-    if (n >= 1 && n <= (NSInteger)gCalls.count && which.length < 6) return gCalls[n - 1];
+    long n;
+    if (ApxInteger(which, 1, (long)gCalls.count, &n)) return gCalls[n - 1];
     return find([[NSUUID alloc] initWithUUIDString:which]);
   }
   for (ApxCall *c in gCalls) if (fits(c)) return c;
@@ -582,8 +598,9 @@ static NSString *command(NSArray<NSString *> *w) {
     return @"ok";
   }
   if ([verb isEqual:@"timeout"]) {
-    if (a.doubleValue <= 0) return @"error: call timeout SECONDS";
-    gTimeout = MIN(a.doubleValue, 3600);
+    double seconds;
+    if (!ApxNumber(a, &seconds) || seconds <= 0) return @"error: call timeout SECONDS";
+    gTimeout = MIN(seconds, 3600);
     return @"ok";
   }
   if ([verb isEqual:@"phone"]) {
@@ -607,7 +624,7 @@ static NSString *command(NSArray<NSString *> *w) {
     }
     return @"ok";
   }
-  return @"error: call list|answer [N]|end [N]|hold on|off [N]|mute on|off [N]|dtmf DIGITS|group|ungroup|phone NUMBER|"
+  return @"error: call list|answer [N]|end [N]|hold on|off [N]|mute on|off [N]|dtmf DIGITS [N]|group [N]|ungroup [N]|phone NUMBER|"
          @"dnd on|off|block HANDLE|unblock HANDLE|timeout SECONDS|directory ...|reset";
 }
 char *ApxCallCommand(int argc, char **argv) {

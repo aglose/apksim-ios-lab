@@ -57,6 +57,16 @@ static void cut(NSStream *stream) {
   for (ApxMCLink *l in _links) if ([l->_peer->_key isEqual:key]) return l;
   return nil;
 }
+// The peer does that only once both are ready, but its own word of it, on the other connection, may still be on its way.
+- (ApxMCLink *)_apxLinkThatOpens:(NSString *)key {
+  ApxMCLink *l = [self _apxLinkOf:key];
+  if (!l || !l->_ready) return nil;
+  if (!l->_heard) {
+    l->_heard = YES;
+    [self _apxBegin:l];
+  }
+  return l;
+}
 - (MCSessionState)_apxStateOf:(MCPeerID *)peer {
   __block MCSessionState state;
   dispatch_sync(ApxMCQueue(), ^{
@@ -309,7 +319,18 @@ static void cut(NSStream *stream) {
     return progress;
   }
   NSURLSessionTask *task = [NSURLSession.sharedSession downloadTaskWithURL:url completionHandler:^(NSURL *file, NSURLResponse *r, NSError *e) {
-    done(progress.cancelled ? ApxMCError(MCErrorCancelled) : e ?: [self _apxSendFile:file.path name:name link:link progress:progress]);
+    NSInteger status = [r isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)r).statusCode : 200;
+    // UNDOCUMENTED: which error that is.
+    if (!e && status >= 400) e = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadServerResponse userInfo:nil];
+    // The file goes away when this returns, and others wait for the shared session's queue.
+    NSURL *own = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    if (progress.cancelled) e = ApxMCError(MCErrorCancelled);
+    if (e || ![NSFileManager.defaultManager moveItemAtURL:file toURL:own error:&e]) return done(e);
+    [NSThread detachNewThreadWithBlock:^{
+      NSError *failed = [self _apxSendFile:own.path name:name link:link progress:progress];
+      [NSFileManager.defaultManager removeItemAtURL:own error:NULL];
+      done(failed);
+    }];
   }];
   progress.cancellationHandler = ^{ [task cancel]; };
   [task resume];

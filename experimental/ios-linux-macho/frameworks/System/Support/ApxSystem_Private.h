@@ -10,6 +10,10 @@ NSString *ApxAppName(void);  // as the system's alerts call the app
 NSString *ApxUsage(NSString *key);  // an Info.plist text such as NSCameraUsageDescription, or nil
 void ApxOnMain(void (^block)(void));  // always later, never at once
 
+// The numbers of a command: NO unless the whole word is one (and it is finite, or within low...high).
+BOOL ApxNumber(NSString *word, double *to);
+BOOL ApxInteger(NSString *word, long low, long high, long *to);
+
 // Runs the block on the main thread after that time, unless the token is given to ApxCancel first.
 id ApxAfter(double seconds, void (^block)(void));
 void ApxCancel(id token);  // any thread, any number of times, nil too

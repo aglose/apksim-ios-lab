@@ -125,8 +125,7 @@ static void received(int fd) {
   __block ApxMCLink *link;
   dispatch_sync(ApxMCQueue(), ^{
     s = ApxMCSessionOf(about[@"secret"]);
-    link = [s _apxLinkOf:from->_key];
-    if (!link.apxUp) link = nil;
+    link = [s _apxLinkThatOpens:from->_key];
   });
   if (link && kind == ApxMCStream) [s _apxStream:fd about:about link:link];
   else if (link && kind == ApxMCResource) [s _apxResource:fd about:about link:link];

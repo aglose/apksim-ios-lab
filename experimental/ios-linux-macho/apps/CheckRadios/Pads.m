@@ -20,6 +20,12 @@ void pads(void) {
           (unsigned long)c.physicalInputProfile.elements.count, c.battery.batteryLevel, (long)c.battery.batteryState, c.motion != nil);
     if (!GCController.controllers.count) say(@"no pad");
   });
+  on(@"made", ^(NSString *a) {  // by the app itself
+    GCController *e = [GCController controllerWithExtendedGamepad], *m = [GCController controllerWithMicroGamepad];
+    [e.extendedGamepad.buttonX setValue:1];
+    [m.microGamepad.dpad setValueForXAxis:0 yAxis:-1];
+    say(@"made %d %d X=%d down=%d vendor=%@ motion=%d", e.snapshot, m.snapshot, e.extendedGamepad.buttonX.pressed, m.microGamepad.dpad.down.pressed, e.vendorName, e.motion != nil);
+  });
   on(@"play", ^(NSString *a) {
     GCController *c = GCController.current;
     c.playerIndex = GCControllerPlayerIndex2;

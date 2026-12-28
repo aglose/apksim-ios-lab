@@ -1,5 +1,7 @@
+import http.server
 import json
 import tempfile
+import threading
 
 from apptest import App
 
@@ -11,6 +13,18 @@ GAPS = {
     "SFContentBlockerManager: Safari has no extensions here", "SSReadingList: Safari has no reading list here",
     'web pages (the plugin "web" is not there: PLUGINS.md)',
 }
+
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/page" else 404)
+        self.send_header("Content-Length", "4")
+        self.end_headers()
+        self.wfile.write(b"text")
+
+    def log_message(self, *args):
+        pass
 
 
 def talk(app):
@@ -81,6 +95,8 @@ def bluetooth(app, go, told, said):
     go("write/2A1C", f"wrote 2A1C {ATT} 3")
     told("bluetooth fail Thermometer 2A1C 5")
     go("read/2A1C", f"value 2A1C {ATT} 5 notifying")
+    for wrong in ("rssi Thermometer near", "rssi Thermometer 1000", "fail Thermometer 2A1C yes", "fail Thermometer 2A1C 5x"):
+        app.expect(app.raw("bluetooth " + wrong).startswith("error"), wrong)
     told("bluetooth rssi Thermometer -70")
     go("rssi", "rssi -70")
     told("bluetooth drop Thermometer", "disconnected CBErrorDomain 7 again=0 services=0")
@@ -110,6 +126,7 @@ def bluetooth(app, go, told, said):
 
 def gamepad(app, go, told, said):
     go("pads", "no pad")
+    go("made", "made 1 1 X=1 down=1 vendor=(null) motion=1")
     told("gamepad connect dualsense", "connected DualSense Wireless Controller", "current DualSense Wireless Controller")
     told("gamepad battery 0.5 charging")
     go("pads", "pad DualSense extended=1 micro=0 elements=19 battery=0.5 2 motion=1")
@@ -120,6 +137,8 @@ def gamepad(app, go, told, said):
     told("gamepad set LeftThumbstick -0.5 1", "stick -0.5 1 left=0.5 up=1", "changed Left Thumbstick")
     told("gamepad set dpad 1 0", "right 1 in Direction Pad", "changed Direction Pad")
     told('gamepad motion {"attitude": [0.5, 0, 0, 1], "userAcceleration": [0, 3, 0]}', "motion 0.5 2")
+    for wrong in ("set r2 much", "set leftstick 0 1x", "battery half full", "use one", "press nothing"):
+        app.expect(app.raw("gamepad " + wrong).startswith("error"), wrong)
     go("snapshot", "snapshot 1 live=0 stick=-0.5 B=1 left=1")
     go("modern", "modern 14 5")
     told("gamepad press b", "B 1", "element Button B", "B 0", "element Button B")
@@ -151,10 +170,16 @@ def watch(app, go, told, said):
     told("watch complication on", "watch changed paired=1 installed=1 face=1")
     go("tell/time", f"not told {WC} 6")
     told("watch reach", "watch reachable=1")
+    app.expect(not any("watch changed" in line for line in app.log[-2:]), "only what changed is told")
     go("tell", f"not told {WC} 9")
     go("tell/time")
     app.wait_for("the message", lambda: "message?1" in app.cmd("watch received"))
+    app.expect(app.raw("watch reply 1 text:noon").startswith("error"), "a dictionary is answered with one")
     told('watch reply 1 {"a": "noon"}', "answer noon")
+    go("telldata/hi")
+    app.wait_for("the data", lambda: "data?1 6869" in app.cmd("watch received"))
+    app.expect(app.raw('watch reply 1 {"a": 1}').startswith("error"), "data is answered with data")
+    told("watch reply 1 text:noon", "data answer noon")
     go("tell/date")
     app.wait_for("the message", lambda: 'message?1 {"q":"date"}' in app.cmd("watch received"))
     told("watch fail 1", f"not told {WC} 10")
@@ -166,7 +191,8 @@ def watch(app, go, told, said):
     told('watch ask {"n": 21}')
     app.wait_for("the reply", lambda: app.cmd("watch received") == 'reply {"twice":42}')
     told("watch switch", "watch inactive", "watch off", "watch 2 ok paired=1 installed=1 reachable=1")
-    told("watch unpair", "watch reachable=0")
+    told("watch unpair", "watch changed paired=0 installed=0 face=0", "watch reachable=0")
+    told("watch reach", "watch changed paired=1 installed=1 face=0", "watch reachable=1")
 
 
 def nfc(app, go, told, said):
@@ -255,8 +281,9 @@ def nearby(app, go, told, said):
         ben_said("Ann invites with wait")
         said("Ben is 0")
         ben_go("accept", "Ann is 0")
+        go("eager")
         go("invite/Ben/hello", "Ben is 1", "Ben is 2 of 1")
-        ben_said("Ann invites with hello", "Ann is 1", "Ann is 2 of 1")
+        ben_said("Ann invites with hello", "Ann is 1", "Ann is 2 of 1", "Ann streams early", "stream has now", "stream ends")
         go("say/hi", "said 1 ok")
         go("say/much", "said 1 ok")
         ben_said("Ann says hi", "Ann says 3000000")
@@ -272,6 +299,12 @@ def nearby(app, go, told, said):
         app.wait_for("the refusal", lambda: any(said_file in line for line in app.log))
         go("file/ftp", f"file {MC} 3 0")
         go("file/none", "file NSCocoaErrorDomain 260 0")
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as pages:
+            threading.Thread(target=pages.serve_forever, daemon=True).start()
+            go(f"web/{pages.server_port}/page", "web ok")
+            ben_said("gets page of 4", "got ok page 4")
+            go(f"web/{pages.server_port}/none", "web NSURLErrorDomain -1011")
+            pages.shutdown()
         # A third one, asked by the framework's own views, gets to know both.
         cat_go("party/Cat", "peer Cat 1 0")
         cat_go("assist")

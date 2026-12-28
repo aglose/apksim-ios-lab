@@ -182,7 +182,7 @@ void ApxGCConnect(GCController *c, BOOL connect) {
 - (void)_apxBattery:(GCDeviceBattery *)battery { _battery = battery; }
 + (GCController *)_apxSnapshot:(GCPhysicalInputProfile *)profile of:(GCController *)c {
   profile->_free = YES;
-  GCController *s = [[GCController alloc] initApxProfile:profile category:c ? c->_category : GCProductCategoryMFi vendor:c->_vendor];
+  GCController *s = [[GCController alloc] initApxProfile:profile category:c ? c->_category : GCProductCategoryMFi vendor:c ? c->_vendor : nil];
   s->_snapshot = YES;
   if (c) {
     s->_playerIndex = c->_playerIndex;
@@ -274,7 +274,11 @@ static NSString *set(GCPhysicalInputProfile *p, NSString *name, NSArray<NSString
   BOOL pad = [e isKindOfClass:[GCControllerDirectionPad class]];
   if (values.count != (pad ? 2 : 1)) return [NSString stringWithFormat:@"error: %@ needs %s", e->_name, pad ? "X and Y" : "a value"];
   NSMutableArray *state = [NSMutableArray array];
-  for (NSString *v in values) [state addObject:@(v.floatValue)];
+  for (NSString *v in values) {
+    double n;
+    if (!ApxNumber(v, &n)) return [NSString stringWithFormat:@"error: %@ is no number", v];
+    [state addObject:@((float)n)];
+  }
   ApxGCChange(e, state);
   return @"ok";
 }
@@ -359,13 +363,14 @@ static NSString *mouse(NSArray<NSString *> *w) {
   GCMouse *m = GCMouse.current;
   if (!m) return @"error: gamepad mouse connect";
   if (w.count == 4 && [verb isEqual:@"move"]) {
-    float x = w[2].floatValue, y = w[3].floatValue;
-    dispatch_async(m.handlerQueue, ^{ if (m.mouseInput.mouseMovedHandler) m.mouseInput.mouseMovedHandler(m.mouseInput, x, y); });
+    double x, y;
+    if (!ApxNumber(w[2], &x) || !ApxNumber(w[3], &y)) return @"error: gamepad mouse move DX DY, two numbers";
+    dispatch_async(m.handlerQueue, ^{ if (m.mouseInput.mouseMovedHandler) m.mouseInput.mouseMovedHandler(m.mouseInput, (float)x, (float)y); });
     return @"ok";
   }
   if (w.count == 4 && [verb isEqual:@"scroll"]) {  // a movement, so the wheel is at rest again after it
-    set(m.mouseInput, @"Scroll", @[ w[2], w[3] ]);
-    return set(m.mouseInput, @"Scroll", @[ @"0", @"0" ]);
+    NSString *reply = set(m.mouseInput, @"Scroll", @[ w[2], w[3] ]);
+    return ![reply isEqual:@"ok"] ? reply : set(m.mouseInput, @"Scroll", @[ @"0", @"0" ]);
   }
   if (w.count == 3 && [verb isEqual:@"press"]) return press(m.mouseInput, w[2]);
   if (w.count == 3 && ([verb isEqual:@"down"] || [verb isEqual:@"up"])) return set(m.mouseInput, w[2], @[ [verb isEqual:@"down"] ? @"1" : @"0" ]);
@@ -391,8 +396,8 @@ static NSString *run(NSArray<NSString *> *w, const char *raw) {
   }
   GCController *c = GCController.current ?: all.lastObject;
   if (([verb isEqual:@"use"] || [verb isEqual:@"disconnect"]) && w.count > 1) {
-    NSInteger n = w[1].integerValue;
-    if (n < 1 || n > (NSInteger)all.count) return @"error: there is no such controller";
+    long n;
+    if (!ApxInteger(w[1], 1, (long)all.count, &n)) return @"error: there is no such controller";
     c = all[n - 1];
   }
   if (!c) return @"error: no controller is connected: gamepad connect";
@@ -409,8 +414,9 @@ static NSString *run(NSArray<NSString *> *w, const char *raw) {
   if ([verb isEqual:@"motion"]) return move(c, raw);
   if ([verb isEqual:@"battery"] && w.count == 3) {
     NSUInteger state = [@[ @"unknown", @"discharging", @"charging", @"full" ] indexOfObject:w[2].lowercaseString];
-    if (state == NSNotFound) return @"error: gamepad battery LEVEL discharging|charging|full|unknown";
-    [c _apxBattery:[[GCDeviceBattery alloc] initApxLevel:MIN(MAX(w[1].floatValue, 0), 1) state:(GCDeviceBatteryState)state]];
+    double level;
+    if (state == NSNotFound || !ApxNumber(w[1], &level)) return @"error: gamepad battery LEVEL discharging|charging|full|unknown";
+    [c _apxBattery:[[GCDeviceBattery alloc] initApxLevel:(float)MIN(MAX(level, 0), 1) state:(GCDeviceBatteryState)state]];
     return @"ok";
   }
   return @"error: gamepad connect [KIND [NAME]]|disconnect [N]|use N|list|set ELEMENT VALUE [Y]|press ELEMENT|motion JSON|battery LEVEL STATE|keyboard …|mouse …";

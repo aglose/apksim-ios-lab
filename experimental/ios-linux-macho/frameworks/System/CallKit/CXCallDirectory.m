@@ -7,36 +7,39 @@
 enum { kMostEntries = 1000000 };
 
 // What is kept: {IDENTIFIER: {enabled: BOOL, loaded: BOOL, labels: {NUMBER: LABEL}, blocked: [NUMBER]}}
+// The lock is not the one of the calls, which may be held here but is never taken under it.
+static os_unfair_lock gLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSMutableDictionary *> *gExtensions;
 static NSMutableSet<NSString *> *gLoading;
 static id of_kind(Class kind, id value) { return [value isKindOfClass:kind] ? value : nil; }
+static void load(void) {
+  gExtensions = [NSMutableDictionary dictionary];
+  NSDictionary *kept = of_kind([NSDictionary class], ApxStoreRead(@"calldirectory.plist"));
+  for (NSString *k in kept) if ([kept[k] isKindOfClass:[NSDictionary class]]) gExtensions[k] = [kept[k] mutableCopy];
+}
+__attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load); }
 static NSMutableDictionary *state(NSString *identifier) {  // under the lock
-  if (!gExtensions) {
-    gExtensions = [NSMutableDictionary dictionary];
-    gLoading = [NSMutableSet set];
-    NSDictionary *kept = of_kind([NSDictionary class], ApxStoreRead(@"calldirectory.plist"));
-    for (NSString *k in kept) if ([kept[k] isKindOfClass:[NSDictionary class]]) gExtensions[k] = [kept[k] mutableCopy];
-  }
+  if (!gExtensions) load();
   if (!identifier) return nil;
   if (!gExtensions[identifier]) gExtensions[identifier] = [NSMutableDictionary dictionary];
   return gExtensions[identifier];
 }
 NSString *ApxDirectoryLabel(NSString *number) {
-  ApxCallsLock();
+  os_unfair_lock_lock(&gLock);
   state(nil);
   NSString *label = nil;
   for (NSDictionary *e in gExtensions.allValues)
     if (!label && [e[@"enabled"] boolValue]) label = of_kind([NSDictionary class], e[@"labels"])[number];
-  ApxCallsUnlock();
+  os_unfair_lock_unlock(&gLock);
   return label;
 }
 BOOL ApxDirectoryBlocks(NSString *number) {
-  ApxCallsLock();
+  os_unfair_lock_lock(&gLock);
   state(nil);
   BOOL blocks = NO;
   for (NSDictionary *e in gExtensions.allValues)
     blocks |= [e[@"enabled"] boolValue] && [of_kind([NSArray class], e[@"blocked"]) containsObject:number];
-  ApxCallsUnlock();
+  os_unfair_lock_unlock(&gLock);
   return blocks;
 }
 static NSArray<NSBundle *> *installed(void) {
@@ -138,15 +141,16 @@ static NSError *failure(NSInteger code) { return [NSError errorWithDomain:CXErro
 
 static void reload(NSString *identifier, void (^done)(NSError *error)) {
   NSBundle *b = extension(identifier);
-  ApxCallsLock();
+  os_unfair_lock_lock(&gLock);
   NSMutableDictionary *s = b ? state(identifier) : nil;
   NSInteger code = !b                                    ? CXErrorCodeCallDirectoryManagerErrorNoExtensionFound
                    : ![s[@"enabled"] boolValue]          ? CXErrorCodeCallDirectoryManagerErrorExtensionDisabled
                    : [gLoading containsObject:identifier] ? CXErrorCodeCallDirectoryManagerErrorCurrentlyLoading
                                                           : -1;
+  if (!gLoading) gLoading = [NSMutableSet set];
   if (code < 0) [gLoading addObject:identifier];
   CXCallDirectoryExtensionContext *context = [[CXCallDirectoryExtensionContext alloc] initApxIncremental:[s[@"loaded"] boolValue] state:s];
-  ApxCallsUnlock();
+  os_unfair_lock_unlock(&gLock);
   if (code >= 0) {
     done(failure(code));
     return;
@@ -155,15 +159,16 @@ static void reload(NSString *identifier, void (^done)(NSError *error)) {
   __block CXCallDirectoryProvider *provider = nil;  // lives until its request is over
   context->_finished = ^(NSError *error) {
     CXCallDirectoryExtensionContext *c = weak;
-    ApxCallsLock();
+    os_unfair_lock_lock(&gLock);
     [gLoading removeObject:identifier];
     if (!error && c) {
+      NSMutableDictionary *s = state(identifier);  // not the one from before, if data was imported meanwhile
       s[@"loaded"] = @YES;
       s[@"labels"] = [c->_labels copy];
       s[@"blocked"] = c->_blocked.array;
       ApxStoreWrite(@"calldirectory.plist", gExtensions);
     }
-    ApxCallsUnlock();
+    os_unfair_lock_unlock(&gLock);
     provider = nil;
     done(error);
   };
@@ -192,9 +197,9 @@ static void reload(NSString *identifier, void (^done)(NSError *error)) {
     ApxOnMain(^{ completion(CXCallDirectoryEnabledStatusUnknown, failure(CXErrorCodeCallDirectoryManagerErrorNoExtensionFound)); });
     return;
   }
-  ApxCallsLock();
+  os_unfair_lock_lock(&gLock);
   BOOL enabled = [state(identifier)[@"enabled"] boolValue];
-  ApxCallsUnlock();
+  os_unfair_lock_unlock(&gLock);
   ApxOnMain(^{ completion(enabled ? CXCallDirectoryEnabledStatusEnabled : CXCallDirectoryEnabledStatusDisabled, nil); });
 }
 - (void)reloadExtensionWithIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *))completion {
@@ -210,23 +215,23 @@ char *ApxDirectoryCommand(NSArray<NSString *> *words) {
   NSString *verb = words.firstObject ?: @"list", *which = words.count > 1 ? words[1] : installed().firstObject.bundleIdentifier;
   if ([verb isEqual:@"list"]) {
     NSMutableArray *all = [NSMutableArray array];
-    ApxCallsLock();
+    os_unfair_lock_lock(&gLock);
     for (NSBundle *b in installed()) {
       NSDictionary *s = state(b.bundleIdentifier);
       [all addObject:[NSString stringWithFormat:@"%@ %@ labels=%lu blocked=%lu", b.bundleIdentifier,
                                                 [s[@"enabled"] boolValue] ? @"enabled" : @"disabled",
                                                 (unsigned long)[s[@"labels"] count], (unsigned long)[s[@"blocked"] count]]];
     }
-    ApxCallsUnlock();
+    os_unfair_lock_unlock(&gLock);
     return strdup(all.count ? [all componentsJoinedByString:@"; "].UTF8String : "the app has no call directory extension");
   }
   if (![@[ @"enable", @"disable" ] containsObject:verb]) return strdup("error: call directory list|enable [ID]|disable [ID]");
   if (!which || !extension(which)) return strdup("error: the app has no such call directory extension");
   BOOL enable = [verb isEqual:@"enable"];
-  ApxCallsLock();
+  os_unfair_lock_lock(&gLock);
   state(which)[@"enabled"] = @(enable);
   ApxStoreWrite(@"calldirectory.plist", gExtensions);
-  ApxCallsUnlock();
+  os_unfair_lock_unlock(&gLock);
   if (enable) reload(which, ^(NSError *e) { if (e) apx_log([@"call directory: " stringByAppendingString:e.description].UTF8String); });  // as a phone does at once
   return strdup("ok");
 }

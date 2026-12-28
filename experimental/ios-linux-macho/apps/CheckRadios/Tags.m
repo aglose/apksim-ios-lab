@@ -113,6 +113,9 @@ void tags(void) {
     NSDictionary *m = @{@"q" : a.length ? a : NSNull.null};
     [WCSession.defaultSession sendMessage:m replyHandler:^(NSDictionary *r) { say(@"answer %@", r[@"a"]); } errorHandler:^(NSError *e) { say(@"not told %@", why(e)); }];
   });
+  on(@"telldata", ^(NSString *a) {
+    [WCSession.defaultSession sendMessageData:[a dataUsingEncoding:4] replyHandler:^(NSData *d) { say(@"data answer %@", text(d)); } errorHandler:nil];
+  });
   on(@"info", ^(NSString *a) {
     WCSession *s = WCSession.defaultSession;
     NSError *e = nil;

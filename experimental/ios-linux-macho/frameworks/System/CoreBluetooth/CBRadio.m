@@ -314,7 +314,9 @@ static NSString *run(NSArray<NSString *> *w, NSString *json) {
     return @"ok";
   }
   if (d && w.count == 3 && [verb isEqualToString:@"rssi"]) {
-    d->_rssi = w[2].intValue;
+    long n;
+    if (!ApxInteger(w[2], -127, 127, &n)) return @"error: bluetooth rssi DEVICE N, from -127 to 127";
+    d->_rssi = (int)n;
     ApxBTAdvertised(d);
     return @"ok";
   }
@@ -330,7 +332,9 @@ static NSString *run(NSArray<NSString *> *w, NSString *json) {
     return @"ok";
   }
   if (c && w.count == 4 && [verb isEqualToString:@"fail"]) {
-    c->_error = w[3].intValue;
+    long n;
+    if (!ApxInteger(w[3], 0, 255, &n)) return @"error: bluetooth fail DEVICE UUID N, an ATT error from 1 to 255, or 0 for none";
+    c->_error = (int)n;
     return @"ok";
   }
   return @"error: bluetooth on|off|resetting|unsupported|status|add JSON|remove [DEVICE]|drop DEVICE|rssi DEVICE N|value DEVICE UUID [HEX]|fail DEVICE UUID N|central …";

@@ -67,6 +67,7 @@ void ApxMCCheckType(NSString *type);  // throws
 - (void)_apxGot:(uint8_t)kind contents:(NSData *)contents from:(ApxMCLink *)link;
 - (void)_apxLost:(ApxMCLink *)link;
 - (ApxMCLink *)_apxLinkOf:(NSString *)key;
+- (ApxMCLink *)_apxLinkThatOpens:(NSString *)key;  // of a peer that has just opened a stream or a resource
 - (void)_apxStream:(int)fd about:(NSDictionary *)about link:(ApxMCLink *)link;
 - (void)_apxResource:(int)fd about:(NSDictionary *)about link:(ApxMCLink *)link;
 - (MCSessionState)_apxStateOf:(MCPeerID *)peer;

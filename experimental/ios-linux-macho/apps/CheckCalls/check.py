@@ -1,4 +1,6 @@
 # Error numbers are those of sdk/include/CallKit: 0 unknown, 1 unentitled, and so on in their order.
+import pathlib
+
 IN, REQ, DIR = "CXErrorDomainIncomingCall", "CXErrorDomainRequestTransaction", "CXErrorDomainCallDirectoryManager"
 
 
@@ -74,6 +76,10 @@ def check(app):
     app.cmd("call unblock 555")
     # A call is declined; one is not answered by the app in time.
     go("incoming/555", "incoming ok")
+    app.wait_text("Ada")
+    go("name/Grace")  # while it rings
+    app.wait_text("Grace")
+    app.no_text("Ada")
     app.tap_text("Decline")
     said("perform end", "changed outgoing=0 connected=0 held=0 ended=1")
     app.cmd("call timeout 0.5")
@@ -83,6 +89,18 @@ def check(app):
     said("perform answer", "timed out CXAnswerCallAction", "changed outgoing=0 connected=0 held=0 ended=1")
     go("lazy/0")
     app.cmd("call timeout 60")
+    # A call of another provider: each provider gets its own action.
+    go("incoming/555", "incoming ok")
+    app.cmd("call answer")
+    said("transaction 1 pending=1", "perform answer", "audio on 1")
+    go("second/600", "begin", "second 1")
+    app.cmd("call answer")
+    said("transaction 1 pending=1", "perform hold", "transaction 1 pending=1", "perform answer")
+    app.expect("held 555" in app.cmd("call list") and "connected 600" in app.cmd("call list"), app.cmd("call list"))
+    go("nosecond", "changed outgoing=0 connected=1 held=0 ended=1")
+    app.cmd("call end")
+    said("perform end", "changed outgoing=0 connected=1 held=0 ended=1")
+    app.expect(app.raw("call timeout 5s").startswith("error"), "5s is no number")
     # A call without the app: observers see it.
     app.cmd("call phone 0800123")
     app.wait_text("iPhone")
@@ -97,6 +115,11 @@ def check(app):
     app.cmd("call directory enable")
     said("directory asked incremental=0", "directory done expired=0")
     app.expect("enabled labels=2 blocked=1" in app.cmd("call directory list"), app.cmd("call directory list"))
+    archive = pathlib.Path(app.tmp.name) / "data.zip"
+    app.cmd(f"export-data {archive}")
+    app.cmd("call directory disable")
+    app.cmd(f"import-data {archive}")
+    app.expect("enabled labels=2 blocked=1" in app.cmd("call directory list"), "import-data brings the directory back")
     go("directory/disorder", "directory status 2 0", "directory asked incremental=1", "directory failed 4", f"directory reload {DIR} 4")
     go("directory/twice", "directory failed 5")
     go("directory/good", "directory reload ok")

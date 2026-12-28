@@ -15,6 +15,7 @@
   NSInputStream *_in;
   NSProgress *_sends;
   void (^_later)(BOOL, MCSession *);
+  BOOL _eager;
 }
 - (instancetype)initWithName:(NSString *)name {
   if ((self = [super init])) {
@@ -31,6 +32,12 @@
 - (NSArray *)others { return _session.connectedPeers; }
 - (void)session:(MCSession *)s peer:(MCPeerID *)p didChangeState:(MCSessionState)state {
   say(state == MCSessionStateConnected ? @"%@ is %ld of %lu" : @"%@ is %ld", p.displayName, (long)state, (unsigned long)s.connectedPeers.count);
+  if (state != MCSessionStateConnected || !_eager) return;
+  _eager = NO;
+  NSOutputStream *out = [s startStreamWithName:@"early" toPeer:p error:NULL];
+  [out open];
+  [out write:(const uint8_t *)"now" maxLength:3];
+  [out close];
 }
 - (void)session:(MCSession *)s didReceiveData:(NSData *)d fromPeer:(MCPeerID *)p { say(@"%@ says %@", p.displayName, d.length > 99 ? @(d.length) : text(d)); }
 - (void)session:(MCSession *)s didReceiveStream:(NSInputStream *)in withName:(NSString *)name fromPeer:(MCPeerID *)p {
@@ -139,6 +146,11 @@ void nearby(UIWindow *window) {
     me->_sends = [me->_session sendResourceAtURL:u withName:name toPeer:me.others[0] withCompletionHandler:^(NSError *e) {
       say(@"file %@ %g", why(e), me->_sends.fractionCompleted);
     }];
+  });
+  on(@"eager", ^(NSString *a) { me->_eager = YES; });
+  on(@"web", ^(NSString *at) {  // PORT/PATH
+    [me->_session sendResourceAtURL:[NSURL URLWithString:[@"http://127.0.0.1:" stringByAppendingString:at]] withName:@"page" toPeer:me.others[0]
+              withCompletionHandler:^(NSError *e) { say(@"web %@", why(e)); }];
   });
   on(@"leave", ^(NSString *a) { [me->_session disconnect]; });
   on(@"room", ^(NSString *a) {  // two sessions of one process, which the app itself introduces to each other

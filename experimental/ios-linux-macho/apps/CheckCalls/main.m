@@ -34,7 +34,7 @@ static NSString *gPlan = @"good";
 @property (nonatomic, strong) UIWindow *window;
 @end
 @implementation AppDelegate {
-  CXProvider *_provider;
+  CXProvider *_provider, *_second;
   CXCallController *_controller;
   PKPushRegistry *_registry;
   CTCallCenter *_center;
@@ -79,6 +79,16 @@ static NSString *gPlan = @"good";
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
   NSString *what = url.host, *arg = url.path.length ? [url.path substringFromIndex:1] : @"";
   if ([what isEqual:@"incoming"]) [self incoming:arg uuid:_last = [NSUUID UUID]];
+  if ([what isEqual:@"second"]) {
+    if (!_second) {
+      _second = [[CXProvider alloc] initWithConfiguration:_provider.configuration];
+      [_second setDelegate:self queue:nil];
+    }
+    CXCallUpdate *u = [CXCallUpdate new];
+    u.remoteHandle = [[CXHandle alloc] initWithType:CXHandleTypePhoneNumber value:arg];
+    [_second reportNewIncomingCallWithUUID:[NSUUID UUID] update:u completion:^(NSError *e) { say(@"second %d", !e); }];
+  }
+  if ([what isEqual:@"nosecond"]) [_second invalidate];
   if ([what isEqual:@"again"]) [self incoming:arg uuid:_last];
   if ([what isEqual:@"name"]) {
     CXCallUpdate *u = [CXCallUpdate new];
