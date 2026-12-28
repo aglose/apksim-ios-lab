@@ -19,6 +19,7 @@ int ApxSKDrawChildren(SKNode *node, CGContextRef c, CGFloat alpha);
 int ApxSKDrawNodes(NSArray<SKNode *> *nodes, CGContextRef c, CGFloat alpha);
 extern double ApxSKAlpha;  // of the node that is being drawn; the context has it already
 void ApxSKBlend(CGContextRef c, SKBlendMode mode);
+void ApxSKBlended(CGContextRef c, SKBlendMode mode, CGRect area, void (^draw)(CGContextRef d));  // draws within `area` in that mode; d has the same coordinates as c
 CGFloat ApxSKScale(CGContextRef c);  // pixels per unit
 int ApxSKDrawScene(SKScene *scene, CGContextRef c, CGSize size, BOOL clear);  // y goes down in c
 // What a view or a renderer shows over its scene for those who write it: outlines of bodies, fields, and a line of numbers.
@@ -96,7 +97,13 @@ void ApxSKDecode(id object, NSCoder *coder);
 - (CGT)_apxToView:(CGSize)size;   // scene to view, whose y goes down
 - (CGRect)_apxPart:(CGSize)size;  // the part of the view that the scene fills
 - (void)_apxStep:(double)dt at:(double)now;
+- (AVAudioEnvironmentNode *)_apxRoom;
+- (NSHashTable<SKAudioNode *> *)_apxSounds;  // those that its engine has
 @property (nonatomic, readonly) double _apxClock;  // how long it has run
+@end
+@interface SKAudioNode ()
+@property(nonatomic) float _apxVolume, _apxRate, _apxPan, _apxObstruction, _apxOcclusion, _apxReverb;
+- (void)_apxLeave;  // the scene's engine
 @end
 @interface SKTexture ()
 - (ApxSKPixels *)_apxTexels;

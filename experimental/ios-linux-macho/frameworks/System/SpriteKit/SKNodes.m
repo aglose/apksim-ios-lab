@@ -509,47 +509,116 @@ AGAIN(CGFloat, colorBlendFactor, setColorBlendFactor)
 @end
 
 // ---- Sounds ----
-// It plays a file by itself. UNDOCUMENTED: how a place becomes a loudness; here half the scene's width to the side is one ear's.
+// Its sound goes through the scene's engine: the source, a mixer of its own (volume, left and right), the scene's room (obstacles, reverb, speed), and out.
+// UNDOCUMENTED: how a place becomes a loudness. Here half the scene's width to the side is one ear's, and as far as that the sound is quieter by a factor of 0.7; nothing is
+// heard higher or lower because it moves.
 @implementation SKAudioNode {
-  AVAudioPlayer *_player;
-  BOOL _begun;
-  float _pan;
+  AVAudioFile *_file;
+  AVAudioMixerNode *_own;
+  __weak AVAudioEngine *_in;
+  BOOL _begun, _playing, _loops;
+  int _waiting;  // how often the file is still to be heard
+  unsigned _turn;
 }
-- (instancetype)init { return [self initWithURL:nil]; }
++ (NSArray *)_apxKeys { return [@[@"autoplayLooped", @"positional"] arrayByAddingObjectsFromArray:[super _apxKeys]]; }
+- (instancetype)init { return [self initWithAVAudioNode:nil]; }
 - (instancetype)initWithURL:(NSURL *)url {
-  if ((self = [super init])) {
-    _autoplayLooped = _positional = YES;
-    _player = url ? [[AVAudioPlayer alloc] initWithContentsOfURL:url error:NULL] : nil;
-    _player.enableRate = YES;
-  }
+  AVAudioFile *file = url ? [[AVAudioFile alloc] initForReading:url error:NULL] : nil;
+  if ((self = [self initWithAVAudioNode:file ? [AVAudioPlayerNode new] : nil])) _file = file;
   return self;
 }
 - (instancetype)initWithFileNamed:(NSString *)name { return [self initWithURL:[NSBundle.mainBundle URLForResource:name withExtension:nil]]; }
 - (instancetype)initWithAVAudioNode:(AVAudioNode *)node {
-  if ((self = [self initWithURL:nil])) {
-    _avAudioNode = node;
-    apx_gap("SpriteKit: an SKAudioNode with a node of AVAudioEngine is silent");
-  }
+  if ((self = [super init])) _autoplayLooped = _positional = YES, _avAudioNode = node, __apxVolume = __apxRate = 1;
   return self;
 }
-- (void)_apxPlay { [_player play], _begun = YES; }
-- (void)_apxPause { [_player pause]; }
-- (void)_apxStopSound { [_player stop], _player.currentTime = 0; }
-- (float)_apxVolume { return _player ? _player.volume : 1; }
-- (void)set_apxVolume:(float)v { _player.volume = MAX(0, v); }
-- (float)_apxRate { return _player ? _player.rate : 1; }
-- (void)set_apxRate:(float)v { _player.rate = v; }
-- (float)_apxPan { return _pan; }
-- (void)set_apxPan:(float)v { _player.pan = _pan = MAX(-1, MIN(1, v)); }
-- (void)_apxTick:(double)dt {
-  if (_autoplayLooped && !_begun && _player) {
-    _player.numberOfLoops = -1;
-    [self _apxPlay];
-  }
+- (void)setAvAudioNode:(AVAudioNode *)node {
+  if (node == _avAudioNode) return;
+  [self _apxLeave];
+  _avAudioNode = node, _file = nil, _begun = NO;
+}
+- (void)dealloc { [self _apxLeave]; }
+- (AVAudioPlayerNode *)_apxPlayer { return [_avAudioNode isKindOfClass:AVAudioPlayerNode.class] ? (AVAudioPlayerNode *)_avAudioNode : nil; }
+- (BOOL)_apxJoin {
   SKScene *scene = self.scene;
-  if (_positional && scene.listener && scene.size.width > 0) {
-    double x = [self convertPoint:CGPointZero toNode:scene.listener].x;
-    _player.pan = MAX(-1, MIN(1, _pan + 2 * x / scene.size.width));
+  if (!scene || !_avAudioNode) return NO;
+  AVAudioEngine *engine = scene.audioEngine;
+  if (_in != engine) {
+    [self _apxLeave];
+    if (_avAudioNode.engine && _avAudioNode.engine != engine) {
+      apx_gap("SpriteKit: a sound whose node is in another engine than the scene's is left to that one");
+      return NO;
+    }
+    AVAudioFormat *format = _file.processingFormat ?: [_avAudioNode outputFormatForBus:0];
+    if (!format.channelCount || !format.sampleRate) format = nil;
+    BOOL free = !_avAudioNode.engine || ![engine outputConnectionPointsForNode:_avAudioNode outputBus:0].count;  // an app can have connected it by itself
+    if (!_avAudioNode.engine) [engine attachNode:_avAudioNode];
+    if (free) {
+      AVAudioEnvironmentNode *room = scene._apxRoom;
+      _own = [AVAudioMixerNode new];
+      [engine attachNode:_own];
+      [engine connect:_avAudioNode to:_own format:format];
+      [engine connect:_own to:room fromBus:0 toBus:room.nextAvailableInputBus format:[[AVAudioFormat alloc] initStandardFormatWithSampleRate:format.sampleRate ?: 44100 channels:2]];
+      _own.renderingAlgorithm = AVAudio3DMixingRenderingAlgorithmStereoPassThrough;
+    }
+    _in = engine;
+    [scene._apxSounds addObject:self];
   }
+  [self _apxPlace];
+  if (!engine.running) { NSError *error = nil; if (![engine startAndReturnError:&error]) { NSLog(@"SKAudioNode: %@", error.localizedDescription); return NO; } }
+  return YES;
+}
+- (void)_apxLeave {  // it is in no scene any more, or in another one
+  AVAudioEngine *engine = _in;
+  [self _apxStopSound];
+  if (_own) {
+    if (_own.engine) [_own.engine detachNode:_own];
+    if (engine && _avAudioNode.engine == engine) [engine detachNode:_avAudioNode];
+  }
+  _own = nil, _in = nil, _begun = NO;
+}
+- (void)_apxHear {  // the file once more, or for ever: then two of them always wait, so that nothing is missing in between
+  AVAudioPlayerNode *player = self._apxPlayer;
+  __weak SKAudioNode *weak = self;
+  unsigned turn = _turn;
+  while (_file && _waiting < (_loops ? 2 : 1)) {
+    _waiting++;
+    [player scheduleFile:_file atTime:nil completionHandler:^{
+      dispatch_async(dispatch_get_main_queue(), ^{
+        SKAudioNode *n = weak;
+        if (!n || n->_turn != turn) return;
+        n->_waiting--;
+        if (n->_loops) [n _apxHear];
+      });
+    }];
+  }
+}
+- (void)_apxPlay {
+  _begun = YES;
+  if (![self _apxJoin]) return;
+  if (!_waiting) [self _apxHear];
+  [self._apxPlayer play], _playing = YES;
+}
+- (void)_apxPause { [self._apxPlayer pause], _playing = NO; }
+- (void)_apxStopSound {
+  _turn++, _waiting = 0, _playing = NO;
+  if (self._apxPlayer.engine) [self._apxPlayer stop];
+}
+- (void)_apxPlace {
+  double pan = __apxPan, near = 1;
+  SKScene *scene = self.scene;
+  if (_positional && scene.size.width > 0) {
+    CGPoint at = [self convertPoint:CGPointZero toNode:scene.listener ?: scene];
+    double x = 2 * at.x / scene.size.width, y = 2 * at.y / scene.size.width;
+    pan += x, near = 1 / sqrt(1 + x * x + y * y);
+  }
+  AVAudioPlayerNode *source = (AVAudioPlayerNode *)_avAudioNode;  // or another one that can be mixed
+  if (_own && [source conformsToProtocol:@protocol(AVAudioMixing)]) source.volume = MAX(0, __apxVolume) * near, source.pan = MAX(-1, MIN(1, pan));
+  else _own.outputVolume = MAX(0, __apxVolume) * near;
+  _own.rate = MAX(.5f, MIN(2, __apxRate)), _own.obstruction = MAX(-100, MIN(0, __apxObstruction)), _own.occlusion = MAX(-100, MIN(0, __apxOcclusion)), _own.reverbBlend = MAX(0, MIN(1, __apxReverb));
+}
+- (void)_apxTick:(double)dt {
+  if (_autoplayLooped && !_begun && _avAudioNode) _loops = YES, [self _apxPlay];
+  if (_in) [self _apxPlace];
 }
 @end

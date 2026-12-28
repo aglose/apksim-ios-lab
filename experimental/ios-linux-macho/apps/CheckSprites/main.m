@@ -56,6 +56,7 @@ UIImage *seen(SKView *view) {
     numbers();
     bodies();
     scenes();
+    more();
     NSLog(@"CheckSprites: %d passed, %d failed", passed, failed);
   }];
   return YES;

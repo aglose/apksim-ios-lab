@@ -19,8 +19,50 @@ UIColor *ApxSKMix(UIColor *a, UIColor *b, double t) {
 void ApxSKBlend(CGContextRef c, SKBlendMode mode) {
   static const CGBlendMode modes[] = {kCGBlendModeNormal, kCGBlendModePlusLighter, kCGBlendModeDifference, kCGBlendModeMultiply,
                                       kCGBlendModeMultiply, kCGBlendModeScreen, kCGBlendModeCopy, kCGBlendModeMultiply};
-  if (mode == SKBlendModeSubtract || mode == SKBlendModeMultiplyX2 || mode == SKBlendModeMultiplyAlpha) apx_gap("SpriteKit: subtracting and doubling blend modes are drawn with a similar one");
   if (mode > 0 && mode <= SKBlendModeMultiplyAlpha) CGContextSetBlendMode(c, modes[mode]);
+}
+// Core Graphics has no such modes: what is drawn becomes a picture of its own first, then its pixels meet those that are there.
+// UNDOCUMENTED: where the source is transparent nothing is doubled. The page of MultiplyAlpha is empty: here all that is there is multiplied by the source's alpha, within its rectangle.
+void ApxSKBlended(CGContextRef c, SKBlendMode mode, CGRect area, void (^draw)(CGContextRef)) {
+  if (mode != SKBlendModeSubtract && mode != SKBlendModeMultiplyX2 && mode != SKBlendModeMultiplyAlpha) { ApxSKBlend(c, mode), draw(c); return; }
+  CGT t = CGContextGetCTM(c);
+  uint8_t *there = CGBitmapContextGetData(c);
+  CGImageAlphaInfo alpha = CGBitmapContextGetAlphaInfo(c);
+  if (!there || CGBitmapContextGetBitsPerPixel(c) != 32 || CGBitmapContextGetBitsPerComponent(c) != 8 || (alpha != kCGImageAlphaPremultipliedLast && alpha != kCGImageAlphaPremultipliedFirst)) {
+    apx_gap("SpriteKit: subtracting and doubling blend modes in a context that is no picture are drawn with a similar one");
+    ApxSKBlend(c, mode), draw(c);
+    return;
+  }
+  size_t width = CGBitmapContextGetWidth(c), height = CGBitmapContextGetHeight(c), row = CGBitmapContextGetBytesPerRow(c);
+  int A = alpha == kCGImageAlphaPremultipliedLast || (CGBitmapContextGetBitmapInfo(c) & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Little ? 3 : 0;
+  CGRect r = CGRectIntersection(CGRectIntegral(CGRectApplyAffineTransform(CGRectIntersection(area, CGContextGetClipBoundingBox(c)), t)), CGRectMake(0, 0, width, height));
+  if (CGRectIsNull(r) || CGRectIsEmpty(r)) return;
+  size_t w = r.size.width, h = r.size.height, x0 = r.origin.x, y0 = height - (size_t)CGRectGetMaxY(r);
+  CGContextRef pictures[2] = {NULL, NULL};  // what is drawn; for the last mode what its rectangle covers
+  for (int i = 0; i < (mode == SKBlendModeMultiplyAlpha ? 2 : 1); i++) {
+    CGContextRef d = pictures[i] = CGBitmapContextCreate(NULL, w, h, 8, w * 4, CGBitmapContextGetColorSpace(c), CGBitmapContextGetBitmapInfo(c));
+    if (!d) continue;
+    CGContextTranslateCTM(d, -r.origin.x, -r.origin.y);
+    CGContextConcatCTM(d, t);
+    if (i) CGContextSetRGBFillColor(d, 1, 1, 1, 1), CGContextFillRect(d, area);
+    else CGContextSetAlpha(d, ApxSKAlpha), draw(d);
+  }
+  const uint8_t *s = pictures[0] ? CGBitmapContextGetData(pictures[0]) : NULL, *covers = pictures[1] ? CGBitmapContextGetData(pictures[1]) : NULL;
+  for (size_t y = 0; y < h && s && (covers || mode != SKBlendModeMultiplyAlpha); y++) {
+    uint8_t *d = there + (y0 + y) * row + x0 * 4;
+    const uint8_t *p = s + y * w * 4;
+    for (size_t x = 0; x < w; x++, d += 4, p += 4) {
+      int S = p[A], D = d[A];
+      if (mode == SKBlendModeMultiplyAlpha) {
+        int k = 255 - covers[(y * w + x) * 4 + A] * (255 - S) / 255;
+        if (k < 255) for (int i = 0; i < 4; i++) d[i] = d[i] * k / 255;
+      } else if (S) for (int i = 0; i < 4; i++) {
+        if (i == A) continue;
+        d[i] = mode == SKBlendModeSubtract ? MAX(0, d[i] - p[i]) : MIN(D, (d[i] * (255 - S) + 2 * p[i] * d[i] + 127) / 255);
+      }
+    }
+  }
+  CGContextRelease(pictures[0]), CGContextRelease(pictures[1]);
 }
 CGImageRef ApxSKPicture(CGRect area, CGFloat *scale, void (^draw)(CGContextRef)) {
   double most = MAX(area.size.width, area.size.height);
@@ -90,8 +132,9 @@ int ApxSKDrawNodes(NSArray<SKNode *> *nodes, CGContextRef c, CGFloat alpha) {
     CGContextSaveGState(c);
     CGContextConcatCTM(c, items[i].t);
     CGContextSetAlpha(c, ApxSKAlpha = items[i].alpha);
-    ApxSKBlend(c, items[i].node._apxBlend);
-    [items[i].node _apxDraw:c];
+    SKNode *n = items[i].node;
+    if ([n isKindOfClass:SKEmitterNode.class]) [n _apxDraw:c];  // blends each particle
+    else ApxSKBlended(c, n._apxBlend, [n _apxReach], ^(CGContextRef d) { [n _apxDraw:d]; });
     CGContextRestoreGState(c);
   }
   return count;

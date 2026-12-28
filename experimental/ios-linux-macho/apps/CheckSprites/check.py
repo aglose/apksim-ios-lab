@@ -3,6 +3,7 @@
 GAPS = {
     "SpriteKit: a shader that cannot be read or takes too long is not run",
     "SpriteKit: files of Xcode's scene editor (.sks) are not read",
+    "SpriteKit: an action that runs an app's code does nothing when it comes from an archive",
 }
 
 

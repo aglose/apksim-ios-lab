@@ -581,8 +581,8 @@ The Objective-C checks need no Swift libraries.
 - **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
   and bodies with contacts, joints, fields and rays. `SKShader` reads GLSL ES (`frameworks/CoreImage/ShaderText.c` is its preprocessor, `KernelLanguage.c` runs it) on
   the processor: at most 512×512 pixels of a picture are computed and drawn larger, and a shader that takes too many steps is given up with a gap. Also lights with
-  normal maps and shadows, warps, `SKTransformNode`, `SK3DNode` and `SKRenderer`, and GLKit's mathematics. Not there: actions of particles, some blend modes,
-  `.sks` files and compiled atlases. CheckSprites covers it.
+  normal maps and shadows, warps, `SKTransformNode`, `SK3DNode` and `SKRenderer`, and GLKit's mathematics. `SKAudioNode` plays through the scene's `audioEngine`, with obstacles and reverb.
+  Archives keep actions, except for the code of an app. Not there: `.sks` files and compiled atlases. CheckSprites covers it.
 - **SceneKit** (`frameworks/System/SceneKit`) draws on the processor (`Raster.c`): shapes, geometry from an app's own data, text, materials of all lighting models, images
   around the scene, light probes, lights with shadows and the profiles of `.ies` files, fog, morphs, skins, levels of detail, finer and displaced surfaces, particles, actions,
   animations, constraints, hit tests, films as contents, transitions and the camera controller; cameras with focus, motion blur and ambient occlusion (`Effects.c`). `Bodies.c`

@@ -5,6 +5,8 @@
   __weak SKView *_view;
   SKPhysicsWorld *_physicsWorld;
   AVAudioEngine *_audioEngine;
+  AVAudioEnvironmentNode *_room;
+  NSHashTable<SKAudioNode *> *_sounds;
   double _clock;
 }
 @synthesize view = _view, physicsWorld = _physicsWorld;
@@ -40,6 +42,14 @@
 - (UIResponder *)nextResponder { return _view.nextResponder; }  // the view hands the touches to the scene
 - (void)_apxView:(SKView *)view { _view = view; }
 - (AVAudioEngine *)audioEngine { return _audioEngine ?: (_audioEngine = [AVAudioEngine new]); }
+- (AVAudioEnvironmentNode *)_apxRoom {
+  if (_room) return _room;
+  _room = [AVAudioEnvironmentNode new], _room.reverbParameters.enable = YES;
+  [self.audioEngine attachNode:_room];
+  [_audioEngine connect:_room to:_audioEngine.mainMixerNode format:nil];
+  return _room;
+}
+- (NSHashTable *)_apxSounds { return _sounds ?: (_sounds = [NSHashTable weakObjectsHashTable]); }
 - (void)setBackgroundColor:(UIColor *)c { _backgroundColor = c, CHANGED(); }
 - (void)setAnchorPoint:(CGPoint)p { _anchorPoint = p, CHANGED(); }
 - (void)setScaleMode:(SKSceneScaleMode)m {
@@ -116,6 +126,7 @@ static void limit(SKNode *n) {
   limit(self);
   TELL(didApplyConstraints, didApplyConstraintsForScene);
   [self _apxFrame:dt];
+  if (_sounds.count) for (SKAudioNode *n in _sounds.allObjects) if (n.scene != self) [_sounds removeObject:n], [n _apxLeave];
   TELL(didFinishUpdate, didFinishUpdateForScene);
 }
 @end
