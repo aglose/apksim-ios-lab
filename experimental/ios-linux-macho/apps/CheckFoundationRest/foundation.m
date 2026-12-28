@@ -176,11 +176,12 @@ void markdown(void) {
   // 40 KB of what a careless reader goes over again and again. Each is a matter of milliseconds.
   NSString *(^times)(NSString *) = ^(NSString *one) { return [@"" stringByPaddingToLength:40000 withString:one startingAtIndex:0]; };
   NSString *brackets = [[@"" stringByPaddingToLength:20000 withString:@"[" startingAtIndex:0] stringByPaddingToLength:40000 withString:@"]" startingAtIndex:0];
+  double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
   for (NSString *text in @[brackets, [brackets stringByAppendingString:@"\n\n[z]: /u"], times(@"[a]("), times(@"[a](<b "), times(@"[a](b ("), times(@"*a b_ "), times(@"*a* "), times(@"a\n*b* ")]) {
     NSDate *began = NSDate.date;
     NSUInteger got = [[NSAttributedString alloc] initWithMarkdownString:text options:o baseURL:nil error:&e].length + plain(text).length;
     double took = -began.timeIntervalSinceNow;
-    check(got && took < 4, __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%@... took %.2f s", [text substringToIndex:6], took]);
+    check(got && took < 4 * slow, __FILE_NAME__, __LINE__, [NSString stringWithFormat:@"%@... took %.2f s", [text substringToIndex:6], took]);
   }
 }
 

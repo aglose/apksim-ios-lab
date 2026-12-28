@@ -12,7 +12,7 @@ import threading
 
 GAPS = {
     "NSLocale: no data for language",  # Greek and Thai, whose index sections are checked
-    "UILocalizedIndexedCollation: the sections of Chinese names without ICU",  # where it is not installed
+    "UILocalizedIndexedCollation: the sections of Chinese names without ICU (install the package libicu74 or a newer one)",  # where it is not installed
     'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)',  # the picture of a video in the picker
 }
 folder = pathlib.Path((keep := tempfile.TemporaryDirectory(prefix="checkdata-")).name)

@@ -40,7 +40,8 @@ func checkAttributed() throws {
   }
   var extended = AttributedString.MarkdownParsingOptions(); extended.allowsExtendedAttributes = true
   expect(try AttributedString(markdown: String(repeating: "^[a](\\'", count: 20000), options: extended).characters.count > 1000, true)
-  expect(Date().timeIntervalSince(begun) < 20, true)
+  let slow = max(1, ProcessInfo.processInfo.environment["APKSIM_TEST_SLOW"].flatMap(Double.init) ?? 1)  // as in tests/apptest.py
+  expect(Date().timeIntervalSince(begun) < 20 * slow, true)
   let full = try AttributedString(markdown: "# Title\n\nOne\ntwo.\n\n- a\n- b\n\n1. x\n\n> q\n\n```swift\nlet x\n```\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n\n---")
   expect(full.runs.map { r in String(full[r.range].characters) }, ["Title", "One", " ", "two.", "a", "b", "x", "q", "let x\n", "A", "B", "1", "2", "\u{2E3B}"])
   let kinds = full.runs.compactMap { $0.presentationIntent?.components.map(\.kind) }

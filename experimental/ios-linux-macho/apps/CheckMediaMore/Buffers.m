@@ -143,9 +143,10 @@ static void backwards(void) {  // pictures of 0.3 to 0 s, each with its number a
     [l.sampleBufferRenderer enqueueSampleBuffer:b];
     CFRelease(b);
   }
-  CMTimebaseSetRate(base, -0.5);
+  double slow = MAX(1, NSProcessInfo.processInfo.environment[@"APKSIM_TEST_SLOW"].doubleValue);  // as in tests/apptest.py
+  CMTimebaseSetRate(base, -0.5 / slow);  // each picture stays for 0.2 s, times that
   NSMutableArray *seen = [NSMutableArray array];
-  NSDate *until = [NSDate dateWithTimeIntervalSinceNow:3];
+  NSDate *until = [NSDate dateWithTimeIntervalSinceNow:3 * slow];
   while (until.timeIntervalSinceNow > 0 && ![seen.lastObject isEqual:@0]) {
     [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     NSNumber *n = @(shade(l));
