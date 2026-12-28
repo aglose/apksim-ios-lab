@@ -190,7 +190,17 @@ private struct Parser {
         }
         flush()
         Self.emphasise(&pieces, &delimiters, 0)
-        return pieces.filter { !$0.text.isEmpty }
+        // Marks that opened nothing are text like that around them, and one piece with it: each costs an attributed string.
+        var out: [Piece] = []
+        for p in pieces where !p.text.isEmpty {
+            if let last = out.last, last.to == p.from, last.intent == p.intent, last.attributes == AttributeContainer(), p.attributes == AttributeContainer() {
+                out[out.count - 1].text += p.text
+                out[out.count - 1].to = p.to
+            } else {
+                out.append(p)
+            }
+        }
+        return out
     }
 
     private func run(_ s: [Character], _ i: Int) -> Int { s[i...].prefix { $0 == s[i] }.count }
