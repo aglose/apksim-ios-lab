@@ -76,9 +76,9 @@ void saved(UIImage *image, NSString *name) {
   stage = [[SCNView alloc] initWithFrame:CGRectMake(20, 100, 200, 200)];
   [top.view addSubview:stage];
   [NSTimer scheduledTimerWithTimeInterval:.1 repeats:NO block:^(NSTimer *t) {  // no block of the main queue: checks run the loop
-    void (*all[])(void) = {shapes, looks, moves, bodies, files, views, odd, maths, shaders};
+    void (*all[])(void) = {shapes, looks, moves, bodies, files, views, odd, maths, shaders, cameras};
     const char *only = getenv("CHECK_PART");  // one of them, while working on it
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 10; i++) {
       if (only && atoi(only) != i) continue;
       NSDate *from = NSDate.date;
       @autoreleasepool { all[i](); }

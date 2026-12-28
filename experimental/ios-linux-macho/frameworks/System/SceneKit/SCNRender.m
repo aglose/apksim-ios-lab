@@ -41,7 +41,7 @@ static void *more(ApxSCNList *l, size_t size) {
   memset(p, 0, size);
   return p;
 }
-typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; __unsafe_unretained ApxSCNDraw *draw; __unsafe_unretained SCNNode *asks; } Listed;  // draw, asks: not for Raster.c
+typedef struct { ApxItem item; int64_t order; float far; uint32_t number; int material; BOOL casts, floor; ApxBox bounds; NSUInteger categories; __unsafe_unretained id owner; __unsafe_unretained ApxSCNDraw *draw; __unsafe_unretained SCNNode *asks, *node; } Listed;  // draw, asks: not for Raster.c
 static int before(const void *x, const void *y) {
   const Listed *a = x, *b = y;
   if (a->order != b->order) return a->order < b->order ? -1 : 1;
@@ -55,6 +55,7 @@ static int before(const void *x, const void *y) {
   NSMutableArray *_keep;  // what the lists point to
   NSMapTable<SCNMaterial *, NSNumber *> *_known;
   NSMutableArray<SCNLight *> *_keptLights;
+  NSMutableArray *_keptProfiles;
   NSMutableArray<SCNNode *> *_lightNodes;
   V3 _ambient;
   // while a picture is drawn
@@ -66,9 +67,19 @@ static int before(const void *x, const void *y) {
   float _random;
   ApxSCNDraw *(^_with)(const ApxMesh *, const ApxItem *, SCNNode *, SCNMaterial *, const ApxShaderFrame *);
   NSMutableDictionary *_written;  // by the app into buffers of its programs
+  NSMutableArray<SCNNode *> *_probes;  // those that saw something
+  BOOL _probing;
+  NSMapTable<SCNNode *, NSData *> *_places;  // where the nodes were in the last picture, for what moves too fast to be sharp
+  M4 _seenBefore, _viewBefore;
+  double _drawn;
+  // while one scene takes the place of another
+  ApxSCNRender *_leaving;
+  ApxSKPassage *_passage;
+  double _since;
+  void (^_passed)(void);
 }
 - (instancetype)init {
-  if ((self = [super init])) _loops = YES;
+  if ((self = [super init])) _loops = YES, _exposure = NAN;
   return self;
 }
 
@@ -206,7 +217,31 @@ static BOOL inside(ApxBox b, M4 m) {  // NO: all of it is beyond one side of wha
   }
   return moves;
 }
+- (void)present:(SCNScene *)scene with:(ApxSKPassage *)passage eye:(SCNNode *)eye done:(void (^)(void))done {
+  if (_passage) [self passOver];
+  if (passage && _scene && scene && scene != _scene && passage._apxSeconds > 0) {
+    ApxSCNRender *old = [ApxSCNRender new];
+    old->_owner = _owner, old->_scene = _scene, old->_pointOfView = _pointOfView, old->_ownCamera = _ownCamera, old->_defaultLight = _defaultLight, old->_playing = _playing, old->_loops = _loops, old->_clamps = _clamps;
+    old->_sceneTime = _sceneTime, old->_background = _background, old->_overlay = _overlay, old->_first = _first, old->_exposure = _exposure;
+    _leaving = old, _passage = passage, _since = NAN, _passed = [done copy], done = nil;
+  }
+  _owner.scene = scene, _owner.pointOfView = eye;
+  if (done) dispatch_async(dispatch_get_main_queue(), done);
+}
+- (void)passOver {  // the other scene is there
+  void (^done)(void) = _passed;
+  _leaving = nil, _passage = nil, _passed = nil;
+  if (done) dispatch_async(dispatch_get_main_queue(), done);
+}
 - (BOOL)step:(double)now {
+  if (!_passage) return [self stepNow:now] || _live || _adapting;
+  if (isnan(_since)) _since = now;
+  if (now - _since >= _passage._apxSeconds) return [self passOver], [self stepNow:now], YES;
+  if (!_passage.pausesOutgoingScene) [_leaving stepNow:now];
+  if (!_passage.pausesIncomingScene) [self stepNow:now];
+  return YES;
+}
+- (BOOL)stepNow:(double)now {
   id<SCNSceneRendererDelegate> d = _delegate;
   id<SCNSceneRenderer> me = _owner;
   TELL(renderer:updateAtTime:, renderer:me updateAtTime:now);
@@ -341,7 +376,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     SCNGeometry *g = n.geometry;
     if (!g) continue;
     ApxBox box = [g _apxBox];
-    BOOL some = apx_has_box(box), seen = !some || n.skinner || n.morpher || [self bends:g] || inside(box, simd_mul(whole, a.world));
+    BOOL some = apx_has_box(box), seen = !some || n.skinner || n.morpher || [self bends:g] || g._apxFines || inside(box, simd_mul(whole, a.world));
     if (some && g.levelsOfDetail.count) {
       V3 c = apx_point(view, apx_point(a.world, (box.low + box.high) / 2));
       float grow = cbrtf(fabsf(simd_determinant(a.world))), r = simd_length(box.high - box.low) / 2 * grow;
@@ -351,6 +386,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     if (!seen && !n.castsShadow) continue;
     ApxSCNMesh *mesh = ApxSCNSeen(n, g);
     if (!mesh->m.count) continue;
+    if (g._apxFines) mesh = [g _apxFine:mesh pixels:cbrtf(fabsf(simd_determinant(a.world))) * pixels / (flat ? 1 : MAX(1e-6, simd_length(at))) keep:_keep];
     [_keep addObject:mesh];
     NSArray<SCNMaterial *> *materials = g.materials;
     BOOL mirrored = simd_determinant(a.world) < 0, isFloor = [g isKindOfClass:SCNFloor.class];
@@ -390,7 +426,8 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
         }
         V3 middle = some ? apx_point(view, apx_point(a.world, (m->box.low + m->box.high) / 2)) : at;
         l->material = made, l->order = n.renderingOrder, l->far = flat ? -middle.z : simd_length(middle), l->number = _list->_count, l->casts = n.castsShadow && !(isFloor && !some), l->floor = isFloor;
-        l->bounds = some ? own->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g;
+        l->bounds = some ? own->box : ApxNoBox, l->categories = n.categoryBitMask, l->owner = g, l->node = n;
+        if (_probes.count) [self probes:&l->item at:apx_point(a.world, some ? (m->box.low + m->box.high) / 2 : (V3){0, 0, 0})];
         if (!seen) l->item.faces |= 128;  // it only casts a shadow
         for (uint32_t i = 0; i < _lights->_count; i++) if (_keptLights[i].categoryBitMask & n.categoryBitMask) l->item.lights |= 1ull << i;
         SCNProgram *program = material.program ?: g.program;
@@ -422,7 +459,78 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   }
 }
 
+// The light that the probes around a place saw, the more of each the nearer it is. UNDOCUMENTED: four at most; one of the other kind is mirrored by what is in its box.
+- (void)probes:(ApxItem *)item at:(V3)place {
+  struct { float far; __unsafe_unretained SCNLight *light; } near[5];
+  int count = 0;
+  float nearest = INFINITY;
+  for (SCNNode *n in _probes) {
+    SCNLight *l = n.light;
+    M4 at = n._apxWorldNow;
+    float far = simd_length_squared(apx_point(at, l.probeOffset) - place);
+    if (l.probeType == SCNLightProbeTypeRadiance) {
+      V3 p = simd_abs(simd_determinant(at) != 0 ? apx_point(simd_inverse(at), place) - l.probeOffset : (V3){INFINITY, 0, 0}), half = l.probeExtents / 2;
+      ApxSCNAround *around = far < nearest && p.x <= half.x && p.y <= half.y && p.z <= half.z ? [ApxSCNAround of:l.probeEnvironment] : nil;
+      if (around) [_keep addObject:around], item->mirrored = &around->s, nearest = far;
+      continue;
+    }
+    int i = count < 4 ? count++ : 4;
+    for (; i > 0 && near[i - 1].far > far; i--) near[i] = near[i - 1];
+    near[i].far = far, near[i].light = l;
+  }
+  if (!count) return;
+  ApxSurroundings *s = NULL;
+  if (posix_memalign((void **)&s, 16, sizeof *s)) return;
+  memset(s, 0, sizeof *s), s->intensity = 1;
+  float all = 0;
+  static const float weaker[9] = {1, 2 / 3.f, 2 / 3.f, 2 / 3.f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f};  // as a matte surface turns light from everywhere into its own
+  for (int i = 0; i < count; i++) all += 1 / (near[i].far + 1e-6f);
+  for (int i = 0; i < count; i++) for (int k = 0; k < 9; k++) s->light[k] += near[i].light->_apxSeen->light[k] * (weaker[k] / (near[i].far + 1e-6f) / all);
+  [_keep addObject:[NSData dataWithBytesNoCopy:s length:sizeof *s freeWhenDone:YES]];
+  item->probes = s, item->probes_replace = 1;
+}
+- (void)updateProbes:(NSArray<SCNNode *> *)nodes at:(double)time {  // what the app draws itself is not in them, nor the light of other probes
+  if (!_scene || _probing || _phase || !nodes.count) return;
+  _probing = YES;
+  if (!_first) _first = time;
+  _time = time;
+  [ApxSCNStage apply:^{
+    for (SCNNode *n in nodes) {
+      SCNLight *l = n.light;
+      if (![l.type isEqual:SCNLightTypeProbe]) continue;
+      BOOL mirrors = l.probeType == SCNLightProbeTypeRadiance;
+      int size = mirrors ? 128 : 16;
+      V3 at = apx_point(n._apxWorldNow, l.probeOffset);
+      V4 *pixels = NULL;
+      if (posix_memalign((void **)&pixels, 16, (size_t)size * size * sizeof *pixels)) break;
+      ApxSCNGlow *seen = [ApxSCNGlow new];
+      NSMutableArray *six = mirrors ? [NSMutableArray new] : nil;
+      BOOL done = YES;
+      for (int face = 0; face < 6 && done; face++) {
+        __block SCNNode *eye;
+        ApxSCNQuietly(^{
+          eye = [SCNNode node], eye.camera = [SCNCamera camera], eye.camera.fieldOfView = 90, eye.camera.automaticallyAdjustsZRange = YES;
+          eye.simdWorldTransform = [ApxSCNGlow eye:face at:at];
+        });
+        ApxSCNShot *shot = [self shotFrom:eye size:CGSizeMake(size, size) width:size height:size include:~(NSUInteger)0 exclude:0 under:nil with:nil];
+        uint32_t count;
+        ApxItem *items = [shot items:&count];
+        shot->f.items = items, shot->f.item_count = count, shot->f.samples_x = shot->f.samples_y = 1;
+        done = items && apx_raster(&shot->f, NULL, 0, (float *)pixels, NULL);
+        free(items), shot->f.items = NULL;
+        if (!done) break;
+        [seen add:pixels face:face size:size];
+        UIImage *i = mirrors ? ApxSCNImage(pixels, size) : nil;
+        if (i) [six addObject:i];
+      }
+      free(pixels);
+      if (done) [l _apxSees:seen around:six.count == 6 ? six : nil];
+    }
+  }];
+  _probing = NO;
+}
 - (void)collectLights:(M4)eye {
+  _probes = [NSMutableArray new], _keptProfiles = [NSMutableArray new];
   _lights = [ApxSCNList new], _keptLights = [NSMutableArray new], _lightNodes = [NSMutableArray new], _ambient = (V3){0, 0, 0};
   NSMutableArray<SCNNode *> *left = [NSMutableArray arrayWithObject:_scene.rootNode];
   while (left.count) {
@@ -431,7 +539,8 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     if (n._apxHiddenNow) continue;
     [left addObjectsFromArray:n._apxChildren];
     SCNLight *light = n.light;
-    if (!light || [light.type isEqual:SCNLightTypeProbe]) continue;
+    if (!light) continue;
+    if ([light.type isEqual:SCNLightTypeProbe]) { if (light->_apxSeen && !_probing) [_probes addObject:n]; continue; }
     V3 color = [light _apxLinear];
     if ([light.type isEqual:SCNLightTypeAmbient]) { _ambient += color; continue; }
     if (_lights->_count >= 64) { apx_gap("SceneKit: 64 lights shine at once at most"); continue; }
@@ -446,6 +555,8 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     double outer = MIN(179, MAX(0, light.spotOuterAngle)), inner = MIN(outer, MAX(0, light.spotInnerAngle));
     l->inner = cos(inner * M_PI / 360), l->outer = cos(outer * M_PI / 360), l->width = light.areaExtents.x, l->height = light.areaExtents.y;
     if (l->inner <= l->outer) l->inner = l->outer + 1e-5f;
+    ApxSCNProfile *profile = [t isEqual:SCNLightTypeIES] ? [ApxSCNProfile of:light.IESProfileURL] : nil;
+    if (profile) [_keptProfiles addObject:profile], l->profile = profile->values[0], l->profile_high = ApxProfileHigh, l->profile_round = ApxProfileRound;  // UNDOCUMENTED: what is straight down in the file is where other lights shine
   }
   if (!_lights->_count && _defaultLight) {  // where the camera is
     ApxLight *l = more(_lights, sizeof *l);
@@ -549,6 +660,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   _shot = shot, _with = with, _written = [NSMutableDictionary new];
   [self collect:view projection:projection size:CGSizeMake(w, h) include:include & (camera ? camera.categoryBitMask : ~(NSUInteger)0) exclude:exclude under:under];
   _shot = nil, _with = nil, _written = nil;
+  [_keep addObject:_keptLights], [_keep addObject:_keptProfiles];
   for (uint32_t i = 0; i < _list->_count; i++) {
     Listed *l = (Listed *)_list->_all + i;
     if (l->material >= 0) l->item.material = (ApxMaterial *)_materials->_all + l->material;
@@ -575,7 +687,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   if (camera) {
     f->contrast = camera.contrast, f->saturation = camera.saturation, f->vignette = camera.vignettingIntensity, f->vignette_power = MAX(0.01, camera.vignettingPower);
     if (camera.wantsHDR)
-      f->exposure = exp2(MIN(camera.maximumExposure, MAX(camera.minimumExposure, camera.exposureOffset))), f->white = camera.whitePoint, f->bloom = camera.bloomIntensity, f->bloom_threshold = camera.bloomThreshold,
+      f->bloom = camera.bloomIntensity, f->bloom_threshold = camera.bloomThreshold,
       f->bloom_radius = camera.bloomBlurRadius * h / MAX(1e-3, size.height);
     f->develops = camera.wantsHDR || f->contrast != 0 || f->saturation != 1 || f->vignette != 0;
   }
@@ -621,6 +733,105 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
     break;
   }
 }
+// What the camera does to the picture besides drawing it.
+- (void)effects:(ApxSCNShot *)shot eye:(SCNNode *)eye time:(double)time {
+  SCNCamera *camera = eye.camera;
+  if (!camera) return;
+  ApxFrame *f = &shot->f;
+  ApxEffects *e = &shot->effects;
+  BOOL some = [camera _apxEffects:e height:f->height time:time keep:shot->keep];
+  double dt = _drawn ? MIN(1, MAX(0, time - _drawn)) : 0;
+  if (camera.wantsHDR) {
+    f->white = camera.whitePoint;
+    // UNDOCUMENTED: the mean of what is seen, or the number for it that the app gives, becomes a gray of 0.18; the speeds are parts of the way in a fifth of a second
+    if (camera.wantsExposureAdaptation) {
+      e->exposure = &_exposure, e->adapting = &_adapting, e->exposure_least = camera.minimumExposure, e->exposure_most = MAX(camera.minimumExposure, camera.maximumExposure), some = YES;
+      e->brightens = 1 - exp(-dt * 5 * MAX(0, camera.exposureAdaptationBrighteningSpeedFactor)), e->darkens = 1 - exp(-dt * 5 * MAX(0, camera.exposureAdaptationDarkeningSpeedFactor));
+      f->exposure = exp2(camera.exposureOffset);
+    } else f->exposure = exp2(camera.exposureOffset + MIN(camera.maximumExposure, MAX(camera.minimumExposure, log2(0.18 / MAX(1e-6, camera.averageGray)))));
+  }
+  if (!e->exposure) _adapting = 0, _exposure = NAN;
+  if (camera.motionBlurIntensity > 0) some |= [self motion:shot by:MIN(1, camera.motionBlurIntensity) after:dt];
+  else _places = nil;
+  _drawn = time;
+  if (some) f->effects = e, f->develops |= e->balances || e->grading || e->grain > 0;
+  ApxOcclusion o;
+  if (![camera _apxOcclusion:&o]) return;
+  ApxFrame g = *f;
+  double part = MIN(1, 640. / MAX(f->width, f->height));
+  uint32_t count;
+  ApxItem *items = [shot items:&count];
+  g.width = MAX(1, f->width * part), g.height = MAX(1, f->height * part), g.samples_x = g.samples_y = 1, g.items = items, g.item_count = 0;
+  for (uint32_t i = 0; items && i < count; i++) if (!items[i].transparent) items[g.item_count++] = items[i];
+  float *depth = malloc((size_t)g.width * g.height * 4), *open = malloc((size_t)g.width * g.height * 4);
+  if (items && depth && open && apx_raster(&g, NULL, 0, NULL, depth) && apx_occlude(&g, depth, &o, open)) shot->occlusion = open, open = NULL, f->occlusion = shot->occlusion, f->occlusion_width = g.width, f->occlusion_height = g.height;
+  free(items), free(depth), free(open);
+}
+// How far everything moved since the last picture, drawn like a picture whose colors are distances.
+- (BOOL)motion:(ApxSCNShot *)shot by:(double)amount after:(double)dt {
+  ApxFrame *f = &shot->f;
+  M4 now = simd_mul(f->projection, f->view), was = _seenBefore;
+  NSMapTable *places = [NSMapTable weakToStrongObjectsMapTable], *old = dt > 0 && dt < 0.5 ? _places : nil;
+  ApxItem *items = NULL;
+  ApxMaterial *plain = NULL;
+  NSMutableArray *keep = [NSMutableArray new];
+  uint32_t count = 0;
+  BOOL moves = NO, camera = old && !simd_almost_equal_elements(now, was, 1e-6f);
+  if (posix_memalign((void **)&items, 16, (shot->list->_count + 1) * sizeof *items) || posix_memalign((void **)&plain, 16, sizeof *plain)) return free(items), NO;
+  [[SCNMaterial material] _apxFill:plain keep:keep];
+  plain->model = APX_CONSTANT, plain->diffuse = (ApxMap){.color = {1, 1, 1, 1}, .intensity = 1};
+  V2 half = {f->width / 2.f * amount, -f->height / 2.f * amount};
+  for (uint32_t i = 0; i < shot->list->_count; i++) {
+    Listed *l = (Listed *)shot->list->_all + i;
+    if (!l->node || l->draw || l->asks) continue;
+    [places setObject:[NSData dataWithBytes:&l->item.model length:sizeof(M4)] forKey:l->node];
+    NSData *d = [old objectForKey:l->node];
+    if (!old || (l->item.faces & 128) || l->item.kind != APX_TRIANGLES) continue;
+    M4 before = l->item.model;
+    if (d) memcpy(&before, d.bytes, sizeof before);
+    BOOL still = !camera && simd_almost_equal_elements(before, l->item.model, 1e-6f);
+    M4 from = simd_mul(was, before), to = simd_mul(now, l->item.model);
+    V4 *color = NULL;
+    if (posix_memalign((void **)&color, 16, (l->item.vertices + 1) * sizeof *color)) break;
+    [keep addObject:[NSData dataWithBytesNoCopy:color length:(l->item.vertices + 1) * sizeof *color freeWhenDone:YES]];
+    for (uint32_t k = 0; k < l->item.vertices; k++) {
+      V4 p = simd_make_float4(l->item.position[k], 1), a = simd_mul(from, p), b = simd_mul(to, p);
+      V2 by = still || !(a.w > 0) || !(b.w > 0) ? (V2){0, 0} : (b.xy / b.w - a.xy / a.w) * half;
+      color[k] = (V4){by.x, by.y, 0, 1};
+    }
+    moves |= !still;
+    items[count] = l->item;
+    ApxItem *o = items + count++;
+    o->color = color, o->material = plain, o->normal = NULL, o->uv[0] = o->uv[1] = NULL, o->opacity = 1, o->transparent = 0, o->mirror = 0, o->lights = 0, o->probes = o->mirrored = NULL, o->stages = 0;
+  }
+  _places = places, _seenBefore = now;
+  if (moves || camera) {
+    ApxFrame g = {.width = MAX(1, f->width / 3), .height = MAX(1, f->height / 3), .samples_x = 1, .samples_y = 1, .view = f->view, .projection = f->projection, .eye = f->eye, .perspective = f->perspective, .items = items, .item_count = count, .exposure = 1};
+    size_t size = (size_t)g.width * g.height;
+    V4 *drawn = NULL;
+    V2 *motion = malloc(size * sizeof *motion);
+    if (motion && !posix_memalign((void **)&drawn, 16, size * sizeof *drawn) && apx_raster(&g, NULL, 0, (float *)drawn, NULL)) {
+      M4 a = _viewBefore, b = f->view;  // the background is so far away that only turns of the camera move it
+      a.columns[3] = b.columns[3] = (V4){0, 0, 0, 1};
+      M4 back = simd_mul(simd_mul(simd_mul(was, simd_inverse(_viewBefore)), a), simd_inverse(simd_mul(f->projection, b)));
+      for (int y = 0; y < g.height; y++)
+        for (int x = 0; x < g.width; x++) {
+          V4 c = drawn[(size_t)y * g.width + x];
+          V2 at = {2 * (x + 0.5f) / g.width - 1, 1 - 2 * (y + 0.5f) / g.height}, by = c.xy;
+          if (c.w < 0.5f && f->perspective) {
+            V4 p = simd_mul(back, (V4){at.x, at.y, 1, 1});
+            by = p.w > 0 ? (at - p.xy / p.w) * half : (V2){0, 0};
+          }
+          motion[(size_t)y * g.width + x] = by;
+        }
+      shot->motion = motion, shot->effects.motion = motion, shot->effects.motion_width = g.width, shot->effects.motion_height = g.height, motion = NULL;
+    }
+    free(motion), free(drawn);
+  }
+  _viewBefore = f->view;
+  free(items), free(plain);
+  return shot->motion != NULL;
+}
 // The samples of a picture that is drawn in parts: as many as were asked for, unless that takes too much memory.
 - (ApxSCNMetal *)samples {
   int sx = _shape[2], sy = _shape[3];
@@ -638,14 +849,34 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
 - (id<MTLRenderCommandEncoder>)encoder { return [NSThread.currentThread isEqual:_thread] ? [[self metal] encoder] : nil; }
 - (MTLRenderPassDescriptor *)pass { return [NSThread.currentThread isEqual:_thread] ? [[self metal] pass] : nil; }
 - (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time {
+  if (!_passage) return [self drawNow:size scale:scale samples:samples into:bgra row:row at:time];
+  int w = lround(size.width * scale), h = lround(size.height * scale);
+  ApxSKPassage *passage = _passage;
+  CGImageRef old = [_leaving picture:size scale:scale samples:samples at:time];
+  BOOL done = [self drawNow:size scale:scale samples:samples into:bgra row:row at:time];
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(bgra, w, h, 8, row, rgb, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGColorSpaceRelease(rgb);
+  CGImageRef new = done && c ? CGBitmapContextCreateImage(c) : NULL;
+  if (new) {
+    CGContextClearRect(c, CGRectMake(0, 0, w, h)), CGContextScaleCTM(c, scale, scale);
+    [passage _apxDraw:c from:old to:new at:isnan(_since) ? 0 : MIN(1, MAX(0, (time - _since) / passage._apxSeconds)) size:size];
+  }
+  CGImageRelease(old), CGImageRelease(new), CGContextRelease(c);
+  return done;
+}
+- (BOOL)drawNow:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time {
   int w = lround(size.width * scale), h = lround(size.height * scale);
   if (!_scene || w < 1 || h < 1 || _phase) return NO;
   if (!_first) _first = time;
   _time = time, _size = size, _random = ApxSCNRandom(), _thread = NSThread.currentThread;
   _shape[0] = w, _shape[1] = h, _shape[2] = samples >= 8 ? 4 : samples >= 2 ? 2 : 1, _shape[3] = samples >= 16 ? 4 : samples >= 4 ? 2 : 1;
+  NSMutableArray<SCNNode *> *watch = [NSMutableArray new];  // probes that see every picture anew
+  [_scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n, BOOL *stop) { if (n.light.probeUpdateType == SCNLightProbeUpdateTypeRealtime && [n.light.type isEqual:SCNLightTypeProbe]) [watch addObject:n]; }];
+  ApxSCNQuietly(^{ [self updateProbes:watch at:time]; });
   id<SCNSceneRendererDelegate> d = _delegate;
   id<SCNSceneRenderer> me = _owner;
-  _phase = 1;
+  _phase = 1, ApxSCNVideoRuns = NO;
   if ([d respondsToSelector:@selector(renderer:willRenderScene:atTime:)]) [d renderer:me willRenderScene:_scene atTime:time];
   [_metal close];
   if (_metal && !_metal->used) _metal = nil;
@@ -655,12 +886,13 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
   SCNNode *eye = self.eye;
   [ApxSCNStage apply:^{
     shot = [self shotFrom:eye size:size width:w height:h include:~(NSUInteger)0 exclude:0 under:nil with:nil];
+    [self effects:shot eye:eye time:time];
     // UNDOCUMENTED: that of the camera comes first
     if (eye.camera.technique) [techniques addObject:eye.camera.technique];
     id<SCNTechniqueSupport> own = (id<SCNTechniqueSupport>)me;
     if (own.technique) [techniques addObject:own.technique];
   }];
-  shot->f.samples_x = _shape[2], shot->f.samples_y = _shape[3];
+  shot->f.samples_x = _shape[2], shot->f.samples_y = _shape[3], _live = ApxSCNVideoRuns;
   BOOL done;
   if (_metal || shot->mixed || techniques.count) {
     if (!_metal) _metal = [self samples];
@@ -709,7 +941,7 @@ static uint32_t *edges(const ApxPart *p, uint32_t *count) {
 @end
 
 @implementation ApxSCNShot
-- (void)dealloc { free(mirror); }
+- (void)dealloc { free(mirror), free(motion), free(occlusion); }
 - (ApxItem *)items:(uint32_t *)count {
   ApxItem *items = NULL;
   *count = 0;

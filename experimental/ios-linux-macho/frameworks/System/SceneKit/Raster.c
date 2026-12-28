@@ -132,10 +132,21 @@ static V4 sample(const ApxMap *map, const Coordinates *c) {  // linear, multipli
   color.xyz *= map->intensity;
   return color;
 }
+V4 apx_map_at(const ApxMap *map, V2 uv0, V2 uv1) {
+  prepare();
+  Coordinates c = {.at = {uv0, uv1}};
+  return sample(map, &c);
+}
 static inline V3 opaque_color(V4 c) { return c.w > 0 && c.w < 1 ? c.xyz / c.w : c.xyz; }
 static inline float number(const ApxMap *map, const Coordinates *c) {
   V4 v = sample(map, c);
   return map->component ? v[map->component - 1] : v.x * 0.2126f + v.y * 0.7152f + v.z * 0.0722f;
+}
+
+float apx_map_number(const ApxMap *map, V2 uv0, V2 uv1) {
+  prepare();
+  Coordinates c = {.at = {uv0, uv1}};
+  return number(map, &c);
 }
 
 static V3 looking(const ApxSurroundings *s, V3 d, float blur) {  // blur: 0 to 1
@@ -378,8 +389,8 @@ static void take_face(const Work *w, uint32_t id, Face *f) {
   }
   V3 e1 = q->at - p->at, e2 = r->at - p->at;
   f->flat = unit(simd_cross(e1, e2)), f->bent = 0, f->tangent = f->bitangent = (V3){0, 0, 0};
-  if (f->item->material->has_normal || f->item->stages) {
-    int k = f->item->material->normal.channel;
+  if (f->item->material->has_normal || f->item->material->has_coat_normal || f->item->stages) {
+    int k = f->item->material->has_normal ? f->item->material->normal.channel : f->item->material->coat_normal.channel;
     V2 u1 = q->uv[k] - p->uv[k], u2 = r->uv[k] - p->uv[k];
     float d = u1.x * u2.y - u2.x * u1.y;
     if (fabsf(d) > 1e-12f) f->tangent = unit((e1 * u2.y - e2 * u1.y) / d), f->bitangent = unit((e1 * u2.x - e2 * u1.x) / d), f->bent = 1;  // the bitangent goes up in the picture, v down
@@ -418,6 +429,14 @@ static float reach(const ApxLight *l, float distance) {  // UNDOCUMENTED: how it
   float t = clampf(1 - (distance - l->start) / (l->end - l->start), 0, 1);
   return l->falloff == 1 ? t : l->falloff <= 0 ? t > 0 : powf(t, l->falloff);
 }
+static float by_profile(const ApxLight *l, V3 d) {
+  float v = acosf(clampf(simd_dot(d, l->direction), -1, 1)) / (float)M_PI * (l->profile_high - 1), h = atan2f(simd_dot(d, l->up), simd_dot(d, l->right)) / (2 * (float)M_PI);
+  h = (h < 0 ? h + 1 : h) * l->profile_round;
+  int iv = (int)v, ih = (int)h, nv = iv + 1 < l->profile_high ? iv + 1 : iv;
+  const float *a = l->profile + (size_t)(ih % l->profile_round) * l->profile_high, *b = l->profile + (size_t)((ih + 1) % l->profile_round) * l->profile_high;
+  float p = a[iv] + (a[nv] - a[iv]) * (v - iv), q = b[iv] + (b[nv] - b[iv]) * (v - iv);
+  return p + (q - p) * (h - ih);
+}
 // The light that comes to a place from a direction; `to` is set to where it comes from. What a shadow puts in its place is added to `added`.
 static V3 arriving(const ApxLight *l, V3 at, V3 n, int part, V3 *to, float *shadow) {
   V3 color = l->color;
@@ -430,6 +449,7 @@ static V3 arriving(const ApxLight *l, V3 at, V3 n, int part, V3 *to, float *shad
     float distance = simd_length(d);
     *to = distance > 1e-6f ? d / distance : n;
     color *= reach(l, distance);
+    if (l->profile) color *= by_profile(l, -*to);
     if (l->type == APX_SPOT) {
       float c = -simd_dot(*to, l->direction);
       if (c <= l->outer) return (V3){0, 0, 0};
@@ -456,7 +476,7 @@ static inline float physical_spread(float nh, float a2) {
   float d = nh * nh * (a2 - 1) + 1;
   return a2 / ((float)M_PI * d * d);
 }
-typedef struct { ApxSurface s; Coordinates c; float far_away; } Look;  // one sample; places and directions of the scene, unless a shader has it
+typedef struct { ApxSurface s; Coordinates c; float far_away; V3 coat; } Look;  // one sample; places and directions of the scene, unless a shader has it
 static ApxMap with_intensity(const ApxMap *m, float intensity) { ApxMap c = *m; c.intensity = intensity; return c; }
 static V3 reflected_picture(const ApxFrame *frame, const ApxMaterial *m, V3 E, V3 N) {
   V3 seen, R = simd_reflect(-E, N);
@@ -510,13 +530,27 @@ static int look(const Work *w, const Face *f, double x, double y, int all, Look 
     else if (it->faces != 1 && simd_dot(N, facing) < 0) N = -N;
   } else if (!it->normal) N = E;
 #undef ACROSS
+  k_->coat = N;
+  if (f->bent && m->has_coat_normal) {
+    V3 b = opaque_color(sample(&m->coat_normal, &c)) * 2 - 1;
+    k_->coat = unit(f->tangent * b.x + f->bitangent * b.y + N * (b.z > 0.01f ? b.z : 0.01f));
+  }
   if (f->bent && m->has_normal) {
     ApxMap map = with_intensity(&m->normal, 1);
     V3 b = opaque_color(sample(&map, &c)) * 2 - 1;
     N = unit(f->tangent * (b.x * m->normal.intensity) + f->bitangent * (b.y * m->normal.intensity) + N * (b.z > 0.01f ? b.z : 0.01f));
   }
   s->view = E, s->position = at, s->normal = N;
-  s->ambientOcclusion = number(&m->occlusion, &c), s->shininess = m->shininess, s->fresnel = m->fresnel;
+  s->ambientOcclusion = number(&m->occlusion, &c);
+  if (frame->occlusion) {
+    int ow = frame->occlusion_width, oh = frame->occlusion_height;
+    float u = clampf((float)x / w->width * ow - 0.5f, 0, ow - 1), v = clampf((float)y / w->height * oh - 0.5f, 0, oh - 1);
+    int ix = (int)u, iy = (int)v, right = ix + 1 < ow, down = iy + 1 < oh ? ow : 0;
+    const float *o = frame->occlusion + (size_t)iy * ow + ix;
+    float top = o[0] + (o[right] - o[0]) * (u - ix), low = o[down] + (o[down + right] - o[down]) * (u - ix);
+    s->ambientOcclusion *= top + (low - top) * (v - iy);
+  }
+  s->shininess = m->shininess, s->fresnel = m->fresnel;
   int physical = m->model == APX_PHYSICAL;
   s->metalness = physical || all ? clampf(number(&m->metalness, &c), 0, 1) : 0, s->roughness = physical || all ? clampf(number(&m->roughness, &c), 0, 1) : 0;
   s->specular = !physical && m->model > APX_LAMBERT && m->model != APX_SHADOW_ONLY ? sample(&m->specular, &c) : all ? sample(&m->specular, &c) : (V4){0, 0, 0, 0};
@@ -583,7 +617,7 @@ static V3 physically(const ApxFrame *frame, const ApxItem *it, const Look *k) {
       V3 F = F0 + (1 - F0) * g5;
       // a light of full strength on a white surface that faces it gives white, as with the other models: the factor pi is left out of both parts
       V3 one = matte * (1 - F) + F * (physical_spread(nh, a2) * g * (float)M_PI);
-      if (coat > 0) one = one * (1 - coat * (0.04f + 0.96f * g5)) + coat * (0.04f + 0.96f * g5) * physical_spread(nh, coat2) * 0.25f * (float)M_PI;
+      if (coat > 0) one = one * (1 - coat * (0.04f + 0.96f * g5)) + coat * (0.04f + 0.96f * g5) * physical_spread(clampf(simd_dot(k->coat, H), 0, 1), coat2) * 0.25f * (float)M_PI;
       color += one * come * nl;
     }
   }
@@ -746,6 +780,7 @@ static inline V4 developed(const ApxFrame *f, V4 c, float x, float y) {
     float dx = 2 * x / f->width - 1, dy = 2 * y / f->height - 1;
     c.xyz *= clampf(1 - f->vignette * powf(clampf((dx * dx + dy * dy) / 2, 0, 1), f->vignette_power), 0, 1);
   }
+  if (f->effects) c = apx_graded(f, c, x, y);
   return c;
 }
 static inline uint8_t level(float v) { return to_srgb[(int)(clampf(v, 0, 1) * 4096 + 0.5f)]; }
@@ -1065,20 +1100,47 @@ static void glow(const ApxFrame *f, V4 *picture) {  // adds the brightest places
   free(a), free(b);
 }
 
+// How far each pixel is: of the samples that are there, or of what is solid.
+static float *depths_of(const ApxFrame *f) {
+  float *out = malloc((size_t)f->width * f->height * sizeof *out);
+  if (!out) return NULL;
+  if (f->samples) {
+    int w = f->width * f->samples_x;
+    for (size_t i = 0; i < (size_t)f->width * f->height; i++) out[i] = -FLT_MAX;
+    for (int y = 0; y < f->height * f->samples_y; y++)
+      for (int x = 0; x < w; x++) {
+        float *to = out + (size_t)(y / f->samples_y) * f->width + x / f->samples_x;
+        *to = fmaxf(*to, f->depths[(size_t)y * w + x]);
+      }
+    return out;
+  }
+  ApxFrame g = *f;
+  ApxItem *items = aligned_alloc(16, ((size_t)f->item_count + 1) * sizeof *items);
+  g.item_count = 0, g.samples_x = g.samples_y = 1, g.items = items;
+  for (uint32_t i = 0; items && i < f->item_count; i++) if (!f->items[i].transparent) items[g.item_count++] = f->items[i];
+  if (!items || !apx_raster(&g, NULL, 0, NULL, out)) free(out), out = NULL;
+  free(items);
+  return out;
+}
+static int finish(const ApxFrame *f, uint8_t *bgra, size_t row) {  // a picture that needs its neighbors, or a look at all of it
+  size_t size = (size_t)f->width * f->height;
+  const ApxEffects *e = f->effects;
+  ApxFrame g = *f;
+  V4 *picture = aligned_alloc(16, size * sizeof *picture), *spare = e ? aligned_alloc(16, size * sizeof *spare) : NULL;
+  int done = picture && (spare || !e) && apx_raster(f, NULL, 0, (float *)picture, NULL);
+  float *depth = done && e && e->focus ? depths_of(f) : NULL;  // of the samples only now, when they are drawn
+  if (done && e) done = (depth || !e->focus) && apx_effects(f, &picture, &spare, depth);
+  if (done && e && e->exposure) g.exposure *= exp2f(apx_exposure(e, picture, size));
+  if (done && f->bloom > 0) glow(f, picture);
+  for (int y = 0; y < f->height && done; y++)
+    for (int x = 0; x < f->width; x++) write_pixel(bgra + y * row + 4 * (size_t)x, developed(&g, picture[(size_t)y * f->width + x], x + 0.5f, y + 0.5f));
+  free(picture), free(spare), free(depth);
+  return done;
+}
 int apx_raster(const ApxFrame *f, uint8_t *bgra, size_t row, float *linear, float *depth) {
   prepare();
   if (f->width < 1 || f->height < 1 || f->width > 16384 || f->height > 16384 || f->samples_x * f->samples_y > 16) return 0;
-  if (bgra && !linear && !depth && f->bloom > 0) {
-    V4 *picture = aligned_alloc(16, (size_t)f->width * f->height * sizeof *picture);
-    int done = picture && apx_raster(f, NULL, 0, (float *)picture, NULL);
-    if (done) {
-      glow(f, picture);
-      for (int y = 0; y < f->height; y++)
-        for (int x = 0; x < f->width; x++) write_pixel(bgra + y * row + 4 * (size_t)x, developed(f, picture[(size_t)y * f->width + x], x + 0.5f, y + 0.5f));
-    }
-    free(picture);
-    return done;
-  }
+  if (bgra && !linear && !depth && (f->bloom > 0 || f->effects)) return finish(f, bgra, row);
   Work w = {.frame = f, .width = f->width * f->samples_x, .height = f->height * f->samples_y};
   for (uint32_t i = 0; i < f->item_count && !w.failed; i++) collect(&w, i);
   int bands = (f->height + BAND - 1) / BAND, high = BAND * f->samples_y;

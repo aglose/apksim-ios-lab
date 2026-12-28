@@ -1,6 +1,6 @@
 // What the files of SceneKit share. Matrices have the axes in their columns here (as simd's do); SCNMatrix4 is the same memory, so SCNMatrix4ToMat4 only copies.
 #import <SceneKit/SceneKit.h>
-#include "Raster.h"
+#include "Mesh.h"
 #include "apx.h"
 
 #define M4From SCNMatrix4ToMat4
@@ -16,7 +16,6 @@ simd_quatf ApxSCNLook(V3 direction, V3 up, V3 front);  // the turn that makes `f
 static inline V3 apx_point(M4 m, V3 p) { return simd_mul(m, simd_make_float4(p, 1)).xyz; }
 static inline V3 apx_direction(M4 m, V3 v) { return simd_mul(m, simd_make_float4(v, 0)).xyz; }
 static inline V3 apx_unit(V3 v, V3 otherwise) { float l = simd_length(v); return l > 1e-12f ? v / l : otherwise; }
-typedef struct { V3 low, high; } ApxBox;
 static const ApxBox ApxNoBox = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
 static inline V3 apx_min(V3 a, V3 b) { return (V3){fminf(a.x, b.x), fminf(a.y, b.y), fminf(a.z, b.z)}; }
 static inline V3 apx_max(V3 a, V3 b) { return (V3){fmaxf(a.x, b.x), fmaxf(a.y, b.y), fmaxf(a.z, b.z)}; }
@@ -142,17 +141,6 @@ id ApxSCNAnimated(CAAnimation *animation, double t, id base);
 @end
 
 // ---- Geometry ----
-typedef struct { uint8_t kind; uint32_t *index, count; float size, least, most; } ApxPart;  // indexes of triangles, lines or points
-typedef struct {
-  V3 *position, *normal;
-  V2 *uv[2];
-  V4 *color;
-  uint32_t count;
-  ApxPart *part;
-  int parts;
-  uint32_t **face;  // for each triangle, the primitive it is from, where polygons were cut; else NULL
-  ApxBox box;
-} ApxMesh;
 @interface ApxSCNMesh : NSObject {
  @public
   ApxMesh m;
@@ -179,6 +167,8 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
 - (ApxSCNMesh *)_apxBuild;     // of a class of shapes
 - (void)_apxRebuild;
 - (ApxBox)_apxBox;
+- (ApxSCNMesh *)_apxFine:(ApxSCNMesh *)mesh pixels:(double)unit keep:(NSMutableArray *)keep;  // subdivided, tessellated and displaced, or the same; unit: how many pixels a unit of it is
+- (BOOL)_apxFines;
 @end
 #define APX_SIZE(type, name, set) - (void)set:(type)v { ApxSCNWillChange(self, @#name); if (_##name != v) _##name = v, [self _apxRebuild]; }
 
@@ -190,6 +180,7 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
 + (ApxSCNPicture *)of:(id)contents;       // NULL for a color, or what cannot be shown; kept for contents that do not change
 + (ApxSCNPicture *)ofImage:(CGImageRef)image;
 @end
+extern BOOL ApxSCNVideoRuns;  // set when a picture of a video that plays is taken
 @interface ApxSCNAround : NSObject {      // of six pictures, or one of the whole sphere
  @public
   ApxSurroundings s;
@@ -209,11 +200,40 @@ ApxSCNMesh *ApxSCNExtruded(UIBezierPath *path, double flatness, double depth, do
 - (void)_apxFill:(ApxMaterial *)m keep:(NSMutableArray *)keep;
 - (BOOL)_apxLetsThrough:(const ApxMaterial *)m;
 @end
-@interface SCNLight ()
+enum { ApxProfileHigh = 181, ApxProfileRound = 72 };
+@interface ApxSCNProfile : NSObject {  // how bright a light is by direction, from 0 to 1
+ @public
+  float values[ApxProfileRound][ApxProfileHigh];
+}
++ (ApxSCNProfile *)of:(NSURL *)url;
+@end
+@interface ApxSCNGlow : NSObject {  // the light that comes to a probe from everywhere, as nine spherical harmonics
+ @public
+  V3 light[9];
+}
++ (M4)eye:(int)face at:(V3)at;
+- (void)add:(const V4 *)pixels face:(int)face size:(int)n;
+@end
+UIImage *ApxSCNImage(const V4 *pixels, int n);
+@interface SCNLight () {
+ @public
+  ApxSCNGlow *_apxSeen;
+}
 - (V3)_apxLinear;  // the color times the intensity
+- (void)_apxSees:(ApxSCNGlow *)seen around:(NSArray *)six;
 @end
 @interface SCNCamera ()
 - (M4)_apxProjection:(CGSize)size;
+@end
+@interface SCNCamera (ApxEffects)
+- (BOOL)_apxEffects:(ApxEffects *)e height:(double)pixels time:(double)time keep:(NSMutableArray *)keep;  // NO: none
+- (BOOL)_apxOcclusion:(ApxOcclusion *)o;
+@end
+@interface ApxSKPassage : NSObject  // what SKTransition has for this
+- (double)_apxSeconds;
+- (BOOL)pausesIncomingScene;
+- (BOOL)pausesOutgoingScene;
+- (void)_apxDraw:(CGContextRef)c from:(CGImageRef)old to:(CGImageRef)new at:(double)t size:(CGSize)size;
 @end
 extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 @interface SCNMorpher ()
@@ -270,6 +290,9 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
   CGSize _size;  // of the last picture, in points
   int _items, _triangles;
   double _first;  // when the first picture was made: shaders count from there
+  float _exposure;  // that follows what is seen, a power of two; NAN: nothing was seen yet
+  int _adapting;
+  BOOL _live;       // a video is in the last picture
 }
 - (SCNNode *)eye;                                       // the point of view, the first camera of the scene, or one that sees everything
 - (M4)view;                                             // from the scene to the camera
@@ -277,6 +300,8 @@ extern M4 ApxSCNEyeNow;  // the place of the camera of the frame that is made
 - (BOOL)step:(double)time;                              // the parts of a frame before it is drawn; YES if something moves
 - (CGImageRef)picture:(CGSize)size scale:(double)scale samples:(int)samples at:(double)time CF_RETURNS_RETAINED;
 - (BOOL)draw:(CGSize)size scale:(double)scale samples:(int)samples into:(uint8_t *)bgra row:(size_t)row at:(double)time;  // tells the delegate before and after it
+- (void)present:(SCNScene *)scene with:(ApxSKPassage *)passage eye:(SCNNode *)eye done:(void (^)(void))done;
+- (void)updateProbes:(NSArray<SCNNode *> *)nodes at:(double)time;
 - (id<MTLRenderCommandEncoder>)encoder;                  // only while a picture is drawn; nil at other times
 - (MTLRenderPassDescriptor *)pass;
 - (NSArray<SCNHitTestResult *> *)hit:(CGPoint)point size:(CGSize)size options:(NSDictionary *)options;

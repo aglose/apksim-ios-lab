@@ -32,10 +32,14 @@ APX_SHOWN(BOOL, wantsHDR, setWantsHDR) APX_ANIMATED(CGFloat, exposureOffset, set
 APX_ANIMATED(CGFloat, minimumExposure, setMinimumExposure) APX_ANIMATED(CGFloat, maximumExposure, setMaximumExposure)
 APX_ANIMATED(CGFloat, contrast, setContrast) APX_ANIMATED(CGFloat, saturation, setSaturation) APX_ANIMATED(CGFloat, bloomIntensity, setBloomIntensity) APX_ANIMATED(CGFloat, bloomThreshold, setBloomThreshold)
 APX_ANIMATED(CGFloat, bloomBlurRadius, setBloomBlurRadius) APX_ANIMATED(CGFloat, vignettingIntensity, setVignettingIntensity) APX_ANIMATED(CGFloat, vignettingPower, setVignettingPower)
-#define WITHOUT(type, name, set, what) - (void)set:(type)v { _##name = v; if (v) apx_gap("SceneKit: a camera has no " what); }
-WITHOUT(BOOL, wantsDepthOfField, setWantsDepthOfField, "depth of field") WITHOUT(CGFloat, focalBlurRadius, setFocalBlurRadius, "depth of field") WITHOUT(CGFloat, motionBlurIntensity, setMotionBlurIntensity, "motion blur")
-WITHOUT(CGFloat, screenSpaceAmbientOcclusionIntensity, setScreenSpaceAmbientOcclusionIntensity, "ambient occlusion") WITHOUT(CGFloat, colorFringeIntensity, setColorFringeIntensity, "color fringes")
-WITHOUT(CGFloat, grainIntensity, setGrainIntensity, "grain") WITHOUT(CGFloat, whiteBalanceTemperature, setWhiteBalanceTemperature, "white balance")
+APX_SHOWN(BOOL, wantsDepthOfField, setWantsDepthOfField) APX_ANIMATED(CGFloat, focusDistance, setFocusDistance) APX_ANIMATED(CGFloat, fStop, setFStop) APX_SHOWN(NSInteger, apertureBladeCount, setApertureBladeCount)
+APX_SHOWN(NSInteger, focalBlurSampleCount, setFocalBlurSampleCount) APX_ANIMATED(CGFloat, focalBlurRadius, setFocalBlurRadius) APX_ANIMATED(CGFloat, focalDistance, setFocalDistance) APX_ANIMATED(CGFloat, focalSize, setFocalSize)
+APX_ANIMATED(CGFloat, aperture, setAperture) APX_ANIMATED(CGFloat, motionBlurIntensity, setMotionBlurIntensity) APX_SHOWN(BOOL, wantsExposureAdaptation, setWantsExposureAdaptation)
+APX_ANIMATED(CGFloat, screenSpaceAmbientOcclusionIntensity, setScreenSpaceAmbientOcclusionIntensity) APX_ANIMATED(CGFloat, screenSpaceAmbientOcclusionRadius, setScreenSpaceAmbientOcclusionRadius)
+APX_ANIMATED(CGFloat, screenSpaceAmbientOcclusionBias, setScreenSpaceAmbientOcclusionBias) APX_ANIMATED(CGFloat, screenSpaceAmbientOcclusionDepthThreshold, setScreenSpaceAmbientOcclusionDepthThreshold)
+APX_ANIMATED(CGFloat, screenSpaceAmbientOcclusionNormalThreshold, setScreenSpaceAmbientOcclusionNormalThreshold) APX_ANIMATED(CGFloat, colorFringeIntensity, setColorFringeIntensity)
+APX_ANIMATED(CGFloat, colorFringeStrength, setColorFringeStrength) APX_ANIMATED(CGFloat, grainIntensity, setGrainIntensity) APX_ANIMATED(CGFloat, grainScale, setGrainScale) APX_SHOWN(BOOL, grainIsColored, setGrainIsColored)
+APX_ANIMATED(CGFloat, whiteBalanceTemperature, setWhiteBalanceTemperature) APX_ANIMATED(CGFloat, whiteBalanceTint, setWhiteBalanceTint)
 - (void)setTechnique:(SCNTechnique *)t { ApxSCNChanged(), _technique = [t copy]; }
 - (SCNMatrix4)projectionTransform { return _own ? _projectionTransform : [self projectionTransformWithViewportSize:CGSizeMake(1, 1)]; }
 - (void)setProjectionTransform:(SCNMatrix4)m { ApxSCNWillChange(self, @"projectionTransform"), _projectionTransform = m, _own = YES; }
@@ -65,12 +69,18 @@ WITHOUT(CGFloat, grainIntensity, setGrainIntensity, "grain") WITHOUT(CGFloat, wh
 }
 + (NSArray *)_apxKeys {
   return @[@"name", @"zNear", @"zFar", @"automaticallyAdjustsZRange", @"fieldOfView", @"projectionDirection", @"usesOrthographicProjection", @"orthographicScale", @"categoryBitMask", @"xFov", @"yFov", @"wantsHDR",
-           @"exposureOffset", @"whitePoint", @"averageGray", @"minimumExposure", @"maximumExposure", @"contrast", @"saturation", @"bloomIntensity", @"bloomThreshold", @"bloomBlurRadius", @"vignettingIntensity", @"vignettingPower"];
+           @"exposureOffset", @"whitePoint", @"averageGray", @"minimumExposure", @"maximumExposure", @"contrast", @"saturation", @"bloomIntensity", @"bloomThreshold", @"bloomBlurRadius", @"vignettingIntensity", @"vignettingPower",
+           @"wantsDepthOfField", @"focusDistance", @"fStop", @"apertureBladeCount", @"focalBlurSampleCount", @"focalBlurRadius", @"focalDistance", @"focalSize", @"aperture", @"motionBlurIntensity", @"wantsExposureAdaptation",
+           @"exposureAdaptationBrighteningSpeedFactor", @"exposureAdaptationDarkeningSpeedFactor", @"screenSpaceAmbientOcclusionIntensity", @"screenSpaceAmbientOcclusionRadius", @"screenSpaceAmbientOcclusionBias",
+           @"screenSpaceAmbientOcclusionDepthThreshold", @"screenSpaceAmbientOcclusionNormalThreshold", @"colorFringeIntensity", @"colorFringeStrength", @"grainIntensity", @"grainScale", @"grainIsColored",
+           @"whiteBalanceTemperature", @"whiteBalanceTint"];
 }
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone {
   SCNCamera *c = [self.class new];
   ApxSCNCopy(self, c);
+  if (_colorGrading->_apxSet) ApxSCNCopy(_colorGrading, c->_colorGrading), c->_colorGrading->_apxSet = YES;
+  c->_technique = _technique;
   c->_own = _own, c->_projectionTransform = _projectionTransform, c->_focalLength = _focalLength, c->_sensorHeight = _sensorHeight;
   return c;
 }
@@ -96,8 +106,7 @@ APX_ANIMATABLE
 }
 - (void)setType:(SCNLightType)type {
   _type = [type copy], ApxSCNChanged();
-  if ([type isEqual:SCNLightTypeProbe]) apx_gap("SceneKit: light probes light nothing");
-  if ([type isEqual:SCNLightTypeIES]) apx_gap("SceneKit: a light with an IES profile shines in all directions alike");
+  if ([type isEqual:SCNLightTypeProbe] && !_probeEnvironment) _probeEnvironment = [SCNMaterialProperty new];
 }
 APX_ANIMATED(id, color, setColor) APX_ANIMATED(CGFloat, intensity, setIntensity) APX_ANIMATED(CGFloat, temperature, setTemperature) APX_ANIMATED(CGFloat, attenuationStartDistance, setAttenuationStartDistance)
 APX_ANIMATED(CGFloat, attenuationEndDistance, setAttenuationEndDistance) APX_ANIMATED(CGFloat, attenuationFalloffExponent, setAttenuationFalloffExponent) APX_ANIMATED(CGFloat, spotInnerAngle, setSpotInnerAngle)
@@ -106,7 +115,15 @@ APX_ANIMATED(CGFloat, orthographicScale, setOrthographicScale) APX_ANIMATED(CGFl
 APX_SHOWN(CGSize, shadowMapSize, setShadowMapSize) APX_SHOWN(NSUInteger, shadowSampleCount, setShadowSampleCount) APX_SHOWN(NSUInteger, categoryBitMask, setCategoryBitMask)
 APX_SHOWN(BOOL, automaticallyAdjustsShadowProjection, setAutomaticallyAdjustsShadowProjection) APX_SHOWN(simd_float3, areaExtents, setAreaExtents)
 - (void)setTechnique:(SCNTechnique *)t { _technique = [t copy]; }
-- (NSData *)sphericalHarmonicsCoefficients { return [NSMutableData dataWithLength:27 * 4]; }  // of a probe that saw nothing
+APX_SHOWN(NSURL *, IESProfileURL, setIESProfileURL)
+- (void)setParallaxCorrectionEnabled:(BOOL)on { _parallaxCorrectionEnabled = on; if (on) apx_gap("SceneKit: what a probe sees is mirrored as if it were far away"); }
+- (NSData *)sphericalHarmonicsCoefficients {  // nine for red, then for green, then for blue; zeros for a probe that saw nothing yet
+  NSMutableData *d = [NSMutableData dataWithLength:27 * 4];
+  float *f = d.mutableBytes;
+  for (int i = 0; _apxSeen && i < 27; i++) f[i] = _apxSeen->light[i % 9][i / 9];
+  return d;
+}
+- (void)_apxSees:(ApxSCNGlow *)seen around:(NSArray *)six { ApxSCNChanged(), _apxSeen = seen; if (six) _probeEnvironment.contents = six; }
 static NSDictionary *names(void) {
   return @{SCNLightAttenuationStartKey : @"attenuationStartDistance", SCNLightAttenuationEndKey : @"attenuationEndDistance", SCNLightAttenuationFalloffExponentKey : @"attenuationFalloffExponent",
            SCNLightSpotInnerAngleKey : @"spotInnerAngle", SCNLightSpotOuterAngleKey : @"spotOuterAngle", SCNLightShadowNearClippingKey : @"zNear", SCNLightShadowFarClippingKey : @"zFar"};

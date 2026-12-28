@@ -253,7 +253,8 @@ static ApxSCNMesh *meshOf(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeom
   ApxBox _apxGiven;
   BOOL _apxHasGiven, _apxLive;
   NSArray<NSArray *> *_apxTold;
-  ApxSCNMesh *_apxToldOf;
+  ApxSCNMesh *_apxToldOf, *_apxFine, *_apxFineOf;  // the last two: with more triangles, and of which mesh
+  NSString *_apxFineKey;
 }
 APX_ANIMATABLE
 @synthesize program = _program, shaderModifiers = _shaderModifiers, minimumLanguageVersion = _minimumLanguageVersion;
@@ -360,16 +361,99 @@ APX_ANIMATABLE
   return [self.geometrySources filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(SCNGeometrySource *s, NSDictionary *d) { return [s.semantic isEqual:semantic]; }]];
 }
 APX_SHOWN(NSArray<SCNLevelOfDetail *> *, levelsOfDetail, setLevelsOfDetail)
-- (void)setSubdivisionLevel:(NSUInteger)v {
-  _subdivisionLevel = v;
-  if (v) apx_gap("SceneKit: a geometry is not subdivided");
+APX_SHOWN(NSUInteger, subdivisionLevel, setSubdivisionLevel) APX_SHOWN(SCNGeometryTessellator *, tessellator, setTessellator)
+APX_SHOWN(SCNGeometryElement *, edgeCreasesElement, setEdgeCreasesElement) APX_SHOWN(SCNGeometrySource *, edgeCreasesSource, setEdgeCreasesSource)
+- (BOOL)_apxFines {
+  if (_subdivisionLevel || _tessellator) return YES;
+  for (SCNMaterial *m in _apxMaterials) if (m.displacement->_apxSet && m.displacement.contents) return YES;
+  return NO;
 }
-- (void)setTessellator:(SCNGeometryTessellator *)v {
-  _tessellator = v;
-  if (v) apx_gap("SceneKit: a geometry is not tessellated");
+- (int)_apxPiecesOf:(const ApxMesh *)m pixels:(double)unit {  // UNDOCUMENTED: all triangles are cut alike, so that no gap opens between them
+  SCNGeometryTessellator *t = _tessellator;
+  double n = MAX(t.edgeTessellationFactor, t.insideTessellationFactor) * t.tessellationFactorScale;
+  if (t.adaptive && t.maximumEdgeLength > 0) {
+    float longest = 0;
+    for (int k = 0; k < m->parts; k++)
+      for (uint32_t i = 0; m->part[k].kind == APX_TRIANGLES && i + 2 < m->part[k].count; i += 3) {
+        const uint32_t *v = m->part[k].index + i;
+        if (v[0] >= m->count || v[1] >= m->count || v[2] >= m->count) continue;
+        for (int e = 0; e < 3; e++) longest = fmaxf(longest, simd_length(m->position[v[e]] - m->position[v[(e + 1) % 3]]));
+      }
+    n = longest * (t.screenSpace ? unit : 1) / t.maximumEdgeLength * t.tessellationFactorScale;
+    n = exp2(ceil(log2(MAX(1, n))));  // in few steps, as it is made anew for each
+  } else if (t.tessellationPartitionMode == MTLTessellationPartitionModePow2) n = exp2(ceil(log2(MAX(1, n))));
+  return (int)MIN(64, MAX(1, ceil(n - 1e-6)));
+}
+- (NSData *)_apxCreasesOf:(ApxSCNMesh *)mesh {
+  SCNGeometryElement *e = _edgeCreasesElement;
+  SCNGeometrySource *points = first(_apxSources, SCNGeometrySourceSemanticVertex, 0);
+  if (!e || e.primitiveType != SCNGeometryPrimitiveTypeLine || !points) return nil;
+  __attribute__((objc_precise_lifetime)) NSData *data = e.data;
+  Indexes x = indexesOf(e, data);
+  NSMutableData *out = [NSMutableData new];
+  NSMutableDictionary<NSData *, NSNumber *> *where = nil;
+  if (mesh->m.count != points.vectorCount) {  // its points are not those of the source
+    where = [NSMutableDictionary new];
+    for (uint32_t i = mesh->m.count; i-- > 0;) where[[NSData dataWithBytes:&mesh->m.position[i] length:12]] = @(i);
+  }
+  for (NSUInteger i = 0; i < (NSUInteger)e.primitiveCount && 2 * i + 1 < x.each; i++) {
+    float v[4] = {10, 0, 0, 0}, p[4] = {0};
+    if (_edgeCreasesSource) v[0] = 0, [_edgeCreasesSource _apxRead:i into:v];
+    uint32_t ends[2] = {cornerAt(&x, (uint32_t)(2 * i), 0), cornerAt(&x, (uint32_t)(2 * i + 1), 0)};
+    for (int k = 0; k < 2 && where; k++) {
+      memset(p, 0, sizeof p);
+      NSNumber *to = [points _apxRead:ends[k] into:p] ? where[[NSData dataWithBytes:p length:12]] : nil;
+      ends[k] = to ? to.unsignedIntValue : UINT32_MAX;
+    }
+    ApxCrease c = {ends[0], ends[1], v[0]};
+    if (c.a != UINT32_MAX && c.b != UINT32_MAX && v[0] > 0) [out appendBytes:&c length:sizeof c];
+  }
+  return out;
+}
+- (ApxSCNMesh *)_apxFine:(ApxSCNMesh *)mesh pixels:(double)unit keep:(NSMutableArray *)keep {
+  if (!self._apxFines || !mesh->m.count) return mesh;
+  NSArray<SCNMaterial *> *materials = self.materials;
+  int pieces = _tessellator ? [self _apxPiecesOf:&mesh->m pixels:unit] : 1, levels = (int)MIN(6, _subdivisionLevel);
+  NSMutableString *key = [NSMutableString stringWithFormat:@"%d %d %d %p %p", levels, pieces, (int)_tessellator.smoothingMode, _edgeCreasesElement, _edgeCreasesSource];
+  ApxMap maps[16], *map = maps;
+  const ApxMap *of[16] = {0};
+  BOOL moved = NO;
+  NSUInteger used = MIN(16, materials.count);
+  for (NSUInteger i = 0; i < used; i++) {
+    SCNMaterialProperty *d = materials[i].displacement;
+    if (!d->_apxSet || !d.contents) continue;
+    map[i] = [d _apxMapRaw:YES keep:keep], of[i] = map + i, moved = YES;
+    [key appendFormat:@" %d %p %@", (int)i, map[i].image, [[NSData dataWithBytes:&map[i].color length:sizeof map[i] - offsetof(ApxMap, color)] base64EncodedStringWithOptions:0]];
+  }
+  @synchronized(self) { if (_apxFineOf == mesh && [_apxFineKey isEqual:key]) return _apxFine; }
+  ApxSCNMesh *made = mesh;
+  if (levels) {
+    NSData *creases = [self _apxCreasesOf:mesh], *corners = nil;
+    SCNGeometrySource *sharp = first(_apxSources, SCNGeometrySourceSemanticVertexCrease, 0);
+    if (sharp && sharp.vectorCount == mesh->m.count) {
+      NSMutableData *d = [NSMutableData dataWithLength:mesh->m.count * 4];
+      for (uint32_t i = 0; i < mesh->m.count; i++) { float v[4] = {0}; [sharp _apxRead:i into:v], ((float *)d.mutableBytes)[i] = v[0]; }
+      corners = d;
+    }
+    ApxSCNMesh *to = [ApxSCNMesh new];
+    if (apx_subdivide(&mesh->m, levels, creases.bytes, (uint32_t)(creases.length / sizeof(ApxCrease)), corners.bytes, &to->m)) made = to;
+  }
+  if (pieces > 1 || (_tessellator && made == mesh && moved)) {
+    ApxSCNMesh *to = [ApxSCNMesh new];
+    if (apx_tessellate(&made->m, pieces, (int)_tessellator.smoothingMode, &to->m)) made = to;
+  }
+  if (moved && made->m.normal) {
+    ApxSCNMesh *to = made == mesh ? ApxSCNLike(mesh) : made;
+    NSMutableData *all = [NSMutableData dataWithLength:(to ? to->m.parts + 1 : 1) * sizeof(void *)];
+    for (int k = 0; to && k < to->m.parts; k++) ((const ApxMap **)all.mutableBytes)[k] = of[k % materials.count % 16];
+    if (to && apx_displace(&to->m, all.mutableBytes)) made = to;
+  }
+  if (made != mesh) [made measure];
+  @synchronized(self) { _apxFine = made, _apxFineOf = mesh, _apxFineKey = key; }
+  return made;
 }
 APX_SHADABLE
-+ (NSArray *)_apxKeys { return @[@"name", @"levelsOfDetail", @"subdivisionLevel", @"shaderModifiers"]; }
++ (NSArray *)_apxKeys { return @[@"name", @"levelsOfDetail", @"subdivisionLevel", @"wantsAdaptiveSubdivision", @"tessellator", @"edgeCreasesElement", @"edgeCreasesSource", @"shaderModifiers"]; }
 + (NSArray *)_apxAllKeys { return [self isEqual:SCNGeometry.class] ? [self _apxKeys] : [[self _apxKeys] arrayByAddingObjectsFromArray:[SCNGeometry _apxKeys]]; }
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone {
@@ -427,6 +511,9 @@ APX_VALUE(@"geometry", @"screenSpaceRadius", @"worldSpaceDistance")
   if ((self = [super init])) _edgeTessellationFactor = _insideTessellationFactor = _tessellationFactorScale = _maximumEdgeLength = 1;
   return self;
 }
+APX_SHOWN(SCNTessellationSmoothingMode, smoothingMode, setSmoothingMode) APX_SHOWN(CGFloat, edgeTessellationFactor, setEdgeTessellationFactor) APX_SHOWN(CGFloat, insideTessellationFactor, setInsideTessellationFactor)
+APX_SHOWN(BOOL, adaptive, setAdaptive) APX_SHOWN(BOOL, screenSpace, setScreenSpace) APX_SHOWN(CGFloat, maximumEdgeLength, setMaximumEdgeLength) APX_SHOWN(CGFloat, tessellationFactorScale, setTessellationFactorScale)
+APX_SHOWN(MTLTessellationPartitionMode, tessellationPartitionMode, setTessellationPartitionMode)
 APX_VALUE(@"smoothingMode", @"edgeTessellationFactor", @"insideTessellationFactor", @"adaptive", @"screenSpace", @"maximumEdgeLength", @"tessellationFactorScale", @"tessellationPartitionMode")
 @end
 

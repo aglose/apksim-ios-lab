@@ -90,6 +90,9 @@ void ApxSCNModify(void *modified, int stage, ApxBatch *batch);
   NSMutableArray *keep;
   float *mirror;
   BOOL mixed;  // something in it is not for Raster.c
+  ApxEffects effects;
+  V2 *motion;
+  float *occlusion;
 }
 - (ApxItem *)items:(uint32_t *)count;
 - (BOOL)into:(ApxSCNMetal *)m owner:(ApxSCNRender *)owner;

@@ -62,6 +62,41 @@ static ApxSCNPicture *ofTexture(id<MTLTexture> t) {
   ApxSCNPicture *p = [ApxSCNPicture new];
   return apx_image_make(&p->image, (int)w, (int)h, rgba) ? p : nil;
 }
+BOOL ApxSCNVideoRuns;
+static ApxSCNPicture *ofVideo(AVPlayer *player) {  // what it shows now
+  static char outputs, pictures;
+  AVPlayerItem *item = player.currentItem;
+  if (player.rate != 0) ApxSCNVideoRuns = YES;
+  if (!item) return nil;
+  AVPlayerItemVideoOutput *out = objc_getAssociatedObject(item, &outputs);
+  if (!out) {
+    out = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)}];
+    [item addOutput:out];
+    objc_setAssociatedObject(item, &outputs, out, OBJC_ASSOCIATION_RETAIN);
+  }
+  ApxSCNPicture *last = objc_getAssociatedObject(item, &pictures);
+  CMTime now = item.currentTime;
+  if (last && ![out hasNewPixelBufferForItemTime:now]) return last;
+  CVPixelBufferRef pixels = [out copyPixelBufferForItemTime:now itemTimeForDisplay:NULL];
+  if (!pixels) { if (!last) ApxSCNVideoRuns = YES; return last; }  // the first one may still come
+  size_t w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels);
+  CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+  const uint8_t *from = CVPixelBufferGetBaseAddress(pixels);
+  size_t row = CVPixelBufferGetBytesPerRow(pixels);
+  uint8_t *rgba = from && w && h && w <= 8192 && h <= 8192 && row >= w * 4 && CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA ? malloc(w * h * 4) : NULL;
+  for (size_t y = 0; rgba && y < h; y++)
+    for (size_t x = 0; x < w; x++) {
+      const uint8_t *p = from + y * row + 4 * x;
+      uint8_t *q = rgba + 4 * (y * w + x);
+      q[0] = p[2], q[1] = p[1], q[2] = p[0], q[3] = 255;
+    }
+  CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+  CVPixelBufferRelease(pixels);
+  ApxSCNPicture *p = [ApxSCNPicture new];
+  if (!rgba || !apx_image_make(&p->image, (int)w, (int)h, rgba)) return last;
+  objc_setAssociatedObject(item, &pictures, p, OBJC_ASSOCIATION_RETAIN);
+  return p;
+}
 static CGImageRef imageOf(id v) {  // of contents that do not change; not retained
   if ([v isKindOfClass:UIImage.class]) return [v CGImage];
   Class texture = NSClassFromString(@"SKTexture");
@@ -96,7 +131,8 @@ static CGImageRef imageOf(id v) {  // of contents that do not change; not retain
     id texture = [hidden performSelector:NSSelectorFromString(@"_apxPictureOfScene:") withObject:v];
     return [self of:texture];
   }
-  if ([v isKindOfClass:NSClassFromString(@"AVPlayer")] || [v isKindOfClass:NSClassFromString(@"AVCaptureDevice")]) return apx_gap("SceneKit: a video or a camera is not shown on a material"), nil;
+  if ([v isKindOfClass:AVPlayer.class]) return ofVideo(v);
+  if ([v isKindOfClass:AVCaptureDevice.class]) return nil;  // there is no camera here
   return [self ofImage:imageOf(v)];
 }
 @end
@@ -255,8 +291,7 @@ APX_SHADABLE
       else m->has_reflective = 0;
     } else m->reflective = [_reflective _apxMapRaw:NO keep:keep];
   }
-  if (_displacement->_apxSet) apx_gap("SceneKit: displacement maps do not move the surface");
-  if (_clearCoatNormal->_apxSet) apx_gap("SceneKit: the clear coat has the normals of the surface");
+  if (_clearCoatNormal->_apxSet && m->has_coat) m->coat_normal = [_clearCoatNormal _apxMapRaw:YES keep:keep], m->has_coat_normal = m->coat_normal.image != NULL;
 }
 - (BOOL)_apxLetsThrough:(const ApxMaterial *)m {
   if (m->blend != APX_ALPHA || m->transparency < 1 || !m->reads_depth || !m->writes_depth || m->mask != 15 || m->model == APX_SHADOW_ONLY) return m->blend != APX_REPLACE || m->mask != 15 || !m->reads_depth || !m->writes_depth;

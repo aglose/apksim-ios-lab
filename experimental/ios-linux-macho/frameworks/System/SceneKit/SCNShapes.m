@@ -6,14 +6,7 @@
   m.box = ApxNoBox;
   for (uint32_t i = 0; i < m.count; i++) m.box.low = apx_min(m.box.low, m.position[i]), m.box.high = apx_max(m.box.high, m.position[i]);
 }
-- (void)dealloc {
-  free(m.position), free(m.normal), free(m.uv[0]), free(m.uv[1]), free(m.color);
-  for (int i = 0; i < m.parts; i++) {
-    free(m.part[i].index);
-    if (m.face) free(m.face[i]);
-  }
-  free(m.part), free(m.face);
-}
+- (void)dealloc { apx_mesh_free(&m); }
 @end
 
 enum { MOST = 4000000 };  // points, or indexes of a part

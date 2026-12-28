@@ -37,7 +37,7 @@ APX_SCENE_RENDERER
 - (void)setCurrentTime:(double)t { _time = t; }
 - (double)nextFrameTime { return _r->_moving ? _time : INFINITY; }
 - (void)updateAtTime:(double)time { _time = time, [_r step:time]; }
-- (void)updateProbes:(NSArray<SCNNode *> *)probes atTime:(double)time { apx_gap("SceneKit: light probes light nothing"); }
+- (void)updateProbes:(NSArray<SCNNode *> *)probes atTime:(double)time { [_r updateProbes:probes at:time]; }
 - (void)render { [self renderAtTime:CACurrentMediaTime()]; }
 - (void)renderAtTime:(double)time { [self updateAtTime:time]; }  // there is no context to draw into
 - (UIImage *)snapshotAtTime:(double)time withSize:(CGSize)size antialiasingMode:(SCNAntialiasingMode)mode {

@@ -1,7 +1,7 @@
 // 3D scenes: a tree of nodes with geometry, lights and cameras that SCNView draws. Drawn by apksim's own software renderer; the physics are its own too.
 // The values of enumerations that the documentation does not give are apksim's own, in the order of the names (UNDOCUMENTED).
 // Not here: SCNLayer and OpenGL (not iOS), Model I/O, the conversions from and to GLKit's math types (GLKit has none here).
-// Accepted, but without effect: GLSL functions of SCNProgram and SCNTechnique, displacement, ambient occlusion, depth of field, motion blur; .scn and .usdz are not read.
+// Accepted, but without effect: GLSL functions of SCNProgram and SCNTechnique; .scn and .usdz are not read.
 #ifndef APX_SCENEKIT_H
 #define APX_SCENEKIT_H
 #import <AVFoundation/AVFoundation.h>

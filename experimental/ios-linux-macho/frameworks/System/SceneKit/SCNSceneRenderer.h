@@ -7,11 +7,9 @@ id<MTLDevice> ApxSceneDevice(void);
   @synthesize technique = _technique; \
   @synthesize jitteringEnabled = _jitteringEnabled, showsStatistics = _showsStatistics, temporalAntialiasingEnabled = _temporalAntialiasingEnabled, usesReverseZ = _usesReverseZ; \
   - (SCNScene *)scene { return _r->_scene; } \
-  - (void)setScene:(SCNScene *)s { if (s != _r->_scene) _r->_scene = s, _r->_ownCamera = nil, _r->_sceneTime = 0; ApxSCNChanged(); } \
+  - (void)setScene:(SCNScene *)s { if (s != _r->_scene) _r->_scene = s, _r->_ownCamera = nil, _r->_sceneTime = 0, _r->_exposure = NAN; ApxSCNChanged(); } \
   - (void)presentScene:(SCNScene *)s withTransition:(SKTransition *)t incomingPointOfView:(SCNNode *)n completionHandler:(void (^)(void))done { \
-    if (t) apx_gap("SceneKit: a scene is presented without its transition"); \
-    self.scene = s, self.pointOfView = n; \
-    if (done) dispatch_async(dispatch_get_main_queue(), done); \
+    [_r present:s with:(ApxSKPassage *)t eye:n done:done]; \
   } \
   - (SCNNode *)pointOfView { return _r->_pointOfView ?: _r->_scene ? _r.eye : nil; } \
   - (void)setPointOfView:(SCNNode *)n { ApxSCNChanged(), _r->_pointOfView = n; } \

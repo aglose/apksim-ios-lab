@@ -1,4 +1,12 @@
-"""The app checks itself."""
+"""The app checks itself. A film on a plane needs the plugin "video"; without it that part is left out."""
+import os
+
+from apptest import OUT
+
+NAMED = "video" in os.environ.get("APKSIM_IOS_PLUGINS", "")
+THERE = NAMED or (OUT / "plugins" / "video" / "apksim-plugin.properties").exists()
+ARGS = ("--plugin", "video") if THERE and not NAMED else ()
+ENV = {} if THERE else {"NO_VIDEO": "1"}
 
 GAPS = {"SceneKit: scenes are read from .dae, .obj and its own .scn files",
         "Metal: shader source that does not compile here: program_source:71: error: use of undeclared identifier 'this'",  # on purpose

@@ -34,11 +34,14 @@ typedef struct {
 enum { APX_CONSTANT, APX_LAMBERT, APX_PHONG, APX_BLINN, APX_PHYSICAL, APX_SHADOW_ONLY };
 enum { APX_ALPHA, APX_ADD, APX_SUBTRACT, APX_MULTIPLY, APX_SCREEN, APX_REPLACE, APX_MAX };
 typedef struct {
-  ApxMap diffuse, ambient, specular, emission, transparent, multiply, reflective, normal, metalness, roughness, occlusion, self, coat, coat_roughness;
+  ApxMap diffuse, ambient, specular, emission, transparent, multiply, reflective, normal, metalness, roughness, occlusion, self, coat, coat_roughness, coat_normal;
   const ApxSurroundings *reflected;
   float shininess, fresnel, transparency;
-  uint8_t model, blend, ambient_is_diffuse, has_reflective, has_normal, has_self, has_coat, rgb_zero, reads_depth, writes_depth, mask;
+  uint8_t model, blend, ambient_is_diffuse, has_reflective, has_normal, has_self, has_coat, has_coat_normal, rgb_zero, reads_depth, writes_depth, mask;
 } ApxMaterial;
+
+V4 apx_map_at(const ApxMap *map, V2 uv0, V2 uv1);         // its value at a place, linear, multiplied by the alpha
+float apx_map_number(const ApxMap *map, V2 uv0, V2 uv1);  // the component that is read, or how bright it is
 
 enum { APX_OMNI, APX_DIRECTIONAL, APX_SPOT, APX_AREA };
 typedef struct {
@@ -47,6 +50,8 @@ typedef struct {
   float start, end, falloff, inner, outer;   // distances of the attenuation; cosines of half the cone's angles
   float width, height;                       // of an area
   const ApxMap *gobo;
+  const float *profile;                      // how bright it is by direction: for profile_round steps around `direction`, from `right` to `up`, the profile_high angles from it to its opposite; or NULL
+  int profile_high, profile_round;
   // the shadow: how near to the light the first surface is, for every place of a square map
   const float *map;
   int map_width, map_height, samples;
@@ -100,6 +105,26 @@ typedef struct ApxItem {
   void *modifies;
 } ApxItem;
 
+// What a camera does to the finished picture (Effects.c).
+enum { APX_LENS = 1, APX_RANGE };
+typedef struct {
+  int focus;  // APX_LENS: a place d away is blurred by focus_scale * |d - focus_at| / d pixels; APX_RANGE: by up to focus_most, from focus_range around focus_at over the distance focus_soft
+  float focus_at, focus_scale, focus_range, focus_soft, focus_most;
+  int focus_samples, blades;
+  const V2 *motion;  // how many pixels each place of the picture moved, or NULL
+  int motion_width, motion_height;
+  float fringe, fringe_strength, grain, grain_scale;
+  uint32_t seed;
+  uint8_t grain_colored, balances;
+  V3 balance;
+  const V4 *grading;  // a color for each step of red, then of green, then of blue
+  int grading_size;
+  // the exposure that follows the picture: a power of two, NAN before the first; kept by who draws
+  float *exposure, exposure_least, exposure_most, brightens, darkens;  // the last two: how much of the way it goes in this picture
+  int *adapting;
+} ApxEffects;
+typedef struct { float intensity, radius, bias, threshold, soft; } ApxOcclusion;
+
 typedef struct ApxFrame {
   int width, height, samples_x, samples_y;
   M4 view, projection;
@@ -121,6 +146,9 @@ typedef struct ApxFrame {
   // after the drawing
   float exposure, white, contrast, saturation, vignette, vignette_power, bloom, bloom_threshold, bloom_radius;
   int develops;  // if any of these has an effect
+  const ApxEffects *effects;  // or NULL
+  const float *occlusion;     // how much of the light from all around each place gets, a map of any size over the picture, or NULL
+  int occlusion_width, occlusion_height;
   // A picture that is drawn in parts: a color and a distance for every sample, (width * samples_x) * (height * samples_y) of each, or NULL for buffers of its own.
   V4 *samples;
   float *depths;  // 1 / w with perspective, else -z of the clip space; -FLT_MAX: nothing is there
@@ -128,6 +156,13 @@ typedef struct ApxFrame {
 } ApxFrame;
 // One of the three, or none if the samples are kept: a picture of blue, green, red and alpha (multiplied, sRGB), one of four linear numbers, or only the distances. 0 if there is no memory.
 int apx_raster(const ApxFrame *frame, uint8_t *bgra, size_t bytes_per_row, float *linear, float *depth);
+
+// Of Effects.c. The picture may end up in the spare one.
+int apx_effects(const ApxFrame *frame, V4 **picture, V4 **spare, const float *depth);
+float apx_exposure(const ApxEffects *effects, const V4 *picture, size_t count);
+V4 apx_graded(const ApxFrame *frame, V4 color, float x, float y);
+int apx_occlude(const ApxFrame *frame, const float *depth, const ApxOcclusion *how, float *out);  // for a frame with one sample for each pixel
+float apx_away(const ApxFrame *frame, float depth);
 
 float apx_linear(float srgb);
 float apx_srgb(float linear);
