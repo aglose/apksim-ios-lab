@@ -286,6 +286,8 @@ void checkPrograms(void) {
   }];
   out = [second predictionFromFeatures:given usingState:state error:&e];
   CHECK(near([out featureValueForName:@"y"].multiArrayValue, @[ @11, @6 ]));
+  MLState *none = nil;
+  CHECK(near([[second predictionFromFeatures:given usingState:none error:&e] featureValueForName:@"y"].multiArrayValue, @[ @1, @2 ]));
 
   CHECK(near([[second predictionFromFeatures:given error:&e] featureValueForName:@"y"].multiArrayValue, @[ @1, @2 ]));  // without a state
 

@@ -75,6 +75,10 @@ void arrangements(void) {
   one = fits.defaultViewProperties, one.height = range(nil, UISplitArrangementDimension.intrinsicDimension, nil);
   [fits setViewProperties:one forPlacement:kFirst], [vc updateArrangement:fits];
   ON(box(a.view, 0, 0, w, 70));
+  UISplitArrangementDimension *nothing = nil;  // as if it had not been said
+  one.height.preferred = nothing, one.height.minimum = nothing, one.height.maximum = nothing, one.width = (id)nothing;
+  [fits setViewProperties:one forPlacement:kFirst], [vc updateArrangement:fits];
+  ON(box(a.view, 0, 0, w, h / 2));
   [inside removeFromSuperview];
   fits.axes = UIAxisHorizontal, [vc updateArrangement:fits];
   ON(box(a.view, 0, 0, w, h) && b.view.hidden && [vc stateForPlacement:kSecond].hidden && ![vc stateForPlacement:kFirst].hidden);

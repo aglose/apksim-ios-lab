@@ -35,6 +35,8 @@ void checkAR(void) {
   at.columns[3] = (simd_float4){1, 2, 3, 1};
   ARAnchor *a = [[ARAnchor alloc] initWithName:@"here" transform:at];
   CHECK(a.identifier && a.transform.columns[3].y == 2);
+  ARAnchor *none_ = nil;
+  CHECK(![[ARAnchor alloc] initWithAnchor:none_]);
   NSData *kept = [NSKeyedArchiver archivedDataWithRootObject:a requiringSecureCoding:YES error:NULL];
   ARAnchor *back = [NSKeyedUnarchiver unarchivedObjectOfClass:ARAnchor.class fromData:kept error:NULL];
   CHECK([back.identifier isEqual:a.identifier] && [back.name isEqual:@"here"] && back.transform.columns[3].z == 3);

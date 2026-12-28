@@ -21,6 +21,7 @@ static NSMutableDictionary<NSString *, Remote *> *server;
 static NSMutableArray<NSString *> *changed;  // identifiers, in the order of their changes
 static NSMutableArray<NSString *> *asked;    // what the provider was called for
 static NSError *refusal;                     // of the next uploads
+static NSString *importsAt;  // the beginning of the name of a new file at which the provider asks for an import
 static BOOL rejects;                         // to delete something
 static NSError *stubborn;                    // of a deletion
 static BOOL byName;                          // a server whose identifiers are the names
@@ -154,6 +155,10 @@ static NSString *textOf(NSString *name) {
                         completionHandler:(void (^)(NSFileProviderItem, NSFileProviderItemFields, BOOL, NSError *))done {
   say([NSString stringWithFormat:@"create %@%@", item.filename, options & NSFileProviderCreateItemMayAlreadyExist ? @"?" : @""]);
   if (refusal) return done(nil, 0, NO, refusal), [NSProgress new];
+  if (importsAt && [item.filename hasPrefix:importsAt]) {
+    importsAt = nil;
+    [[NSFileProviderManager managerForDomain:self.domain] reimportItemsBelowItemWithIdentifier:NSFileProviderRootContainerItemIdentifier completionHandler:^(NSError *e) {}];
+  }
   Remote *there = named(item.filename);
   if (!byName && there && [there.parentItemIdentifier isEqual:item.parentItemIdentifier]) {
     if (options & NSFileProviderCreateItemMayAlreadyExist) return done(there, 0, YES, nil), [NSProgress new];
@@ -329,6 +334,16 @@ static void checkSync(void) {
   SAME(textOf(@"better.txt"), @"later");
   CHECK(listed([m enumeratorForPendingItems]).count == 0);
   [NSNotificationCenter.defaultCenter removeObserver:watch];
+
+  // The provider asks for an import while it is given a new file: that comes after this one, and offers it again
+  importsAt = @"midway";
+  NSURL *midway = [root URLByAppendingPathComponent:@"midway.txt"];
+  writes(midway, @"midway");
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  SAME(DONE([m waitForStabilizationWithCompletionHandler:done]), nil);
+  CHECK(!importsAt && wasAsked(@"create midway.txt?") && listed([m enumeratorForPendingItems]).count == 0);
+  SAME(textOf(@"midway.txt"), @"midway");
+  SAME(reads(urlOf(m, named(@"midway.txt").itemIdentifier)), @"midway");
 
   // Evicting, and downloading again
   note = urlOf(m, @"note");

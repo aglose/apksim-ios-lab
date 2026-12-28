@@ -104,7 +104,7 @@ static BOOL over(id<GKGameModel> m, NSArray<id<GKGameModelPlayer>> *players) {
         double most = -INFINITY;
         for (ApxTry *k in t->_tried) {
           double v = k->_won / k->_played + sqrt(_explorationParameter * log(t->_played) / k->_played) / 2;
-          if (v > most) most = v, best = k;
+          if (!best || v > most) most = v, best = k;
         }
         [m applyGameModelUpdate:best->_move];
         [way addObject:t = best];

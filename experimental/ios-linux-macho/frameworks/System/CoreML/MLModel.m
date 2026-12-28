@@ -415,9 +415,9 @@ static NSURL *unpacked(NSURL *url, NSMutableArray<NSString *> *items, NSError **
 - (id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)input options:(MLPredictionOptions *)options error:(NSError **)error { return [self _apxPredict:input state:nil options:options error:error]; }
 - (id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)input usingState:(MLState *)state error:(NSError **)error { return [self predictionFromFeatures:input usingState:state options:[MLPredictionOptions new] error:error]; }
 - (id<MLFeatureProvider>)predictionFromFeatures:(id<MLFeatureProvider>)input usingState:(MLState *)state options:(MLPredictionOptions *)options error:(NSError **)error {
-  [state->_lock lock];
+  if (state) [state->_lock lock];
   id<MLFeatureProvider> out = [self _apxPredict:input state:state options:options error:error];
-  [state->_lock unlock];
+  if (state) [state->_lock unlock];
   return out;
 }
 - (void)predictionFromFeatures:(id<MLFeatureProvider>)input usingState:(MLState *)state options:(MLPredictionOptions *)options completionHandler:(void (^)(id<MLFeatureProvider>, NSError *))handler {

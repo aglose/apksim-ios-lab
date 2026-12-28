@@ -147,7 +147,7 @@ static NSString *notTaken(MLModelDescription *d, NSDictionary<MLParameterKey *, 
   return c;
 }
 - (void)_apxTell:(MLUpdateProgressEvent)event metrics:(NSDictionary *)metrics {
-  if (!(_handlers->_events & event) || !_handlers->_progress) return;
+  if (!_handlers || !(_handlers->_events & event) || !_handlers->_progress) return;
   __weak MLUpdateContext *kept;
   @autoreleasepool {
     MLUpdateContext *c = [self _apxContext:event metrics:metrics];
@@ -210,7 +210,7 @@ static NSString *notTaken(MLModelDescription *d, NSDictionary<MLParameterKey *, 
 - (void)_apxEnd:(NSDictionary *)metrics {
   MLUpdateContext *c = [self _apxContext:MLUpdateProgressEventEpochEnd metrics:metrics];
   [c model];
-  if (_handlers->_done) _handlers->_done(c);
+  if (_handlers && _handlers->_done) _handlers->_done(c);
 }
 - (void)resume {
   @synchronized(self) {

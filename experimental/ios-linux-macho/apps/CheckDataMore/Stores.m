@@ -103,6 +103,9 @@ void check_contacts(void) {
   CHECK(![store executeSaveRequest:save error:&error]);
   INT(error.code, CNErrorCodeRecordDoesNotExist);
 
+  CNSaveRequest *nothing = nil;
+  CHECK([store executeSaveRequest:nothing error:NULL]);
+
   // One that was fetched in part, taken away and added again is whole, with only that part.
   part = [[store unifiedContactWithIdentifier:ada.identifier keysToFetch:@[ CNContactGivenNameKey ] error:&error] mutableCopy];
   save = [CNSaveRequest new];

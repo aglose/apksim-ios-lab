@@ -364,8 +364,8 @@ NSString *const CSSuggestionHighlightAttributeName = @"CSSuggestionHighlightAttr
   if (_typed.length) [s addAttribute:CSSuggestionHighlightAttributeName value:@YES range:_typed];
   return s;
 }
-- (NSComparisonResult)compare:(CSSuggestion *)o { return [_text localizedStandardCompare:o->_text]; }
-- (NSComparisonResult)compareByRank:(CSSuggestion *)o { return _rank > o->_rank ? NSOrderedAscending : _rank < o->_rank ? NSOrderedDescending : [self compare:o]; }
+- (NSComparisonResult)compare:(CSSuggestion *)o { return o ? [_text localizedStandardCompare:o->_text] : NSOrderedDescending; }
+- (NSComparisonResult)compareByRank:(CSSuggestion *)o { return !o || _rank > o->_rank ? NSOrderedAscending : _rank < o->_rank ? NSOrderedDescending : [self compare:o]; }
 @end
 
 @implementation CSUserQueryContext {

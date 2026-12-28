@@ -177,6 +177,7 @@ NSError *ApxARError(ARErrorCode code) {
   return self;
 }
 - (instancetype)initWithAnchor:(ARAnchor *)a {
+  if (!a) return nil;
   if ((self = [super init])) _identifier = a->_identifier, _name = a->_name, _transform = a->_transform, _sessionIdentifier = a->_sessionIdentifier;
   return self;
 }

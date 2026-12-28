@@ -157,6 +157,7 @@ SHELLS(GKSpheresNoiseSource, spheresNoiseWithFrequency, sqrt(x * x + y * y + z *
   NSDictionary *c = _gradientColors = [colors copy];
   _ramp = ^(double x, double y, double z) { return c; };
 }
+static Field fieldOf(GKNoise *n) { return n ? n->_field : ^double(double x, double y, double z) { return 0; }; }  // no noise is a silent one
 + (instancetype)noiseWithComponentNoises:(NSArray<GKNoise *> *)noises selectionNoise:(GKNoise *)selection {
   NSMutableArray *limits = [NSMutableArray new], *blends = [NSMutableArray new];
   for (NSUInteger i = 1; i < noises.count; i++) [limits addObject:@(-1 + 2. * i / noises.count)], [blends addObject:@0];
@@ -169,7 +170,7 @@ SHELLS(GKSpheresNoiseSource, spheresNoiseWithFrequency, sqrt(x * x + y * y + z *
   NSMutableArray<Field> *fields = [NSMutableArray new];
   NSMutableArray<Ramp> *ramps = [NSMutableArray new];
   for (GKNoise *k in noises) [fields addObject:k->_field], [ramps addObject:k->_ramp];
-  Field select = selection->_field;
+  Field select = fieldOf(selection);
   NSArray<NSNumber *> *at = [limits copy], *wide = [blends copy];
   all->_field = ^(double x, double y, double z) {
     double s = select(x, y, z), v = fields[0](x, y, z);
@@ -194,7 +195,7 @@ SHELLS(GKSpheresNoiseSource, spheresNoiseWithFrequency, sqrt(x * x + y * y + z *
 - (void)invert { EACH(-v); }
 - (void)raiseToPower:(double)power { EACH(isfinite(pow(v, power)) ? pow(v, power) : 0); }
 - (void)clampWithLowerBound:(double)low upperBound:(double)high { EACH(MAX(low, MIN(high, v))); }
-#define BOTH(...) Field other = noise->_field; EACH(({ double w = other(x, y, z); __VA_ARGS__; }))
+#define BOTH(...) Field other = fieldOf(noise); EACH(({ double w = other(x, y, z); __VA_ARGS__; }))
 - (void)addWithNoise:(GKNoise *)noise { BOTH(v + w); }
 - (void)multiplyWithNoise:(GKNoise *)noise { BOTH(v * w); }
 - (void)raiseToPowerWithNoise:(GKNoise *)noise { BOTH(isfinite(pow(v, w)) ? pow(v, w) : 0); }
@@ -239,7 +240,7 @@ SHELLS(GKSpheresNoiseSource, spheresNoiseWithFrequency, sqrt(x * x + y * y + z *
   _ramp = ^(double x, double y, double z) { move(&x, &y, &z); return ramp(x, y, z); };
 }
 - (void)displaceXWithNoise:(GKNoise *)a yWithNoise:(GKNoise *)b zWithNoise:(GKNoise *)c {
-  Field fx = a->_field, fy = b->_field, fz = c->_field;
+  Field fx = fieldOf(a), fy = fieldOf(b), fz = fieldOf(c);
   [self _apxMove:^(double *x, double *y, double *z) {
     double dx = fx(*x, *y, *z), dy = fy(*x, *y, *z), dz = fz(*x, *y, *z);
     *x += dx, *y += dy, *z += dz;
@@ -283,6 +284,7 @@ static void turn(double *a, double *b, double by) {
   if (!(self = [super init])) return nil;
   _size = size, _origin = origin, _sampleCount = count, _seamless = seamless;
   _values = [NSMutableData dataWithLength:(size_t)count.x * count.y * sizeof(float)];
+  if (!noise) noise = [GKNoise new];
   _ramp = noise->_ramp;
   float *v = _values.mutableBytes;
   Field f = noise->_field;

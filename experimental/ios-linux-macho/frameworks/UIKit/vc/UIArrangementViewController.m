@@ -226,9 +226,9 @@ static BOOL is_place(NSInteger p) { return p == kPrimary || p == kSecondary; }
 }
 // The points that a dimension stands for; NAN if it is left to the arrangement.
 - (double)_apxPoints:(UISplitArrangementDimension *)d of:(double)whole for:(UIViewController *)vc across:(BOOL)across room:(CGSize)room {
+  if (!d || d->_kind == ApxAutomatic) return NAN;
   if (d->_kind == ApxAbsolute) return d->_value;
   if (d->_kind == ApxFractional) return d->_value * whole;
-  if (d->_kind == ApxAutomatic) return NAN;
   CGSize own = vc.preferredContentSize, fit = own;
   if ((across ? own.width : own.height) <= 0)
     fit = [vc.view systemLayoutSizeFittingSize:across ? CGSizeMake(0, room.height) : CGSizeMake(room.width, 0)

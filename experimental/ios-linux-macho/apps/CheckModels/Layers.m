@@ -258,6 +258,11 @@ static void learning(void) {
                                         completionHandler:^(MLUpdateContext *it) { never = it; } error:&e];
   [t cancel];
   CHECK(waits(^{ return (BOOL)(never != nil); }) && never.task.state == MLTaskStateFailed && never.task.error);
+  // Without anybody to tell it learns all the same.
+  MLUpdateProgressHandlers *nobody = nil;
+  t = [MLUpdateTask updateTaskForModelAtURL:url trainingData:[[MLArrayBatchProvider alloc] initWithFeatureProviderArray:@[ [[MLDictionaryFeatureProvider alloc] initWithDictionary:example error:NULL] ]] progressHandlers:nobody error:&e];
+  [t resume];
+  CHECK(t && waits(^{ return (BOOL)(t.state == MLTaskStateCompleted); }));
   __block MLUpdateContext *first;
   set.parameters = @{MLParameterKey.epochs : @3};
   c = learn(compiled(regressor(1, rate, 10), &e), @[ example ], set, ^(void (^done)(MLUpdateContext *)) {

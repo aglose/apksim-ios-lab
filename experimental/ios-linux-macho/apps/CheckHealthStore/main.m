@@ -240,7 +240,10 @@ static HKCorrelation *meal(int version, double kcal, NSString *part) {
   [self check:@"Versions" with:^(void (^expect)(BOOL, NSString *, id)) {
     HKQuantityType *type = quantity(HKQuantityTypeIdentifierDietaryEnergyConsumed);
     HKCorrelationType *food = [HKObjectType correlationTypeForIdentifier:HKCorrelationTypeIdentifierFood];
-    HKUnit *kcal = HKUnit.kilocalorieUnit;
+    HKUnit *kcal = HKUnit.kilocalorieUnit, *none = nil;
+    NSString *refused;
+    @try { [kcal unitDividedByUnit:none]; } @catch (NSException *e) { refused = e.name; }
+    expect([refused isEqual:NSInvalidArgumentException], @"divided by no unit", refused);
     double (^sum)(void) = ^{ return [statistics(HKQuantityTypeIdentifierDietaryEnergyConsumed, HKStatisticsOptionCumulativeSum, nil).sumQuantity doubleValueForUnit:kcal]; };
     save(@[ meal(1, 500, nil) ]);
     save(@[ meal(2, 600, nil) ]);

@@ -40,7 +40,7 @@ static NSError *failure(NSInteger code) { return [NSError errorWithDomain:LAErro
 - (instancetype)init { return [self initWithRequirement:LAAuthenticationRequirement.defaultRequirement]; }
 - (instancetype)initWithRequirement:(LAAuthenticationRequirement *)r {
   if ((self = [super init])) {
-    _requirement = r;
+    _requirement = r ?: LAAuthenticationRequirement.defaultRequirement;
     _state = LARightStateUnknown;
   }
   return self;
@@ -222,12 +222,13 @@ static LAPersistedRight *persisted(NSString *identifier, NSDictionary *kept) {
 }
 - (void)saveRight:(LARight *)right identifier:(NSString *)identifier secret:(NSData *)secret
        completion:(void (^)(LAPersistedRight *, NSError *))handler {
+  if (!right || !identifier) return later(^{ handler(nil, [NSError errorWithDomain:NSOSStatusErrorDomain code:errSecParam userInfo:nil]); });
   CFErrorRef e = NULL;
   NSDictionary *kind = @{(id)kSecAttrKeyType : (id)kSecAttrKeyTypeECSECPrimeRandom, (id)kSecAttrKeySizeInBits : @256};
   id key = CFBridgingRelease(SecKeyCreateRandomKey((__bridge CFDictionaryRef)kind, &e));
   NSData *bytes = key ? CFBridgingRelease(SecKeyCopyExternalRepresentation((__bridge SecKeyRef)key, &e)) : nil;
   NSError *error = CFBridgingRelease(e);
-  NSDictionary *kept = bytes ? @{@"key" : bytes, @"secret" : [secret copy], @"requirement" : @(right->_requirement->_kind)} : nil;
+  NSDictionary *kept = bytes ? @{@"key" : bytes, @"secret" : [secret copy] ?: [NSData data], @"requirement" : @(right->_requirement->_kind)} : nil;
   if (kept && ![self _apxChange:^(NSMutableDictionary *all) { all[identifier] = kept; }])
     error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
   LAPersistedRight *r = error ? nil : persisted(identifier, kept);
@@ -235,13 +236,13 @@ static LAPersistedRight *persisted(NSString *identifier, NSDictionary *kept) {
   later(^{ handler(r, error); });
 }
 - (void)removeRight:(LAPersistedRight *)right completion:(void (^)(NSError *))handler {
-  [self removeRightForIdentifier:right->_identifier completion:handler];
+  [self removeRightForIdentifier:right ? right->_identifier : nil completion:handler];
 }
 - (void)removeRightForIdentifier:(NSString *)identifier completion:(void (^)(NSError *))handler {
   __block BOOL there = NO;
   [self _apxChange:^(NSMutableDictionary *all) {
-    there = all[identifier] != nil;
-    [all removeObjectForKey:identifier];
+    there = identifier && all[identifier];
+    if (there) [all removeObjectForKey:identifier];
   }];
   later(^{ handler(there ? nil : [NSError errorWithDomain:NSOSStatusErrorDomain code:errSecItemNotFound userInfo:nil]); });
 }
