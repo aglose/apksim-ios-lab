@@ -211,5 +211,30 @@ typedef NS_ENUM(NSInteger, HKPrismBase) { HKPrismBaseNone, HKPrismBaseUp, HKPris
     leftEyeSpecification:(nullable HKContactsLensSpecification *)leftEyeSpecification brand:(NSString *)brand dateIssued:(NSDate *)dateIssued
     expirationDate:(nullable NSDate *)expirationDate device:(nullable HKDevice *)device metadata:(nullable NSDictionary<NSString *, id> *)metadata;
 @end
+
+// ---- Documents ----
+@interface HKCDADocument : NSObject
+@property (nonatomic, copy, readonly, nullable) NSData *documentData;
+@property (nonatomic, copy, readonly) NSString *title, *patientName, *authorName, *custodianName;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+@interface HKDocumentSample : HKSample
+@property (nonatomic, strong, readonly) HKDocumentType *documentType;
+@end
+@interface HKCDADocumentSample : HKDocumentSample
+@property (nonatomic, readonly, nullable) HKCDADocument *document;
++ (nullable instancetype)CDADocumentSampleWithData:(NSData *)documentData startDate:(NSDate *)startDate endDate:(NSDate *)endDate
+    metadata:(nullable NSDictionary<NSString *, id> *)metadata validationError:(NSError **)validationError NS_SWIFT_NAME(init(data:start:end:metadata:));
+@end
+@interface HKDocumentQuery : HKQuery
+@property (nonatomic, readonly) NSUInteger limit;
+@property (nonatomic, copy, readonly, nullable) NSArray<NSSortDescriptor *> *sortDescriptors;
+@property (nonatomic, readonly) BOOL includeDocumentData;
+- (instancetype)initWithDocumentType:(HKDocumentType *)documentType predicate:(nullable NSPredicate *)predicate limit:(NSUInteger)limit
+    sortDescriptors:(nullable NSArray<NSSortDescriptor *> *)sortDescriptors includeDocumentData:(BOOL)includeDocumentData
+    resultsHandler:(void (^)(HKDocumentQuery *query, NSArray<__kindof HKDocumentSample *> *_Nullable results, BOOL done, NSError *_Nullable error))resultsHandler;
+@end
+FOUNDATION_EXPORT NSString *const HKPredicateKeyPathCDATitle, *const HKPredicateKeyPathCDAPatientName, *const HKPredicateKeyPathCDAAuthorName, *const HKPredicateKeyPathCDACustodianName;
+FOUNDATION_EXPORT NSString *const HKDetailedCDAValidationErrorKey;
 NS_ASSUME_NONNULL_END
 #endif

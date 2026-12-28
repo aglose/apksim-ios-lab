@@ -146,6 +146,10 @@ NSTimeInterval ApxHKActiveTime(NSArray<HKWorkoutEvent *> *events, NSDate *start,
 @interface HKMedicationDoseEvent ()
 - (BOOL)_apxReadable;
 @end
+@interface HKCDADocument ()
+- (instancetype)_initApx:(NSDictionary *)plist;
+- (NSDictionary *)_apxPlist;
+@end
 NSArray<HKUserAnnotatedMedication *> *ApxHKMedications(void);  // all, readable or not
 // What the control command says: a problem in words, or nil.
 HKSample *ApxHKClinicalRecord(NSString *said, NSString **problem);

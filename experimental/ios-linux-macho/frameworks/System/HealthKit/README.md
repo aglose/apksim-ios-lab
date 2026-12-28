@@ -53,6 +53,12 @@ comes into the store and ended while the session ran, not in a pause or before, 
 made, saved and read back. An electrocardiogram comes from `health ecg` only, as no app can save one; its curve is made up. `HKActivityRingView`
 (HealthKitUI) draws a day's three rings. `apps/CheckServices` covers these.
 
+## Documents
+
+`HKDocuments.m`: a CDA document is read when its sample is made: its title, the names of the patient, the author and the custodian, and its date, which counts
+before the sample's own. What the format wants at least once must be there, else `HKDetailedCDAValidationErrorKey` says what is missing; the whole schema is
+not checked. `HKDocumentQuery` gives the summary or the XML too, all in one batch. `apps/CheckHealthStore` covers it.
+
 ## Records, medication, files and efforts
 
 `HKRecords.m`: a clinical record keeps its resource as it was given, and its name and type come from it. `supportsHealthRecords` says yes as
@@ -62,7 +68,7 @@ record of the log, so an anchor of `HKWorkoutEffortRelationshipQuery` holds over
 
 ## Not there
 
-- Documents (CDA) and workout zones. The query for verifiable records (SMART Health Cards) answers "authorization denied", as it does for an app
+- Workout zones: outside of Swift the documentation has only a date of them. The query for verifiable records (SMART Health Cards) answers "authorization denied", as it does for an app
   without Apple's entitlement.
 - `enableBackgroundDelivery` succeeds with a gap: nothing wakes an app. Mirroring to a watch answers that there is none.
 - The limits of the walking steadiness and breathing disturbance classes, which are not documented.

@@ -40,7 +40,7 @@ def check(app):
     status = app.cmd("health status")
     expect("StepCount=1" in status, f"--health did not come before `health status`: {status}")
     app.cmd("health set biologicalSex 2")
-    for name in ("Correlations", "Versions", "Values"):
+    for name in ("Correlations", "Versions", "Values", "Papers"):
         text = said(name, f"^{name} (right|wrong)")
         expect(text.endswith("right"), text)
 

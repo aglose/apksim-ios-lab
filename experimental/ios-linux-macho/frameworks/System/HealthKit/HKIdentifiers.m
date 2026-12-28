@@ -167,6 +167,8 @@ S(HKMetadataKeyHeartRateRecoveryTestType, "HKMetadataKeyHeartRateRecoveryTestTyp
 S(HKMetadataKeyHeadphoneGain, "HKMetadataKeyHeadphoneGain")
 S(HKMetadataKeyAppleECGAlgorithmVersion, "HKMetadataKeyAppleECGAlgorithmVersion")
 S(HKSampleSortIdentifierStartDate, "startDate") S(HKSampleSortIdentifierEndDate, "endDate")
+S(HKPredicateKeyPathCDATitle, "document.title") S(HKPredicateKeyPathCDAPatientName, "document.patientName") S(HKPredicateKeyPathCDAAuthorName, "document.authorName")
+S(HKPredicateKeyPathCDACustodianName, "document.custodianName") S(HKDetailedCDAValidationErrorKey, "HKDetailedCDAValidationErrorKey")
 S(HKPredicateKeyPathStartDate, "startDate") S(HKPredicateKeyPathEndDate, "endDate") S(HKPredicateKeyPathUUID, "UUID")
 S(HKPredicateKeyPathMetadata, "metadata") S(HKPredicateKeyPathSum, "sumQuantity")
 S(HKWorkoutSortIdentifierDuration, "duration") S(HKWorkoutSortIdentifierTotalDistance, "totalDistance")
