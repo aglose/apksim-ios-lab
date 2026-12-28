@@ -2,6 +2,7 @@
 // Any other name gives nil, as it does for a name Core Image does not know, and a gap.
 #import "CoreImage_Private.h"
 #import <CoreImage/CIFilterBuiltins.h>
+#import <CoreImage/CIFilterConstructor.h>
 #include "Barcodes.h"
 #include "QRCode.h"
 #include <math.h>
@@ -363,8 +364,20 @@ CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back) {
   }
   return self;
 }
+static NSMutableDictionary<NSString *, NSArray *> *registered(void) {  // name: [constructor, attributes]; under its own lock
+  static NSMutableDictionary *all;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ all = [NSMutableDictionary dictionary]; });
+  return all;
+}
++ (void)registerFilterName:(NSString *)name constructor:(id<CIFilterConstructor>)constructor classAttributes:(NSDictionary<NSString *, id> *)attributes {
+  @synchronized (registered()) { registered()[name] = @[ constructor, [attributes copy] ?: @{} ]; }
+}
 + (CIFilter *)filterWithName:(NSString *)name {
-  if (!kind(name)) {
+  if (!kind(name)) {  // UNDOCUMENTED: that nobody can take the name of a filter that is here
+    NSArray *own_kind;
+    @synchronized (registered()) { own_kind = name ? registered()[name] : nil; }
+    if (own_kind) return [own_kind[0] filterWithName:name];
     Class own = name ? NSClassFromString(name) : Nil;
     if ([own isSubclassOfClass:[CIFilter class]] && own != [CIFilter class]) return [own new];
     if (name) apx_gap([@"CIFilter " stringByAppendingString:name].UTF8String);
@@ -396,6 +409,12 @@ CIImage *apx_ci_blend(NSString *mode, CIImage *front, CIImage *back) {
     BOOL in = YES;
     for (NSString *c in categories) in &= [c isEqual:kCICategoryBuiltIn] || [c isEqual:kCICategoryStillImage] || [c isEqual:kinds[name]->category];
     if (in) [names addObject:name];
+  }
+  @synchronized (registered()) {
+    for (NSString *name in registered()) {
+      id in = registered()[name][1][kCIAttributeFilterCategories];
+      if (!categories.count || ([in isKindOfClass:[NSArray class]] && [[NSSet setWithArray:categories] isSubsetOfSet:[NSSet setWithArray:in]])) [names addObject:name];
+    }
   }
   return [names sortedArrayUsingSelector:@selector(compare:)];
 }

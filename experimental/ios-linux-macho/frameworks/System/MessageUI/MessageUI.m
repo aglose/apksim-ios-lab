@@ -27,6 +27,12 @@ NSString *const MFMessageComposeViewControllerAttachmentURL = @"MFMessageCompose
 - (void)setPreferredSendingEmailAddress:(NSString *)address {}
 - (void)insertCollaborationItemProvider:(NSItemProvider *)provider completionHandler:(void (^)(BOOL))completion { completion(NO); }
 @end
+@implementation MFMailDraft
+- (instancetype)initWithSubject:(NSString *)subject body:(NSAttributedString *)body from:(NSString *)from to:(NSArray<NSString *> *)to cc:(NSArray<NSString *> *)cc {
+  if ((self = [super init])) _subject = [subject copy] ?: @"", _body = [body copy] ?: [NSAttributedString new], _from = [from copy], _to = [to copy] ?: @[], _cc = [cc copy] ?: @[];
+  return self;
+}
+@end
 @implementation MFMessageComposeViewController
 + (BOOL)canSendText { return NO; }
 + (BOOL)canSendSubject { return NO; }

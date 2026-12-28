@@ -6,7 +6,7 @@
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIView.h>
 NS_ASSUME_NONNULL_BEGIN
-@class UIWindow, UIScreen, UIApplicationShortcutItem, UIAlertAction;
+@class UIScreenshotService, UIWindow, UIScreen, UIApplicationShortcutItem, UIAlertAction;
 NS_SWIFT_UI_ACTOR
 @interface UIStatusBarManager : NSObject
 @property(nonatomic, readonly) UIStatusBarStyle statusBarStyle;
@@ -95,6 +95,7 @@ NS_SWIFT_UI_ACTOR
 @property(nonatomic, readonly) UIWindowSceneGeometry *effectiveGeometry;
 @property(nonatomic, readonly, nullable) UISceneWindowingBehaviors *windowingBehaviors;  // of windows on a Mac: nil
 @property(nonatomic, copy, nullable) UISceneClosureConfirmation *closureConfirmation;
+@property(nonatomic, readonly, nullable) UIScreenshotService *screenshotService;
 - (void)requestGeometryUpdateWithPreferences:(UIWindowSceneGeometryPreferences *)geometryPreferences
                                 errorHandler:(void (^_Nullable)(NSError *error))errorHandler
     NS_SWIFT_NAME(requestGeometryUpdate(_:errorHandler:));

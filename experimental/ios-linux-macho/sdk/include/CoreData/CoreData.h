@@ -457,15 +457,72 @@ static const NSExpressionType NSFetchRequestExpressionType = (NSExpressionType)2
 - (BOOL)performCustomValidationForEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
 - (BOOL)endEntityMapping:(NSEntityMapping *)mapping manager:(NSMigrationManager *)manager error:(NSError **)error;
 @end
-@interface NSPersistentStore : NSObject
-@property (readonly) NSString *type;
-@property (readonly, nullable) NSURL *URL;
-@property (readonly) NSString *identifier;
+@interface NSPersistentStore : NSObject  // apps inherit from NSAtomicStore and NSIncrementalStore only
+- (instancetype)initWithPersistentStoreCoordinator:(nullable NSPersistentStoreCoordinator *)root configurationName:(nullable NSString *)name
+                                               URL:(NSURL *)url options:(nullable NSDictionary *)options NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@property (readonly, copy) NSString *type;
+@property (nullable, strong) NSURL *URL;
+@property (null_resettable, copy) NSString *identifier;
 @property (readonly, copy) NSString *configurationName;
-@property (readonly, nullable, copy) NSDictionary *options;
-@property (readonly, nullable, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
-@property (readonly, getter=isReadOnly) BOOL readOnly;
-@property (nonatomic, copy) NSDictionary *metadata;
+@property (readonly, nullable, strong) NSDictionary *options;
+@property (nonatomic, readonly, nullable, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
+@property (getter=isReadOnly) BOOL readOnly;
+@property (nonatomic, null_resettable, strong) NSDictionary<NSString *, id> *metadata;
++ (nullable NSDictionary<NSString *, id> *)metadataForPersistentStoreWithURL:(NSURL *)url error:(NSError **)error;
++ (BOOL)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStoreWithURL:(NSURL *)url error:(NSError **)error;
+- (BOOL)loadMetadata:(NSError **)error;
+- (void)didAddToPersistentStoreCoordinator:(NSPersistentStoreCoordinator *)coordinator;
+- (void)willRemoveFromPersistentStoreCoordinator:(nullable NSPersistentStoreCoordinator *)coordinator;
++ (Class)migrationManagerClass;
+@end
+
+// ---- Stores of the app's own: register the class for a type, and add a store of that type ----
+@interface NSAtomicStoreCacheNode : NSObject
+- (instancetype)initWithObjectID:(NSManagedObjectID *)moid NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, strong, readonly) NSManagedObjectID *objectID;
+@property (nonatomic, strong, nullable) NSMutableDictionary<NSString *, id> *propertyCache;
+- (nullable id)valueForKey:(NSString *)key;  // of a relationship a node, or a collection of them
+- (void)setValue:(nullable id)value forKey:(NSString *)key;
+@end
+@interface NSAtomicStore : NSPersistentStore  // its objects are all in memory
+- (instancetype)initWithPersistentStoreCoordinator:(nullable NSPersistentStoreCoordinator *)coordinator configurationName:(nullable NSString *)configurationName
+                                               URL:(NSURL *)url options:(nullable NSDictionary *)options NS_DESIGNATED_INITIALIZER;
+// To be overridden.
+- (BOOL)load:(NSError **)error;
+- (BOOL)save:(NSError **)error;
+- (NSAtomicStoreCacheNode *)newCacheNodeForManagedObject:(NSManagedObject *)managedObject;
+- (void)updateCacheNode:(NSAtomicStoreCacheNode *)node fromManagedObject:(NSManagedObject *)managedObject;
+- (id)newReferenceObjectForManagedObject:(NSManagedObject *)managedObject;
+- (void)willRemoveCacheNodes:(NSSet<__kindof NSAtomicStoreCacheNode *> *)cacheNodes;
+// To be called.
+- (NSSet<__kindof NSAtomicStoreCacheNode *> *)cacheNodes;
+- (void)addCacheNodes:(NSSet<__kindof NSAtomicStoreCacheNode *> *)cacheNodes;
+- (nullable NSAtomicStoreCacheNode *)cacheNodeForObjectID:(NSManagedObjectID *)objectID;
+- (NSManagedObjectID *)objectIDForEntity:(NSEntityDescription *)entity referenceObject:(id)data;  // a string or a number
+- (id)referenceObjectForObjectID:(NSManagedObjectID *)objectID;
+@end
+@interface NSIncrementalStoreNode : NSObject
+- (instancetype)initWithObjectID:(NSManagedObjectID *)objectID withValues:(NSDictionary<NSString *, id> *)values version:(uint64_t)version;
+- (void)updateWithValues:(NSDictionary<NSString *, id> *)values version:(uint64_t)version;
+@property (nonatomic, strong, readonly) NSManagedObjectID *objectID;
+@property (nonatomic, readonly) uint64_t version;
+- (nullable id)valueForPropertyDescription:(NSPropertyDescription *)prop;
+@end
+@interface NSIncrementalStore : NSPersistentStore  // it is asked for what somebody needs
+// To be overridden, with -loadMetadata:.
+- (nullable id)executeRequest:(NSPersistentStoreRequest *)request withContext:(nullable NSManagedObjectContext *)context error:(NSError **)error;
+- (nullable NSIncrementalStoreNode *)newValuesForObjectWithID:(NSManagedObjectID *)objectID withContext:(NSManagedObjectContext *)context error:(NSError **)error;
+- (nullable id)newValueForRelationship:(NSRelationshipDescription *)relationship forObjectWithID:(NSManagedObjectID *)objectID
+                           withContext:(nullable NSManagedObjectContext *)context error:(NSError **)error;
+- (nullable NSArray<NSManagedObjectID *> *)obtainPermanentIDsForObjects:(NSArray<NSManagedObject *> *)array error:(NSError **)error;
++ (id)identifierForNewStoreAtURL:(NSURL *)storeURL;
+- (void)managedObjectContextDidRegisterObjectsWithIDs:(NSArray<NSManagedObjectID *> *)objectIDs;
+- (void)managedObjectContextDidUnregisterObjectsWithIDs:(NSArray<NSManagedObjectID *> *)objectIDs;
+// To be called.
+- (NSManagedObjectID *)newObjectIDForEntity:(NSEntityDescription *)entity referenceObject:(id)data;  // a string or a number
+- (id)referenceObjectForObjectID:(NSManagedObjectID *)objectID;
 @end
 @interface NSPersistentStoreCoordinator : NSObject
 - (instancetype)initWithManagedObjectModel:(NSManagedObjectModel *)model;
@@ -482,6 +539,11 @@ static const NSExpressionType NSFetchRequestExpressionType = (NSExpressionType)2
 - (nullable NSPersistentStore *)persistentStoreForURL:(NSURL *)URL;
 - (nullable NSPersistentHistoryToken *)currentPersistentHistoryTokenFromStores:(nullable NSArray *)stores;
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store;
+- (BOOL)setURL:(NSURL *)url forPersistentStore:(NSPersistentStore *)store;
+@property (class, readonly, strong) NSDictionary<NSString *, NSValue *> *registeredStoreTypes;
++ (void)registerStoreClass:(nullable Class)storeClass forStoreType:(NSString *)storeType;
++ (BOOL)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStoreOfType:(NSString *)storeType URL:(NSURL *)url
+            options:(nullable NSDictionary *)options error:(NSError **)error;
 - (void)setMetadata:(nullable NSDictionary<NSString *, id> *)metadata forPersistentStore:(NSPersistentStore *)store;
 - (NSDictionary<NSString *, id> *)metadataForPersistentStore:(NSPersistentStore *)store;
 - (nullable NSManagedObjectID *)managedObjectIDForURIRepresentation:(NSURL *)url;

@@ -5,6 +5,7 @@
 #import <UIKit/UIView.h>
 #import <UIKit/NSText.h>
 NS_ASSUME_NONNULL_BEGIN
+@class NSAdaptiveImageGlyph;
 @class UIMenu, UIMenuElement;
 NS_SWIFT_UI_ACTOR
 @protocol UIKeyInput <UITextInputTraits>
@@ -110,6 +111,8 @@ NS_SWIFT_UI_ACTOR
 - (void)beginFloatingCursorAtPoint:(CGPoint)point;
 - (void)updateFloatingCursorAtPoint:(CGPoint)point;
 - (void)endFloatingCursor;
+@property (nonatomic) BOOL supportsAdaptiveImageGlyph;
+- (void)insertAdaptiveImageGlyph:(NSAdaptiveImageGlyph *)adaptiveImageGlyph replacementRange:(UITextRange *)replacementRange NS_SWIFT_NAME(insert(_:replacementRange:));
 @end
 NS_SWIFT_UI_ACTOR
 @interface UITextInputAssistantItem : NSObject

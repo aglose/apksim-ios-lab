@@ -47,6 +47,31 @@ VALUE
 @end
 @implementation VNDetectedPoint @end
 @implementation VNRecognizedPoint @end
+@implementation VNPoint3D
+VALUE
+- (instancetype)init { return [self initWithPosition:(simd_float4x4){{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}]; }
+- (instancetype)initWithPosition:(simd_float4x4)position {
+  if ((self = [super init])) _position = position;
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)d {
+  NSUInteger n = 0;
+  const uint8_t *b = [d decodeBytesForKey:@"position" returnedLength:&n];
+  simd_float4x4 m;
+  if (!b || n != sizeof m) return nil;
+  memcpy(&m, b, n);
+  return [self initWithPosition:m];
+}
+- (void)encodeWithCoder:(NSCoder *)e { [e encodeBytes:(const uint8_t *)&_position length:sizeof _position forKey:@"position"]; }
+- (BOOL)isEqual:(VNPoint3D *)o {
+  simd_float4x4 other = [o isKindOfClass:[VNPoint3D class]] ? o.position : (simd_float4x4){0};
+  return self == o || ([o isKindOfClass:[VNPoint3D class]] && !memcmp(&other, &_position, sizeof other));
+}
+- (NSUInteger)hash { return @(_position.columns[3].x + _position.columns[3].y * 31 + _position.columns[3].z * 961).hash; }
+- (NSString *)description { return [NSString stringWithFormat:@"[%f, %f, %f]", _position.columns[3].x, _position.columns[3].y, _position.columns[3].z]; }
+@end
+@implementation VNRecognizedPoint3D @end
+@implementation VNHumanBodyRecognizedPoint3D @end
 
 @implementation VNVector
 VALUE

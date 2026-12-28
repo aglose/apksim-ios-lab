@@ -117,6 +117,19 @@ extension PKToolPicker {
         set { if let t = object(newValue) { __selectedTool = t } }
     }
 }
+extension PKResponderState {
+    /// nil: as the next responder has it.
+    @nonobjc public var toolPickerVisibility: PKToolPickerVisibility? {
+        get { __toolPickerVisibility == .inherited ? nil : __toolPickerVisibility }
+        set { __toolPickerVisibility = newValue ?? .inherited }
+    }
+}
+extension PKToolPickerVisibility {
+    /// Between hidden and visible.
+    public mutating func toggle() {
+        if self == .hidden { self = .visible } else if self == .visible { self = .hidden }
+    }
+}
 extension PKToolPickerItem {
     @nonobjc public var tool: (any PKTool)? { __tool.map(swiftTool) }
 }

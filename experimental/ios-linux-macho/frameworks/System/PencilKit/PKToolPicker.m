@@ -1,6 +1,7 @@
 // The palette of tools: a bar at the bottom of the window, as on an iPhone, while one of its responders is the first. The look is ours.
 #import "PencilKit_Private.h"
 #import "UIKit/layout/UIKitBridge_Private.h"
+#import "UIKit/core/UIKitCore_Private.h"
 #import <objc/runtime.h>
 
 @interface PKToolPickerItem ()
@@ -147,11 +148,104 @@ static UIImage *symbol(NSString *name) {
 - (void)_apxPick:(PKToolPickerItem *)item;
 - (void)_apxColor:(UIColor *)color;
 - (void)_apxLook;
+- (void)_apxWidth:(double)width opacity:(double)opacity;
 @end
 
 @interface _ApxToolBar : UIView
 - (instancetype)initWithPicker:(PKToolPicker *)picker;
 - (void)_apxFill;
+- (void)_apxFillAccessory;
+- (void)_apxTogglePanel;
+@end
+
+// What the item's button is for, in a button of the palette's own.
+static UIView *buttonOf(UIBarButtonItem *item) {
+  if (!item || item.customView) return item.customView;
+  __weak UIBarButtonItem *weak = item;
+  UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:item.menu && !item.action && !item.primaryAction ? nil : [UIAction actionWithTitle:@"" image:nil identifier:nil handler:^(UIAction *a) {
+    UIBarButtonItem *i = weak;
+    if (i.primaryAction) [(UIControl *)a.sender sendAction:i.primaryAction];
+    else if (i.action) [UIApplication.sharedApplication sendAction:i.action to:i.target from:i forEvent:nil];
+  }]];
+  if (item.menu) b.menu = item.menu, b.showsMenuAsPrimaryAction = !item.action && !item.primaryAction;
+  [b setImage:item.image ?: item.primaryAction.image forState:UIControlStateNormal];
+  if (!b.currentImage) [b setTitle:item.title ?: item.primaryAction.title forState:UIControlStateNormal];
+  b.accessibilityLabel = item.accessibilityLabel ?: item.title ?: item.primaryAction.title;
+  b.enabled = item.enabled;
+  return b;
+}
+
+// Above the palette while a tool that is chosen already is tapped once more: how wide its lines are, how much shows through, and what the app has for it.
+@interface _ApxToolPanel : UIView
+- (instancetype)initWithPicker:(PKToolPicker *)picker;
+@end
+@implementation _ApxToolPanel {
+  __weak PKToolPicker *_picker;
+  UISlider *_width, *_opacity;
+  NSArray<NSNumber *> *_widths;
+  NSMutableArray<UIButton *> *_variants;
+  UIViewController *_own;
+}
+- (UISlider *)_apxSlider:(NSString *)name from:(double)least to:(double)most at:(double)value {
+  UISlider *s = [UISlider new];
+  s.minimumValue = least, s.maximumValue = most, s.value = value, s.accessibilityLabel = name;
+  [s addTarget:self action:@selector(_apxMoved) forControlEvents:UIControlEventValueChanged];
+  [self addSubview:s];
+  return s;
+}
+- (instancetype)initWithPicker:(PKToolPicker *)picker {
+  if (!(self = [super initWithFrame:CGRectZero])) return nil;
+  _picker = picker;
+  self.backgroundColor = UIColor.secondarySystemBackgroundColor;
+  self.overrideUserInterfaceStyle = picker.overrideUserInterfaceStyle;
+  self.layer.cornerRadius = 12;
+  PKToolPickerItem *item = picker.selectedToolItem;
+  double alpha = 1;
+  if ([item isKindOfClass:PKToolPickerInkingItem.class]) {
+    PKInkingTool *t = ((PKToolPickerInkingItem *)item).inkingTool;
+    _width = [self _apxSlider:@"Width" from:[PKInkingTool minimumWidthForInkType:t.inkType] to:[PKInkingTool maximumWidthForInkType:t.inkType] at:t.width];
+    [t.color getRed:NULL green:NULL blue:NULL alpha:&alpha];
+    if (((PKToolPickerInkingItem *)item).allowsColorSelection) _opacity = [self _apxSlider:@"Opacity" from:0.05 to:1 at:alpha];
+  } else if ([item isKindOfClass:PKToolPickerEraserItem.class]) {
+    PKEraserTool *t = ((PKToolPickerEraserItem *)item).eraserTool;
+    double most = [PKEraserTool maximumWidthForEraserType:t.eraserType];
+    if (most > 0) _width = [self _apxSlider:@"Width" from:[PKEraserTool minimumWidthForEraserType:t.eraserType] to:most at:t.width];
+  } else if ([item isKindOfClass:PKToolPickerCustomItem.class]) {
+    PKToolPickerCustomItem *own = (PKToolPickerCustomItem *)item;
+    PKToolPickerCustomItemConfiguration *c = own.configuration;
+    _widths = [c.widthVariants.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    if (c.toolAttributeControls & PKToolPickerCustomItemControlOptionsWidth) {
+      _variants = [NSMutableArray array];
+      for (NSNumber *w in _widths) {
+        __weak PKToolPicker *weak = picker;
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:[UIAction actionWithTitle:@"" image:c.widthVariants[w] identifier:nil handler:^(UIAction *a) { [weak _apxWidth:w.doubleValue opacity:-1]; }]];
+        b.accessibilityLabel = [@"Width " stringByAppendingString:w.stringValue];
+        [self addSubview:b];
+        [_variants addObject:b];
+      }
+      if (!_widths.count) _width = [self _apxSlider:@"Width" from:1 to:fmax(50, own.width * 2) at:own.width];  // UNDOCUMENTED: from where to where
+    }
+    [own.color getRed:NULL green:NULL blue:NULL alpha:&alpha];
+    if (own.allowsColorSelection && c.toolAttributeControls & PKToolPickerCustomItemControlOptionsOpacity) _opacity = [self _apxSlider:@"Opacity" from:0.05 to:1 at:alpha];
+    if (c.viewControllerProvider && (_own = c.viewControllerProvider(own))) [self addSubview:_own.view];
+  }
+  return self;
+}
+- (void)_apxMoved { [_picker _apxWidth:_width ? _width.value : -1 opacity:_opacity ? _opacity.value : -1]; }
+- (double)_apxHeight {  // 0: there is nothing to set
+  double h = (_width || _variants.count ? 44 : 0) + (_opacity ? 44 : 0);
+  if (_own) h += _own.preferredContentSize.height > 0 ? fmin(400, _own.preferredContentSize.height) : 120;
+  return h ? h + 16 : 0;
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  double y = 8, w = self.bounds.size.width, x = 16;
+  for (UIButton *b in _variants) b.frame = CGRectMake(x, y, 44, 44), x += 52;
+  if (_variants.count) y += 44;
+  if (_width) _width.frame = CGRectMake(20, y, w - 40, 44), y += 44;
+  if (_opacity) _opacity.frame = CGRectMake(20, y, w - 40, 44), y += 44;
+  _own.view.frame = CGRectMake(0, y, w, fmax(0, self.bounds.size.height - 8 - y));
+}
 @end
 @implementation _ApxToolBar {
   __weak PKToolPicker *_picker;
@@ -159,6 +253,31 @@ static UIImage *symbol(NSString *name) {
   NSMutableArray<UIButton *> *_buttons, *_wells;
   NSArray<UIColor *> *_colors;
   UIButton *_undo, *_redo;
+  UIView *_accessory;
+  _ApxToolPanel *_panel;
+  __weak PKToolPickerItem *_panelItem;
+}
+- (void)_apxFillAccessory {
+  [_accessory removeFromSuperview];
+  _accessory = buttonOf(_picker.accessoryItem);
+  if (_accessory) [self addSubview:_accessory];
+  [self setNeedsLayout];
+}
+- (void)_apxClosePanel {
+  [_panel removeFromSuperview];
+  _panel = nil;
+}
+- (void)_apxTogglePanel {
+  if (_panel) { [self _apxClosePanel]; return; }
+  _ApxToolPanel *panel = [[_ApxToolPanel alloc] initWithPicker:_picker];
+  if (!panel._apxHeight) return;
+  _panel = panel, _panelItem = _picker.selectedToolItem;
+  [self.superview addSubview:_panel];
+  [self setNeedsLayout];
+}
+- (void)willMoveToSuperview:(UIView *)view {
+  [super willMoveToSuperview:view];
+  if (!view) [self _apxClosePanel];
 }
 - (UIButton *)_apxButton:(NSString *)name image:(UIImage *)image does:(void (^)(PKToolPicker *))what {
   __weak PKToolPicker *picker = _picker;
@@ -198,6 +317,7 @@ static UIImage *symbol(NSString *name) {
     [self addSubview:_undo];
     [self addSubview:_redo];
     [self _apxFill];
+    [self _apxFillAccessory];
   }
   return self;
 }
@@ -205,6 +325,7 @@ static UIImage *symbol(NSString *name) {
   PKToolPicker *p = _picker;
   PKToolPickerItem *selected = p.selectedToolItem;
   NSArray *items = p.toolItems;
+  if (_panel && _panelItem != selected) [self _apxClosePanel];
   for (NSUInteger i = 0; i < items.count; i++) {
     PKToolPickerItem *item = items[i];
     BOOL on = item == selected || (p.rulerActive && [item isKindOfClass:PKToolPickerRulerItem.class]);
@@ -248,6 +369,11 @@ static UIImage *symbol(NSString *name) {
   for (UIButton *b in _wells) b.frame = CGRectMake(x, 58, 28, 28), x += 42;
   _redo.frame = CGRectMake(s.width - 52, 52, 44, 40);
   _undo.frame = CGRectMake(s.width - 100, 52, 44, 40);
+  double wide = fmin(120, fmax(44, _accessory.intrinsicContentSize.width)), room = s.width - 104 - x;
+  _accessory.hidden = room < 44;  // as documented it is there when there is space
+  _accessory.frame = CGRectMake(s.width - 104 - fmin(wide, room), 52, fmin(wide, room), 40);
+  double high = _panel._apxHeight;
+  _panel.frame = CGRectMake(12, self.frame.origin.y - high - 8, s.width - 24, high);
 }
 @end
 
@@ -262,7 +388,7 @@ static void changed(void) {
   _ApxToolBar *_bar;
   __weak UIResponder *_first;
 }
-static char kShared;
+static char kShared, kState;
 + (PKToolPicker *)sharedToolPickerForWindow:(UIWindow *)window {
   if (!window) return nil;
   PKToolPicker *p = objc_getAssociatedObject(window, &kShared);
@@ -362,8 +488,13 @@ static char kShared;
     if ([item.identifier isEqual:identifier]) self.selectedToolItem = item;
   }
 }
+- (void)setAccessoryItem:(UIBarButtonItem *)item {
+  _accessoryItem = item;
+  [_bar _apxFillAccessory];
+}
 - (void)_apxPick:(PKToolPickerItem *)item {
   if ([item isKindOfClass:PKToolPickerRulerItem.class]) self.rulerActive = !_rulerActive;
+  else if (item == _selectedToolItem) [_bar _apxTogglePanel];
   else self.selectedToolItem = item;
 }
 - (void)_apxColor:(UIColor *)color {
@@ -373,6 +504,21 @@ static char kShared;
     item._apxTool = [[PKInkingTool alloc] initWithInkType:t.inkType color:color width:t.width azimuth:t.azimuth];
   } else if ([item isKindOfClass:PKToolPickerCustomItem.class]) {
     ((PKToolPickerCustomItem *)item).color = color;
+  }
+  [self _apxSelect:item];
+}
+- (void)_apxWidth:(double)width opacity:(double)opacity {  // -1: as it is
+  PKToolPickerItem *item = _selectedToolItem;
+  if ([item isKindOfClass:PKToolPickerInkingItem.class]) {
+    PKInkingTool *t = ((PKToolPickerInkingItem *)item).inkingTool;
+    item._apxTool = [[PKInkingTool alloc] initWithInkType:t.inkType color:opacity < 0 ? t.color : [t.color colorWithAlphaComponent:opacity] width:width < 0 ? t.width : width azimuth:t.azimuth];
+  } else if ([item isKindOfClass:PKToolPickerEraserItem.class]) {
+    if (width >= 0) item._apxTool = [[PKEraserTool alloc] initWithEraserType:((PKToolPickerEraserItem *)item).eraserTool.eraserType width:width];
+  } else if ([item isKindOfClass:PKToolPickerCustomItem.class]) {
+    PKToolPickerCustomItem *own = (PKToolPickerCustomItem *)item;
+    if (width >= 0) own.width = width;
+    if (opacity >= 0) own.color = [own.color colorWithAlphaComponent:opacity];
+    [own reloadImage];
   }
   [self _apxSelect:item];
 }
@@ -451,12 +597,28 @@ static char kShared;
   [self _apxLook];
 }
 - (UIResponder *)_apxShownFor { return _first; }
+// The first one of the first responder's chain that names a picker says which; the first that says whether it is shown decides that.
+static PKToolPicker *pickerOf(UIResponder *first, BOOL *shown) {
+  PKToolPicker *picker = nil;
+  PKToolPickerVisibility v = PKToolPickerVisibilityInherited;
+  int steps = 0;
+  for (UIResponder *r = first; r && steps++ < 1000; r = r.nextResponder) {
+    PKResponderState *s = objc_getAssociatedObject(r, &kState);
+    if (!picker) picker = s.activeToolPicker;
+    if (v == PKToolPickerVisibilityInherited) v = s.toolPickerVisibility;
+  }
+  *shown = v == PKToolPickerVisibilityInherited || v == PKToolPickerVisibilityVisible;
+  return v == PKToolPickerVisibilityInactive ? nil : picker;
+}
 - (BOOL)isVisible { return _bar != nil; }
 - (void)_apxLook {
   UIResponder *first = nil;
   for (UIResponder *r in _responders.allObjects) {
     if (r.isFirstResponder) first = r;
   }
+  BOOL shown = NO;
+  UIResponder *now = ApxFirstResponder();
+  if (!first && pickerOf(now, &shown) == self && shown) first = now;
   _first = first;
   UIWindow *window = nil;
   for (UIResponder *r = first; r && !window; r = r.nextResponder) {
@@ -481,5 +643,24 @@ static char kShared;
   if (!_bar || view.window != _bar.window) return CGRectNull;
   CGRect r = CGRectIntersection([view convertRect:_bar.bounds fromView:_bar], view.bounds);
   return CGRectIsEmpty(r) ? CGRectNull : r;
+}
+@end
+
+@implementation PKResponderState
+- (void)setActiveToolPicker:(PKToolPicker *)picker {
+  _activeToolPicker = picker;
+  if (picker) apx_first_responder_watch = changed;
+  changed();
+}
+- (void)setToolPickerVisibility:(PKToolPickerVisibility)visibility {
+  _toolPickerVisibility = visibility;
+  changed();
+}
+@end
+@implementation UIResponder (PencilKitResponderState)
+- (PKResponderState *)pencilKitResponderState {
+  PKResponderState *s = objc_getAssociatedObject(self, &kState);
+  if (!s) objc_setAssociatedObject(self, &kState, s = [PKResponderState new], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  return s;
 }
 @end

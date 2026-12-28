@@ -26,6 +26,9 @@ BOOL apx_text_before(id<NSTextLocation> a, id<NSTextLocation> b);
 - (void)_apxText:(NSRange)range became:(NSUInteger)length;  // rendering attributes move with their text
 - (void)_apxContainerChanged;
 - (BOOL)_apxDrawsDifferently;  // than a TextKit 1 layout of the same text: an app's fragments or rendering attributes
+- (BOOL)_apxLaysDifferently;   // so that lines may be at other places too: an app's fragments, or paragraphs that it leaves out
+- (NSTextLayoutFragment *)_apxFragmentNear:(id<NSTextLocation>)location;  // for a place in what is left out the one after it, or the last; nil: there is none
+- (NSTextLayoutFragment *)_apxFragmentNearY:(CGFloat)y;  // the space before a paragraph belongs to the one above, as with TextKit 1
 - (NSTextAttachmentViewProvider *)_apxProviderFor:(NSTextAttachment *)attachment at:(id<NSTextLocation>)location;
 - (id<NSTextLocation>)_apxFrom:(id<NSTextLocation>)location by:(NSInteger)offset;
 - (NSInteger)_apxOffset:(id<NSTextLocation>)location;  // from the start of the document

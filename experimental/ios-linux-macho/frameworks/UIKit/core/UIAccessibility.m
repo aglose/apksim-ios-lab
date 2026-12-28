@@ -338,6 +338,25 @@ static NSAttributedString *rich(NSString *s) { return s ? [[NSAttributedString a
   set(self, @"actions", actions);
 }
 @end
+@implementation UIAccessibilityLocationDescriptor
+- (instancetype)initWithAttributedName:(NSAttributedString *)name point:(CGPoint)point inView:(UIView *)view {
+  if ((self = [super init])) _attributedName = [name copy], _point = point, _view = view;
+  return self;
+}
+- (instancetype)initWithName:(NSString *)name point:(CGPoint)point inView:(UIView *)view {
+  return [self initWithAttributedName:[[NSAttributedString alloc] initWithString:name ?: @""] point:point inView:view];
+}
+- (instancetype)initWithName:(NSString *)name view:(UIView *)view {
+  return [self initWithName:name point:[view convertPoint:view.accessibilityActivationPoint fromCoordinateSpace:[UIScreen mainScreen].coordinateSpace] inView:view];
+}
+- (NSString *)name { return _attributedName.string; }
+@end
+@implementation NSObject (UIAccessibilityDragging)
+- (NSArray<UIAccessibilityLocationDescriptor *> *)accessibilityDragSourceDescriptors { return get(self, @"drags"); }
+- (void)setAccessibilityDragSourceDescriptors:(NSArray<UIAccessibilityLocationDescriptor *> *)all { set(self, @"drags", [all copy]); }
+- (NSArray<UIAccessibilityLocationDescriptor *> *)accessibilityDropPointDescriptors { return get(self, @"drops"); }
+- (void)setAccessibilityDropPointDescriptors:(NSArray<UIAccessibilityLocationDescriptor *> *)all { set(self, @"drops", [all copy]); }
+@end
 @implementation UIView (UIAccessibilityIdentification)
 - (NSString *)accessibilityIdentifier {
   return get(self, @"identifier");

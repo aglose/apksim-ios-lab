@@ -231,7 +231,24 @@ JOINTS(VNDetectHumanHandPoseRequest)
 }
 - (NSInteger)minimumLatencyFrameCount { return 1; }
 @end
-@implementation VNDetectHumanBodyPose3DRequest @end
+JOINTS(VNDetectHumanBodyPose3DRequest)
+- (instancetype)init { return [self initWithCompletionHandler:nil]; }
+- (instancetype)initWithCompletionHandler:(VNRequestCompletionHandler)handler { return [super initWithCompletionHandler:handler]; }
+@end
+@implementation VNCoreMLModel
++ (instancetype)modelForMLModel:(MLModel *)model error:(NSError **)error {  // no such object can be made here, unless by an app's own copy of Core ML
+  apx_gap("Vision: VNCoreMLModel (there is no Core ML)");
+  if (error) *error = [NSError errorWithDomain:VNErrorDomain code:VNErrorInvalidModel userInfo:@{NSLocalizedDescriptionKey:@"There is no Core ML that could use this model."}];
+  return nil;
+}
+@end
+@implementation VNCoreMLRequest
+- (instancetype)initWithModel:(VNCoreMLModel *)model { return [self initWithModel:model completionHandler:nil]; }
+- (instancetype)initWithModel:(VNCoreMLModel *)model completionHandler:(VNRequestCompletionHandler)handler {
+  if ((self = [super initWithCompletionHandler:handler])) _model = model;
+  return self;
+}
+@end
 @implementation VNDetectTrajectoriesRequest
 @dynamic results;
 - (instancetype)initWithFrameAnalysisSpacing:(CMTime)spacing trajectoryLength:(NSInteger)length completionHandler:(VNRequestCompletionHandler)handler {

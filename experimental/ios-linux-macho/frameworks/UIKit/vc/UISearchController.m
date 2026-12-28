@@ -1,6 +1,12 @@
 #import "../controls/SearchBar_Private.h"
 #import "Tabs_Private.h"
 
+@interface UISearchContainerViewController ()
+- (CGRect)_apxArea;
+@end
+static CGRect areaOf(UIViewController *host) {  // where results lie
+  return [host isKindOfClass:[UISearchContainerViewController class]] ? [(UISearchContainerViewController *)host _apxArea] : host.view.bounds;
+}
 @interface UISearchController () <ApxSearchBarOwner, UITableViewDataSource, UITableViewDelegate>
 @end
 // The search bar works where it is (a navigation bar, a table's header); results lie over the controller that searches.
@@ -96,7 +102,7 @@
     return;
   }
   if (_suggested) return [over bringSubviewToFront:_suggested];
-  _suggested = [[UITableView alloc] initWithFrame:over.bounds style:UITableViewStylePlain];
+  _suggested = [[UITableView alloc] initWithFrame:areaOf(_host) style:UITableViewStylePlain];
   _suggested.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   _suggested.dataSource = self, _suggested.delegate = self;
   [over addSubview:_suggested];
@@ -134,7 +140,7 @@
   UIView *over = host.viewIfLoaded;
   if (wanted && over && _results.parentViewController != host) {
     [host _apxAddChild:_results];
-    _results.view.frame = over.bounds;
+    _results.view.frame = areaOf(host);
     _results.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [over addSubview:_results.view];
     [_results didMoveToParentViewController:host];
@@ -145,7 +151,7 @@
   }
   BOOL shade = _active && _obscuresBackgroundDuringPresentation && !wanted && over;
   if (shade && !_shade.superview) {
-    _shade = [[UIView alloc] initWithFrame:over.bounds];
+    _shade = [[UIView alloc] initWithFrame:areaOf(host)];
     _shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.1];
     _shade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [_shade addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
@@ -166,6 +172,39 @@
   if (_active) [self _apxUpdate];
 }
 - (void)_apxSearchBarCancelled:(UISearchBar *)bar { self.active = NO; }
+@end
+
+// It presents the search as long as it is shown itself. UNDOCUMENTED: that the bar does not take the keyboard by itself, as that is tvOS's, which this class is for.
+@implementation UISearchContainerViewController
+- (instancetype)initWithSearchController:(UISearchController *)search {
+  if (!search) [NSException raise:NSInvalidArgumentException format:@"*** -[UISearchContainerViewController initWithSearchController:]: searchController is nil"];
+  if ((self = [super initWithNibName:nil bundle:nil])) _searchController = search;
+  return self;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  if (_searchController) [self.view addSubview:_searchController.searchBar];
+}
+- (CGRect)_apxArea {
+  CGRect b = self.view.bounds;
+  double top = self.view.safeAreaInsets.top + 56;
+  return CGRectMake(b.origin.x, b.origin.y + top, b.size.width, fmax(0, b.size.height - top));
+}
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  UIEdgeInsets safe = self.view.safeAreaInsets;
+  UISearchBar *bar = _searchController.searchBar;
+  if (bar.superview == self.view) bar.frame = CGRectMake(safe.left, safe.top, self.view.bounds.size.width - safe.left - safe.right, 56);
+  for (UIView *v in self.view.subviews) if (v != bar) v.frame = [self _apxArea];
+}
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  _searchController.active = YES;
+}
+- (void)viewWillDisappear:(BOOL)animated {
+  [super viewWillDisappear:animated];
+  _searchController.active = NO;
+}
 @end
 
 // The time before UISearchController. iOS has refused it to apps built with the SDK of iOS 13 or later, and one from a

@@ -117,4 +117,10 @@
 #import <UIKit/UIShape.h>
 #import <UIKit/UIHoverStyle.h>
 #import <UIKit/UIPointerInteraction.h>
+#import <UIKit/UIScreenshotService.h>
+#import <UIKit/UILexicon.h>
+#import <UIKit/NSAdaptiveImageGlyph.h>
+#import <UIKit/UIViewLayoutRegion.h>
+#import <UIKit/UIAccessibilityLocationDescriptor.h>
+#import <UIKit/UIVideoEditorController.h>
 #endif

@@ -23,7 +23,16 @@ FOUNDATION_EXPORT NSString *const CSSearchableItemActionType, *const CSSearchabl
 @property (readonly, getter=isUnique) BOOL unique;
 @property (readonly, getter=isMultiValued) BOOL multiValued;
 @end
+// Somebody whom an item is from or for. The handles are addresses or numbers, and the identifier says which: a property key of Contacts.
+@interface CSPerson : NSObject <NSSecureCoding, NSCopying>
+- (instancetype)initWithDisplayName:(nullable NSString *)displayName handles:(NSArray<NSString *> *)handles handleIdentifier:(NSString *)handleIdentifier;
+@property (readonly, nullable) NSString *displayName;
+@property (readonly) NSArray<NSString *> *handles;
+@property (readonly) NSString *handleIdentifier;
+@property (copy, nullable) NSString *contactIdentifier;
+@end
 @interface CSSearchableItemAttributeSet : NSObject <NSCopying>
+@property (copy, nullable) NSArray<CSPerson *> *authors, *primaryRecipients, *additionalRecipients, *hiddenAdditionalRecipients;
 - (void)setValue:(nullable id<NSSecureCoding>)value forCustomKey:(CSCustomAttributeKey *)key;
 - (nullable id<NSSecureCoding>)valueForCustomKey:(CSCustomAttributeKey *)key;
 - (instancetype)initWithItemContentType:(NSString *)type;

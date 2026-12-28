@@ -1,5 +1,5 @@
-// What Apple's documentation says of Vision (https://developer.apple.com/documentation/vision), without what needs Core ML, the
-// matrices of <simd/simd.h>: VNCoreMLRequest, 3D poses.
+// What Apple's documentation says of Vision (https://developer.apple.com/documentation/vision), with what needs Core ML (which is
+// not here, so that no model gets into a VNCoreMLModel) and poses in space, which nothing here finds.
 #ifndef APX_VISION_H
 #define APX_VISION_H
 #import <CoreGraphics/CoreGraphics.h>
@@ -8,7 +8,15 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/CGImageProperties.h>
+#if __has_include(<simd/simd.h>)
+#import <simd/simd.h>
+#else  // the two of its types that are here
+typedef __attribute__((__ext_vector_type__(4))) float simd_float4;
+typedef struct { simd_float4 columns[4]; } simd_float4x4;
+#endif
 NS_ASSUME_NONNULL_BEGIN
+@class MLModel, MLFeatureValue;
+@protocol MLFeatureProvider;
 
 typedef float VNConfidence, VNAspectRatio, VNDegrees;
 typedef NSString *VNBarcodeSymbology NS_TYPED_ENUM;
@@ -20,6 +28,8 @@ typedef NSString *VNRecognizedPointGroupKey NS_TYPED_ENUM;
 typedef VNRecognizedPointKey VNAnimalBodyPoseObservationJointName NS_TYPED_ENUM NS_SWIFT_NAME(VNAnimalBodyPoseObservation.JointName);
 typedef VNRecognizedPointGroupKey VNAnimalBodyPoseObservationJointsGroupName NS_TYPED_ENUM NS_SWIFT_NAME(VNAnimalBodyPoseObservation.JointsGroupName);
 typedef VNRecognizedPointKey VNHumanBodyPoseObservationJointName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanBodyPoseObservation.JointName);
+typedef VNRecognizedPointKey VNHumanBodyPose3DObservationJointName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanBodyPose3DObservation.JointName);
+typedef VNRecognizedPointGroupKey VNHumanBodyPose3DObservationJointsGroupName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanBodyPose3DObservation.JointsGroupName);
 typedef VNRecognizedPointGroupKey VNHumanBodyPoseObservationJointsGroupName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanBodyPoseObservation.JointsGroupName);
 typedef VNRecognizedPointKey VNHumanHandPoseObservationJointName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanHandPoseObservation.JointName);
 typedef VNRecognizedPointGroupKey VNHumanHandPoseObservationJointsGroupName NS_TYPED_ENUM NS_SWIFT_NAME(VNHumanHandPoseObservation.JointsGroupName);
@@ -162,6 +172,15 @@ FOUNDATION_EXPORT VNHumanBodyPoseObservationJointName const VNHumanBodyPoseObser
     VNHumanBodyPoseObservationJointNameRightHip, VNHumanBodyPoseObservationJointNameRightKnee,
     VNHumanBodyPoseObservationJointNameRightShoulder, VNHumanBodyPoseObservationJointNameRightWrist,
     VNHumanBodyPoseObservationJointNameRoot;
+FOUNDATION_EXPORT VNHumanBodyPose3DObservationJointName const VNHumanBodyPose3DObservationJointNameTopHead, VNHumanBodyPose3DObservationJointNameCenterHead,
+    VNHumanBodyPose3DObservationJointNameCenterShoulder, VNHumanBodyPose3DObservationJointNameLeftShoulder, VNHumanBodyPose3DObservationJointNameRightShoulder,
+    VNHumanBodyPose3DObservationJointNameLeftElbow, VNHumanBodyPose3DObservationJointNameRightElbow, VNHumanBodyPose3DObservationJointNameLeftWrist,
+    VNHumanBodyPose3DObservationJointNameRightWrist, VNHumanBodyPose3DObservationJointNameLeftHip, VNHumanBodyPose3DObservationJointNameRightHip,
+    VNHumanBodyPose3DObservationJointNameLeftKnee, VNHumanBodyPose3DObservationJointNameRightKnee, VNHumanBodyPose3DObservationJointNameLeftAnkle,
+    VNHumanBodyPose3DObservationJointNameRightAnkle, VNHumanBodyPose3DObservationJointNameRoot, VNHumanBodyPose3DObservationJointNameSpine;
+FOUNDATION_EXPORT VNHumanBodyPose3DObservationJointsGroupName const VNHumanBodyPose3DObservationJointsGroupNameAll,
+    VNHumanBodyPose3DObservationJointsGroupNameHead, VNHumanBodyPose3DObservationJointsGroupNameLeftArm, VNHumanBodyPose3DObservationJointsGroupNameLeftLeg,
+    VNHumanBodyPose3DObservationJointsGroupNameRightArm, VNHumanBodyPose3DObservationJointsGroupNameRightLeg, VNHumanBodyPose3DObservationJointsGroupNameTorso;
 FOUNDATION_EXPORT VNHumanBodyPoseObservationJointsGroupName const VNHumanBodyPoseObservationJointsGroupNameAll,
     VNHumanBodyPoseObservationJointsGroupNameFace, VNHumanBodyPoseObservationJointsGroupNameLeftArm,
     VNHumanBodyPoseObservationJointsGroupNameLeftLeg, VNHumanBodyPoseObservationJointsGroupNameRightArm,
@@ -219,7 +238,7 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 @protocol VNRequestRevisionProviding
 @property (nonatomic, assign, readonly) NSUInteger requestRevision;
 @end
-@class VNObservation, VNRecognizedPointsObservation, VNAnimalBodyPoseObservation, VNDetectedObjectObservation, VNRectangleObservation, VNBarcodeObservation, VNRequest, VNImageBasedRequest, VNCalculateImageAestheticsScoresRequest, VNCircle, VNClassificationObservation, VNClassifyImageRequest, VNContour, VNContoursObservation, VNDetectAnimalBodyPoseRequest, VNDetectBarcodesRequest, VNDetectContoursRequest, VNDetectDocumentSegmentationRequest, VNDetectFaceCaptureQualityRequest, VNDetectFaceLandmarksRequest, VNDetectFaceRectanglesRequest, VNDetectHorizonRequest, VNDetectHumanBodyPoseRequest, VNDetectHumanHandPoseRequest, VNDetectHumanRectanglesRequest, VNDetectRectanglesRequest, VNDetectTextRectanglesRequest, VNStatefulRequest, VNDetectTrajectoriesRequest, VNPoint, VNDetectedPoint, VNFaceLandmarkRegion, VNFaceLandmarkRegion2D, VNFaceLandmarks, VNFaceLandmarks2D, VNFaceObservation, VNFeaturePrintObservation, VNGenerateAttentionBasedSaliencyImageRequest, VNGenerateForegroundInstanceMaskRequest, VNGenerateImageFeaturePrintRequest, VNGenerateObjectnessBasedSaliencyImageRequest, VNTargetedImageRequest, VNGenerateOpticalFlowRequest, VNGeneratePersonInstanceMaskRequest, VNGeneratePersonSegmentationRequest, VNGeometryUtils, VNImageRegistrationRequest, VNHomographicImageRegistrationRequest, VNHorizonObservation, VNHumanBodyPoseObservation, VNHumanHandPoseObservation, VNHumanObservation, VNImageAestheticsScoresObservation, VNImageAlignmentObservation, VNImageHomographicAlignmentObservation, VNImageRequestHandler, VNImageTranslationAlignmentObservation, VNInstanceMaskObservation, VNPixelBufferObservation, VNRecognizeAnimalsRequest, VNRecognizeTextRequest, VNRecognizedObjectObservation, VNRecognizedPoint, VNRecognizedText, VNRecognizedTextObservation, VNSaliencyImageObservation, VNSequenceRequestHandler, VNTextObservation, VNTrackHomographicImageRegistrationRequest, VNTrackingRequest, VNTrackObjectRequest, VNTrackOpticalFlowRequest, VNTrackRectangleRequest, VNTrackTranslationalImageRegistrationRequest, VNTrajectoryObservation, VNTranslationalImageRegistrationRequest, VNVector;
+@class VNCoreMLModel, VNHumanBodyPose3DObservation, VNObservation, VNRecognizedPointsObservation, VNAnimalBodyPoseObservation, VNDetectedObjectObservation, VNRectangleObservation, VNBarcodeObservation, VNRequest, VNImageBasedRequest, VNCalculateImageAestheticsScoresRequest, VNCircle, VNClassificationObservation, VNClassifyImageRequest, VNContour, VNContoursObservation, VNDetectAnimalBodyPoseRequest, VNDetectBarcodesRequest, VNDetectContoursRequest, VNDetectDocumentSegmentationRequest, VNDetectFaceCaptureQualityRequest, VNDetectFaceLandmarksRequest, VNDetectFaceRectanglesRequest, VNDetectHorizonRequest, VNDetectHumanBodyPoseRequest, VNDetectHumanHandPoseRequest, VNDetectHumanRectanglesRequest, VNDetectRectanglesRequest, VNDetectTextRectanglesRequest, VNStatefulRequest, VNDetectTrajectoriesRequest, VNPoint, VNDetectedPoint, VNFaceLandmarkRegion, VNFaceLandmarkRegion2D, VNFaceLandmarks, VNFaceLandmarks2D, VNFaceObservation, VNFeaturePrintObservation, VNGenerateAttentionBasedSaliencyImageRequest, VNGenerateForegroundInstanceMaskRequest, VNGenerateImageFeaturePrintRequest, VNGenerateObjectnessBasedSaliencyImageRequest, VNTargetedImageRequest, VNGenerateOpticalFlowRequest, VNGeneratePersonInstanceMaskRequest, VNGeneratePersonSegmentationRequest, VNGeometryUtils, VNImageRegistrationRequest, VNHomographicImageRegistrationRequest, VNHorizonObservation, VNHumanBodyPoseObservation, VNHumanHandPoseObservation, VNHumanObservation, VNImageAestheticsScoresObservation, VNImageAlignmentObservation, VNImageHomographicAlignmentObservation, VNImageRequestHandler, VNImageTranslationAlignmentObservation, VNInstanceMaskObservation, VNPixelBufferObservation, VNRecognizeAnimalsRequest, VNRecognizeTextRequest, VNRecognizedObjectObservation, VNRecognizedPoint, VNRecognizedText, VNRecognizedTextObservation, VNSaliencyImageObservation, VNSequenceRequestHandler, VNTextObservation, VNTrackHomographicImageRegistrationRequest, VNTrackingRequest, VNTrackObjectRequest, VNTrackOpticalFlowRequest, VNTrackRectangleRequest, VNTrackTranslationalImageRegistrationRequest, VNTrajectoryObservation, VNTranslationalImageRegistrationRequest, VNVector;
 
 
 @interface VNObservation : NSObject <NSCopying, NSSecureCoding, VNRequestRevisionProviding>
@@ -419,7 +438,12 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 - (instancetype)initWithFrameAnalysisSpacing:(CMTime)frameAnalysisSpacing completionHandler:(nullable VNRequestCompletionHandler)completionHandler NS_SWIFT_NAME(init(frameAnalysisSpacing:completionHandler:));
 @end
 
-@interface VNDetectHumanBodyPose3DRequest : VNStatefulRequest  // without its results, which are of simd's types
+@interface VNDetectHumanBodyPose3DRequest : VNStatefulRequest
+- (instancetype)init;
+- (instancetype)initWithCompletionHandler:(nullable VNRequestCompletionHandler)completionHandler;
+@property (copy, readonly, nullable) NSArray<VNHumanBodyPose3DObservation *> *results;
++ (nullable NSArray<VNHumanBodyPose3DObservationJointName> *)supportedJointNamesForRevision:(NSUInteger)revision error:(NSError **)error NS_SWIFT_NAME(supportedJointNames(forRevision:));
++ (nullable NSArray<VNHumanBodyPose3DObservationJointsGroupName> *)supportedJointsGroupNamesForRevision:(NSUInteger)revision error:(NSError **)error NS_SWIFT_NAME(supportedJointsGroupNames(forRevision:));
 @end
 
 @interface VNDetectTrajectoriesRequest : VNStatefulRequest
@@ -771,6 +795,57 @@ FOUNDATION_EXPORT NSUInteger VNElementTypeSize(VNElementType elementType);
 - (instancetype)initWithVectorHead:(VNPoint *)head tail:(VNPoint *)tail NS_SWIFT_NAME(init(vectorHead:tail:));
 - (instancetype)initWithXComponent:(double)x yComponent:(double)y NS_SWIFT_NAME(init(xComponent:yComponent:));
 + (VNVector *)unitVectorForVector:(VNVector *)vector NS_SWIFT_NAME(unitVector(for:));
+@end
+// ---- Points in space, in metres ----
+@interface VNPoint3D : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithPosition:(simd_float4x4)position;
+@property (readonly) simd_float4x4 position;
+@end
+@interface VNRecognizedPoint3D : VNPoint3D
+@property (copy, readonly) VNRecognizedPointKey identifier;
+@end
+@interface VNHumanBodyRecognizedPoint3D : VNRecognizedPoint3D
+@property (readonly) simd_float4x4 localPosition;
+@property (readonly) VNHumanBodyPose3DObservationJointName parentJoint;
+@end
+@interface VNRecognizedPoints3DObservation : VNObservation
+@property (copy, readonly) NSArray<VNRecognizedPointKey> *availableKeys;
+@property (copy, readonly) NSArray<VNRecognizedPointGroupKey> *availableGroupKeys;
+- (nullable VNRecognizedPoint3D *)recognizedPointForKey:(VNRecognizedPointKey)pointKey error:(NSError **)error NS_SWIFT_NAME(recognizedPoint(forKey:));
+- (nullable NSDictionary<VNRecognizedPointKey, VNRecognizedPoint3D *> *)recognizedPointsForGroupKey:(VNRecognizedPointGroupKey)groupKey error:(NSError **)error NS_SWIFT_NAME(recognizedPoints(forGroupKey:));
+@end
+typedef NS_ENUM(NSInteger, VNHumanBodyPose3DObservationHeightEstimation) {
+  VNHumanBodyPose3DObservationHeightEstimationReference, VNHumanBodyPose3DObservationHeightEstimationMeasured,
+} NS_SWIFT_NAME(VNHumanBodyPose3DObservation.HeightEstimation);
+@interface VNHumanBodyPose3DObservation : VNRecognizedPoints3DObservation
+@property (copy, readonly) NSArray<VNHumanBodyPose3DObservationJointName> *availableJointNames;
+@property (copy, readonly) NSArray<VNHumanBodyPose3DObservationJointsGroupName> *availableJointsGroupNames;
+@property (readonly) VNHumanBodyPose3DObservationHeightEstimation heightEstimation;
+@property (nonatomic, readonly) float bodyHeight;
+@property (nonatomic, readonly) simd_float4x4 cameraOriginMatrix;
+- (nullable VNHumanBodyRecognizedPoint3D *)recognizedPointForJointName:(VNHumanBodyPose3DObservationJointName)jointName error:(NSError **)error NS_SWIFT_NAME(recognizedPoint(_:));
+- (nullable NSDictionary<VNHumanBodyPose3DObservationJointName, VNHumanBodyRecognizedPoint3D *> *)recognizedPointsForJointsGroupName:(VNHumanBodyPose3DObservationJointsGroupName)jointsGroupName error:(NSError **)error NS_SWIFT_NAME(recognizedPoints(_:));
+- (nullable VNPoint *)pointInImageForJointName:(VNHumanBodyPose3DObservationJointName)jointName error:(NSError **)error NS_SWIFT_NAME(pointInImage(_:));
+- (nullable VNHumanBodyPose3DObservationJointName)parentJointNameForJointName:(VNHumanBodyPose3DObservationJointName)jointName NS_SWIFT_NAME(parentJointName(_:));
+@end
+
+// ---- Core ML ----
+@interface VNCoreMLModel : NSObject
+- (instancetype)init NS_UNAVAILABLE;
++ (nullable instancetype)modelForMLModel:(MLModel *)model error:(NSError **)error NS_SWIFT_NAME(init(for:));
+@property (nonatomic, copy) NSString *inputImageFeatureName;
+@property (nonatomic, strong, nullable) id<MLFeatureProvider> featureProvider;
+@end
+@interface VNCoreMLRequest : VNImageBasedRequest
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithModel:(VNCoreMLModel *)model;
+- (instancetype)initWithModel:(VNCoreMLModel *)model completionHandler:(nullable VNRequestCompletionHandler)completionHandler;
+@property (nonatomic, readonly) VNCoreMLModel *model;
+@property (nonatomic) VNImageCropAndScaleOption imageCropAndScaleOption;
+@end
+@interface VNCoreMLFeatureValueObservation : VNObservation
+@property (nonatomic, copy, readonly) MLFeatureValue *featureValue;
+@property (nonatomic, copy, readonly) NSString *featureName;
 @end
 NS_ASSUME_NONNULL_END
 #endif

@@ -342,8 +342,8 @@ The Objective-C checks need no Swift libraries.
   (`frameworks/UIKit/vc/ZoomTransition.m`), a tab bar that becomes small while its page scrolls, an accessory over it, the edges of a scroll view, badges of bar items, palettes and inline
   sections of menus. How far and how fast things move is UNDOCUMENTED and looks as on a phone at best. `apps/CheckUIRemaining`, `CheckUINew` and, for what a finger takes hold of, `CheckHands` cover them.
 - **A calendar and TextKit 2.** `UICalendarView` with its decorations and both ways to choose days (`pickers/UICalendarView.m`; `apps/CheckCalendar`). `NSTextLayoutManager`, `NSTextContentStorage`, their fragments,
-  selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, while its caret and its selection stay
-  with TextKit 1. The markers of lists (`NSTextList`) stand in front of their items in both.
+  selections and the viewport controller lay text out by paragraphs (`text/NSTextLayoutManager.m`; `apps/CheckTextKit2`). A `UITextView` that is asked for TextKit 2 draws with it, and its caret,
+  selection and size follow the app's own fragments and the paragraphs that it leaves out. The markers of lists (`NSTextList`) stand in front of their items in both.
 - **Smaller parts of UIKit**, each with a page in `apps/CheckKitMore`. The focus of a hardware keyboard on an iPad with groups, guides and the halo (`core/UIFocusSystem.m`); glass (a plate of one colour over a blur, which neither bends light nor merges), the ticks and the
   neutral value of a slider, a page control that runs by a timer, search suggestions, items of a text with their menus, the large content viewer, `UIUpdateLink`, `UIImageAsset` and `UIImageReader`, placeholders of drops,
   `UICollectionViewTransitionLayout`, the document browser (a plain list of the app's documents), `UIDocumentViewController` and `UIManagedDocument`. In UIKit Dynamics: fields of forces, regions and item groups, which collide
@@ -465,7 +465,13 @@ The Objective-C checks need no Swift libraries.
 - **Core Image and files of pictures.** A `CIContext` renders to bitmaps, images, pixel buffers and PNG, JPEG or TIFF data in the formats with 8 and 16 bits, half and full floats and in RGB and
   gray color spaces; filters always work on linear sRGB (another working space is a gap), and drawing needs a `CGContext`. `CGImageDestination` writes PNG, JPEG, GIF, TIFF (several pages, uncompressed)
   and BMP; of these two only files without compression or in PackBits are read. WebP, moving ones too, is read when `libwebp.so.7` is installed, as in the image (`runtime/webp.c`). `UIImage` takes the first page of a PDF. `vImageConverter` goes between the RGB and gray spaces that Core Graphics
-  has here. CheckMediaMore covers it.
+  has here. CheckMediaMore covers it. `CIRAWFilter` develops DNG files with a Bayer mosaic or with linear colours, of 8 to 16 bits, uncompressed or in lossless JPEG, with exposure, white balance, shadows,
+  a tone curve and the orientation. Not decoded, with a gap: the makers' own raw files (CR2, NEF, ARW and the like), DNG in lossy JPEG, JPEG XL or floating point, and raw pixel buffers;
+  sharpness, noise reduction and lens correction say that they are not supported. `CIFilterGenerator` makes one filter of a chain and keeps it in a file of our own form. CheckLeftovers covers both.
+- **Small classes of UIKit** (`apps/CheckLeftovers`): `UIScreenshotService` (the command `screenshot [FILE.pdf]` is the user's screenshot, and asks the app for its PDF),
+  `UISearchContainerViewController`, `UIVideoEditorController` (two sliders cut a piece out of a film; it needs the plugin `video` to show frames), `UIViewLayoutRegion` (the corners have no
+  system controls to keep away from), `NSAdaptiveImageGlyph` (whatever ImageIO reads; not HEIC, which the system's own glyphs are in) and `UILexicon` (the names of the contacts, if the app may
+  read them; there are no text shortcuts here).
 - **[PDFKit](frameworks/System/PDFKit/README.md)** has documents, pages with their text, annotations, forms and writing them again (with passwords in any
   letters and smaller pictures, if asked), and the view with its finger's work, finding and
   thumbnails. The fixture CheckPDFKit covers it.
@@ -530,7 +536,7 @@ The Objective-C checks need no Swift libraries.
   goes through the screen, and `activate`, `action NAME`, `increment`, `decrement`, `scroll DIRECTION`, `zoom in|out`, `escape` and `magic-tap` act on
   the element under the cursor, or else on what it is in, controllers too. Apps hear of it (`accessibilityElementDidBecomeFocused`,
   `elementFocusedNotification`, SwiftUI's `AccessibilityFocusState`) and move it by posting `screenChanged` or `layoutChanged`; when a controller comes
-  or goes and takes the element away, it begins again. Nobody speaks. The order is the views' in the tree, a navigation bar first and the cells of a
+  or goes and takes the element away, it begins again. `voiceover drag SOURCE > PLACE` drags between the places that views name with `UIAccessibilityLocationDescriptor`. Nobody speaks. The order is the views' in the tree, a navigation bar first and the cells of a
   list by their place, then `accessibilitySortPriority`; a phone goes by where things lie, so views that stand elsewhere than in the tree come in
   another order here. CheckVoiceOver covers it.
 - **Location** (`frameworks/System/CoreLocation`, `overlays/CoreLocation`): `location` moves the phone for `CLLocationManager`, `CLLocationUpdate`,
@@ -544,7 +550,8 @@ The Objective-C checks need no Swift libraries.
   distances are formatted. Not there: a map tilted in perspective, traffic, street pictures and the Maps app. CheckMaps covers it.
 - **Sensors** (`frameworks/System/CoreMotion`): a phone has none until `--motion` or the command `motion` says what they tell: `motion on|none`,
   `tilt ROLL PITCH YAW`, `shake X Y Z`, `steps N`, `altitude METRES`, `activity NAME`. Then `CMMotionManager`, the pedometer, the altimeter and the activity
-  manager report it. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files
+  manager report it. `motion headphones on|off` is for `CMHeadphoneMotionManager` and `CMHeadphoneActivityManager`: the head is held as `tilt` says. What only a watch
+  has (batches of values, falls, tremor, depth under water) is not available, as documented for a phone, and who asks anyway gets `CMErrorNotAvailable`. CheckKitsRest covers it, with kernels in Core Image's own language, processors and destinations, passes read from `.pkpass` files
   (a signature is not checked: a gap), and the accounts of a password manager.
 - **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
   and bodies with contacts, joints, fields and rays. `SKShader` reads GLSL ES (`frameworks/CoreImage/ShaderText.c` is its preprocessor, `KernelLanguage.c` runs it) on

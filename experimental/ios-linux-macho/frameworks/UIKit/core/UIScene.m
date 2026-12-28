@@ -324,8 +324,13 @@ static UIWindowSceneGeometry *geometry(void) {
 @implementation UIWindowScene {
   UIStatusBarManager *_bar;
   UIWindowSceneGeometry *_told;
+  UIScreenshotService *_shots;
 }
 @synthesize closureConfirmation = _closure;
+- (UIScreenshotService *)screenshotService {
+  if (!_shots) _shots = [[UIScreenshotService alloc] _apxInitWithScene:self];
+  return _shots;
+}
 - (UIWindowSceneGeometry *)effectiveGeometry {
   return geometry();
 }

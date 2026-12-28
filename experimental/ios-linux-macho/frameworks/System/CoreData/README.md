@@ -60,6 +60,18 @@ the first one saved, and so does a batch request, which changes every store that
 has the entity. A history request puts the transactions of all stores with a
 history in order of time, and a token remembers a place in each of them.
 
+## Stores of an app
+
+`NSAtomicStore` and `NSIncrementalStore` (`AppStores.m`), registered with `registerStoreClass:forStoreType:`, work under
+the same contexts. An atomic store gives all its cache nodes in `load:`, and `save:` comes after its nodes were made
+and updated. An incremental store is asked for fetches, values, relationships and permanent IDs, as each is needed, and gets
+an `NSSaveChangesRequest`. Not with either: history, batch requests, generations and migration, which only the SQLite store has (a gap for
+migration, the documented errors for the others).
+
+UNDOCUMENTED, so chosen: a new object's node is updated once more after all nodes of a save exist, so that new objects can
+name each other; a fetch over several stores asks each, then adds what is pending in the context; to-many relationships
+are read together with the object's row; a store class in `registeredStoreTypes` is an `NSValue` around the class.
+
 ## History and snapshots
 
 Enable `NSPersistentHistoryTrackingKey` before opening the store. Root saves
@@ -125,4 +137,4 @@ calls, 10,000 inserts, results controller snapshots and differences, fetched
 properties, aggregate projections, history after entity removal, migration
 cancellation and retry, and the existing context and batch behavior. CheckDataMore
 has mappings in code, entity policies, merge policies of the app, delayed delete rules
-and batches and history over two stores. The CheckLedger variants exercise Swift callers.
+and batches and history over two stores. CheckLeftovers has an atomic and an incremental store. The CheckLedger variants exercise Swift callers.

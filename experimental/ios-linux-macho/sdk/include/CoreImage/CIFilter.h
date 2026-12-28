@@ -2,6 +2,7 @@
 #define APX_CIFILTER_H
 #import <CoreImage/CIImage.h>
 NS_ASSUME_NONNULL_BEGIN
+@protocol CIFilterConstructor;
 FOUNDATION_EXPORT NSString *const kCIOutputImageKey, *const kCIInputImageKey, *const kCIInputBackgroundImageKey, *const kCIInputMaskImageKey,
     *const kCIInputTimeKey, *const kCIInputTransformKey, *const kCIInputScaleKey, *const kCIInputAspectRatioKey, *const kCIInputCenterKey,
     *const kCIInputRadiusKey, *const kCIInputAngleKey, *const kCIInputWidthKey, *const kCIInputSharpnessKey, *const kCIInputIntensityKey,
@@ -29,6 +30,8 @@ FOUNDATION_EXPORT NSString *const kCICategoryBlur, *const kCICategoryColorAdjust
 + (NSArray<NSString *> *)filterNamesInCategory:(nullable NSString *)category;
 + (NSArray<NSString *> *)filterNamesInCategories:(nullable NSArray<NSString *> *)categories;
 + (nullable NSString *)localizedNameForFilterName:(NSString *)name;
++ (void)registerFilterName:(NSString *)name constructor:(id<CIFilterConstructor>)anObject classAttributes:(NSDictionary<NSString *, id> *)attributes
+    NS_SWIFT_NAME(registerName(_:constructor:classAttributes:));
 @end
 NS_ASSUME_NONNULL_END
 #endif

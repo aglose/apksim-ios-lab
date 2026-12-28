@@ -29,6 +29,47 @@ NSString *const CSIndexErrorDomain = @"CSIndexErrorDomain";
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
+@implementation CSPerson
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithDisplayName:(NSString *)name handles:(NSArray<NSString *> *)handles handleIdentifier:(NSString *)identifier {
+  if ((self = [super init])) _displayName = [name copy], _handles = [handles copy] ?: @[], _handleIdentifier = [identifier copy] ?: @"";
+  return self;
+}
+- (instancetype)initWithCoder:(NSCoder *)c {
+  self = [self initWithDisplayName:[c decodeObjectOfClass:[NSString class] forKey:@"name"]
+                           handles:[c decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"handles"]
+                  handleIdentifier:[c decodeObjectOfClass:[NSString class] forKey:@"kind"]];
+  self.contactIdentifier = [c decodeObjectOfClass:[NSString class] forKey:@"contact"];
+  return self;
+}
+- (void)encodeWithCoder:(NSCoder *)c {
+  [c encodeObject:_displayName forKey:@"name"], [c encodeObject:_handles forKey:@"handles"], [c encodeObject:_handleIdentifier forKey:@"kind"], [c encodeObject:_contactIdentifier forKey:@"contact"];
+}
+- (id)copyWithZone:(NSZone *)zone {
+  CSPerson *p = [[CSPerson alloc] initWithDisplayName:_displayName handles:_handles handleIdentifier:_handleIdentifier];
+  p.contactIdentifier = _contactIdentifier;
+  return p;
+}
+- (BOOL)isEqual:(id)o {
+  CSPerson *p = o;
+  return self == o || ([o isKindOfClass:[CSPerson class]] && (_displayName == p.displayName || [_displayName isEqual:p.displayName]) && [_handles isEqual:p.handles] &&
+                       [_handleIdentifier isEqual:p.handleIdentifier] && (_contactIdentifier == p.contactIdentifier || [_contactIdentifier isEqual:p.contactIdentifier]));
+}
+- (NSUInteger)hash { return _displayName.hash ^ _handles.hash; }
+@end
+
+// People are kept twice: as their names and handles, which a query finds, and whole, behind this and the attribute's name.
+static NSString *const kPeople = @"people of ";
+static NSArray<NSString *> *wordsOf(NSArray *people) {  // nil: these are none
+  NSMutableArray *all = [NSMutableArray array];
+  for (CSPerson *p in people) {
+    if (![p isKindOfClass:[CSPerson class]]) return nil;
+    if (p.displayName) [all addObject:p.displayName];
+    [all addObjectsFromArray:p.handles];
+  }
+  return all;
+}
+
 @implementation CSSearchableItemAttributeSet {
   NSMutableDictionary<NSString *, id> *_custom;
 }
@@ -67,6 +108,10 @@ static BOOL listable(id v) {
   for (NSString *name in properties()) {
     id v = [self valueForKey:name];
     if ([v isKindOfClass:[NSURL class]]) v = [v absoluteString];
+    if ([v isKindOfClass:[NSArray class]] && [v count] && [v[0] isKindOfClass:[CSPerson class]]) {
+      all[[kPeople stringByAppendingString:name]] = [NSKeyedArchiver archivedDataWithRootObject:v requiringSecureCoding:YES error:NULL];
+      v = wordsOf(v);
+    }
     if (v && listable(v)) all[name] = v;
   }
   for (NSString *name in _custom) if (listable(_custom[name])) all[name] = _custom[name];
@@ -74,8 +119,10 @@ static BOOL listable(id v) {
 }
 - (void)_apxTake:(NSDictionary *)attributes only:(NSSet *)names {
   for (NSString *name in attributes) {
-    if (names && ![names containsObject:name]) continue;
+    if ([name hasPrefix:kPeople] || (names && ![names containsObject:name])) continue;
     id v = attributes[name];
+    if ([attributes[[kPeople stringByAppendingString:name]] isKindOfClass:[NSData class]])
+      v = [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:[NSArray class], [CSPerson class], nil] fromData:attributes[[kPeople stringByAppendingString:name]] error:NULL];
     if (![properties() containsObject:name]) _custom[name] = v;
     else [self setValue:[name hasSuffix:@"URL"] && [v isKindOfClass:[NSString class]] ? [NSURL URLWithString:v] : v forKey:name];
   }

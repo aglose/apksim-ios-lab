@@ -1,3 +1,4 @@
+#import "NSAdaptiveImageGlyph_Private.h"
 #import "ApxTextLayout.h"
 @class ApxListMarker;
 #import <UIKit/NSShadow.h>
@@ -283,6 +284,10 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
     if (end <= i) break;  // a broken NSAttributedString subclass
     if (a) [_keep addObject:a];
     NSTextAttachment *attachment = a[NSAttachmentAttributeName];
+    if (!attachment && a[NSAdaptiveImageGlyphAttributeName]) {
+      attachment = [a[NSAdaptiveImageGlyphAttributeName] _apxAttachmentFor:a[NSFontAttributeName] ?: [self plainFont_]];
+      if (attachment) [_keep addObject:attachment];
+    }
     bool upright = !_secure && (_columns || [a[@"CTVerticalForms"] boolValue]);
     for (NSUInteger from = i, to; from < end; from = to) {  // attachments are runs of one character
       bool attached = attachment && _text[from] == NSAttachmentCharacter;

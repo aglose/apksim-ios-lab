@@ -61,6 +61,8 @@ KEY(kCGImagePropertyWebPUnclampedDelayTime, "UnclampedDelayTime");
 KEY(kCGImagePropertyHEICSDictionary, "{HEICS}");
 KEY(kCGImagePropertyWebPDictionary, "{WebP}");
 KEY(kCGImagePropertyTIFFOrientation, "Orientation");
+KEY(kCGImagePropertyTIFFMake, "Make");
+KEY(kCGImagePropertyTIFFModel, "Model");
 
 typedef enum { UNKNOWN, PNG, JPEG, GIF, TIFF, BMP, PDF, WEBP } Kind;
 static Kind kind_of(NSData *d) {

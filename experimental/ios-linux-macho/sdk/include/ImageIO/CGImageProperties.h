@@ -38,6 +38,8 @@ CG_EXTERN const CFStringRef kCGImagePropertyGIFDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyGIFUnclampedDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyGIFHasGlobalColorMap;
 CG_EXTERN const CFStringRef kCGImagePropertyTIFFOrientation;
+CG_EXTERN const CFStringRef kCGImagePropertyTIFFMake;
+CG_EXTERN const CFStringRef kCGImagePropertyTIFFModel;
 CG_EXTERN const CFStringRef kCGImagePropertyAPNGLoopCount;
 CG_EXTERN const CFStringRef kCGImagePropertyAPNGDelayTime;
 CG_EXTERN const CFStringRef kCGImagePropertyAPNGUnclampedDelayTime;

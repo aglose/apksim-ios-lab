@@ -245,7 +245,7 @@ static NSDictionary *migrate(NSDictionary *rows, NSDictionary *old, NSDictionary
 static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersistentStore's class
 
 @interface NSPersistentStore ()
-@property (readwrite, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
+@property (nonatomic, readwrite, weak) NSPersistentStoreCoordinator *persistentStoreCoordinator;
 @end
 @implementation NSPersistentStore {
   sqlite3 *_db;
@@ -257,6 +257,116 @@ static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersisten
   NSArray *_history;
   NSMutableDictionary *_extra;  // what the app put into the metadata
   BOOL _tracking, _announces, _lost;
+  // Of an app's own store:
+  int _number;
+  NSMutableDictionary<NSString *, NSString *> *_keys, *_references;  // of the objects that were made here, both ways
+}
+- (instancetype)initWithPersistentStoreCoordinator:(NSPersistentStoreCoordinator *)root configurationName:(NSString *)name URL:(NSURL *)url options:(NSDictionary *)options {
+  if (!(self = [super init])) return nil;
+  static _Atomic int numbers;
+  _number = ++numbers;
+  _persistentStoreCoordinator = root, _URL = [url copy], _options = [options copy];
+  _configuration = [name isEqual:@"PF_DEFAULT_CONFIGURATION_NAME"] ? nil : [name copy];
+  _readOnly = [options[NSReadOnlyPersistentStoreOption] boolValue];
+  _rows = @{}, _history = @[], _keys = [NSMutableDictionary dictionary], _references = [NSMutableDictionary dictionary];
+  _identifier = NSUUID.UUID.UUIDString;
+  _schema = schema(root.managedObjectModel, _configuration);
+  return self;
+}
+// The kit's own stores, which _apxOpen: sets up.
+- (instancetype)_apxInitPlain __attribute__((objc_method_family(init))) { return [super init]; }
+- (void)setIdentifier:(NSString *)identifier { @synchronized (self) { _identifier = [identifier copy] ?: NSUUID.UUID.UUIDString; } }
+- (BOOL)_apxOwn { return _keys != nil; }
+- (BOOL)_apxAsks { return NO; }
+- (NSString *)_apxKeyNow:(NSString *)key {
+  if (!_keys || !key) return key;
+  @synchronized (_keys) { return _keys[key] ?: key; }
+}
+- (NSString *)_apxReferenceOf:(NSString *)key {
+  if (!_keys || !key) return nil;
+  NSString *end = [NSString stringWithFormat:@"@%d", _number];
+  @synchronized (_keys) { return _references[key] ?: [key hasSuffix:end] ? [key substringToIndex:key.length - end.length] : nil; }
+}
+// Letters and digits only, as it is a part of a path.
+static NSString *referenceText(NSEntityDescription *entity, id reference) {
+  if ([reference isKindOfClass:NSNumber.class]) {  // integers in their order
+    NSString *n = [reference stringValue];
+    BOOL whole = n.length < 20 && [n rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound;
+    return [NSString stringWithFormat:@"%@.n%@%@", entity.name, whole ? [@"" stringByPaddingToLength:20 - n.length withString:@"0" startingAtIndex:0] : @"", n];
+  }
+  NSMutableString *all = [NSMutableString stringWithFormat:@"%@.s", entity.name];
+  for (const unsigned char *c = (const unsigned char *)([reference UTF8String] ?: ""); *c; c++)
+    if (isalnum(*c) || *c == '-') [all appendFormat:@"%c", *c]; else [all appendFormat:@"_%02x", *c];
+  return all;
+}
+static id referenceIn(NSString *text) {
+  NSUInteger dot = [text rangeOfString:@"."].location;
+  if (dot == NSNotFound || dot + 1 >= text.length) return nil;
+  NSString *value = [text substringFromIndex:dot + 2];
+  if ([text characterAtIndex:dot + 1] == 'n')
+    return [value rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@".e"]].location == NSNotFound ? @(value.longLongValue) : @(value.doubleValue);
+  NSMutableData *bytes = [NSMutableData data];
+  for (const char *c = value.UTF8String; *c; c++) {
+    unsigned byte = (unsigned char)*c;
+    if (*c == '_') { if (!isxdigit(c[1]) || !isxdigit(c[2]) || sscanf(c + 1, "%2x", &byte) != 1) return nil; c += 2; }
+    [bytes appendBytes:&(unsigned char){(unsigned char)byte} length:1];
+  }
+  return [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+}
+- (NSManagedObjectID *)_apxIDOf:(NSEntityDescription *)entity reference:(id)reference {
+  if (![reference isKindOfClass:NSString.class] && ![reference isKindOfClass:NSNumber.class])
+    [NSException raise:NSInvalidArgumentException format:@"The reference of an object has to be a string or a number."];
+  return ApxObjectID([NSString stringWithFormat:@"%@@%d", referenceText(entity, reference), _number], entity, self);
+}
+- (id)_apxReferenceIn:(NSManagedObjectID *)oid {
+  NSString *text = oid.persistentStore == self ? [self _apxReferenceOf:oid._apxKey] : nil;
+  if (!text) [NSException raise:NSInvalidArgumentException format:@"The object ID %@ is not one of this store.", oid];
+  return referenceIn(text);
+}
+- (BOOL)_apxName:(NSArray<NSManagedObject *> *)objects references:(NSArray *)references error:(NSError **)error {
+  if (references.count != objects.count) return ApxDataError(error, NSCoreDataError, @"The store has not given every object an ID.");
+  for (NSUInteger i = 0; i < objects.count; i++) {
+    NSManagedObjectID *oid = objects[i].objectID;
+    NSString *text = referenceText(objects[i].entity, references[i]), *key = [NSString stringWithFormat:@"%@@%d", text, _number], *mine = oid._apxKey;
+    @synchronized (_keys) {
+      if (_keys[key] || [self _apxKnows:key]) return ApxDataError(error, NSCoreDataError, @"The store gave the same reference to two objects.");
+      _keys[key] = mine, _references[mine] = text;
+    }
+    oid.temporaryID = NO;
+  }
+  return YES;
+}
+- (void)_apxUnname:(NSString *)key {  // the object is deleted: its reference may be given to another one
+  @synchronized (_keys) {
+    if (_references[key]) [_keys removeObjectForKey:[NSString stringWithFormat:@"%@@%d", _references[key], _number]];
+    [_references removeObjectForKey:key];
+  }
+}
+- (BOOL)_apxKnows:(NSString *)key { return _rows[key] != nil; }
+- (BOOL)_apxObtain:(NSArray<NSManagedObject *> *)objects error:(NSError **)error { return YES; }
+- (BOOL)_apxStart:(NSError **)error { return YES; }
+- (NSDictionary *)_apxRow:(NSString *)key context:(NSManagedObjectContext *)context { return self._apxRows[key]; }
+- (void)_apxForget:(NSArray<NSString *> *)keys {}
+- (void)_apxUses:(NSArray<NSString *> *)keys on:(BOOL)on {}
+- (void)_apxSetRows:(NSDictionary *)rows { @synchronized (self) { _rows = [rows copy]; } }
+- (void)didAddToPersistentStoreCoordinator:(NSPersistentStoreCoordinator *)coordinator {}
+- (void)willRemoveFromPersistentStoreCoordinator:(NSPersistentStoreCoordinator *)coordinator {}
+- (BOOL)loadMetadata:(NSError **)error { return YES; }
++ (Class)migrationManagerClass { return NSMigrationManager.class; }
++ (NSDictionary *)metadataForPersistentStoreWithURL:(NSURL *)url error:(NSError **)error {
+  return [NSPersistentStoreCoordinator metadataForPersistentStoreOfType:NSSQLiteStoreType URL:url options:nil error:error];
+}
++ (BOOL)setMetadata:(NSDictionary *)metadata forPersistentStoreWithURL:(NSURL *)url error:(NSError **)error {
+  NSPersistentStore *store = [[NSPersistentStore alloc] _apxInitPlain];
+  if (![store _apxPeek:url error:error]) return NO;
+  sqlite3_finalize(store->_version), store->_version = NULL;
+  sqlite3_close(store->_db), store->_db = NULL;
+  if (sqlite3_open_v2(url.path.fileSystemRepresentation, &store->_db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
+    return ApxDataError(error, NSPersistentStoreOpenError, @"Could not open the SQLite store.");
+  NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:metadata ?: @{}];
+  [extra removeObjectsForKeys:@[NSStoreTypeKey, NSStoreUUIDKey, NSStoreModelVersionHashesKey, @"apxSchema"]];
+  store->_extra = extra;
+  return [store _apxWrite:store->_rows history:store->_history moved:NULL error:error];
 }
 - (void)dealloc {
   sqlite3_finalize(_version);
@@ -269,8 +379,8 @@ static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersisten
 - (NSDictionary *)metadata {
   @synchronized (self) {
     NSMutableDictionary *all = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
-    all[NSStoreTypeKey] = _type;
-    all[NSStoreUUIDKey] = _identifier;
+    all[NSStoreTypeKey] = self.type;
+    all[NSStoreUUIDKey] = self.identifier;
     all[NSStoreModelVersionHashesKey] = ApxVersionHashes(_schema);
     all[@"apxSchema"] = _schema;
     return [all copy];
@@ -279,6 +389,10 @@ static NSHashTable<NSPersistentStore *> *opened;  // under a lock on NSPersisten
 - (void)setMetadata:(NSDictionary *)metadata {
   @synchronized (self) {
     _extra = [metadata mutableCopy];
+    if (_keys) {  // an app's store keeps them itself, and gives its identifier with them
+      if ([metadata[NSStoreUUIDKey] isKindOfClass:NSString.class]) _identifier = [metadata[NSStoreUUIDKey] copy];
+      return;
+    }
     [_extra removeObjectsForKeys:@[NSStoreTypeKey, NSStoreUUIDKey, NSStoreModelVersionHashesKey, @"apxSchema"]];
     [self _apxCatchUp];
     NSError *error;
@@ -485,8 +599,10 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
   return oid;
 }
 
+static Class ApxStoreClass(NSString *type);
 @implementation NSPersistentStoreCoordinator {
   dispatch_queue_t _queue;
+  BOOL _asks;
   NSArray<NSDictionary *> *_parts;  // the rows of each store that _merged was made from
   NSDictionary *_merged;
 }
@@ -513,6 +629,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
       ApxDataError(error, NSPersistentStoreOpenError, @"The coordinator has a store at this URL already.");
       return nil;
     }
+    if (ApxStoreClass(type)) return [self _apxAdd:ApxStoreClass(type) configuration:configuration URL:url options:options error:error];
     NSSet *known = [NSSet setWithArray:@[NSPersistentHistoryTrackingKey, NSPersistentStoreRemoteChangeNotificationPostOptionKey,
         NSMigratePersistentStoresAutomaticallyOption, NSInferMappingModelAutomaticallyOption, NSReadOnlyPersistentStoreOption,
         NSPersistentStoreFileProtectionKey, NSPersistentStoreTimeoutOption, NSSQLiteAnalyzeOption, NSSQLiteManualVacuumOption,
@@ -524,12 +641,63 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
     NSStagedMigrationManager *stages = options[NSPersistentStoreStagedMigrationManagerOptionKey];
     if (stages && [type isEqual:NSSQLiteStoreType] &&
         ![stages _apxRun:_managedObjectModel type:type configuration:configuration URL:url options:options error:error]) return nil;
-    NSPersistentStore *store = [NSPersistentStore new];
+    NSPersistentStore *store = [[NSPersistentStore alloc] _apxInitPlain];
     if (![store _apxOpen:type configuration:configuration url:url model:_managedObjectModel options:options error:error]) return nil;
     store.persistentStoreCoordinator = self;
     _persistentStores = [_persistentStores arrayByAddingObject:store];
     return store;
   }
+}
+// A store of a class of the app: first its metadata, then its data.
+- (NSPersistentStore *)_apxAdd:(Class)class configuration:(NSString *)configuration URL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error {
+  if (!url) return ApxDataError(error, NSPersistentStoreOpenError, @"The store needs a URL."), nil;
+  NSPersistentStore *store = [[class alloc] initWithPersistentStoreCoordinator:self configurationName:configuration URL:url options:options];
+  NSError *wrong = nil;
+  if (!store || ![store loadMetadata:&wrong]) {
+    if (!wrong) ApxDataError(&wrong, NSPersistentStoreOpenError, @"The store could not be opened.");
+    if (error) *error = wrong;
+    return nil;
+  }
+  NSDictionary *hashes = store.metadata[NSStoreModelVersionHashesKey];
+  if (hashes.count && ![_managedObjectModel isConfiguration:configuration compatibleWithStoreMetadata:store.metadata])
+    return ApxDataError(error, NSPersistentStoreIncompatibleVersionHashError, @"The model used to open the store is incompatible with the one used to create the store."), nil;
+  [store didAddToPersistentStoreCoordinator:self];
+  if (![store _apxStart:&wrong]) {
+    if (!wrong) ApxDataError(&wrong, NSPersistentStoreOpenError, @"The store could not be read.");
+    if (error) *error = wrong;
+    return nil;
+  }
+  _persistentStores = [_persistentStores arrayByAddingObject:store];
+  _asks = _asks || store._apxAsks;
+  return store;
+}
+- (BOOL)_apxAsks { return _asks; }
+- (NSPersistentStore *)_apxAsking:(NSString *)key {
+  if (_asks) for (NSPersistentStore *s in self.persistentStores) if (s._apxAsks && [s _apxReferenceOf:key]) return s;
+  return nil;
+}
+static NSMutableDictionary<NSString *, Class> *storeClasses(void) {
+  static NSMutableDictionary *all;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ all = [@{NSSQLiteStoreType:NSPersistentStore.class, NSInMemoryStoreType:NSPersistentStore.class} mutableCopy]; });
+  return all;
+}
+static Class ApxStoreClass(NSString *type) {  // nil for the types that are here
+  NSMutableDictionary *all = storeClasses();
+  Class class;
+  @synchronized (all) { class = type ? all[type] : nil; }
+  return class == NSPersistentStore.class ? nil : class;
+}
++ (NSDictionary<NSString *, NSValue *> *)registeredStoreTypes {  // UNDOCUMENTED: how a class is in the NSValue
+  NSMutableDictionary *all = storeClasses(), *result = [NSMutableDictionary dictionary];
+  @synchronized (all) { for (NSString *type in all) result[type] = [NSValue valueWithNonretainedObject:all[type]]; }
+  return result;
+}
++ (void)registerStoreClass:(Class)storeClass forStoreType:(NSString *)type {
+  if (storeClass && ![storeClass isSubclassOfClass:NSAtomicStore.class] && ![storeClass isSubclassOfClass:NSIncrementalStore.class])
+    [NSException raise:NSInvalidArgumentException format:@"A store class has to inherit from NSAtomicStore or NSIncrementalStore."];
+  NSMutableDictionary *all = storeClasses();
+  @synchronized (all) { all[type] = storeClass; }  // nil takes the type away, as documented
 }
 - (void)addPersistentStoreWithDescription:(NSPersistentStoreDescription *)d
                         completionHandler:(void (^)(NSPersistentStoreDescription *, NSError *))block {
@@ -549,6 +717,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 - (BOOL)removePersistentStore:(NSPersistentStore *)store error:(NSError **)error {
   @synchronized (self) {
     if (![_persistentStores containsObject:store]) return ApxDataError(error, NSCoreDataError, @"The store isn't one of this coordinator's.");
+    [store willRemoveFromPersistentStoreCoordinator:self];
     _persistentStores = [self _apxStoresBut:store];
     store.persistentStoreCoordinator = nil;
     return YES;
@@ -562,7 +731,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
 - (NSPersistentStore *)_apxStoreOf:(NSString *)key entity:(NSEntityDescription *)entity {
   NSArray<NSPersistentStore *> *stores = self.persistentStores;
   if (stores.count < 2) return stores.firstObject;
-  for (NSPersistentStore *s in stores) if (s._apxRows[key]) return s;
+  for (NSPersistentStore *s in stores) if (s._apxAsks ? [s _apxReferenceOf:key] != nil : s._apxRows[key] != nil) return s;
   for (NSPersistentStore *s in stores) if ([s _apxTakes:entity]) return s;  // the first that can have it, as documented
   return nil;
 }
@@ -630,6 +799,14 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
   return ApxHistoryTokenOf(numbers);
 }
 - (NSURL *)URLForPersistentStore:(NSPersistentStore *)store { return store.URL; }
+- (BOOL)setURL:(NSURL *)url forPersistentStore:(NSPersistentStore *)store {  // a SQLite store has its file open and stays with it
+  if (!store._apxOwn) return NO;
+  store.URL = url;
+  return YES;
+}
++ (BOOL)setMetadata:(NSDictionary *)metadata forPersistentStoreOfType:(NSString *)type URL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error {
+  return [ApxStoreClass(type) ?: NSPersistentStore.class setMetadata:metadata forPersistentStoreWithURL:url error:error];
+}
 - (void)setMetadata:(NSDictionary *)metadata forPersistentStore:(NSPersistentStore *)store { store.metadata = metadata; }
 - (NSDictionary *)metadataForPersistentStore:(NSPersistentStore *)store { return store.metadata; }
 - (NSManagedObjectID *)managedObjectIDForURIRepresentation:(NSURL *)url {
@@ -639,10 +816,14 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
   NSEntityDescription *entity = parts.count == 3 ? _managedObjectModel.entitiesByName[parts[1]] : nil;
   if (![url.scheme isEqual:@"x-coredata"] || !entity || !store ||
       ![parts[2] hasPrefix:@"p"]) return nil;
+  if (store._apxOwn) {  // the reference
+    id reference = [parts[2] hasPrefix:[NSString stringWithFormat:@"p%@.", entity.name]] ? referenceIn([parts[2] substringFromIndex:1]) : nil;
+    return reference ? [store _apxIDOf:entity reference:reference] : nil;
+  }
   return ApxObjectID([parts[2] substringFromIndex:1], entity, store);
 }
 + (NSPersistentStore *)_apxPeek:(NSURL *)url error:(NSError **)error {
-  NSPersistentStore *store = [NSPersistentStore new];
+  NSPersistentStore *store = [[NSPersistentStore alloc] _apxInitPlain];
   if (![NSFileManager.defaultManager attributesOfItemAtPath:url.path error:error].fileSize) {
     ApxDataError(error, NSPersistentStoreOpenError, @"There is no store at this URL.");
     return nil;
@@ -650,6 +831,7 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
   return [store _apxPeek:url error:error] ? store : nil;
 }
 + (NSDictionary *)metadataForPersistentStoreOfType:(NSString *)type URL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error {
+  if (ApxStoreClass(type)) return [ApxStoreClass(type) metadataForPersistentStoreWithURL:url error:error];
   return [self _apxPeek:url error:error].metadata;
 }
 - (BOOL)destroyPersistentStoreAtURL:(NSURL *)url withType:(NSString *)type options:(NSDictionary *)options error:(NSError **)error {
@@ -673,6 +855,11 @@ NSManagedObjectID *ApxObjectID(NSString *key, NSEntityDescription *entity, NSPer
                                      withType:(NSString *)type error:(NSError **)error {
   @synchronized (self) {
     if (![_persistentStores containsObject:store]) { ApxDataError(error, NSCoreDataError, @"The store isn't one of this coordinator's."); return nil; }
+    if (store._apxAsks || ApxStoreClass(type)) {  // the one does not say all that it has, the other takes objects of a context only
+      apx_gap("Core Data: moving objects from an incremental store, or to a store of the app's own");
+      ApxDataError(error, NSMigrationError, @"These stores cannot be migrated.");
+      return nil;
+    }
     NSArray *all = _persistentStores;
     _persistentStores = [self _apxStoresBut:store];
     NSString *configuration = store.configurationName;

@@ -8,6 +8,8 @@
 //   - (NSString *)_apxString;
 //   - (ApxTextLayout *)_apxLaidOut;                 the text as it is laid out now
 //   - (CGPoint)_apxTextOrigin;                     where that layout's origin is, in the view's coordinates
+//   - (CGRect)_apxCaretAt:, (NSArray *)_apxRectsOf:, (NSUInteger)_apxNearest:, (NSUInteger)_apxCharacterOn:
+//                                                  what the layout says of places in the text, seen from that origin
 //   - (void)_apxReplace:(NSRange)r with:(id)text;  changes the text (NSString or NSAttributedString), puts the caret
 //   behind
 //                                                  it and tells the delegate and observers, without asking first
@@ -148,14 +150,14 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
   return t;
 }
 - (CGRect)caretRectForPosition:(UITextPosition *)position {
-  CGRect r = [[self _apxLaidOut] caretRectForIndex:MIN([self _apxIndexOf:position], [self _apxString].length)];
+  CGRect r = [self _apxCaretAt:MIN([self _apxIndexOf:position], [self _apxString].length)];
   CGPoint o = [self _apxTextOrigin];
   return CGRectMake(r.origin.x + o.x - 1, r.origin.y + o.y, 2, r.size.height);
 }
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range {
   CGPoint o = [self _apxTextOrigin];
   NSMutableArray *out = [NSMutableArray array];
-  for (NSValue *v in [[self _apxLaidOut] rectsForRange:[self _apxRangeOf:range]])
+  for (NSValue *v in [self _apxRectsOf:[self _apxRangeOf:range]])
     [out addObject:[ApxSelectionRect rect:CGRectOffset(v.CGRectValue, o.x, o.y)]];
   ((ApxSelectionRect *)out.firstObject).containsStart = YES;
   ((ApxSelectionRect *)out.lastObject).containsEnd = YES;
@@ -167,11 +169,11 @@ static NSUInteger position_index(UITextPosition *p) { return ((ApxTextPosition *
 }
 - (UITextPosition *)closestPositionToPoint:(CGPoint)point {
   CGPoint o = [self _apxTextOrigin];
-  return [self _apxAt:[[self _apxLaidOut] closestIndexToPoint:CGPointMake(point.x - o.x, point.y - o.y)]];
+  return [self _apxAt:[self _apxNearest:CGPointMake(point.x - o.x, point.y - o.y)]];
 }
 - (UITextRange *)characterRangeAtPoint:(CGPoint)point {
   CGPoint o = [self _apxTextOrigin];
-  NSUInteger i = [[self _apxLaidOut] characterIndexAtPoint:CGPointMake(point.x - o.x, point.y - o.y)];
+  NSUInteger i = [self _apxCharacterOn:CGPointMake(point.x - o.x, point.y - o.y)];
   return i == NSNotFound ? nil : [self _apxRange:[[self _apxString] rangeOfComposedCharacterSequenceAtIndex:i]];
 }
 
