@@ -110,6 +110,12 @@ WITHOUT = {
 NOTES = {
     # Swift's own structure has its name and its type arguments.
     "UIKit": [("\nClasses:\n", "\nClasses:\n- Name: NSDiffableDataSourceSnapshot\n  SwiftImportAsNonGeneric: true\n")],
+    # Two lists of protocols, which the compiler no longer takes: the first one goes to the second.
+    "SceneKit": [("\nProtocols:\n# The below", "\n# The below"),
+                 (BOUNDS := "".join(f"  - Selector: '{n}'\n    SwiftPrivate: true\n    MethodKind: Instance\n" for n in
+                                    ("getBoundingBoxMin:max:", "setBoundingBoxMin:max:", "getBoundingSphereCenter:radius:")), ""),
+                 ("- Name: SCNBoundingVolume\n  Methods:\n\n", "\n"),
+                 ("\nProtocols:\n- Name: SCNActionable\n", "\nProtocols:\n- Name: SCNBoundingVolume\n  Methods:\n" + BOUNDS + "- Name: SCNActionable\n")],
     # The overlay has these two with a Range, over methods that Swift hides.
     "Metal": [("  - Selector: 'fillBuffer:range:value:'\n    SwiftName: fill(buffer:range:value:)\n    MethodKind: Instance\n", ""),
               ("  - Selector: 'newTextureViewWithPixelFormat:textureType:levels:slices:'\n"
