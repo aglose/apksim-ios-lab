@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CoreLocation.h>
 NS_ASSUME_NONNULL_BEGIN
-@class HMHomeManager, HMHome, HMRoom, HMZone, HMAccessory, HMAccessoryCategory, HMAccessoryProfile, HMService,
+@class HMAddAccessoryRequest, HMHomeManager, HMHome, HMRoom, HMZone, HMAccessory, HMAccessoryCategory, HMAccessoryProfile, HMService,
     HMCharacteristic, HMCharacteristicMetadata, HMAccessoryBrowser, HMServiceGroup, HMActionSet, HMAction,
     HMCharacteristicWriteAction, HMTrigger, HMTimerTrigger, HMUser, HMAccessControl, HMHomeAccessControl;
 @protocol HMHomeDelegate, HMAccessoryDelegate, HMAccessoryBrowserDelegate, HMHomeManagerDelegate;
@@ -816,6 +816,7 @@ typedef void (^HMErrorBlock)(NSError *_Nullable error);
 - (void)homeManager:(HMHomeManager *)manager didAddHome:(HMHome *)home;
 - (void)homeManager:(HMHomeManager *)manager didRemoveHome:(HMHome *)home;
 - (void)homeManagerDidUpdatePrimaryHome:(HMHomeManager *)manager;
+- (void)homeManager:(HMHomeManager *)manager didReceiveAddAccessoryRequest:(HMAddAccessoryRequest *)request;
 - (void)homeManager:(HMHomeManager *)manager didUpdateAuthorizationStatus:(HMHomeManagerAuthorizationStatus)status;
 @end
 

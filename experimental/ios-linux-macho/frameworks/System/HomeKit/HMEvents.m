@@ -246,7 +246,7 @@ static NSPredicate *byEvent(NSPredicateOperatorType type, NSString *event, NSDat
 - (id)copyWithZone:(NSZone *)zone {
   HMAccessorySetupRequest *r = [[self class] new];
   r.payload = _payload, r.homeUniqueIdentifier = _homeUniqueIdentifier, r.suggestedRoomUniqueIdentifier = _suggestedRoomUniqueIdentifier;
-  r.suggestedAccessoryName = _suggestedAccessoryName;
+  r.suggestedAccessoryName = _suggestedAccessoryName, r.matterPayload = _matterPayload;
   return r;
 }
 @end
@@ -259,6 +259,22 @@ static NSPredicate *byEvent(NSPredicateOperatorType type, NSString *event, NSDat
   apx_gap("HomeKit: no accessory can be set up, as there is no home");
   ApxOnMain(^{ completion(nil, failure(HMErrorCodeNotSignedIntoiCloud)); });
 }
+@end
+
+@implementation HMAddAccessoryRequest
+- (HMAccessorySetupPayload *)payloadWithOwnershipToken:(HMAccessoryOwnershipToken *)token {
+  return _requiresSetupPayloadURL ? nil : [[HMAccessorySetupPayload alloc] initWithURL:nil ownershipToken:token];
+}
+- (HMAccessorySetupPayload *)payloadWithURL:(NSURL *)url ownershipToken:(HMAccessoryOwnershipToken *)token {
+  return url ? [[HMAccessorySetupPayload alloc] initWithURL:url ownershipToken:token] : nil;
+}
+@end
+@implementation HMHome (ApxSetup)
+- (void)addAndSetupAccessoriesWithPayload:(HMAccessorySetupPayload *)payload completionHandler:(void (^)(NSArray<HMAccessory *> *, NSError *))completion {
+  unowned(^(NSError *e) { completion(nil, e); });
+}
+@end
+@implementation HMNetworkConfigurationProfile
 @end
 
 // ---- Cameras ----

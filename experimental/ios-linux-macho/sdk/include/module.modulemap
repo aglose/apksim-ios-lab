@@ -222,6 +222,7 @@ module WatchConnectivity [system] { umbrella header "WatchConnectivity/WatchConn
 module ReplayKit [system] { umbrella header "ReplayKit/ReplayKit.h" export * module * { export * } }
 module MultipeerConnectivity [system] { umbrella header "MultipeerConnectivity/MultipeerConnectivity.h" export * module * { export * } }
 module ExternalAccessory [system] { umbrella header "ExternalAccessory/ExternalAccessory.h" export * module * { export * } }
+module Matter [system] { umbrella header "Matter/Matter.h" export * module * { export * } }
 module DeviceCheck [system] { umbrella header "DeviceCheck/DeviceCheck.h" export * module * { export * } }
 module AdServices [system] { umbrella header "AdServices/AdServices.h" export * module * { export * } }
 module Social [system] { umbrella header "Social/Social.h" export * module * { export * } }

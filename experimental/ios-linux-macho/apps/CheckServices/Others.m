@@ -49,6 +49,54 @@ void checkFiles(void) {
 }
 
 // ---- Home ----
+// The codes of Matter. The first two are the example of the published specification: discriminator 3840, passcode 20202021.
+static void setupCodes(void) {
+  NSError *error = nil;
+  MTRSetupPayload *p = [[MTRSetupPayload alloc] initWithPayload:@"34970112332"];
+  CHECK(p.hasShortDiscriminator && p.discriminator.intValue == 0xf && p.setupPasscode.intValue == 20202021 && p.rendezvousInformation == nil);
+  SAME([[MTRSetupPayload alloc] initWithPayload:@"3497-011-2332"], p);
+  SAME(p.manualEntryCode, @"34970112332");
+  SAME([p qrCodeString:&error], nil);  // half a discriminator is not enough for one
+  CHECK(error.domain == MTRErrorDomain && error.code == MTRErrorCodeInvalidArgument);
+  p = [MTROnboardingPayloadParser setupPayloadForOnboardingPayload:@"MT:Y.K9042C00KA0648G00" error:&error];
+  CHECK(p.vendorID.intValue == 0xfff1 && p.productID.intValue == 0x8000 && p.discriminator.intValue == 3840 && p.setUpPINCode.intValue == 20202021);
+  CHECK(p.commissioningFlow == MTRCommissioningFlowStandard && p.discoveryCapabilities == MTRDiscoveryCapabilitiesBLE && !p.isConcatenated);
+  SAME(p.qrCodeString, @"MT:Y.K9042C00KA0648G00");
+  SAME(p.manualEntryCode, @"34970112332");
+
+  // What the maker adds, a serial number, and the long manual code
+  p.serialNumber = @"SN-7";
+  [p addOrReplaceVendorElement:[[MTROptionalQRCodeInfo alloc] initWithTag:@0x81 stringValue:@"blå"]];
+  [p addOrReplaceVendorElement:[[MTROptionalQRCodeInfo alloc] initWithTag:@0x80 int32Value:-5]];
+  p.commissioningFlow = MTRCommissioningFlowCustom;
+  MTRSetupPayload *back = [[MTRSetupPayload alloc] initWithPayload:p.qrCodeString];
+  SAME(back, p);
+  CHECK([back vendorElementWithTag:@0x80].integerValue.intValue == -5 && back.vendorElements.count == 2);
+  SAME([back vendorElementWithTag:@0x81].stringValue, @"blå");
+  SAME(back.serialNumber, @"SN-7");
+  CHECK(back.manualEntryCode.length == 21);
+  MTRSetupPayload *typed = [[MTRSetupPayload alloc] initWithPayload:back.manualEntryCode];
+  CHECK(typed.vendorID.intValue == 0xfff1 && typed.productID.intValue == 0x8000);
+  NSData *kept = [NSKeyedArchiver archivedDataWithRootObject:p requiringSecureCoding:YES error:NULL];
+  SAME([NSKeyedUnarchiver unarchivedObjectOfClass:[MTRSetupPayload class] fromData:kept error:NULL], p);
+  [back removeVendorElementWithTag:@0x80];
+  CHECK(![back isEqual:p] && ![back vendorElementWithTag:@0x80]);
+
+  // Two in one code
+  MTRSetupPayload *two = [MTRSetupPayload new];
+  two.subPayloads = @[ p, back ];
+  two = [[MTRSetupPayload alloc] initWithPayload:two.qrCodeString];
+  CHECK(two.isConcatenated && two.subPayloads.count == 2 && [two.subPayloads[1] isEqual:back] && [two.vendorID isEqual:p.vendorID]);
+  two.vendorID = @1;
+  CHECK(!two.isConcatenated);
+
+  // What is none: another check digit, characters that are not of it, cut, a passcode that is too easy
+  for (NSString *bad in @[ @"", @"MT:", @"34970112333", @"MT:Y.K9042C00KA0648G0", @"MT:Y.K9042c00KA0648G00", @"MT:Y.K90", @"MT:Y.K9042C00KA0648G00*", @"9497011233å" ])
+    SAME([MTRSetupPayload setupPayloadWithOnboardingPayload:bad error:&error], nil);
+  CHECK(![MTRSetupPayload isValidSetupPasscode:@11111111] && ![MTRSetupPayload isValidSetupPasscode:@0] && [MTRSetupPayload isValidSetupPasscode:@20202021]);
+  SAME([[MTRSetupPayload alloc] initWithSetupPasscode:@12345678 discriminator:@1].qrCodeString, nil);
+  CHECK([MTRSetupPayload isValidSetupPasscode:[MTRSetupPayload generateRandomSetupPasscode]]);
+}
 void checkHome(void) {
   NSDateComponents *seven = [NSDateComponents new];
   seven.hour = 7;
@@ -76,7 +124,14 @@ void checkHome(void) {
   CHECK(after(^(void (^done)(NSError *)) {
     [[HMAccessorySetupManager new] performAccessorySetupUsingRequest:request completionHandler:^(HMAccessorySetupResult *r, NSError *e) { done(e); }];
   }).code == HMErrorCodeNotSignedIntoiCloud);
+  request.matterPayload = [[MTRSetupPayload alloc] initWithPayload:@"34970112332"];
+  CHECK([request copy] != request && [((HMAccessorySetupRequest *)[request copy]).matterPayload isEqual:request.matterPayload]);
+  HMAccessoryOwnershipToken *token = [[HMAccessoryOwnershipToken alloc] initWithData:[NSData dataWithBytes:"mine" length:4]];
+  CHECK([[HMAddAccessoryRequest new] payloadWithOwnershipToken:token] != nil);
+  SAME([[HMAddAccessoryRequest new] payloadWithURL:[NSURL URLWithString:@"https://example.com"] ownershipToken:token], nil);
+  CHECK(![HMNetworkConfigurationProfile new].networkAccessRestricted);
   CHECK([HMCameraView new].cameraSource == nil);
+  setupCodes();
 }
 
 // ---- Wallet ----

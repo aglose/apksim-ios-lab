@@ -5,6 +5,7 @@
 #import <HomeKit/HomeKit.h>
 #import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
+#import <Matter/Matter.h>
 NS_ASSUME_NONNULL_BEGIN
 @interface HMNumberRange : NSObject
 + (instancetype)numberRangeWithMinValue:(NSNumber *)minValue maxValue:(NSNumber *)maxValue;
@@ -137,6 +138,7 @@ typedef NS_ENUM(NSUInteger, HMEventTriggerActivationState) {
 @property (nonatomic, copy, nullable) HMAccessorySetupPayload *payload;
 @property (nonatomic, copy, nullable) NSUUID *homeUniqueIdentifier, *suggestedRoomUniqueIdentifier;
 @property (nonatomic, copy, nullable) NSString *suggestedAccessoryName;
+@property (nonatomic, strong, nullable) MTRSetupPayload *matterPayload;
 @end
 @interface HMAccessorySetupResult : NSObject <NSCopying>  // never made
 @property (nonatomic, copy, readonly) NSUUID *homeUniqueIdentifier;
@@ -146,6 +148,33 @@ typedef NS_ENUM(NSUInteger, HMEventTriggerActivationState) {
 @property (class, nonatomic, readonly, getter=isSupported) BOOL supported;
 - (void)performAccessorySetupUsingRequest:(HMAccessorySetupRequest *)request
     completionHandler:(void (^)(HMAccessorySetupResult *_Nullable result, NSError *_Nullable error))completion;
+@end
+
+// What a home asks the maker's app for: none is ever sent.
+@interface HMAddAccessoryRequest : NSObject
+@property (nonatomic, strong, readonly) HMHome *home;
+@property (nonatomic, strong, readonly) HMAccessoryCategory *accessoryCategory;
+@property (nonatomic, readonly) NSString *accessoryName;
+@property (nonatomic, assign, readonly) BOOL requiresOwnershipToken, requiresSetupPayloadURL;
+- (nullable HMAccessorySetupPayload *)payloadWithOwnershipToken:(HMAccessoryOwnershipToken *)ownershipToken NS_SWIFT_NAME(makePayload(ownershipToken:));
+- (nullable HMAccessorySetupPayload *)payloadWithURL:(NSURL *)setupPayloadURL ownershipToken:(HMAccessoryOwnershipToken *)ownershipToken
+    NS_SWIFT_NAME(makePayload(url:ownershipToken:));
+@end
+@interface HMHome (ApxSetup)
+- (void)addAndSetupAccessoriesWithPayload:(HMAccessorySetupPayload *)payload
+    completionHandler:(void (^)(NSArray<HMAccessory *> *_Nullable accessories, NSError *_Nullable error))completion
+    NS_SWIFT_NAME(addAndSetupAccessories(with:completionHandler:));
+@end
+
+// Whether a router keeps an accessory from the network: of an accessory in a home, so none is ever made.
+@class HMNetworkConfigurationProfile;
+@protocol HMNetworkConfigurationProfileDelegate <NSObject>
+@optional
+- (void)profileDidUpdateNetworkAccessMode:(HMNetworkConfigurationProfile *)profile;
+@end
+@interface HMNetworkConfigurationProfile : HMAccessoryProfile
+@property (nonatomic, assign, readonly, getter=isNetworkAccessRestricted) BOOL networkAccessRestricted;
+@property (nonatomic, weak, nullable) id<HMNetworkConfigurationProfileDelegate> delegate;
 @end
 
 // ---- Cameras: of an accessory, so none is ever made; the view shows nothing ----
