@@ -530,6 +530,10 @@ The Objective-C checks need no Swift libraries.
   files and a folder's contents are not looked after. Numbers and dates are written with the digits that a locale asks for (`@numbers=roman` too).
   The sections of Chinese names need ICU (`libicu74` or another version), which the image does not have.
   `apps/CheckLastMore` covers these, with WebP, compressed textures, tables of rich text and groups.
+- **A contact's card** (`CNContactViewController`) shows, edits and makes contacts of that store. `LAEnvironment` tells whether a face or a passcode is there, and `spotlight reindex` and
+  `spotlight import FILE` ask the app's own Spotlight extensions.
+- **`AVAudioSession`** has ports, data sources, routes and modes; the control command `audio` connects headphones and other ports, interrupts, resumes, mutes the microphone and plays other
+  audio. Nothing is recorded, and the volume only changes what the app reads. `apps/CheckServices` covers this and the item above.
 - **BGTaskScheduler** keeps requests over launches and starts none by itself: `background tasks` lists them, `background launch ID` runs one
   and `background expire ID` ends its time. A continued processing task starts at once.
 - **Keys and streams**: `SecKey` makes, imports, stores and uses RSA and P-256 to P-521 keys with the host's libcrypto, `SecPKCS12Import` gives
