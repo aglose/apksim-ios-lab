@@ -255,6 +255,15 @@ static void change(NSArray<PKPass *> *in, PKPass *out) {
   if (info.count) ApxOnMain(^{ [NSNotificationCenter.defaultCenter postNotificationName:PKPassLibraryDidChangeNotification object:nil userInfo:info]; });
 }
 
+// An archive of passes: a file whose files are passes.
+NSArray<NSData *> *ApxPassesIn(NSData *archive) {
+  NSDictionary<NSString *, NSData *> *files = unpack(archive);
+  NSMutableArray *all = [NSMutableArray array];
+  for (NSString *name in [files.allKeys sortedArrayUsingSelector:@selector(compare:)])
+    if (![name.pathExtension caseInsensitiveCompare:@"pkpass"] && ![name hasPrefix:@"__MACOSX/"]) [all addObject:files[name]];
+  return all;
+}
+
 @implementation PKPassLibrary
 + (BOOL)isPassLibraryAvailable { return YES; }
 - (NSArray *)passes { return stored(); }
@@ -272,6 +281,11 @@ static void change(NSArray<PKPass *> *in, PKPass *out) {
 - (void)removePass:(PKPass *)pass { if (pass) change(nil, pass); }
 - (void)addPasses:(NSArray<PKPass *> *)passes withCompletionHandler:(void (^)(PKPassLibraryAddPassesStatus))completion {
   passes = [passes copy];
+  if (passes.count && ApxPermission(@"wallet") > 0) {
+    change(passes, nil);
+    if (completion) ApxOnMain(^{ completion(PKPassLibraryDidAddPasses); });
+    return;
+  }
   NSString *title = passes.count == 1 ? @"Add Pass to Wallet?" : [NSString stringWithFormat:@"Add %d Passes to Wallet?", (int)passes.count];
   ApxOnMain(^{
     ApxSystemAlert(title, passes.count == 1 ? passes[0].localizedDescription : nil, @[@"Cancel", @"Review", @"Add"], ^(NSInteger i) {

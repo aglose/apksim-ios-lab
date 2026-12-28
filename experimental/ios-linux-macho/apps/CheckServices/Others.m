@@ -146,7 +146,78 @@ void checkHome(void) {
   [c.presentingViewController dismissViewControllerAnimated:NO completion:nil];
 }
 @end
+// The extensions of a bank and of a shop with codes. check.py asks them with `wallet`, and compares.
+@interface BankHandler : PKIssuerProvisioningExtensionHandler
+@end
+@implementation BankHandler
+- (void)statusWithCompletion:(void (^)(PKIssuerProvisioningExtensionStatus *))completion {
+  PKIssuerProvisioningExtensionStatus *s = [PKIssuerProvisioningExtensionStatus new];
+  s.passEntriesAvailable = s.requiresAuthentication = YES;
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{ completion(s); });
+}
+- (void)passEntriesWithCompletion:(void (^)(NSArray<PKIssuerProvisioningExtensionPassEntry *> *))completion {
+  UIImage *art = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(8, 5)] imageWithActions:^(UIGraphicsImageRendererContext *c) { [c fillRect:CGRectMake(0, 0, 8, 5)]; }];
+  PKAddPaymentPassRequestConfiguration *about = [[PKAddPaymentPassRequestConfiguration alloc] initWithEncryptionScheme:PKEncryptionSchemeECC_V2];
+  about.primaryAccountSuffix = @"1234";
+  completion(@[ [[PKIssuerProvisioningExtensionPaymentPassEntry alloc] initWithIdentifier:@"card-1" title:@"Debit" art:art.CGImage addRequestConfiguration:about] ]);
+}
+- (void)generateAddPaymentPassRequestForPassEntryWithIdentifier:(NSString *)identifier configuration:(PKAddPaymentPassRequestConfiguration *)configuration
+                                               certificateChain:(NSArray<NSData *> *)certificates nonce:(NSData *)nonce nonceSignature:(NSData *)signature
+                                              completionHandler:(void (^)(PKAddPaymentPassRequest *))completion {
+  PKAddPaymentPassRequest *r = [PKAddPaymentPassRequest new];
+  if (certificates.count == 2 && nonce.length && signature.length) r.encryptedPassData = [configuration.primaryAccountSuffix dataUsingEncoding:NSUTF8StringEncoding];
+  completion(r);
+}
+@end
+@interface CodesHandler : PKPaymentInformationEventExtension <PKPaymentInformationRequestHandling>
+@end
+@implementation CodesHandler {
+  NSUInteger _key;
+}
+- (void)handleConfigurationRequest:(PKBarcodeEventConfigurationRequest *)r completion:(void (^)(void))completion {
+  _key = r.configurationDataType == PKBarcodeEventConfigurationDataTypeSigningKeyMaterial ? r.configurationData.length : 0;
+  completion();
+}
+- (void)handleInformationRequest:(PKBarcodeEventMetadataRequest *)r completion:(PKInformationRequestCompletionBlock)completion {
+  completion([[PKBarcodeEventMetadataResponse alloc] initWithPaymentInformation:[r.lastUsedBarcodeIdentifier dataUsingEncoding:NSUTF8StringEncoding]]);
+}
+- (void)handleSignatureRequest:(PKBarcodeEventSignatureRequest *)r completion:(PKSignatureRequestCompletionBlock)completion {
+  NSString *all = [NSString stringWithFormat:@"%lu %@ %@ %@", (unsigned long)_key, r.amount, r.currencyCode, r.merchantName];
+  completion([[PKBarcodeEventSignatureResponse alloc] initWithSignedData:[all dataUsingEncoding:NSUTF8StringEncoding]]);
+}
+@end
+static void walletMore(void) {
+  PKPass *_Nonnull pass = (id _Nonnull)(id)[PKPass new];
+  CHECK([PKStoredValuePassProperties passPropertiesForPass:pass] == nil && [PKTransitPassProperties passPropertiesForPass:pass] == nil);
+  CGImageRef none = NULL;
+  PKShareablePassMetadata *key = [[PKShareablePassMetadata alloc] initWithProvisioningCredentialIdentifier:@"c" cardConfigurationIdentifier:@"k" sharingInstanceIdentifier:@"s"
+                                                                                        passThumbnailImage:none ownerDisplayName:@"A Person" localizedDescription:@"Room 12"];
+  SAME(key.preview.ownerDisplayName, @"A Person");
+  SAME(key.localizedDescription, @"Room 12");
+  SAME(key.cardConfigurationIdentifier, @"k");
+  CHECK(after(^(void (^done)(NSError *)) {
+    [PKAddShareablePassConfiguration configurationForPassMetadata:@[ key ] primaryAction:PKAddShareablePassConfigurationPrimaryActionShare
+                                                       completion:^(PKAddShareablePassConfiguration *c, NSError *e) { done(e); }];
+  }).code == PKAddSecureElementPassDeviceNotSupportedError);
+  PKJapanIndividualNumberCardMetadata *japan = [[PKJapanIndividualNumberCardMetadata alloc] initWithProvisioningCredentialIdentifier:@"c" sharingInstanceIdentifier:@"s" cardTemplateIdentifier:@"t"
+      preview:[[PKAddPassMetadataPreview alloc] initWithPassThumbnail:none localizedDescription:@"Card"]];
+  SAME(japan.issuingCountryCode, @"JP");
+  CHECK(after(^(void (^done)(NSError *)) {
+    [PKAddIdentityDocumentConfiguration configurationForMetadata:japan completion:^(PKAddIdentityDocumentConfiguration *c, NSError *e) { done(e); }];
+  }).code == PKAddSecureElementPassDeviceNotSupportedError);
+  NSError *car = after(^(void (^done)(NSError *)) {
+    [PKVehicleConnectionSession sessionForPass:[PKSecureElementPass new] delegate:(id)[NSObject new] completion:^(PKVehicleConnectionSession *s, NSError *e) { done(e); }];
+  });
+  CHECK([car.domain isEqual:PKVehicleConnectionErrorDomain] && car.code == PKVehicleConnectionErrorCodeSessionUnableToStart);
+  PKPassLibrary *library = [PKPassLibrary new];
+  __block NSInteger status = -1, added = -1;
+  [library requestAuthorizationForCapability:PKPassLibraryCapabilityBackgroundAddPasses completion:^(PKPassLibraryAuthorizationStatus s) { status = s; }];
+  CHECK(waits(^{ return (BOOL)(status >= 0); }) && status == PKPassLibraryAuthorizationStatusAuthorized);
+  [library addPassesFromArchiveWithData:[@"not one" dataUsingEncoding:NSUTF8StringEncoding] completionHandler:^(PKPassLibraryAddPassesStatus s) { added = s; }];
+  CHECK(waits(^{ return (BOOL)(added >= 0); }) && added == PKPassLibraryDidCancelAddPasses);
+}
 void checkWallet(void) {
+  walletMore();
   CHECK(![PKAddPaymentPassViewController canAddPaymentPass]);
   SAME([[PKAddPaymentPassRequestConfiguration alloc] initWithEncryptionScheme:@"rot13"], nil);
   PKAddPaymentPassRequestConfiguration *about = [[PKAddPaymentPassRequestConfiguration alloc] initWithEncryptionScheme:PKEncryptionSchemeECC_V2];

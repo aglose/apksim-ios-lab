@@ -456,6 +456,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   }
   if (IS("watch")) return ApxWatchCommand(argc, argv, argc > 2 ? rest(raw, 2) : "");
   if (IS("call")) return ApxCallCommand(argc, argv);
+  if (IS("wallet")) return ApxWalletCommand(argc, argv);
   if (IS("push"))
     return argc >= 2 && !strcasecmp(argv[1], "voip") ? ApxVoIPPush(rest(raw, 2)) : errorOf(@"push voip JSON");
   if (IS("intent") || IS("control")) {  // in overlays/AppIntents and overlays/WidgetKit, which only apps that use them load

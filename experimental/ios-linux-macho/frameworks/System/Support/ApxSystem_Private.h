@@ -63,6 +63,7 @@ char *ApxHealthCommand(const char *arguments);  // the reply of the control comm
 char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
 char *ApxCallCommand(int argc, char **argv);     // of `call` (CallKit/CXProvider.m)
+char *ApxWalletCommand(int argc, char **argv);   // of `wallet` (PassKit/PKProvisioning.m)
 char *ApxWatchCommand(int argc, char **argv, const char *raw);  // of `watch` (WatchConnectivity/WatchConnectivity.m)
 char *ApxVoIPPush(const char *json);             // of `push voip` (PushKit/PushKit.m)
 char *ApxMapCommand(const char *arguments);  // of `map` (MapKit/Places.m)

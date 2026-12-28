@@ -1,4 +1,5 @@
 """The app checks itself. What comes from outside it asks for with "PLEASE COMMAND"."""
+import json
 
 ARGS = ["--permissions", "allow", "--health", "grant", "--biometrics", "auto"]
 GAPS = {
@@ -31,6 +32,15 @@ def check(app):
 
     line = app.wait_for("the result", result, 60)
     app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if "FAIL" in s] + [line]))
+    # Wallet's side: the app's extensions of a bank and of a shop
+    cards = json.loads(app.cmd("wallet cards"))
+    app.expect(cards == {"authentication": 1, "cards": [{"id": "card-1", "title": "Debit"}], "watch": []}, f"wallet cards: {cards}")
+    app.expect(json.loads(app.cmd("wallet add card-1"))["encryptedPassData"] == 4, "the request of a card")
+    app.cmd("wallet code configure")
+    signed = json.loads(app.cmd("wallet code sign 12.5 EUR Corner Shop"))["signedData"]
+    app.expect(bytes.fromhex(signed) == b"32 12.5 EUR Corner Shop", f"wallet code sign: {signed}")
+    app.expect(json.loads(app.cmd("wallet code info last"))["paymentInformation"] == b"last".hex(), "the information of a code")
+
     app.relaunch()
     line = app.wait_for("the result after a launch", lambda: next((s for s in list(app.log) if "after a launch" in s), None), 30)
     app.expect(line.endswith(", 0 failed"), "\n".join([s for s in app.log if "FAIL" in s] + [line]))

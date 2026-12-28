@@ -152,4 +152,5 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic) CGFloat cornerRadius;
 @end
 NS_ASSUME_NONNULL_END
+#import <PassKit/PKProvisioning.h>  // at the end, as it needs the classes above
 #endif
