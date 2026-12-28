@@ -500,7 +500,7 @@ The Objective-C checks need no Swift libraries.
   thumbnails. The fixture CheckPDFKit covers it.
 - **[PencilKit](frameworks/System/PencilKit/README.md)** draws with a finger, erases, undoes and shows its tool picker, whose state is kept by name. The lasso moves, scales, turns, copies and deletes
   strokes, and strokes follow the ruler. A saved drawing has a form of our own.
-- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKView work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
+- **[OpenGL ES 2 and 3](frameworks/OpenGLES/README.md)** and GLKit (its view, effects and texture loader) work with the [plugin](PLUGINS.md) `opengl`, Mesa's software renderer. It is not in the
   image (152 MB); without it there is no `EAGLContext`, with a gap that names it.
 - **[StoreKit](overlays/StoreKit/README.md)** has no storefront or payment service. Products and entitlements are empty, event streams finish
   and purchases and sync throw. CheckStore verifies that startup can continue. Discounts keep the supplied fields.
@@ -581,7 +581,7 @@ The Objective-C checks need no Swift libraries.
 - **SpriteKit** (`frameworks/System/SpriteKit`) draws with Core Graphics: sprites, shapes, labels, crops, tiles, emitters, actions, constraints, transitions between scenes,
   and bodies with contacts, joints, fields and rays. `SKShader` reads GLSL ES (`frameworks/CoreImage/ShaderText.c` is its preprocessor, `KernelLanguage.c` runs it) on
   the processor: at most 512×512 pixels of a picture are computed and drawn larger, and a shader that takes too many steps is given up with a gap. Also lights with
-  normal maps and shadows, warps, `SKTransformNode`, `SK3DNode` and `SKRenderer`, and GLKit's mathematics. `SKAudioNode` plays through the scene's `audioEngine`, with obstacles and reverb.
+  normal maps and shadows, warps, `SKTransformNode`, `SK3DNode` and `SKRenderer`, and GLKit's mathematics (its effects and texture loader are with OpenGL ES). `SKAudioNode` plays through the scene's `audioEngine`, with obstacles and reverb.
   Archives keep actions, except for the code of an app. Not there: `.sks` files and compiled atlases. CheckSprites covers it.
 - **SceneKit** (`frameworks/System/SceneKit`) draws on the processor (`Raster.c`): shapes, geometry from an app's own data, text, materials of all lighting models, images
   around the scene, light probes, lights with shadows and the profiles of `.ies` files, fog, morphs, skins, levels of detail, finer and displaced surfaces, particles, actions,

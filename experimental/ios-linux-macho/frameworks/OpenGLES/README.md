@@ -41,6 +41,9 @@ arm64 machine.
   reads the renderbuffer back into a picture that becomes the layer's contents.
 - The functions of OpenGL ES 3.0 and those of the extensions in `ES2/glext.h`, 330 in all, and shaders in GLSL ES 1.00 and 3.00.
 - `GLKView` with depth, stencil, four samples and `snapshot`, and `GLKViewController`.
+- GLKit's `GLKBaseEffect`, `GLKReflectionMapEffect` and `GLKSkyboxEffect`, whose shaders are written for what is switched on and follow the formulas of
+  OpenGL ES 1.1, and `GLKTextureLoader` for pictures, cube maps and PVR files (PVRTC, ETC and RGBA8; no atlases, no depth, not turned over). Without the plugin
+  GLKit's mathematics and the properties of effects work; `prepareToDraw` does nothing and the loader fails with `GLKTextureLoaderErrorInvalidEAGLContext`.
 - `CVOpenGLESTextureCache`: a texture gets a **copy** of the pixel buffer. What is drawn into the texture through a framebuffer is written to the buffer
   by `glFlush` and `glFinish` (which each read such a texture back as long as its framebuffer is bound); without one of them it is not there. What is written to
   the buffer after the texture was made does not reach the texture: an app has to ask the cache for another one, as most do for each picture.
@@ -52,7 +55,7 @@ and Linux does not.
 ## What is not
 
 - OpenGL ES 1 (gap `EAGLContext: OpenGL ES 1 is not available`), ASTC blocks of the HDR kind (magenta, with a gap; other ASTC textures and PVRTC are decoded to RGBA8 before Mesa gets them, `runtime/blocks.c`), shaders
-  of 3.1. Of GLKit the mathematics, effects and texture loader.
+  of 3.1.
 - `presentRenderbuffer:atTime:` and `afterMinimumDuration:` present at once. The contents of a renderbuffer stay after it was presented,
   also without retained backing.
 - Framebuffer 0 is a small buffer that nobody sees; on a device there is none, and drawing to it is an error.
@@ -60,12 +63,15 @@ and Linux does not.
 - What a shader is allowed to do beyond OpenGL ES's limits (sizes, precision) is Mesa's to say, so an app that works here may still fail on a phone.
 
 UNDOCUMENTED, so guessed: the texts of `kEAGL...` constants, the errors of the texture cache, and that a `GLKView` whose
-`enableSetNeedsDisplay` is NO does not draw when it appears.
+`enableSetNeedsDisplay` is NO does not draw when it appears. In GLKit: the numbers of the loader's errors and the enumerations; the colours of a new effect's lights
+(white), material and constant colour; that vertices without a colour are white; that a texture named 0 is left out; that normals are made one long; that a sky box looks up the
+cube map by the scene's own directions; that an answer without a queue comes on the main one. The documentation says that fog is on to begin with; here it
+is off, as otherwise every app that does not know of it would draw nothing but fog.
 
 ## How it was checked
 
 `apps/CheckOpenGLES` reads pixels: version 2 over a layer with depth, a BGRA texture and vertices in the app's memory; version 3 in a `GLKView`
 with instances, a vertex array, a uniform block and four samples; blits, array textures, half floats, share groups on a queue, the
-older way to resolve samples, a pixel buffer's texture, and a controller's frames. Where the library is missing it checks the refusal
+older way to resolve samples, a pixel buffer's texture, a controller's frames, and GLKit's effects against the formulas and its loader's textures, texel by texel, in both versions. Where the library is missing it checks the refusal
 only, and says so; `APKSIM_TEST_OPENGLES=1` makes it insist. CI does both on arm64: the image as it is, and with the plugin that its job
 `plugin-opengl` builds. Under emulation it is the refusal alone.

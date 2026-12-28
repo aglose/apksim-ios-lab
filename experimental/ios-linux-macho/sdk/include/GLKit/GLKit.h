@@ -1,7 +1,9 @@
-// GLKit: the view, its controller and the mathematics. Effects and the texture loader are not here.
+// GLKit: the view and its controller; the mathematics, the effects and the texture loader have headers of their own.
 #ifndef APX_GLKIT_H
 #define APX_GLKIT_H
+#import <GLKit/GLKEffects.h>
 #import <GLKit/GLKMath.h>
+#import <GLKit/GLKTextureLoader.h>
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES3/gl.h>
 #import <OpenGLES/ES3/glext.h>
