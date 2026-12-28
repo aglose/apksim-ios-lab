@@ -14,7 +14,7 @@
 //
 // Files come from anywhere: no number in one is used before it is within bounds, and its text changes its look at most MOST_LOOKS times.
 
-enum { LARGEST = 64 << 20, DEEPEST = 200, MOST_TABS = 32, MOST_COLORS = 4096, MOST_LOOKS = 100000 };
+enum { LARGEST = 64 << 20, DEEPEST = 200, MOST_TABS = 32, MOST_COLORS = 4096, MOST_LOOKS = 100000, MOST_ATTACHED = 10000 };
 typedef enum { Text, Skip, Fonts, Colors, Instruction, Picture, File } Destination;
 
 // What a brace keeps, and a closing one brings back.
@@ -41,7 +41,7 @@ typedef struct {
   NSStringEncoding _encoding;  // of the document
   NSMutableDictionary<NSNumber *, NSNumber *> *_encodings;  // of fonts that have one of their own
   NSDictionary *_look;  // of the last run
-  int _looks;
+  int _looks, _attached;
   NSMutableAttributedString *_out;
   NSMutableString *_run, *_name;  // of the state _s; the name of a font, or a field's instruction
   NSMutableData *_bytes;          // of _run, not yet read as characters
@@ -178,6 +178,8 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
   if (_wide > 0 && _high > 0) a.bounds = CGRectMake(0, 0, fmin(_wide, 4096), fmin(_high, 4096));
   _wide = _high = 0;
   if (_s.hidden) return;
+  if (_attached == MOST_ATTACHED) return apx_gap("RTF: more than 10000 attachments (the others are left out)");
+  _attached++;
   NSMutableDictionary *how = [[self attributes] mutableCopy];
   how[NSAttachmentAttributeName] = a;
   [_out appendAttributedString:[[NSAttributedString alloc] initWithString:@"\uFFFC" attributes:how]];

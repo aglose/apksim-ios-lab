@@ -591,7 +591,9 @@ static void value(Out *o, id v, int depth) {
       (masks[0] && ApxPDFArrayOf(ApxPDFGet(masks[0]->dict, "Matte")))) return false;
   CGPDFDataFormat format = CGPDFDataFormatRaw;
   ApxPDFData(s, &format);
+  pthread_mutex_lock(&o->from->lock);
   CGImageRef image = ApxPDFPicture(o->from, s);
+  pthread_mutex_unlock(&o->from->lock);
   size_t w = 0, h = 0;
   NSData *small = image ? _pack(image, format == CGPDFDataFormatJPEGEncoded, &w, &h) : nil;
   CGImageRelease(image);

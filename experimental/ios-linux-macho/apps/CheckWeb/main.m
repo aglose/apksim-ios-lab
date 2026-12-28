@@ -248,6 +248,21 @@ static void check_site(void) {
   [w.view loadRequest:r];
   CHECK([w waitFor:@"finish"]);
   SAME([w run:@"JSON.parse(document.querySelector('pre').textContent).body.length"], @200000);
+  // One that never ends is stopped, and the next load is heard of as ever.
+  CFReadStreamRef from = NULL;
+  CFWriteStreamRef into = NULL;
+  CFStreamCreateBoundPair(NULL, &from, &into, 4096);
+  NSOutputStream *feed = CFBridgingRelease(into);
+  [feed open];
+  r.HTTPBodyStream = CFBridgingRelease(from);
+  [w.told removeAllObjects];
+  [w.view loadRequest:r];
+  CHECK(w.view.loading);
+  [w.view stopLoading];
+  CHECK(!w.view.loading);
+  [w load:at(@"HTTP", @"/other")];
+  SAME(w.order, @"action start commit finish");
+  [feed close];
   // The app's own cookies are others
   CHECK([NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:at(@"HTTP", @"/")].count == 0);
   // Errors of the server are pages; large answers come whole; a login

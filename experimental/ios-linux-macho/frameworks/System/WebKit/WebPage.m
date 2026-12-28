@@ -76,6 +76,8 @@ typedef NS_ENUM(int, ApxWebTold) { ApxWebNothing, ApxWebProvisional, ApxWebHere 
   WKNavigationAction *_windowAction;   // the one that a window is opened for
   NSString *_provisional;              // the address of the load that has begun
   BOOL _script, _closed, _reads, _busy;
+  BOOL _isReading;                     // _expected waits for the stream of its body, and the engine has not heard of it
+  _Atomic uint32_t _bodies;            // counts what ends such a wait
   BOOL _asked;                         // the app has loaded something, or a script has had its empty page
   BOOL _has;                           // a page is there, or was
   NSMutableArray *_waiting;            // what is to be done after that page
@@ -487,6 +489,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 - (WKNavigation *)_apxExpect:(NSURLRequest *)request type:(WKNavigationType)type {
   [self _apxOpen];
   [self _apxSetBusy:YES];
+  _bodies++, _isReading = NO;
   _expectedRequest = request;
   _expectedType = type;
   WKWebView *view = _view;
@@ -502,19 +505,23 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     [self _apxLoad:^{ [self _apxAsk:request reads:folder]; }];
     return n;
   }
-  // The engine takes the body whole: it is read first, and off the main thread, which may be the one that fills the stream.
+  // The engine takes the body whole: it is read first, and off the main thread, which may be the one that fills the stream. A load that is
+  // stopped, or gives way to another, reads no further.
+  uint32_t turn = _bodies;
+  _isReading = YES;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     NSMutableData *body = [NSMutableData data];
     size_t room = 1 << 16;
     uint8_t *piece = malloc(room);
     NSInteger got = 0;
     [stream open];
-    while (body.length <= APXWEB_LIMIT && (got = [stream read:piece maxLength:room]) > 0) [body appendBytes:piece length:got];
+    while (self->_bodies == turn && body.length <= APXWEB_LIMIT && (got = [stream read:piece maxLength:room]) > 0) [body appendBytes:piece length:got];
     NSError *error = got < 0 ? stream.streamError ?: APXWebError(NSURLErrorDomain, NSURLErrorRequestBodyStreamExhausted, @"request body stream exhausted", request.URL) : nil;
     [stream close];
     free(piece);
     ApxOnMain(^{
-      if (self->_expected != n) return;  // another load came
+      if (self->_bodies != turn) return;  // it was stopped, or another load came
+      self->_isReading = NO;
       if (error) {
         [self _apxNever:error];
         return;
@@ -612,6 +619,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
 - (void)stop {
   if (!_number) return;
   if (_expected) {  // the engine may not have heard of it: there is no start to report an end of
+    _bodies++, _isReading = NO;
     _expected = nil;
     _expectedRequest = nil;
     [self _apxIdle];
@@ -726,9 +734,8 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   switch (what) {
     case APXWEB_LOAD_STARTED:
       if (_told != ApxWebNothing && !_failed) [self _apxStopped];
-      _navigation = _expected ?: [WKNavigation new];
-      _expected = nil;
-      _expectedRequest = nil;
+      _navigation = (_isReading ? nil : _expected) ?: [WKNavigation new];
+      if (!_isReading) _expected = nil, _expectedRequest = nil;  // else it is the page's own, and the app's comes later
       _told = ApxWebProvisional;
       _failed = NO;
       _provisional = url;
@@ -852,7 +859,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   NSError *known = [self _apxAnswerOf:url];  // with what the network found out, a server's certificate for one
   NSError *error = [known isKindOfClass:NSError.class] && (known.code == code || (code == NSURLErrorUnknown && ![known.domain isEqual:NSURLErrorDomain])) ? known  // an app's handler has errors of its own
       : APXWebError(code >= 100 && code < 200 ? @"WebKitErrorDomain" : NSURLErrorDomain, code, code == NSURLErrorCancelled ? @"cancelled" : text, [NSURL URLWithString:url]);
-  if (_told == ApxWebNothing && _expected) {  // an address that it does not even begin with
+  if (_told == ApxWebNothing && _expected && !_isReading) {  // an address that it does not even begin with
     WKNavigation *n = _expected;
     _expected = nil;
     _expectedRequest = nil;
@@ -869,6 +876,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   WKWebView *view = _view;
   _told = ApxWebNothing;
   _failed = NO;
+  _bodies++, _isReading = NO;
   _expected = nil;
   _expectedRequest = nil;
   [self _apxIdle];
@@ -959,7 +967,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
   request.HTTPMethod = method;
   a.request = request;
   // The app's own load: with the request that it gave, and from no frame but the main one
-  if (kind == APXWEB_POLICY_NAVIGATION && main && sure && _expectedRequest && (_expectedType == a.navigationType || a.navigationType == WKNavigationTypeOther)) {
+  if (kind == APXWEB_POLICY_NAVIGATION && main && sure && _expectedRequest && !_isReading && (_expectedType == a.navigationType || a.navigationType == WKNavigationTypeOther)) {
     a.navigationType = _expectedType;
     if ([_expectedRequest.URL.absoluteString isEqual:url]) a.request = _expectedRequest;
     a.sourceFrame = [self _apxFrame:0 main:YES url:view.URL.absoluteString origin:view.URL.absoluteString];
@@ -978,7 +986,7 @@ static NSString *const phone = @"(() => { const say = (of, name, value) => Objec
     if (yes && kind == APXWEB_POLICY_WINDOW) self->_windowAction = a;
     BOOL script = p ? p.allowsContentJavaScript : view.configuration.defaultWebpagePreferences.allowsContentJavaScript;
     if (yes && main && script != self->_script) { self->_script = script; [self changed]; }
-    if (!yes && main && self->_expected && self->_told == ApxWebNothing) {
+    if (!yes && main && self->_expected && !self->_isReading && self->_told == ApxWebNothing) {
       self->_expected = nil;
       self->_expectedRequest = nil;
       if (!self->_has) self->_asked = NO;

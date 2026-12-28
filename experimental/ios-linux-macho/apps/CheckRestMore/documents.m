@@ -64,7 +64,7 @@ static void tables(void) {
   SAME([p.tabStops valueForKey:@"location"], (@[ @100, @200 ]));
   NEAR(p.headIndent, 5, 0);
   SAME([[at(s, NSParagraphStyleAttributeName, @"five") tabStops] valueForKey:@"location"], @[ @150 ]);
-  CHECK([[at(s, NSParagraphStyleAttributeName, @"after") tabStops] count] != 2);
+  SAME([at(s, NSParagraphStyleAttributeName, @"after") tabStops], [at(s, NSParagraphStyleAttributeName, @"before") tabStops]);
 }
 
 static NSAttributedString *sample(void) {
@@ -136,6 +136,14 @@ static void folders(void) {
   NSError *error = nil;
   CHECK(![[NSAttributedString alloc] initWithData:[@"rtfd" dataUsingEncoding:NSUTF8StringEncoding] options:how documentAttributes:nil error:&error] && error);
   // A name that leads out of the folder names nothing.
+  // What is archived may name a file outside of its folder, or be no file at all.
+  for (NSDictionary *children in @[ @{@"../../x" : [[NSFileWrapper alloc] initRegularFileWithContents:NSData.data]}, @{@"TXT.rtf" : @"text"} ]) {
+    NSFileWrapper *hostile = [[NSFileWrapper alloc] initDirectoryWithFileWrappers:@{}];
+    [hostile setValue:[children mutableCopy] forKey:@"children"];
+    NSData *packed = hostile.serializedRepresentation;
+    CHECK(packed.length && ![[NSFileWrapper alloc] initWithSerializedRepresentation:packed]);
+    CHECK(![[NSAttributedString alloc] initWithData:packed options:how documentAttributes:nil error:nil]);
+  }
   NSFileWrapper *bad = [[NSFileWrapper alloc] initDirectoryWithFileWrappers:@{@"TXT.rtf" : [[NSFileWrapper alloc] initRegularFileWithContents:[@"{\\rtf1 a{{\\NeXTGraphic ../../x.png \\width10}\\'ac}b}" dataUsingEncoding:NSASCIIStringEncoding]]}];
   back = [[NSAttributedString alloc] initWithData:bad.serializedRepresentation options:how documentAttributes:nil error:nil];
   SAME(back.string, @"ab");

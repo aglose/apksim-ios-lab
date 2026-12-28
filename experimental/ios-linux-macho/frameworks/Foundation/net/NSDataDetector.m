@@ -26,8 +26,8 @@ static NSString *const linkPattern =
     @"(?:https?|ftp|file)://[^\\s<>\"“”]+"
     @"|mailto:[^\\s<>\"]+"
     @"|(?:tel|sms):[+\\d().-]+"
-    @"|[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\\.[A-Z0-9-]+)*\\.[A-Z]{2,}"
-    @"|(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\\.)+(?:com|org|net|edu|gov|int|mil|info|biz|io|co|ai|app|dev|me|tv|cc|xyz|eu|uk|us|ca|au|de|at|ch|fr|it|es|"
+    @"|[A-Z0-9._%+-]{1,64}@[A-Z0-9-]+(?:\\.[A-Z0-9-]+)*\\.[A-Z]{2,}"
+    @"|(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\\.)+(?:com|org|net|edu|gov|int|mil|info|biz|io|co|ai|app|dev|me|tv|cc|xyz|eu|uk|us|ca|au|de|at|ch|fr|it|es|"
     @"pt|nl|be|dk|se|no|fi|pl|cz|ru|jp|cn|in|br|mx|kr|nz|ie|il|za)(?![\\w@-])(?::\\d+)?(?:/[^\\s<>\"“”]*)?"
     @")";
 static NSString *const phonePattern = @"(?<![\\w.,/-])(?:\\+|\\()?\\d[\\d ().\\x{a0}-]{5,20}\\d(?![\\w/]|[.,-]\\d)";
@@ -426,7 +426,8 @@ static bool is_parcel(NSString *s, bool named) {
   [form enumerateMatchesInString:s options:0 range:NSMakeRange(0, s.length) usingBlock:^(NSTextCheckingResult *m, NSMatchingFlags flags, BOOL *stop) {
     if (!m) return;
     NSUInteger from = m.range.location > 40 ? m.range.location - 40 : 0;
-    BOOL named = [who firstMatchInString:s options:0 range:NSMakeRange(from, m.range.location - from)] != nil;
+    NSString *ahead = [s substringWithRange:NSMakeRange(from, m.range.location - from)];  // by itself, as each search copies its string
+    BOOL named = [who firstMatchInString:ahead options:0 range:NSMakeRange(0, ahead.length)] != nil;
     if (is_parcel([[s substringWithRange:m.range] stringByReplacingOccurrencesOfString:@" " withString:@""], named)) [out addObject:[NSValue valueWithRange:m.range]];
   }];
   return out;

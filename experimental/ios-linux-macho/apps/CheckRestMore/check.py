@@ -82,7 +82,8 @@ def pencil(app):
     app.expect(ink(100, 60) and ink(250, 60), "two lines")
     drag((40, 40), (160, 40), (160, 80), (40, 80), (42, 42))  # around the first
     app.shot("lasso")
-    app.expect(app.pixel(200, 340) != (0, 0, 0), "a frame, no ink")
+    frame = [app.pixel(x, 336) for x in range(120, 280, 2)]  # on its upper edge, which is dashed
+    app.expect(any(p[2] > p[0] + 60 for p in frame), f"a blue frame: {frame}")
     drag((100, 60), (100, 160))
     app.expect(not ink(100, 60) and ink(100, 160) and ink(250, 60), "the first has moved, the second has not")
     app.tap(200, (160 + 120) * 2)
