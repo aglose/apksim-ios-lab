@@ -200,9 +200,9 @@ static int within(long v, int least, int most) { return v < least ? least : v > 
 }
 
 // The code page of a font's character set, 0: that of the document.
+// 0 for a set whose page is not read here: its text is taken to be in the document's.
 static long page_of_set(long set) {
-  static const short pages[][2] = {{77, 10000}, {128, 932}, {161, 1253}, {162, 1254}, {204, 1251}, {238, 1250}, {129, 949}, {134, 936},
-                                   {136, 950},  {163, 1258}, {177, 1255}, {178, 1256}, {186, 1257}, {222, 874}};
+  static const short pages[][2] = {{77, 10000}, {128, 932}, {161, 1253}, {162, 1254}, {204, 1251}, {238, 1250}};
   for (size_t i = 0; i < sizeof pages / sizeof *pages; i++)
     if (pages[i][0] == set) return pages[i][1];
   return 0;

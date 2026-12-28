@@ -9,7 +9,6 @@
 - (void)_apxTellChanged;
 - (void)_apxClearTokens;
 - (void)_apxTellSelection;
-- (void)_apxTextChanged;
 - (void)_apxSelect:(NSRange)range;
 - (void)_apxReplace:(NSRange)range with:(NSString *)text;
 - (NSUInteger)_apxLead;
@@ -135,10 +134,14 @@
   _picked = NSMakeRange(0, 0);
   [super _apxReplace:range with:text];
 }
-- (void)_apxTextChanged {
-  [super _apxTextChanged];
-  if (!_picked.length) return;
+- (void)setText:(NSString *)text {
   _picked = NSMakeRange(0, 0);
+  [super setText:text];
+  [self _apxShowPicked];
+}
+- (void)setAttributedText:(NSAttributedString *)text {
+  _picked = NSMakeRange(0, 0);
+  [super setAttributedText:text];
   [self _apxShowPicked];
 }
 - (void)insertText:(NSString *)text {

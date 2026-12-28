@@ -167,6 +167,18 @@ def stays(app):
     ask(app, "slide", "slid")
     app.wait_text("Inbox")
     app.settle()
+    ask(app, "blink", "blinked false 1.0")
+    app.wait_text("Inbox")
+    app.settle()
+    # Back twice, from the pushed page and from the bread, and on from the shelf: the new page is the shelf's.
+    go(app, "Kit/pop")
+    at(app, "Bread")
+    go(app, "Kit/pop")
+    at(app, "Shelf")
+    go(app, "Kit/push")
+    at(app, "Slice")
+    go(app, "Kit/bread")
+    at(app, "Bread")
     app.tap_text("Home")
     at(app, "Home")
 

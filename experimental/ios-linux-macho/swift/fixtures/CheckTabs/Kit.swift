@@ -54,9 +54,16 @@ final class Kit: UITabBarController, UITabBarControllerDelegate, UITabBarControl
       tell("guide none")
     case "bread": selectedTab = tab(forIdentifier: "bread")
     case "push": (tab(forIdentifier: "shelf") as? UITabGroup)?.managingNavigationController?.pushViewController(Page("Slice"), animated: false)
+    case "pop": (tab(forIdentifier: "shelf") as? UITabGroup)?.managingNavigationController?.popViewController(animated: false)
     case "slide":  // away and back, both to be seen
       setTabBarHidden(true, animated: true)
       DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setTabBarHidden(false, animated: true); self.tell("slid") }
+    case "blink":  // the other way before the first one is over: it ends visible each time
+      setTabBarHidden(true, animated: true)
+      setTabBarHidden(false, animated: true)
+      setTabBarHidden(true, animated: true)
+      setTabBarHidden(false, animated: false)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tell("blinked \(self.isTabBarHidden) \(self.tabBar.alpha)") }
     case "hide": setTabBarHidden(true, animated: false)
     case "show": setTabBarHidden(false, animated: false)
     case "rename":

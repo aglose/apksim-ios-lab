@@ -96,8 +96,15 @@ static void add_leaves(UITab *t, NSMutableArray *to) {
   _isStale = NO, _isArranging = YES;
   [self _apxReadCustom];
   UITab *now = _selected;
-  // UNDOCUMENTED: what becomes of a selected tab that is hidden. Its page stays until another one is picked, as nobody has picked one.
+  // UNDOCUMENTED: what becomes of a selected tab that is hidden. Its page stays until another one is picked, as nobody has picked one. With
+  // More every page has a row or a button, which a hidden tab must not have, so there the first tab takes its place.
   if (now && now.tabBarController != self) now = nil;
+  if (over)
+    for (UITab *t = now; t; t = t.parent)
+      if (t.hidden) {
+        now = nil;
+        break;
+      }
   if (!now)
     for (UITab *t in top ? _roots : low) {
       if (t.hidden || !t.enabled) continue;
@@ -161,6 +168,10 @@ static BOOL shows(UITab *t, NSArray *stack) {
   if (t == was || !stack.count) return;
   if (!was->_own.count || (t == g && !shows(g, stack))) return;  // it shows nothing of its own there
   was->_pushed = nil;
+  // What is there now is what the group has built, for the tab that is on now: a page pushed from here on belongs to that one.
+  NSMutableArray *built = [stack mutableCopy];
+  if (t->_pushed) [built removeObjectsInArray:t->_pushed];
+  g->_built = built, g->_builtFor = t;
   _selected = t;
   for (UITab *up = t; up; up = up.parent) if ([up isKindOfClass:[UITabGroup class]] && up == t) ((UITabGroup *)up)->_picked = nil;
   [_side choose:t];
@@ -490,9 +501,14 @@ static BOOL shows(UITab *t, NSArray *stack) {
 - (void)setTabBarHidden:(BOOL)hidden animated:(BOOL)animated {
   if (hidden == self.isTabBarHidden) return;
   BOOL was = _tabBar.hidden;
+  NSUInteger turn = ++_hidingTurn;
   _isHiding = hidden && animated && _view.window;
   if (!animated || !_view.window) {
     _tabBar.hidden = hidden;
+    for (UIView *bar in @[ _tabBar, _top ?: _tabBar ]) {  // one may be fading still
+      [bar.layer removeAnimationForKey:@"opacity"];
+      bar.alpha = 1;
+    }
     return [_view setNeedsLayout];
   }
   UIView *bar = [self _apxOnTop] ? (UIView *)_top : _tabBar;
@@ -500,7 +516,7 @@ static BOOL shows(UITab *t, NSArray *stack) {
   [UIView animateWithDuration:.25 animations:^{
     bar.alpha = hidden ? 0 : 1;
   } completion:^(BOOL finished) {
-    if (hidden != self->_isHiding) return;  // the other way meanwhile
+    if (turn != self->_hidingTurn) return;  // it was set again meanwhile
     self->_isHiding = NO;
     self->_tabBar.hidden = hidden;
     bar.alpha = 1;

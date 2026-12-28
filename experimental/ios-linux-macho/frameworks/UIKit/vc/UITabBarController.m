@@ -124,6 +124,7 @@ enum { MOST = 5 };  // as many tabs as fit; with more, the last one is More
   // With tabs as objects (iOS 18), `_tabs` are the controllers of those that the user has been to, and of all where More has some.
   NSArray<UITab *> *_roots;
   UITab *_selected;
+  NSUInteger _hidingTurn;
   BOOL _overflows, _wasOver, _hadMore, _isHiding, _isStale, _isArranging, _flat, _keepsNothing, _wasAvailable, _isEditing;
   int _batch;
   NSDictionary *_custom;  // what the user changed: "hidden", "order" and "bar"

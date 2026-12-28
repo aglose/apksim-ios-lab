@@ -9,7 +9,8 @@
 @implementation ApxBarChoice {
   __weak UINavigationItem *_item;
   NSMutableArray<UIBarButtonItemGroup *> *_in, *_out;
-  NSMutableArray<NSString *> *_hiddenIn, *_hiddenOut;  // groups that the app does not show now stay where they were
+  NSMutableArray<NSString *> *_wasIn, *_wasOut;  // in their order, with the groups that the app does not show now: those stay where they were
+  NSMutableSet<NSString *> *_hidden;
 }
 - (instancetype)initWithItem:(UINavigationItem *)item {
   if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
@@ -28,10 +29,14 @@
   self.tableView.editing = YES;
 }
 - (void)_apxRead {
-  _in = [NSMutableArray array], _out = [NSMutableArray array], _hiddenIn = [NSMutableArray array], _hiddenOut = [NSMutableArray array];
+  _in = [NSMutableArray array], _out = [NSMutableArray array], _wasIn = [NSMutableArray array], _wasOut = [NSMutableArray array];
+  _hidden = [NSMutableSet set];
   for (UIBarButtonItemGroup *g in [_item _apxArranged])
-    if (g->_identifier && g.hidden) [g->_isLeftOut ? _hiddenOut : _hiddenIn addObject:g->_identifier];
-    else if (g->_identifier) [g->_isLeftOut ? _out : _in addObject:g];
+    if (g->_identifier) {
+      [g->_isLeftOut ? _wasOut : _wasIn addObject:g->_identifier];
+      if (g.hidden) [_hidden addObject:g->_identifier];
+      else [g->_isLeftOut ? _out : _in addObject:g];
+    }
 }
 - (void)_apxReset {
   [_item _apxKeep:nil out:nil];
@@ -39,10 +44,21 @@
   [self.tableView reloadData];
 }
 - (void)_apxEnd { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (void)_apxKeep {
-  [_item _apxKeep:[[_in valueForKey:@"_apxIdentifier"] arrayByAddingObjectsFromArray:_hiddenIn]
-              out:[[_out valueForKey:@"_apxIdentifier"] arrayByAddingObjectsFromArray:_hiddenOut]];
+// The groups of a list with the hidden ones among them, each behind the one that it was behind.
+- (NSArray<NSString *> *)_apxAll:(NSArray<UIBarButtonItemGroup *> *)groups was:(NSArray<NSString *> *)was {
+  NSMutableArray<NSString *> *all = [[groups valueForKey:@"_apxIdentifier"] mutableCopy];
+  for (NSUInteger i = 0; i < was.count; i++) {
+    if (![_hidden containsObject:was[i]]) continue;
+    NSUInteger at = 0;
+    for (NSUInteger before = i; before-- > 0 && !at;) {
+      NSUInteger there = [all indexOfObject:was[before]];
+      if (there != NSNotFound) at = there + 1;
+    }
+    [all insertObject:was[i] atIndex:at];
+  }
+  return all;
 }
+- (void)_apxKeep { [_item _apxKeep:[self _apxAll:_in was:_wasIn] out:[self _apxAll:_out was:_wasOut]]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)section { return section ? _out.count : _in.count; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path {

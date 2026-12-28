@@ -108,8 +108,10 @@
     _clearsSelectionOnViewWillAppear = ![c containsValueForKey:@"UIClearsSelectionOnViewWillAppear"] ||
                                        [c decodeBoolForKey:@"UIClearsSelectionOnViewWillAppear"];
     _installsStandardGestureForInteractiveMovement = YES;
-    for (UIView *v in _view.subviews)  // the archive had it
-      if (!_collection && [v isKindOfClass:[UICollectionView class]]) self.collectionView = (UICollectionView *)v;
+    for (UIView *v in _view.subviews)  // the archive had it, in its place and with its frame
+      if (!_collection && [v isKindOfClass:[UICollectionView class]]) _collection = (UICollectionView *)v;
+    if (!_collection.dataSource) _collection.dataSource = self;
+    if (!_collection.delegate) _collection.delegate = self;
   }
   return self;
 }
