@@ -41,6 +41,10 @@ import UIKit
   two.updateArrangement(.split.axes(.vertical))  // the room is wide, so there is no split
   two.view.layoutIfNeeded()
   expect(two.state(for: .secondary)?.isHidden, true)
+  two.updateArrangement(.overlay.axes(.vertical))
+  two.view.layoutIfNeeded()
+  expect(two.state(for: .secondary)?.isHidden, true)
+  expect(two.state(for: .primary)?.isHidden, false)
   var overlay = UIOverlayArrangement.overlay
   var edge = overlay.defaultViewProperties
   edge.edge = .leading

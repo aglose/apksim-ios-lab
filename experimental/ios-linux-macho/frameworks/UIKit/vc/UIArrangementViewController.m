@@ -270,7 +270,7 @@ static BOOL is_place(NSInteger p) { return p == kPrimary || p == kSecondary; }
   UIViewReservedRegion *fold = [v reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind options:0].firstObject;
   if (fold) axis = fold.frame.size.height > fold.frame.size.width ? UIAxisHorizontal : UIAxisVertical, across = axis == UIAxisHorizontal;
   UIViewController *a = _at[kPrimary], *c = _at[kSecondary];
-  BOOL both = a && c && ((over && !fold) || (_arrangement->_along & axis));
+  BOOL both = a && c && (_arrangement->_along & axis);  // documented for both kinds: only the primary view along an axis that is not included
   // Documented: with a closed device held in landscape the split one shows the primary view alone.
   if (!over && across && ApxHingeStatus() == UIHingeStatusClosed) both = NO;
   if (!both || (over && !fold)) {

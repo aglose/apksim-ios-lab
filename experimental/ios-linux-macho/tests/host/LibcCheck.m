@@ -652,6 +652,15 @@ static void posix(void) {
   CHECK(write(fd, "x", 1) == -1 && errno == EFBIG && !signalled && !setrlimit(RLIMIT_FSIZE, &had) && write(fd, "x", 1) == 1);
   signal(SIGXFSZ, SIG_DFL);
   close(fd);
+  // The processor's time: the handler is called, though the signal was ignored before, and the app goes on.
+  CHECK(!getrlimit(RLIMIT_CPU, &had));
+  little = (struct rlimit){1, had.rlim_max};
+  signal(SIGXCPU, SIG_IGN), signal(SIGXCPU, on_signal);
+  signalled = 0;
+  CHECK(!setrlimit(RLIMIT_CPU, &little));
+  for (time_t end = time(NULL) + 60; !signalled && time(NULL) < end;) {}
+  CHECK(signalled == SIGXCPU && !setrlimit(RLIMIT_CPU, &had));
+  signal(SIGXCPU, SIG_DFL);
   sigset_t set, was;
   sigemptyset(&set); sigaddset(&set, SIGPIPE);
   CHECK(!pthread_sigmask(SIG_BLOCK, &set, &was) && !pthread_sigmask(SIG_SETMASK, &was, &set) && sigismember(&set, SIGPIPE) && set == 1u << 12);

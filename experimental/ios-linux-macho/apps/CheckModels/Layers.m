@@ -292,7 +292,8 @@ static void learning(void) {
   NSArray *twice = tested[3][1];
   tested = [tested arrayByAddingObjectsFromArray:@[
     @[ @400, simple, @2, @[ @"o", @"y" ] ], @[ @410, gru, @4, @[ @"o", @"s" ], behind(@[ @"o", @"s" ]) ], @[ @420, lstm, @2, @[ @"o", @"y" ] ], @[ @420, lstm, @2, @[ @"o", @"s", @"y" ] ],
-    @[ @420, lstm, @10, @[ @"o", @"s", @"k" ], behind(@[ @"o", @"s", @"k" ]) ], @[ @430, twice, @8, @[ @"o", @"s", @"k", @"t", @"l" ], behind(@[ @"s", @"k", @"t", @"l" ]) ], @[ @430, twice, @2, @[ @"o", @"s", @"k", @"t", @"y" ] ]
+    @[ @420, lstm, @10, @[ @"o", @"s", @"k" ], behind(@[ @"o", @"s", @"k" ]) ], @[ @430, twice, @8, @[ @"o", @"s", @"k", @"t", @"l" ], behind(@[ @"s", @"k", @"t", @"l" ]) ], @[ @430, twice, @2, @[ @"o", @"s", @"k", @"t", @"y" ] ],
+    @[ @400, simple, @2, @[ @"y", @"y" ] ]
   ]];
   for (NSArray *kind in tested) {
     NSMutableArray *aim = [NSMutableArray array];
@@ -307,6 +308,11 @@ static void learning(void) {
       NSURL *u = compiled(updatable(500, @[ B(1, x), B(10, array(@"y", @[])), B(10, array(@"h", steps)), B(50, x), B(50, array(@"y_true", @[ kind[2] ])) ], [body arrayByAddingObjectsFromArray:how(1, @[ parameter(1, R(1, 1)), steady(2, 1), parameter(3, R(1, 0)) ], 10, square)]), NULL);
       return u ? learn(u, @[ given ], nil, nil, NULL) : nil;
     };
+    if (kind.count > 3 && [kind[3][0] isEqual:@"y"]) {  // two outputs of one name: what the loss asks of the second has not the size of the first
+      MLUpdateContext *c = with(-1, 0);
+      CHECK(c && c.task.state == MLTaskStateFailed && c.task.error);
+      continue;
+    }
     MLMultiArray *h = [ask(with(-1, 0).model, @{@"x" : given[@"x"]}) featureValueForName:@"h"].multiArrayValue;  // rows: the first weights and the bias, the second and the bias, the bias
     NEED(h.count == 6);
     double least = 1e9;

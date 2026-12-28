@@ -480,6 +480,7 @@ static BOOL unrun(NSArray *in, NSUInteger from, Recurrent r, BOOL back, Advance 
   ApxTensor *x = in[0];
   NSInteger n = x->dims[0], batch = x->dims[1], row = slope ? slope->count / (batch * (r.sequence ? n : 1)) : 0, out = r.out;
   if ((last && last->count != batch * out) || (cells && cells->count != batch * out)) return refuse(why, @"The state of a recurrent layer has another size") != nil;
+  if (slope && (row < at + out || slope->count != batch * (r.sequence ? n : 1) * row)) return refuse(why, @"The output of a recurrent layer has another size") != nil;  // two outputs of one name
   ApxTensor *states = tensor(3, (NSInteger[]){n + 1, 2, out}, why), *d = tensor(2, (NSInteger[]){10, out}, why);
   if (!states || !d) return NO;
   for (NSInteger b = 0; b < batch; b++) {
