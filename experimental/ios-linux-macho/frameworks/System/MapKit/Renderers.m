@@ -341,6 +341,7 @@ CREATE(CGPathAddEllipseInRect(path, NULL, [self rectForMapRect:self.overlay.boun
 }
 @end
 
+enum { MOST_TILES = 128 };  // in one drawing
 @implementation MKTileOverlayRenderer {
   NSCache<NSString *, id> *_cache;
   NSMutableSet<NSString *> *_pending;
@@ -349,7 +350,7 @@ CREATE(CGPathAddEllipseInRect(path, NULL, [self rectForMapRect:self.overlay.boun
 - (instancetype)initWithTileOverlay:(MKTileOverlay *)overlay {
   if ((self = [super initWithOverlay:overlay])) {
     _cache = [NSCache new];
-    _cache.countLimit = 128;
+    _cache.countLimit = 2 * MOST_TILES;  // or those that are seen would push each other out, and be loaded again and again
     _pending = [NSMutableSet set];
   }
   return self;
@@ -369,14 +370,18 @@ CREATE(CGPathAddEllipseInRect(path, NULL, [self rectForMapRect:self.overlay.boun
   NSInteger minZ = MAX((NSInteger)0, tile.minimumZ), maxZ = MIN((NSInteger)21, MAX(minZ, tile.maximumZ));
   double rawZ = log2(zoomScale * MKMapSizeWorld.width / tileW);
   NSInteger z = isfinite(rawZ) ? MAX(minZ, MIN(maxZ, (NSInteger)llround(rawZ))) : minZ;
-  NSInteger count = (NSInteger)1 << z;
-  double span = MKMapSizeWorld.width / (double)count;
-  if (span <= 0) return;
-  NSInteger x0 = (NSInteger)floor(mapRect.origin.x / span);
-  NSInteger x1 = (NSInteger)floor((mapRect.origin.x + mapRect.size.width - 1e-6) / span);
-  NSInteger y0 = MAX((NSInteger)0, (NSInteger)floor(mapRect.origin.y / span));
-  NSInteger y1 = MIN(count - 1, (NSInteger)floor((mapRect.origin.y + mapRect.size.height - 1e-6) / span));
-  if (x1 < x0 || y1 < y0 || (x1 - x0 + 1) * (y1 - y0 + 1) > 64) return;
+  if (!isfinite(mapRect.origin.x) || !isfinite(mapRect.origin.y) || !(fabs(mapRect.size.width) <= 4 * MKMapSizeWorld.width) || !(fabs(mapRect.size.height) <= 4 * MKMapSizeWorld.height)) return;
+  NSInteger count, x0, x1, y0, y1;
+  double span;
+  for (;; z--) {  // larger tiles where there would be too many
+    count = (NSInteger)1 << z, span = MKMapSizeWorld.width / (double)count;
+    x0 = (NSInteger)floor(mapRect.origin.x / span), x1 = (NSInteger)floor((mapRect.origin.x + mapRect.size.width - 1e-6) / span);
+    y0 = MAX((NSInteger)0, (NSInteger)floor(mapRect.origin.y / span));
+    y1 = MIN(count - 1, (NSInteger)floor((mapRect.origin.y + mapRect.size.height - 1e-6) / span));
+    if (x1 < x0 || y1 < y0) return;
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= MOST_TILES) break;
+    if (z <= minZ) return;
+  }
   CGFloat scale = self.contentScaleFactor;
   UIGraphicsPushContext(context);
   for (NSInteger ty = y0; ty <= y1; ty++) {

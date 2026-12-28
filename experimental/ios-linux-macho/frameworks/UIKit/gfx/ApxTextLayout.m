@@ -64,15 +64,18 @@ typedef struct {
 // A row of a table: its cells' lines follow each other, each cell's from the row's top.
 typedef struct {
   NSUInteger start, line;  // its first character and line
-  CGFloat top, bottom, scale, right;
+  CGFloat top, bottom, scale, right;  // with the edges of its table at the table's first and last row
+  CGFloat reach;                      // the lowest bottom of its lines, those of a cell that goes on below it too, and of the rows before it
   __unsafe_unretained ApxTextCells *cells;  // nil: its cells are in _boxes
 } TableRow;
 
 // A block of text, a table's cell or a whole table, with the borders in it and the margins around it. Colours are kept by _keep; edges count as CGRectEdge does.
 typedef struct {
-  NSUInteger start, line, lines;  // its first character and line, and how many lines
+  NSUInteger start, end, line, lines;  // its characters, its first line, and how many lines
   CGFloat x0, x1, y0, y1, text;   // text: the bottom of its last line
   CGFloat borders[4], after, margin;  // after: from the text to the bottom with the margin
+  CGFloat moved;                      // how far its lines were moved down, to stand in the middle or at the bottom
+  bool spans;                         // over more than one row
   __unsafe_unretained UIColor *back;
   __unsafe_unretained UIColor *colors[4];
   NSTextBlockVerticalAlignment stands;
@@ -166,7 +169,7 @@ static uint32_t char_at(const uint16_t *t, NSUInteger i, NSUInteger n) {
   // The table being laid out: where its columns are, up to where its paragraphs go, its own box, and the cells that go on in the next rows.
   __unsafe_unretained NSTextTable *_table;
   NSUInteger _tableEnd;
-  CGFloat _columns_[MOST_COLUMNS + 1];
+  CGFloat _columns_[MOST_COLUMNS + 1], _tableRight;  // with the table's own edge
   int _columnCount, _tableBox, _open[MOST_COLUMNS], _openCount;
   NSInteger _firstRow;
   NSMutableDictionary<NSNumber *, ApxListMarker *> *_markers;  // by the first character of their lines
@@ -678,7 +681,7 @@ static CGFloat stretch_of(CGAffineTransform m) { return hypot(m.a, m.b); }
     at = cellNext;
     bottom = fmax(bottom, below);
   }
-  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, scale, fmin(edge, width), cells};
+  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, scale, fmin(edge, width), 0, cells};
   return bottom - y;
 }
 - (void)roomForRow_ {
@@ -762,23 +765,33 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
   for (int c = 0; c < count; c++) _columns_[c + 1] = _columns_[c] + (widths[c] > 0 ? widths[c] : share) * scale;
   _tableBox = _boxCount;
   Box *box = [self newBox_:table total:place];
-  box->start = start;
+  box->start = start, box->end = i;
+  _tableRight = _columns_[count] + edge_of(table, CGRectMaxXEdge, place);
   box->x0 = layer_of(table, NSTextBlockLayerMargin, CGRectMinXEdge, place), box->y0 = box->y1 = y + layer_of(table, NSTextBlockLayerMargin, CGRectMinYEdge, place);
-  box->x1 = _columns_[count] + edge_of(table, CGRectMaxXEdge, place) - layer_of(table, NSTextBlockLayerMargin, CGRectMaxXEdge, place);
+  box->x1 = _tableRight - layer_of(table, NSTextBlockLayerMargin, CGRectMaxXEdge, place);
   box->margin = layer_of(table, NSTextBlockLayerMargin, CGRectMaxYEdge, place), box->after = edge_of(table, CGRectMaxYEdge, place);
   return y + edge_of(table, CGRectMinYEdge, place);
 }
-- (void)shift_:(Box *)box by:(CGFloat)by {
-  if (by > 0) for (NSUInteger i = box->line; i < box->line + box->lines; i++) _lines[i].top += by, _lines[i].baseline += by;
+// The box ends at `bottom`, and its lines stand in it as they should. line: the baseline of its row, for those that begin in it.
+- (void)stand_:(Box *)box bottom:(CGFloat)bottom line:(CGFloat)line {
+  box->y1 = bottom - box->margin;
+  CGFloat spare = fmax(0, bottom - box->after - box->text), by = 0;
+  if (!box->lines) return;
+  if (box->stands == NSTextBlockVerticalAlignmentMiddle) by = spare / 2;
+  if (box->stands == NSTextBlockVerticalAlignmentBottom) by = spare;
+  if (box->stands == NSTextBlockVerticalAlignmentBaseline) by = line > 0 ? fmax(0, fmin(line - (_lines[box->line].baseline - box->moved), spare)) : fmin(box->moved, spare);
+  for (NSUInteger i = box->line; i < box->line + box->lines; i++) _lines[i].top += by - box->moved, _lines[i].baseline += by - box->moved;
+  box->moved = by;
 }
 // The paragraphs of one block, or those of a table's row, from y on; *next: after them. The bottom, or -INFINITY: they are laid out as other text is.
 - (CGFloat)blocks_:(NSUInteger)start next:(NSUInteger *)next y:(CGFloat)y width:(CGFloat)width {
   NSTextBlock *block = [self styleAt_:start].textBlocks.firstObject;
   NSTextTableBlock *cell = [self cellAt_:start];
+  CGFloat outer = y;
   if (!cell) {
     _table = nil, _tableEnd = 0, _openCount = 0;
     CGFloat place = isinf(width) ? 300 : width, own = fmin(width_of(block, place), isinf(width) ? UNLIMITED : place);
-    _columns_[0] = 0, _columns_[1] = own > 0 ? own : place, _columnCount = 1;
+    _columns_[0] = 0, _columns_[1] = own > 0 ? own : place, _columnCount = 1, _tableRight = _columns_[1];
   } else if (cell.table != _table || start >= _tableEnd) {
     y = [self table_:cell.table from:start y:y width:width];
   }
@@ -799,7 +812,7 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
     Box *box = [self newBox_:b total:total];
     CGFloat margins[4], insets[4];
     for (int e = 0; e < 4; e++) margins[e] = layer_of(b, NSTextBlockLayerMargin, (CGRectEdge)e, total), insets[e] = edge_of(b, (CGRectEdge)e, total);
-    box->start = at, box->line = _lineCount, box->lastRow = rowNumber > NSIntegerMax / 2 ? rowNumber : rowNumber + MIN(MAX(1, c.rowSpan), 1 << 20) - 1;
+    box->start = at, box->end = after, box->line = _lineCount, box->lastRow = rowNumber > NSIntegerMax / 2 ? rowNumber : rowNumber + MIN(MAX(1, c.rowSpan), 1 << 20) - 1;
     box->x0 = _columns_[column] + margins[CGRectMinXEdge], box->x1 = _columns_[last] - margins[CGRectMaxXEdge], box->y0 = y + margins[CGRectMinYEdge];
     box->after = insets[CGRectMaxYEdge], box->margin = margins[CGRectMaxYEdge];
     if (table.collapsesBorders) {  // cells next to each other have one border together
@@ -817,7 +830,7 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
       if ([b valueTypeForDimension:d] == NSTextBlockValueTypeAbsolute) least = fmax(least, [b valueForDimension:d]);
     if (box->lines && box->stands == NSTextBlockVerticalAlignmentBaseline) line = fmax(line, _lines[box->line].baseline);
     if (box->lastRow == rowNumber || _openCount == MOST_COLUMNS) box->lastRow = rowNumber, bottom = fmax(bottom, fmax(text, top + least) + box->after);
-    else _open[_openCount++] = index;
+    else _open[_openCount++] = index, box->spans = true;
     at = after;
     c = cell ? [self cellAt_:at] : nil;
     b = c && c.table == table && c.startingRow == rowNumber && at < _tableEnd ? c : nil;
@@ -834,22 +847,15 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
   _openCount = kept;
   for (int i = firstBox; i < _boxCount + closing; i++) {
     Box *box = &_boxes[i < _boxCount ? i : closed[i - _boxCount]];
-    if (i < _boxCount && box->lastRow != rowNumber) {
-      box->y1 = bottom - box->margin;  // until its last row is known
-      continue;
-    }
-    box->y1 = bottom - box->margin;
-    CGFloat spare = bottom - box->after - box->text;
-    if (box->stands == NSTextBlockVerticalAlignmentMiddle) [self shift_:box by:spare / 2];
-    if (box->stands == NSTextBlockVerticalAlignmentBottom) [self shift_:box by:spare];
-    if (box->stands == NSTextBlockVerticalAlignmentBaseline && box->lines && box->line >= first) [self shift_:box by:fmin(line - _lines[box->line].baseline, spare)];
+    if (i < _boxCount && box->lastRow != rowNumber) box->y1 = bottom - box->margin;  // until its last row is known
+    else [self stand_:box bottom:bottom line:box->line >= first ? line : 0];
   }
-  _rows[_rowCount - 1] = (TableRow){start, first, y, bottom, 1, _columns_[_columnCount], nil};
   if (cell) {
     Box *whole = &_boxes[_tableBox];
     whole->y1 = bottom + whole->after - whole->margin;
     if (ends) bottom += whole->after, _table = nil;
   }
+  _rows[_rowCount - 1] = (TableRow){start, first, outer, bottom, 1, _tableRight, 0, nil};
   *next = at;
   return bottom;
 }
@@ -916,6 +922,7 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
   _usedWidth = 0;
   Row row = {0};
   NSUInteger refused = 0;  // the end of a table's row that is laid out as other text is
+  NSParagraphStyle *item = nil;  // of the lines of a list's item after a line break in it
   NSMapTable *numbers = _listMarkers && !_secure && !_spans ? [NSMapTable strongToStrongObjectsMapTable] : nil;
   for (NSUInteger start = 0; !full;) {  // paragraphs
     if (start >= _length && start > 0 && !(_lineAfterLastNewline && is_newline(_text[_length - 1]))) break;
@@ -946,10 +953,14 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
     if (start < _length && start >= refused && !_spans && !_secure && max == NSUIntegerMax && style.textBlocks.count) {
       NSUInteger after = start, lines = _lineCount;
       int rows = _rowCount, boxes = _boxCount;
+      CGFloat tableEnd = _tableBox < boxes ? _boxes[_tableBox].y1 : 0;
       CGFloat bottomNow = [self blocks_:start next:&after y:y width:width];
       if (!isinf(bottomNow) && after > start) {
         if (lines && bottomNow > bottom) {
           _lineCount = lines, _rowCount = rows, _boxCount = boxes;
+          if (_tableBox < boxes) _boxes[_tableBox].y1 = tableEnd;
+          for (int i = 0; i < boxes && rows; i++)  // those that would have gone on in it end with the row before it
+            if (_boxes[i].spans && _boxes[i].y1 + _boxes[i].margin > _rows[rows - 1].bottom + SLOP) [self stand_:&_boxes[i] bottom:_rows[rows - 1].bottom line:0];
           break;
         }
         y = bottomNow;
@@ -959,7 +970,18 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
       }
       refused = _tableEnd > start ? _tableEnd : after;
     }
-    if (numbers && start < _length) style = [self markerAt_:start style:style numbers:numbers];
+    if (numbers && start < _length) {
+      uint16_t before = start ? _text[start - 1] : '\n';
+      if (before == '\n' || before == '\r' || before == 0x2029) {
+        NSParagraphStyle *own = style;
+        style = [self markerAt_:start style:style numbers:numbers];
+        NSMutableParagraphStyle *rest = style == own ? nil : [style mutableCopy];
+        rest.firstLineHeadIndent = rest.headIndent;
+        item = rest;
+      } else if (item) {
+        style = item;
+      }
+    }
     CGFloat hyphenated = style.hyphenationFactor > 0 ? style.hyphenationFactor : style.usesDefaultHyphenation ? 1 : _hyphenationFactor;
     bool rtlStyle = style.baseWritingDirection == NSWritingDirectionRightToLeft;
     if (rtlStyle && !_level && _length && !_secure) [self directions_];
@@ -1085,6 +1107,8 @@ static CGFloat width_of(NSTextBlock *b, CGFloat total) {
   for (NSUInteger i = 0; i < _lineCount; i++) _usedWidth = fmax(_usedWidth, _lines[i].x + _lines[i].full);
   for (int i = 0; i < _rowCount; i++) _usedWidth = fmax(_usedWidth, _rows[i].right);
   _usedHeight = last->row ? _rows[last->row - 1].bottom : last->top + last->height;
+  for (NSUInteger i = 0; i < _lineCount; i++) if (_lines[i].row) _rows[_lines[i].row - 1].reach = fmax(_rows[_lines[i].row - 1].reach, _lines[i].top + _lines[i].height);
+  for (int i = 0; i < _rowCount; i++) _rows[i].reach = fmax(fmax(_rows[i].reach, _rows[i].bottom), i ? _rows[i - 1].reach : 0);
   // Alignment is relative to the widest line when the width has no limit.
   for (NSUInteger i = 0; i < _lineCount; i++) {
     [self align_:&_lines[i] width:width];
@@ -1741,15 +1765,31 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
     }
   CGContextRestoreGState(c);
 }
-// The colours of the blocks, and over them their borders.
+// From where to where the rows and lines go that begin in the range. Colours and borders belong to them: they are drawn with the first line of a row, whichever
+// cell that is in, and not again with the others, whose text they would cover.
+- (bool)bandOf_:(NSRange)range top:(CGFloat *)top bottom:(CGFloat *)bottom {
+  if (!range.length || (range.location >= _length && _length)) return false;
+  NSUInteger i = [self lineIndexForCharacterIndex:range.location], last = [self lineIndexForCharacterIndex:MIN(NSMaxRange(range), MAX(_length, 1)) - 1];
+  for (int row = _lines[i].row; i <= last && (_lines[i].start < range.location || (row && _lines[i].row == row && _rows[row - 1].start < range.location));) i++;
+  if (i > last) return false;
+  *top = [self top_:i], *bottom = _lines[last].row ? _rows[_lines[last].row - 1].bottom : _lines[last].top + _lines[last].height;
+  return true;
+}
+// The colours of the blocks, and over them their borders. Of one that goes on before or after the range only the part beside it.
 - (void)drawBoxes_:(NSRange)range atPoint:(CGPoint)origin from:(CGFloat)above to:(CGFloat)below {
   CGContextRef c = UIGraphicsGetCurrentContext();
+  CGFloat top, bottom;
+  if (!(_boxCount || _rowCount) || ![self bandOf_:range top:&top bottom:&bottom]) return;
+  for (int i = 0; i < _rowCount && _rows[i].top <= below; i++)
+    if (_rows[i].cells && _rows[i].bottom >= above && _rows[i].bottom > top && _rows[i].top < bottom) [self drawRow_:&_rows[i] atPoint:origin];
   for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < _boxCount; i++) {
       Box *b = &_boxes[i];
-      if (b->y1 < above || b->y0 > below || b->x1 <= b->x0 || b->y1 <= b->y0 || !NSLocationInRange(b->start, range)) continue;
+      if (b->y1 < above || b->y0 > below || b->x1 <= b->x0 || b->y1 <= b->y0 || b->y1 <= top || b->y0 >= bottom) continue;
       CGRect r = CGRectMake(origin.x + b->x0, origin.y + b->y0, b->x1 - b->x0, b->y1 - b->y0);
       CGContextSaveGState(c);
+      CGFloat y0 = b->start < range.location ? fmax(b->y0, top) : b->y0, y1 = b->end > NSMaxRange(range) ? fmin(b->y1, bottom) : b->y1;
+      if (y0 > b->y0 || y1 < b->y1) CGContextClipToRect(c, CGRectMake(r.origin.x, origin.y + y0, r.size.width, y1 - y0));
       if (!pass && b->back) {
         CGContextSetFillColorWithColor(c, b->back.CGColor);
         CGContextFillRect(c, r);
@@ -1777,10 +1817,9 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   while (lo < hi) {
     NSUInteger mid = (lo + hi) / 2;
     Line *l = &_lines[mid];
-    if ((l->row ? _rows[l->row - 1].bottom : l->top + l->height) + l->height < above) lo = mid + 1; else hi = mid;
+    if ((l->row ? _rows[l->row - 1].reach : l->top + l->height) + l->height < above) lo = mid + 1; else hi = mid;
   }
   if (!color) [self drawBoxes_:range atPoint:origin from:above to:below];
-  if (!color) for (int i = 0; i < _rowCount && _rows[i].top <= below; i++) if (_rows[i].cells && _rows[i].bottom >= above && NSLocationInRange(_rows[i].start, range)) [self drawRow_:&_rows[i] atPoint:origin];
   for (NSUInteger i = lo; i < _lineCount; i++) {
     Line *l = &_lines[i];
     if ((l->row ? _rows[l->row - 1].top : l->top) - l->height > below || l->start >= NSMaxRange(range)) break;
@@ -1846,6 +1885,13 @@ typedef void (^Piece)(Run *r, NSUInteger from, NSUInteger to, CGFloat x, CGFloat
   while (lo < hi) {
     NSUInteger mid = (lo + hi) / 2;
     if (y < [self top_:mid + 1]) hi = mid; else lo = mid + 1;
+  }
+  for (int i = 0; _lines[lo].row && i < _boxCount; i++) {  // a cell over several rows has its lines in the first of them
+    Box *b = &_boxes[i];
+    if (!b->spans || !b->lines || p.x < b->x0 || p.x >= b->x1 || y < b->y0 || y >= b->y1) continue;
+    NSUInteger at = b->line + b->lines - 1;
+    while (at > b->line && y < _lines[at].top) at--;
+    return &_lines[at];
   }
   int row = _lines[lo].row;  // of the cell at or before the point, and the last of its lines that is not below it
   while (row && lo > _rows[row - 1].line && p.x < _lines[lo].from) lo--;

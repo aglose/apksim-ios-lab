@@ -28,6 +28,7 @@ def check(app):
     page(app, "Table")
     app.settle()
     table(app)
+    page(app, "Parts")
     menus(app)
 
 
@@ -48,6 +49,15 @@ def menus(app):
     was = page(app, "Menu")
     app.cmd("key r meta")
     hears(app, was, "refreshed")
+    app.tap_text("busy")
+    hears(app, was, "busy 1")
+    before = len(said(app, was, "refreshed"))
+    app.raw("key r meta")  # nobody takes it
+    app.tap_text("busy")
+    hears(app, was, "busy 0")
+    app.expect(len(said(app, was, "refreshed")) == before, "a command that is disabled was run")
+    app.cmd("key r meta")
+    app.wait_for("the command again", lambda: len(said(app, was, "refreshed")) > before)
     app.cmd("tap 200 440")
     app.wait_text("Large")
     app.settle()

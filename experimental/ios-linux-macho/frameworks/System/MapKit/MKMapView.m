@@ -43,6 +43,7 @@ static BOOL meet(ApxArea a, ApxArea b) {
 }
 static const double kCell = 128;  // points; a view that is larger than some cells stands in all of them
 - (void)cellsOf:(CGRect)r do:(BOOL (^)(NSNumber *cell))each {
+  if (!isfinite(CGRectGetMinX(r)) || !isfinite(CGRectGetMaxX(r)) || !isfinite(CGRectGetMinY(r)) || !isfinite(CGRectGetMaxY(r))) return;
   int64_t x0 = floor(CGRectGetMinX(r) / kCell), x1 = floor(CGRectGetMaxX(r) / kCell), y0 = floor(CGRectGetMinY(r) / kCell), y1 = floor(CGRectGetMaxY(r) / kCell);
   if (x1 - x0 > 16) x1 = x0 + 16;
   if (y1 - y0 > 16) y1 = y0 + 16;
@@ -90,7 +91,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
   CLLocationManager *_manager;
   NSHashTable<UIView *> *_controls;
   NSMutableDictionary<NSString *, UIView *> *_own;  // the controls that an app only switches on
-  int _fingers;                                     // gestures under way
+  NSHashTable<UIGestureRecognizer *> *_fingers;     // gestures under way that the delegate knows of
   MKAnnotationView *_dragged;
   CGPoint _dragGap;
 }
@@ -120,6 +121,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
   _userLocation = [MKUserLocation new];
   _controls = [NSHashTable weakObjectsHashTable];
   _own = [NSMutableDictionary dictionary];
+  _fingers = [NSHashTable weakObjectsHashTable];
   _preferredConfiguration = [MKStandardMapConfiguration new];
   _cameraZoomRange = [[MKMapCameraZoomRange alloc] initWithMinCenterCoordinateDistance:MKMapCameraZoomDefault];
   _zoomEnabled = _scrollEnabled = _rotateEnabled = _pitchEnabled = _showsCompass = _showsBuildings = YES;
@@ -169,7 +171,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
   BOOL first = !_placed;
   _ground.frame = _pins.frame = self.bounds;
   if (first && _wantedCamera) {
-    _sight.size = size;
+    _sight = apx_sight_fit(_wanted, size, UIEdgeInsetsZero);  // for what the camera does not say
     [self _apxMapLook:_wantedCamera];
   } else {
     double heading = _sight.heading;
@@ -215,7 +217,9 @@ static const double kCell = 128;  // points; a view that is larger than some cel
 }
 - (void)_apxMapChange:(BOOL)animated by:(void (^)(void))change {
   if (ASK(mapView:regionWillChangeAnimated:)) [_delegate mapView:self regionWillChangeAnimated:animated];
+  ApxSight old = _sight;
   change();
+  if (!apx_sight_ok(_sight)) _sight = old;
   [self _apxMapClamp];
   [self _apxMapMoved];
   void (^done)(void) = ^{
@@ -228,7 +232,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
 - (void)setVisibleMapRect:(MKMapRect)r { [self setVisibleMapRect:r edgePadding:UIEdgeInsetsZero animated:NO]; }
 - (void)setVisibleMapRect:(MKMapRect)r animated:(BOOL)animated { [self setVisibleMapRect:r edgePadding:UIEdgeInsetsZero animated:animated]; }
 - (void)setVisibleMapRect:(MKMapRect)r edgePadding:(UIEdgeInsets)insets animated:(BOOL)animated {
-  if (MKMapRectIsNull(r)) return;
+  if (!apx_sight_ok(apx_sight_fit(r, CGSizeMake(100, 100), insets))) return;
   if (!_placed) _wanted = r, _wantedCamera = nil;
   else [self _apxMapChange:animated by:^{ self->_sight = apx_sight_fit(r, self->_sight.size, insets); }];
 }
@@ -241,6 +245,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
   if (!_placed || MKMapRectIsNull(r)) return r;
   ApxSight old = _sight;
   _sight = apx_sight_fit(r, old.size, insets);
+  if (!apx_sight_ok(_sight)) _sight = old;
   [self _apxMapClamp];
   r = apx_sight_rect(_sight);
   _sight = old;
@@ -278,7 +283,8 @@ static const double kCell = 128;  // points; a view that is larger than some cel
 - (void)setCamera:(MKMapCamera *)camera { [self setCamera:camera animated:NO]; }
 - (void)_apxMapLook:(MKMapCamera *)c {
   if (CLLocationCoordinate2DIsValid(c.centerCoordinate)) _sight.middle = MKMapPointForCoordinate(c.centerCoordinate);
-  if (c.centerCoordinateDistance > 0 || !(_sight.scale > 0)) _sight.scale = apx_scale_of_distance(c.centerCoordinateDistance, c.centerCoordinate.latitude, _sight.size.height);
+  double scale = apx_scale_of_distance(c.centerCoordinateDistance, MKCoordinateForMapPoint(_sight.middle).latitude, _sight.size.height);
+  if (scale > 0) _sight.scale = MIN(scale, WORLD);
   _sight.heading = c.heading;
   _pitch = c.pitch;
   if (_pitch > 0) apx_gap("MKMapView: a camera that is pitched (the map stays flat)");
@@ -380,17 +386,27 @@ static const double kCell = 128;  // points; a view that is larger than some cel
 }
 
 // ---- Fingers ----
-- (void)_apxMapFinger:(UIGestureRecognizer *)g by:(void (^)(void))move {
-  if (g.state == UIGestureRecognizerStateBegan && !_fingers++) {
-    self.userTrackingMode = MKUserTrackingModeNone;
-    if (ASK(mapView:regionWillChangeAnimated:)) [_delegate mapView:self regionWillChangeAnimated:NO];
+// allowed: what the app says now. It may say something else while a gesture is under way, which still has to end.
+- (void)_apxMapFinger:(UIGestureRecognizer *)g allowed:(BOOL)allowed by:(void (^)(void))move {
+  if (g.state == UIGestureRecognizerStateBegan && allowed) {
+    BOOL first = !_fingers.allObjects.count;
+    [_fingers addObject:g];
+    if (first) {
+      self.userTrackingMode = MKUserTrackingModeNone;
+      if (ASK(mapView:regionWillChangeAnimated:)) [_delegate mapView:self regionWillChangeAnimated:NO];
+    }
   }
-  if (g.state <= UIGestureRecognizerStateEnded) {
+  if (![_fingers containsObject:g]) return;
+  if (allowed && g.state <= UIGestureRecognizerStateEnded) {
+    ApxSight old = _sight;
     move();
+    if (!apx_sight_ok(_sight)) _sight = old;
     [self _apxMapClamp];
     [self _apxMapMoved];
   }
-  if (g.state >= UIGestureRecognizerStateEnded && _fingers && !--_fingers && ASK(mapView:regionDidChangeAnimated:)) [_delegate mapView:self regionDidChangeAnimated:NO];
+  if (g.state < UIGestureRecognizerStateEnded) return;
+  [_fingers removeObject:g];
+  if (!_fingers.allObjects.count && ASK(mapView:regionDidChangeAnimated:)) [_delegate mapView:self regionDidChangeAnimated:NO];
 }
 // Changes the sight, and what was below p stays there.
 - (void)_apxMapAbout:(CGPoint)p by:(void (^)(void))change {
@@ -407,26 +423,23 @@ static const double kCell = 128;  // points; a view that is larger than some cel
   _sight.middle = middle;
 }
 - (void)_apxMapPan:(UIPanGestureRecognizer *)g {
-  if (!_scrollEnabled) return;
   CGPoint t = [g translationInView:self];
   [g setTranslation:CGPointZero inView:self];
-  [self _apxMapFinger:g by:^{
+  [self _apxMapFinger:g allowed:_scrollEnabled by:^{
     CGPoint v = apx_sight_spin(self->_sight, t, YES);
     self->_sight.middle.x -= v.x * self->_sight.scale;
     self->_sight.middle.y -= v.y * self->_sight.scale;
   }];
 }
 - (void)_apxMapPinch:(UIPinchGestureRecognizer *)g {
-  if (!_zoomEnabled || !(g.scale > 0)) return;
-  CGFloat by = g.scale;
+  CGFloat by = g.scale > 0 ? g.scale : 1;
   g.scale = 1;
-  [self _apxMapFinger:g by:^{ [self _apxMapAbout:[g locationInView:self] by:^{ self->_sight.scale /= by; }]; }];
+  [self _apxMapFinger:g allowed:_zoomEnabled by:^{ [self _apxMapAbout:[g locationInView:self] by:^{ self->_sight.scale /= by; }]; }];
 }
 - (void)_apxMapTurn:(UIRotationGestureRecognizer *)g {
-  if (!_rotateEnabled) return;
   double by = g.rotation * 180 / M_PI;
   g.rotation = 0;
-  [self _apxMapFinger:g by:^{
+  [self _apxMapFinger:g allowed:_rotateEnabled by:^{
     [self _apxMapAbout:[g locationInView:self] by:^{
       double h = self->_sight.heading - by;
       self->_sight.heading = isfinite(h) ? h - 360 * floor(h / 360) : 0;
@@ -551,7 +564,7 @@ static const double kCell = 128;  // points; a view that is larger than some cel
 }
 - (void)addAnnotations:(NSArray *)more {
   NSMutableArray *views = [NSMutableArray array];
-  for (id<MKAnnotation> a in more) {
+  for (id<MKAnnotation> a in [more copy]) {  // the delegate may change the app's own list
     if ([_views objectForKey:a]) continue;
     [_annotations addObject:a];
     [views addObject:[self _apxMapMakeView:a]];
@@ -625,19 +638,21 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
   _gatheredScale = _sight.scale, _gatheredHeading = _sight.heading;
   NSMutableDictionary<NSString *, NSMutableArray<NSMutableArray *> *> *groups = [NSMutableDictionary dictionary];
   NSMutableDictionary<NSString *, ApxRects *> *areas = [NSMutableDictionary dictionary];
-  for (id<MKAnnotation> a in _annotations) {
+  for (id<MKAnnotation> a in [_annotations copy]) {
     MKAnnotationView *v = [_views objectForKey:a];
     NSString *name = v.clusteringIdentifier;
     if (!name || v.selected || v == _dragged || !CLLocationCoordinate2DIsValid(a.coordinate)) continue;
     MKMapPoint p = MKMapPointForCoordinate(a.coordinate);
-    ApxArea area = area_of(v, apx_sight_spin(_sight, CGPointMake(p.x / _sight.scale, p.y / _sight.scale), NO));
+    ApxArea (^area)(int) = ^(int world) { return area_of(v, apx_sight_spin(self->_sight, CGPointMake((p.x + world * WORLD) / self->_sight.scale, p.y / self->_sight.scale), NO)); };
     if (!groups[name]) groups[name] = [NSMutableArray array], areas[name] = [ApxRects new];
-    NSUInteger at = [areas[name] firstThatMeets:area];
+    NSUInteger at = [areas[name] firstThatMeets:area(0)];
+    if (fabs(p.x - WORLD / 2) > WORLD / 2 - 1000 * _sight.scale)  // near 180 degrees also those on its other side
+      at = MIN(at, MIN([areas[name] firstThatMeets:area(-1)], [areas[name] firstThatMeets:area(1)]));
     if (at != NSNotFound) {
       [groups[name][at] addObject:a];
     } else {
       [groups[name] addObject:[NSMutableArray arrayWithObject:a]];
-      [areas[name] add:area];
+      [areas[name] add:area(0)];
     }
   }
   NSMutableArray<MKClusterAnnotation *> *clusters = [NSMutableArray array], *old = [_clusters mutableCopy];
@@ -653,6 +668,7 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
       for (NSUInteger i = 0; same && i < members.count; i++) same = c.memberAnnotations[i] == members[i];
       if (same) {
         [old removeObjectIdenticalTo:c];
+        [c _apxRecenter];
       } else {
         c = ASK(mapView:clusterAnnotationForMemberAnnotations:) ? [_delegate mapView:self clusterAnnotationForMemberAnnotations:members] : nil;
         if (!c || [_views objectForKey:c]) c = [[MKClusterAnnotation alloc] initWithMemberAnnotations:members];
@@ -662,7 +678,7 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
       MKAnnotationView *v = [_views objectForKey:c];
       for (id a in members) [_clusterOf setObject:c forKey:a], ((MKAnnotationView *)[_views objectForKey:a]).clusterAnnotationView = v;
     }
-  for (id<MKAnnotation> a in _annotations) if (![_clusterOf objectForKey:a]) ((MKAnnotationView *)[_views objectForKey:a]).clusterAnnotationView = nil;
+  for (id<MKAnnotation> a in [_annotations copy]) if (![_clusterOf objectForKey:a]) ((MKAnnotationView *)[_views objectForKey:a]).clusterAnnotationView = nil;
   for (MKClusterAnnotation *c in old) {
     [self deselectAnnotation:c animated:NO];
     [self _apxMapDropView:c];
@@ -674,10 +690,14 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
 - (void)_apxMapPlaceViews {
   if (!_placed || _gathering) return;
   [self _apxMapGather];
+  if (_crowdChanged) {  // the delegate has added or removed some meanwhile
+    __weak MKMapView *weak = self;
+    ApxOnMain(^{ [weak setNeedsLayout]; });
+  }
   CGRect near = CGRectInset(self.bounds, -100, -100);
   NSMutableArray<MKAnnotationView *> *seen = [NSMutableArray array];
   BOOL yields = NO;
-  for (id<MKAnnotation> a in _views) {
+  for (id<MKAnnotation> a in _views.keyEnumerator.allObjects) {
     MKAnnotationView *v = [_views objectForKey:a];
     if (v == _dragged) continue;
     CLLocationCoordinate2D c = a.coordinate;
@@ -725,6 +745,7 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
   if (!v && [(id)a isKindOfClass:MKMapFeatureAnnotation.class]) v = [self _apxMapMakeView:a];  // it has a view as long as it is chosen
   if (!v) return;
   for (id<MKAnnotation> old in [_selected copy]) [self deselectAnnotation:old animated:animated];
+  if ([_selected indexOfObjectIdenticalTo:a] != NSNotFound || [_views objectForKey:a] != v) return;  // the delegate did something else about it
   [_selected addObject:a];
   [v setSelected:YES animated:animated];
   [_pins bringSubviewToFront:v];
@@ -859,7 +880,7 @@ static ApxArea area_of(MKAnnotationView *v, CGPoint p) {
   NSMutableArray *to = _overlays[level == MKOverlayLevelAboveLabels];
   int l;
   NSUInteger at;
-  for (id<MKOverlay> o in more) {
+  for (id<MKOverlay> o in [more copy]) {  // the delegate may change the app's own list
     if ([self _apxMapFind:o level:&l index:&at]) continue;
     [to insertObject:o atIndex:MIN(to.count, index)];
     if (index < NSNotFound) index++;

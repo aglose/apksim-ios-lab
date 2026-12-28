@@ -26,6 +26,7 @@ static NSError *stopped(void) { return [NSError errorWithDomain:NSCocoaErrorDoma
 - (MKMapRect)mapRect { return _byCamera ? apx_sight_rect([self _apxSight]) : _mapRect; }
 - (ApxSight)_apxSight {
   if (!_byCamera) return apx_sight_fit(_mapRect, _size, UIEdgeInsetsZero);
+  if (!CLLocationCoordinate2DIsValid(_camera.centerCoordinate)) return (ApxSight){{NAN, NAN}, NAN, 0, _size};
   double scale = apx_scale_of_distance(_camera.centerCoordinateDistance, _camera.centerCoordinate.latitude, _size.height);
   return (ApxSight){MKMapPointForCoordinate(_camera.centerCoordinate), MIN(MKMapSizeWorld.width / MAX(1, _size.width), MAX(0.5, scale)), _camera.heading, _size};
 }
@@ -72,6 +73,7 @@ static NSError *stopped(void) { return [NSError errorWithDomain:NSCocoaErrorDoma
   CGSize size = o.size;
   if (!(size.width >= 1) || !(size.height >= 1) || size.width * size.height * o.scale * o.scale > 1e8) return nil;
   ApxSight s = [o _apxSight];
+  if (!apx_sight_ok(s)) return nil;
   UIGraphicsBeginImageContextWithOptions(size, YES, o.scale);
   CGContextRef context = UIGraphicsGetCurrentContext();
   if (!context) return nil;

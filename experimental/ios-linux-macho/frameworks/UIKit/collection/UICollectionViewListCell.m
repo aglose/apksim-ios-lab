@@ -164,6 +164,8 @@ static void place(NSMutableArray<UICellAccessory *> *side, UICellAccessory *a) {
   for (ApxShownAccessory *o in old)
     if (o->_view.superview == self) [o->_view removeFromSuperview];
   _marks = now;
+  for (ApxShownAccessory *m in now)  // one that takes the touches of the whole cell leaves the others theirs
+    if ([m->_accessory isKindOfClass:UICellAccessoryPopUpMenu.class]) [self insertSubview:m->_view aboveSubview:self.contentView];
   [self setNeedsLayout];
 }
 - (void)_apxAdd:(ApxShownAccessory *)m {

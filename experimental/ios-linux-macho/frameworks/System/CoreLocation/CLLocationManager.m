@@ -334,23 +334,23 @@ static NSError *failure(CLError code) { return [NSError errorWithDomain:kCLError
 @end
 
 @implementation CLGeocoder {
-  BOOL _cancelled;
+  NSUInteger _asked, _cancelled;  // how many requests there were, and up to which of them they are cancelled
 }
 // The answer comes from the places that the command `map` gave (MapKit/Places.m).
 - (void)_apxAnswer:(CLGeocodeCompletionHandler)done text:(NSString *)text near:(CLLocation *)near region:(CLRegion *)region {
   _geocoding = YES;
-  _cancelled = NO;
+  NSUInteger mine = ++_asked;
   ApxOnMain(^{
-    self->_geocoding = NO;
+    if (mine == self->_asked) self->_geocoding = NO;
     if (!done) return;
-    if (self->_cancelled) return done(nil, failure(kCLErrorGeocodeCanceled));
+    if (mine <= self->_cancelled) return done(nil, failure(kCLErrorGeocodeCanceled));
     NSArray<CLPlacemark *> *found = ApxMapPlacemarks(text, near, region);
     if (!found) apx_gap("CLGeocoder (there is no geocoding service, and the request ends with kCLErrorNetwork; the command `map` gives places)");
     if (found.count) done(found, nil);
     else done(nil, failure(found ? kCLErrorGeocodeFoundNoResult : kCLErrorNetwork));
   });
 }
-- (void)cancelGeocode { _cancelled = YES; }
+- (void)cancelGeocode { _cancelled = _asked, _geocoding = NO; }
 - (void)reverseGeocodeLocation:(CLLocation *)l completionHandler:(CLGeocodeCompletionHandler)done { [self _apxAnswer:done text:nil near:l region:nil]; }
 - (void)reverseGeocodeLocation:(CLLocation *)l preferredLocale:(NSLocale *)locale completionHandler:(CLGeocodeCompletionHandler)done {
   [self _apxAnswer:done text:nil near:l region:nil];

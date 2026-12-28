@@ -116,6 +116,7 @@ CGPoint apx_sight_spin(ApxSight s, CGPoint v, BOOL back) {
   double a = s.heading * M_PI / 180, c = cos(a), d = back ? -sin(a) : sin(a);
   return CGPointMake(v.x * c + v.y * d, v.y * c - v.x * d);
 }
+BOOL apx_sight_ok(ApxSight s) { return isfinite(s.middle.x) && isfinite(s.middle.y) && isfinite(s.heading) && isfinite(s.scale) && s.scale > 0; }
 double apx_sight_turn(ApxSight s, double x) { return -WORLD * round((x - s.middle.x) / WORLD); }
 CGPoint apx_sight_place(ApxSight s, MKMapPoint p) {
   CGPoint v = apx_sight_spin(s, CGPointMake((p.x + apx_sight_turn(s, p.x) - s.middle.x) / s.scale, (p.y - s.middle.y) / s.scale), NO);

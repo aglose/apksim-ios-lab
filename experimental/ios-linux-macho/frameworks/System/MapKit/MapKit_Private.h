@@ -22,6 +22,7 @@ CGPoint apx_sight_place(ApxSight s, MKMapPoint p);
 MKMapPoint apx_sight_point(ApxSight s, CGPoint p);
 MKMapRect apx_sight_rect(ApxSight s);  // the smallest upright rectangle around what is seen
 ApxSight apx_sight_fit(MKMapRect r, CGSize size, UIEdgeInsets insets);  // all of r is seen, north is up
+BOOL apx_sight_ok(ApxSight s);  // NO after a null rectangle or a number that is none: loops over what is seen would not end
 double apx_sight_distance(ApxSight s);  // of the camera, in metres
 double apx_scale_of_distance(double metres, CLLocationDegrees latitude, double height);
 typedef struct { BOOL dark, plain, muted; } ApxGroundLook;  // plain: without lines
@@ -52,6 +53,9 @@ extern NSString *const ApxMapSaid;  // a notification: the command said somethin
 @interface MKMapFeatureAnnotation ()
 - (instancetype)_initApxPlace:(MKMapItem *)place __attribute__((objc_method_family(init)));
 @property (nonatomic, readonly) MKMapItem *_apxPlace;
+@end
+@interface MKClusterAnnotation ()
+- (void)_apxRecenter;  // its members have moved
 @end
 @interface MKIconStyle ()
 - (instancetype)_initApxCategory:(MKPointOfInterestCategory)category __attribute__((objc_method_family(init)));

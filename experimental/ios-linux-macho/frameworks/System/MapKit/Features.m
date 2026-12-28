@@ -7,16 +7,20 @@
 - (instancetype)initWithMemberAnnotations:(NSArray<id<MKAnnotation>> *)members {
   if ((self = [super init])) {
     _memberAnnotations = [members copy] ?: @[];
-    double x = 0, y = 0;
-    NSUInteger n = 0;
-    for (id<MKAnnotation> a in _memberAnnotations) {
-      if (!CLLocationCoordinate2DIsValid(a.coordinate)) continue;
-      MKMapPoint p = MKMapPointForCoordinate(a.coordinate);
-      x += p.x, y += p.y, n++;
-    }
-    _middle = n ? (MKMapPoint){x / n, y / n} : (MKMapPoint){-1, -1};
+    [self _apxRecenter];
   }
   return self;
+}
+- (void)_apxRecenter {
+  double x = 0, y = 0, first = 0, world = MKMapSizeWorld.width;
+  NSUInteger n = 0;
+  for (id<MKAnnotation> a in _memberAnnotations) {
+    if (!CLLocationCoordinate2DIsValid(a.coordinate)) continue;
+    MKMapPoint p = MKMapPointForCoordinate(a.coordinate);
+    if (!n) first = p.x;
+    x += p.x - world * round((p.x - first) / world), y += p.y, n++;  // on the first one's side of 180 degrees
+  }
+  _middle = n ? (MKMapPoint){x / n, y / n} : (MKMapPoint){-1, -1};
 }
 - (CLLocationCoordinate2D)coordinate { return MKCoordinateForMapPoint(_middle); }  // UNDOCUMENTED: that it is the middle of all
 // UNDOCUMENTED: the words of a cluster that an app gives none.

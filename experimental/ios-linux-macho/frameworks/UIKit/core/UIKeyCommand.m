@@ -216,9 +216,10 @@ static BOOL runCommand(UIResponder *first, UIKey *k, BOOL priorityOnly) {
       if (priorityOnly && !c.wantsPriorityOverSystemBehavior) continue;
       UIResponder *target = [first targetForAction:c.action withSender:c];
       if (!target) continue;
-      [target validateCommand:c];
-      if (c.attributes & UIMenuElementAttributesDisabled) continue;
-      [[UIApplication sharedApplication] sendAction:c.action to:target from:c forEvent:nil];
+      UIKeyCommand *now = [c copy];  // what is said about it holds for this press only
+      [target validateCommand:now];
+      if (now.attributes & UIMenuElementAttributesDisabled) continue;
+      [[UIApplication sharedApplication] sendAction:c.action to:target from:menu ? now : c forEvent:nil];
       return YES;
     }
   }

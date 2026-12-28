@@ -413,15 +413,16 @@ BOOL apx_map_shows(MKMapItem *p, MKPointOfInterestFilter *filter) {
 NSArray<CLPlacemark *> *ApxMapPlacemarks(NSString *text, CLLocation *near, CLRegion *region) {
   NSArray<MKMapItem *> *all = apx_map_places();
   if (!all) return nil;
-  NSMutableArray *found = [NSMutableArray array];
+  NSMutableArray *found = [NSMutableArray array], *later = [NSMutableArray array];
   NSArray *words = apx_words(text);
   if (near) all = apx_nearest(all, near.coordinate);
   for (MKMapItem *m in all) {
     if (near && (found.count || apx_metres_between(m.placemark.coordinate, near.coordinate) > 1000)) break;  // UNDOCUMENTED: how near
     if (!near && ![m _apxHasWords:words]) continue;
-    if ([region isKindOfClass:CLCircularRegion.class] && ![(CLCircularRegion *)region containsCoordinate:m.placemark.coordinate] && !near) [found addObject:m.placemark];  // a hint: these come last
-    else [found insertObject:m.placemark atIndex:0];
+    BOOL outside = [region isKindOfClass:CLCircularRegion.class] && ![(CLCircularRegion *)region containsCoordinate:m.placemark.coordinate];
+    [outside ? later : found addObject:m.placemark];  // a hint: these come last
   }
+  [found addObjectsFromArray:later];
   NSMutableArray *marks = [NSMutableArray array];
   for (CLPlacemark *p in found) [marks addObject:[[CLPlacemark alloc] initWithPlacemark:p]];
   return marks;

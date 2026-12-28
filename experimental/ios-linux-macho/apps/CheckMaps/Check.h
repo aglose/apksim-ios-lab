@@ -12,3 +12,4 @@ void values(void);
 void answers(void);
 void pictures(void);
 void views(void);
+void edges(void);

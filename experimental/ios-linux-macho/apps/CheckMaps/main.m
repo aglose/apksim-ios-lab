@@ -30,6 +30,7 @@ BOOL waits(BOOL (^until)(void)) {
     answers();
     pictures();
     views();
+    edges();
     NSLog(@"CheckMaps: %d passed, %d failed", passed, failed);
   }];
   return YES;

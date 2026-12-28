@@ -633,8 +633,9 @@ static CGRect fragment(ApxTextLine *line, ApxTextSlot *slot, BOOL used) {
   NSRange all = NSMakeRange(NSNotFound, 0);
   for (ApxTextLine *line in slot.layout.lines) {
     if (line.rowTop >= CGRectGetMaxY(bounds)) break;
-    if (CGRectGetMaxY(line.rect) <= CGRectGetMinY(bounds)) continue;
-    if (CGRectGetMinY(line.rect) >= CGRectGetMaxY(bounds)) continue;  // the next cell of a table begins above
+    // All lines of a table's row that shows, and those that a cell has beside a later row.
+    BOOL shows = CGRectGetMaxY(line.rect) > CGRectGetMinY(bounds) && CGRectGetMinY(line.rect) < CGRectGetMaxY(bounds);
+    if (!shows && line.rowBottom <= CGRectGetMinY(bounds)) continue;
     all = all.location == NSNotFound ? line.range : NSUnionRange(all, line.range);
   }
   if (all.location == NSNotFound) return NSMakeRange(slot ? NSMaxRange(slot.range) : 0, 0);

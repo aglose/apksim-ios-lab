@@ -86,7 +86,126 @@ static NSAttributedString *table(void) {
 }
 @end
 
+// What is drawn of a part of a text, and what a finger finds.
+@interface PartsPage : Page
+@end
+@implementation PartsPage
+// The part `seen` of the text, as a scrolled text view draws it.
+static UIImage *part(NSAttributedString *s, CGRect seen) {
+  NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:s];
+  NSLayoutManager *m = [NSLayoutManager new];
+  NSTextContainer *c = [[NSTextContainer alloc] initWithSize:CGSizeMake(200, 1e6)];
+  c.lineFragmentPadding = 0;
+  [m addTextContainer:c];
+  [storage addLayoutManager:m];
+  UIGraphicsBeginImageContextWithOptions(seen.size, YES, 1);
+  [UIColor.whiteColor setFill];
+  UIRectFill((CGRect){CGPointZero, seen.size});
+  [m drawGlyphsForGlyphRange:[m glyphRangeForBoundingRect:seen inTextContainer:c] atPoint:CGPointMake(-seen.origin.x, -seen.origin.y)];
+  UIImage *i = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+  return i;
+}
+static NSData *pixels(UIImage *i, CGRect r) {  // red, green, blue and something
+  size_t w = (size_t)r.size.width, h = (size_t)r.size.height;
+  NSMutableData *d = [NSMutableData dataWithLength:w * h * 4];
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CGContextRef c = CGBitmapContextCreate(d.mutableBytes, w, h, 8, w * 4, rgb, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGContextDrawImage(c, CGRectMake(-r.origin.x, r.origin.y + r.size.height - i.size.height, i.size.width, i.size.height), i.CGImage);
+  CGContextRelease(c);
+  CGColorSpaceRelease(rgb);
+  return d;
+}
+static int count(UIImage *i, CGRect r, int red, int green, int blue) {
+  NSData *d = pixels(i, r);
+  const uint8_t *p = d.bytes;
+  int n = 0;
+  for (NSUInteger k = 0; k < d.length; k += 4) n += abs(p[k] - red) < 40 && abs(p[k + 1] - green) < 40 && abs(p[k + 2] - blue) < 40;
+  return n;
+}
+static UITextView *view(NSAttributedString *s) {
+  UITextView *v = [[UITextView alloc] initWithFrame:CGRectMake(0, 60, 260, 330)];
+  v.textContainerInset = UIEdgeInsetsZero;
+  v.textContainer.lineFragmentPadding = 0;
+  v.attributedText = s;
+  return v;
+}
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  // A block whose first line is above what shows
+  NSTextBlock *red = [NSTextBlock new];
+  red.backgroundColor = UIColor.redColor;
+  UIImage *i = part(in(@"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", red, nil), CGRectMake(0, 80, 200, 40));
+  CHECK(count(i, CGRectMake(100, 0, 50, 40), 255, 0, 0) == 2000, "a block that begins above: %d", count(i, CGRectMake(100, 0, 50, 40), 255, 0, 0));
+  // Of a cell with one line the line is above, too, and its neighbour's lines are not
+  NSTextTable *t = [NSTextTable new];
+  t.numberOfColumns = 2;
+  [t setWidth:10 type:NSTextBlockValueTypeAbsolute forLayer:NSTextBlockLayerBorder];
+  [t setBorderColor:UIColor.greenColor];
+  NSMutableAttributedString *s = [NSMutableAttributedString new];
+  [s appendAttributedString:in(@"a\n", cell(t, 0, 1, 0, 1, UIColor.blueColor), nil)];
+  [s appendAttributedString:in(@"many words that need more than a few lines in a cell which is not wide\n", cell(t, 0, 1, 1, 1, UIColor.yellowColor), nil)];
+  i = part(s, CGRectMake(0, 70, 200, 30));
+  CHECK(count(i, CGRectMake(20, 0, 60, 30), 0, 0, 255) == 1800, "a cell whose text is above: %d", count(i, CGRectMake(20, 0, 60, 30), 0, 0, 255));
+  CHECK(count(i, CGRectMake(0, 0, 10, 30), 0, 255, 0) == 300, "and the table's border");
+  // The size has the table's own edges
+  CGSize with = [s boundingRectWithSize:CGSizeMake(200, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil].size;
+  i = part(s, CGRectMake(0, 0, 200, with.height + 5));
+  CHECK(with.width == 200 && count(i, CGRectMake(50, with.height - 9, 50, 9), 0, 255, 0) == 450 && !count(i, CGRectMake(50, with.height, 50, 5), 0, 255, 0), "the size of a table with a border: %g %g", with.width, with.height);
+
+  // A cell over two rows has its text beside the second one
+  UITextView *v = view(table());
+  NSUInteger tall = [v.text rangeOfString:@"t\nb"].location, last = [v.text rangeOfString:@"c\n"].location;
+  CGRect at = [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument offset:(NSInteger)tall]];
+  CGRect low = [v caretRectForPosition:[v positionFromPosition:v.beginningOfDocument offset:(NSInteger)last]];
+  NSInteger hit = [v offsetFromPosition:v.beginningOfDocument toPosition:[v closestPositionToPoint:CGPointMake(CGRectGetMidX(at) + 1, CGRectGetMidY(at))]];
+  CHECK(hit == (NSInteger)tall, "a finger on it: %d, not %d", (int)hit, (int)tall);
+  hit = [v offsetFromPosition:v.beginningOfDocument toPosition:[v closestPositionToPoint:CGPointMake(CGRectGetMidX(low) + 1, CGRectGetMidY(low))]];
+  CHECK(hit == (NSInteger)last, "and beside it: %d, not %d", (int)hit, (int)last);
+  NSMutableAttributedString *high = [NSMutableAttributedString new];  // only the last row shows, which is below the first by far
+  NSTextTable *two = [NSTextTable new];
+  two.numberOfColumns = 2;
+  NSTextTableBlock *bottom = cell(two, 0, 2, 0, 1, UIColor.blueColor), *beside = cell(two, 1, 1, 1, 1, UIColor.yellowColor);
+  bottom.verticalAlignment = NSTextBlockVerticalAlignmentBottom;
+  [beside setValue:150 type:NSTextBlockValueTypeAbsolute forDimension:NSTextBlockDimensionMinimumHeight];
+  [high appendAttributedString:in(@"WWW\n", bottom, nil)];
+  [high appendAttributedString:in(@"b\n", cell(two, 0, 1, 1, 1, UIColor.yellowColor), nil)];
+  [high appendAttributedString:in(@"c\n", beside, nil)];
+  CGFloat all = floor([high boundingRectWithSize:CGSizeMake(200, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil].size.height);
+  UIImage *whole = part(high, CGRectMake(0, 0, 200, all)), *only = part(high, CGRectMake(0, all - 40, 200, 40));
+  int ink = count(whole, CGRectMake(8, all - 40, 80, 30), 0, 0, 0);
+  CHECK(ink > 20 && count(only, CGRectMake(8, 0, 80, 30), 0, 0, 0) == ink, "its text without the first row: %d", ink);
+
+  // A line break within an item makes no new one
+  NSTextList *numbers = [[NSTextList alloc] initWithMarkerFormat:[NSTextListMarkerDecimal stringByAppendingString:@"."] options:0 startingItemNumber:1];
+  UIImage *images[2];
+  CGRect lines[2];
+  for (int k = 0; k < 2; k++) {
+    UITextView *l = view(in(k ? @"one\ntwo\n" : @"one\u2028still one\ntwo\n", nil, numbers));
+    [self.view addSubview:l];
+    [l layoutIfNeeded];
+    lines[k] = [l caretRectForPosition:[l positionFromPosition:l.beginningOfDocument offset:(NSInteger)[l.text rangeOfString:@"two"].location]];
+    if (!k) {
+      CGRect still = [l caretRectForPosition:[l positionFromPosition:l.beginningOfDocument offset:4]];
+      CHECK(fabs(CGRectGetMidX(still) - 36) < 2, "an item's second line: %g", CGRectGetMidX(still));
+    }
+    UIGraphicsBeginImageContextWithOptions(l.bounds.size, YES, 1);
+    [UIColor.whiteColor setFill];
+    UIRectFill(l.bounds);
+    [l.layer renderInContext:UIGraphicsGetCurrentContext()];
+    images[k] = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    [l removeFromSuperview];
+  }
+  CGFloat step = lines[1].origin.y;
+  CHECK(count(images[0], CGRectMake(0, round(step) + 1, 34, 16), 255, 255, 255) == 34 * 16, "no marker beside it");
+  NSData *is = pixels(images[0], CGRectMake(0, round(lines[0].origin.y), 34, 16)), *should = pixels(images[1], CGRectMake(0, round(lines[1].origin.y), 34, 16));
+  CHECK(count(images[1], CGRectMake(0, round(lines[1].origin.y), 34, 16), 255, 255, 255) < 34 * 16 && [is isEqual:should], "the next one is the second");
+}
+@end
+
 @interface MenuPage : Page <UIDocumentMenuDelegate, UICollectionViewDataSource>
+@property (strong) UIDocumentMenuViewController *documents;  // shown again and again
 @end
 @implementation MenuPage
 - (UICollectionView *)list {
@@ -108,11 +227,33 @@ static NSAttributedString *table(void) {
   c.accessories = @[ a ];
   return c;
 }
+// A cell that comes into being while its list is edited: the mark for its removal is not under the menu's.
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  UICollectionViewListCell *c = [[UICollectionViewListCell alloc] initWithFrame:CGRectMake(0, 0, 390, 44)];
+  UICellAccessoryDelete *gone = [UICellAccessoryDelete new];
+  gone.displayedState = UICellAccessoryDisplayedAlways;
+  c.accessories = @[ gone, [[UICellAccessoryPopUpMenu alloc] initWithMenu:[UIMenu menuWithTitle:@"Size" children:@[]]] ];
+  [self.view addSubview:c];
+  [c layoutIfNeeded];
+  UIView *mark = nil, *menu = nil;
+  for (UIView *v in c.subviews) {
+    if ([v.accessibilityLabel isEqual:@"Size"]) menu = v;
+    else if (v != c.contentView && v.isAccessibilityElement) mark = v;
+  }
+  UIView *hit = [c hitTest:mark.center withEvent:nil];
+  CHECK(mark && menu && [hit isDescendantOfView:mark], "a finger on the mark: %@", hit.class);
+  CHECK([[c hitTest:CGPointMake(200, 22) withEvent:nil] isDescendantOfView:menu], "a finger beside it opens the menu");
+  [c removeFromSuperview];
+}
 - (void)viewDidLoad {
   [super viewDidLoad];
   [self.view addSubview:self.list];
+  [self button:@"busy" at:CGRectMake(180, 300, 80, 40) does:^{ gBusy = !gBusy; say(@"busy %d", gBusy); }];
   [self button:@"documents" at:CGRectMake(20, 300, 120, 40) does:^{
-    UIDocumentMenuViewController *m = [[UIDocumentMenuViewController alloc] initWithDocumentTypes:@[ @"public.text" ] inMode:UIDocumentPickerModeImport];
+    UIDocumentMenuViewController *m = self.documents;
+    if (m) return [self presentViewController:m animated:YES completion:nil];
+    m = self.documents = [[UIDocumentMenuViewController alloc] initWithDocumentTypes:@[ @"public.text" ] inMode:UIDocumentPickerModeImport];
     [m addOptionWithTitle:@"Take a photo" image:nil order:UIDocumentMenuOrderFirst handler:^{ say(@"own option"); }];
     m.delegate = self;
     [self presentViewController:m animated:YES completion:nil];

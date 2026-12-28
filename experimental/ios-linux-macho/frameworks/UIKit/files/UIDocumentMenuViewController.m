@@ -87,6 +87,10 @@
   if (self.presentingViewController && !self.beingDismissed) [self dismissViewControllerAnimated:YES completion:_said];
   else _said();
 }
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  _said = nil;  // an app may show the same one again
+}
 - (void)viewDidDisappear:(BOOL)animated {
   [super viewDidDisappear:animated];
   if (_said || !self.beingDismissed) return;  // else swiped down

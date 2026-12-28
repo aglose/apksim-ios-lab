@@ -1,5 +1,6 @@
 // Tables and lists in text, menus and what is shared: each page is opened by its name.
 #import "more.h"
+BOOL gBusy;
 
 
 @implementation Page
@@ -45,6 +46,10 @@
   [builder replaceChildrenOfMenuForIdentifier:UIMenuHelp fromChildrenBlock:^NSArray *(NSArray *was) { return @[ k ]; }];
   NSArray *names = [[builder menuForIdentifier:UIMenuRoot].children valueForKey:@"title"];
   NSLog(@"menus %@, %d %d", [names componentsJoinedByString:@" "], [builder menuForIdentifier:UIMenuFormat] == nil, [builder commandForAction:@selector(refresh:) propertyList:nil] == k);
+}
+- (void)validateCommand:(UICommand *)command {  // only ever says no, as many apps do
+  [super validateCommand:command];
+  if (gBusy) command.attributes = UIMenuElementAttributesDisabled;
 }
 - (void)refresh:(id)sender { NSLog(@"refreshed"); }
 @end

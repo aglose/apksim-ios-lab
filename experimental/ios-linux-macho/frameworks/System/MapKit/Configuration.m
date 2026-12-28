@@ -170,14 +170,13 @@ PLAIN_INITS
 
 @implementation MKMapCameraBoundary
 - (instancetype)initWithMapRect:(MKMapRect)r {
-  if (MKMapRectIsNull(r) || !(r.size.width >= 0) || !(r.size.height >= 0)) return nil;
+  if (!isfinite(r.origin.x) || !isfinite(r.origin.y) || !isfinite(r.size.width) || !isfinite(r.size.height) || r.size.width < 0 || r.size.height < 0) return nil;
   if ((self = [super init])) _mapRect = r;
   return self;
 }
 - (instancetype)initWithCoordinateRegion:(MKCoordinateRegion)region {
   if (!CLLocationCoordinate2DIsValid(region.center)) return nil;
-  if ((self = [super init])) _mapRect = apx_rect_of_region(region);
-  return self;
+  return [self initWithMapRect:apx_rect_of_region(region)];
 }
 - (MKCoordinateRegion)region { return MKCoordinateRegionForMapRect(_mapRect); }
 + (BOOL)supportsSecureCoding { return YES; }

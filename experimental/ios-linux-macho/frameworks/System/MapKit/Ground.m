@@ -7,7 +7,7 @@ void apx_draw_ground(CGContextRef context, ApxSight s, ApxGroundLook look) {
   CGSize size = s.size;
   [look.dark ? [UIColor colorWithRed:0.13 green:0.15 blue:0.18 alpha:1] : [UIColor colorWithRed:0.97 green:0.95 blue:0.91 alpha:1] setFill];
   UIRectFill((CGRect){CGPointZero, size});
-  if (look.plain || !(s.scale > 0) || size.width <= 0) return;
+  if (look.plain || !apx_sight_ok(s) || size.width <= 0) return;
   MKMapRect seen = apx_sight_rect(s);
   double wide = 100 * s.scale / WORLD * 360, step = pow(10, floor(log10(wide)));
   step *= wide / step > 5 ? 10 : wide / step > 2 ? 5 : 2;
