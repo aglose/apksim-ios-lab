@@ -959,6 +959,7 @@ def main():
             "tone.m4a": "track 1: 45 samples, 45 keys, reorder 0, from 1024",
             "parts.mp4": "track 1: 39 samples, 3 keys, reorder 2, from 16384",
             "parts.m4a": "track 1: 23 samples, 23 keys, reorder 0, from 1024",
+            "within.m4a": "track 1: 23 samples, 23 keys, reorder 0, from 2088",
         }.items():
             code, text = run("samples", clips / name)
             check(f"samples of {name}", text == want, text)

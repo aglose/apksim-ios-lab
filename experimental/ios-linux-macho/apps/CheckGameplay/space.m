@@ -81,6 +81,25 @@ void graphs(void) {
   @autoreleasepool { for (int i = 0; i < 3; i++) [GKGraph new]; }
   CHECK(freed == 81);
 
+  // Many graphs of the same kept nodes do not keep what others left from being looked at.
+  freed = 0;
+  NSArray<GKGraphNode *> *few = @[[GKGraphNode new], [GKGraphNode new]];
+  [few[0] addConnectionsToNodes:@[few[1]] bidirectional:YES];
+  for (int i = 0; i < 300; i++) @autoreleasepool { [GKGraph graphWithNodes:few]; }
+  @autoreleasepool {
+    GKGridGraph *once = [GKGridGraph graphFromGridStartingAt:cell(0, 0) width:9 height:9 diagonalsAllowed:NO nodeClass:Counted.class];
+    path = [once findPathFromNode:[once nodeAtGridPosition:cell(0, 0)] toNode:[once nodeAtGridPosition:cell(8, 0)]];
+  }
+  path = nil;
+  @autoreleasepool { for (int i = 0; i < 3; i++) [GKGraph new]; }
+  CHECK(freed == 81 && few[0].connectedNodes.count == 1);
+
+  // Of two nodes at one place, the first has it, also when the grid is read again.
+  GKGridGraph *twice = [GKGridGraph graphFromGridStartingAt:cell(0, 0) width:2 height:1 diagonalsAllowed:NO];
+  [twice connectNodeToAdjacentNodes:[GKGridGraphNode nodeWithGridPosition:cell(0, 0)]];
+  twice = [NSKeyedUnarchiver unarchivedObjectOfClass:GKGridGraph.class fromData:[NSKeyedArchiver archivedDataWithRootObject:twice requiringSecureCoding:YES error:nil] error:nil];
+  CHECK(twice.nodes.count == 3 && [twice nodeAtGridPosition:cell(0, 0)] == twice.nodes[0]);
+
   // The cheap way round, not the short one through the middle.
   NSArray<GKGraphNode2D *> *n = @[[GKGraphNode2D nodeWithPoint:at(0, 0)], [GKGraphNode2D nodeWithPoint:at(10, 0)], [GKGraphNode2D nodeWithPoint:at(5, 1)], [GKGraphNode2D nodeWithPoint:at(5, 9)]];
   GKGraph *free = [GKGraph graphWithNodes:n];

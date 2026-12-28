@@ -13,7 +13,16 @@
   [coordinator addCoordinatedAnimations:^{ self.backgroundColor = c; } completion:^{ say(@"spot %ld animated", self.tag); }];
 }
 @end
+@interface FocusCell : UITableViewCell
+@end
+@implementation FocusCell
+- (void)didUpdateFocusInContext:(UIFocusUpdateContext *)context withAnimationCoordinator:(UIFocusAnimationCoordinator *)coordinator {
+  [super didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
+  if (context.nextFocusedView == self) say(@"cell of %@ has it", self.textLabel.text);
+}
+@end
 @implementation FocusPage {
+  NSInteger _extra;  // rows that were put before the others
   UITableView *_table;
   NSMutableArray<Spot *> *_spots;
   UITextField *_field;
@@ -22,7 +31,7 @@
   [super viewDidLoad];
   _table = [[UITableView alloc] initWithFrame:CGRectMake(20, 300, 300, 200)];
   _table.dataSource = self, _table.delegate = self;
-  [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"c"];
+  [_table registerClass:FocusCell.class forCellReuseIdentifier:@"c"];
   [self.view addSubview:_table];
   _spots = [NSMutableArray array];
   for (int i = 0; i < 3; i++) {
@@ -46,6 +55,7 @@
   [self.view addSubview:_field];
   __weak FocusPage *weak = self;
   [self button:@"Reload" at:CGRectMake(300, 520, 100, 40) does:^{ [weak loadAgain]; }];
+  [self button:@"Insert" at:CGRectMake(420, 520, 100, 40) does:^{ [weak insert]; }];
   [NSNotificationCenter.defaultCenter addObserverForName:UIFocusDidUpdateNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
     UIFocusUpdateContext *c = n.userInfo[UIFocusUpdateContextKey];
     UIView *v = c.nextFocusedView;
@@ -55,17 +65,21 @@
   say(@"focus system %d", [UIFocusSystem focusSystemForEnvironment:self] != nil);
 }
 - (void)loadAgain { [_table reloadData]; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 30; }
+- (void)insert {
+  _extra++;
+  [_table insertRowsAtIndexPaths:@[ [NSIndexPath indexPathForRow:0 inSection:0] ] withRowAnimation:UITableViewRowAnimationNone];
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return 30 + _extra; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
   UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c" forIndexPath:p];
-  c.textLabel.text = [NSString stringWithFormat:@"row %ld", p.row];
+  c.textLabel.text = [NSString stringWithFormat:@"row %ld", p.row - _extra];
   return c;
 }
-- (BOOL)tableView:(UITableView *)t canFocusRowAtIndexPath:(NSIndexPath *)p { return p.row != 1; }
+- (BOOL)tableView:(UITableView *)t canFocusRowAtIndexPath:(NSIndexPath *)p { return p.row - _extra != 1; }
 - (void)tableView:(UITableView *)t didUpdateFocusInContext:(UITableViewFocusUpdateContext *)c withAnimationCoordinator:(UIFocusAnimationCoordinator *)a {
   say(@"table from %ld to %ld", c.previouslyFocusedIndexPath ? c.previouslyFocusedIndexPath.row : -1, c.nextFocusedIndexPath ? c.nextFocusedIndexPath.row : -1);
 }
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p { say(@"chose row %ld", p.row); }
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p { say(@"chose row %ld", p.row - _extra); }
 @end
 
 @interface GlassPage : Page

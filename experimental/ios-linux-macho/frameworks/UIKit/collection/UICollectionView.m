@@ -627,6 +627,7 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   id<UICollectionViewDelegate> d = self.delegate;
   UICollectionViewLayoutAttributes *a = v->_attributes;
   if (a->_category == UICollectionElementCategoryCell) {
+    ApxFocusShown(self, a->_indexPath);
     if ([d respondsToSelector:@selector(collectionView:willDisplayCell:forItemAtIndexPath:)])
       [d collectionView:self willDisplayCell:(UICollectionViewCell *)v
           forItemAtIndexPath:[self _apxModelPath:a->_indexPath]];

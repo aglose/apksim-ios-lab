@@ -175,6 +175,17 @@ static uint32_t codecOf(AVAssetTrack *t) {
         else if (begun) return NO;
       }
     }
+  } else if (seen && t._apxMedia && t._apxMedia->parts > 1) {
+    // The same of a film whose own edit list has such pieces: the file that is written could not say that some pictures are not to be seen.
+    // Without a decoder they are seen, which is better than no file.
+    ApxTrackSamples *s = [[ApxTrackSamples alloc] initWithAsset:_asset track:t];
+    if ([s open] && s->_samples->edited) {
+      BOOL begun = NO;
+      for (uint32_t i = 0; i < s->_samples->count; i++) {
+        if (ApxSampleShown(s->_samples->sample + i) >= s->_t->from) begun = YES;
+        else if (begun && apx_media_decoder()) return NO;
+      }
+    }
   }
   if (_preset.copies) return YES;
   if (!seen) return codec == kAudioFormatMPEG4AAC;

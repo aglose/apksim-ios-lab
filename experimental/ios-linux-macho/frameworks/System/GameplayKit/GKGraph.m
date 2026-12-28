@@ -15,6 +15,7 @@ static float far2(vector_float2 a, vector_float2 b) { return hypotf(a.x - b.x, a
   NSMutableOrderedSet<GKGraphNode *> *_connected;
   NSUInteger _place, _led;  // while the nodes are looked at: its number, and what the ways to it hold
   BOOL _held;
+  BOOL _queued;  // it is in one of gLeft, and in no other: many graphs of the same nodes do not make that longer
 }
 @end
 static NSRecursiveLock *gWays;
@@ -55,7 +56,7 @@ static void unravel(NSMutableArray<GKGraphNode *> *web) {
   for (NSUInteger i = 0; i < all.count; i++)
     if (!all.at[i]->_held && all.at[i]->_connected.count) [gone addObject:all.at[i]->_connected], all.at[i]->_connected = [NSMutableOrderedSet new];
   NSPointerArray *left = [NSPointerArray weakObjectsPointerArray];
-  for (NSUInteger i = 0; i < held.count; i++) if (held.at[i]->_connected.count) [left addPointer:(__bridge void *)held.at[i]];
+  for (NSUInteger i = 0; i < held.count; i++) if (held.at[i]->_connected.count && !held.at[i]->_queued) held.at[i]->_queued = YES, [left addPointer:(__bridge void *)held.at[i]];
   if (left.count) [gLeft addObject:left];
   [gWays unlock];
   free((void *)all.at), free((void *)held.at);
@@ -68,6 +69,9 @@ static void lookAgain(void) {
   if (!old) return;
   NSMutableArray *web = [NSMutableArray new];
   @autoreleasepool { [web addObjectsFromArray:old.allObjects]; }
+  [gWays lock];
+  for (__unsafe_unretained GKGraphNode *n in web) n->_queued = NO;
+  [gWays unlock];
   unravel(web);
 }
 
@@ -331,7 +335,7 @@ enum { kMostCells = 1 << 22 };
   for (GKGraphNode *n in _all) {
     if (![n isKindOfClass:GKGridGraphNode.class]) continue;
     NSUInteger i = [self _apxCell:((GKGridGraphNode *)n).gridPosition];
-    if (i != NSNotFound) [_cells replacePointerAtIndex:i withPointer:(__bridge void *)n];
+    if (i != NSNotFound && ![_cells pointerAtIndex:i]) [_cells replacePointerAtIndex:i withPointer:(__bridge void *)n];
   }
   return self;
 }

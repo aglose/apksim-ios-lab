@@ -147,6 +147,7 @@ def several():  # made of other clips, without ffmpeg
     # Nothing, numbers 30 to 39, 5 to 9, nothing, and 60 that stands.
     edited("numbers.mp4", "parts.mp4", [(200, -1), (400, first + 30 * 512), (200, first + 5 * 512), (200, -1), (200, first + 60 * 512, 0)])
     edited("tone.m4a", "parts.m4a", [(300, first), (200, -1), (250, first + 22050)], b"soun")
+    edited("tone.m4a", "within.m4a", [(300, first + 1064), (200, -1), (250, first + 22050)], b"soun")  # it begins within a packet
 
 
 def main():

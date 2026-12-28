@@ -209,8 +209,9 @@ static CMSampleBufferRef sampleOf(const void *bytes, size_t length, CMFormatDesc
     }
     CMSampleTimingInfo time = {.duration = CMTimeMake(one->length / one->count, shown.timescale), .presentationTimeStamp = shown,
                                .decodeTimeStamp = s->reorder ? CMTimeMake(shown.value - one->shift, shown.timescale) : kCMTimeInvalid};
-    BOOL unseen = [self _apxUnseen:number];
-    if (s->edited && [_track.mediaType isEqual:AVMediaTypeVideo]) time.decodeTimeStamp = [self _apxDecodedAt:number];
+    // The first packet of a sound may begin before its part does, and is heard from there on.
+    BOOL film = [_track.mediaType isEqual:AVMediaTypeVideo], unseen = film && [self _apxUnseen:number];
+    if (s->edited && film) time.decodeTimeStamp = [self _apxDecodedAt:number];
     if (unseen) time.presentationTimeStamp = time.decodeTimeStamp;
     CMSampleBufferRef b = sampleOf(bytes.bytes, bytes.length, [_file formatOf:number], one->count, time, bytes.length / one->count);
     if (!b) *error = ApxUndecodable();
@@ -733,8 +734,9 @@ static AudioStreamBasicDescription pcmSettingsFor(NSDictionary *s, int channels,
   }
 }
 - (BOOL)startReading {
-  if (self.status == AVAssetReaderStatusCancelled) return NO;  // before it began
-  if (self.status != AVAssetReaderStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReader startReading] cannot be called again after reading has already started"];
+  AVAssetReaderStatus now = self.status;  // once: another thread may cancel it
+  if (now == AVAssetReaderStatusCancelled) return NO;  // before it began
+  if (now != AVAssetReaderStatusUnknown) [NSException raise:NSInternalInconsistencyException format:@"*** -[AVAssetReader startReading] cannot be called again after reading has already started"];
   NSError *wrong = nil;
   if (apx_is_main_thread() && _asset._apxNeedsMain) {
     apx_gap("AVAssetReader: reading on the main thread, while the film's resource loader needs that thread to load it");

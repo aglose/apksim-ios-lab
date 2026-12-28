@@ -628,6 +628,7 @@ static NSInteger row_at(ApxTableSection *s, double y) {  // the first row that e
       }
       if (new) {
         if (tells) [d tableView:self willDisplayCell:c forRowAtIndexPath:p];
+        ApxFocusShown(self, p);
         if (above) [self insertSubview:c aboveSubview:above];
         else [self insertSubview:c atIndex:[self _apxLowest]];
       }

@@ -14,6 +14,17 @@ static long left(AVAssetReaderTrackOutput *o, double *first, double *last) {  //
   }
   return n;
 }
+static AVURLAsset *copied(NSString *name, AVFileType type) {
+  AVAssetExportSession *s = [AVAssetExportSession exportSessionWithAsset:film(name) presetName:AVAssetExportPresetPassthrough];
+  s.outputURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[@"copied-" stringByAppendingString:name]]];
+  [NSFileManager.defaultManager removeItemAtURL:s.outputURL error:NULL];
+  s.outputFileType = type;
+  __block BOOL done = NO;
+  [s exportAsynchronouslyWithCompletionHandler:^{ done = YES; }];
+  WAIT(done);
+  if (s.status != AVAssetExportSessionStatusCompleted) check_result(NO, __FILE__, __LINE__, F(@"not exported: %@", s.error));
+  return [AVURLAsset URLAssetWithURL:s.outputURL options:nil];
+}
 // A film out of parts of the samples: nothing for 0.2 s, numbers 30 to 39, 5 to 9, nothing for 0.2 s, and 60 that stands for as long.
 static void several(void) {
   double when, last;
@@ -66,6 +77,23 @@ static void several(void) {
   NEAR(heard, 0.55, 0.03);
   NEAR(gap, 0.2, 0.03);
   NEAR(last, 0.75, 0.03);
+  // One that begins within a packet: as it is in the file, that packet comes first, and at a time.
+  r = reading(@"within.m4a", AVMediaTypeAudio, nil, kCMTimeRangeInvalid, &o);
+  int bad = 0, packets = 0;
+  last = -1;
+  while ((b = [o copyNextSampleBuffer])) {
+    CMTime t = CMSampleBufferGetPresentationTimeStamp(b);
+    bad += !CMTIME_IS_NUMERIC(t) || CMTimeGetSeconds(t) <= last || [((__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, false)).firstObject[(__bridge id)kCMSampleAttachmentKey_DoNotDisplay] boolValue];
+    last = CMTimeGetSeconds(t), packets++;
+    CFRelease(b);
+  }
+  INT(bad, 0);
+  CHECK(packets > 20);
+  NEAR(CMTimeGetSeconds(copied(@"within.m4a", AVFileTypeAppleM4A).duration), 0.75, 0.05);
+  // Copied, a film of such pieces would show what only others need: its pictures are written anew, and are those of the film.
+  g = [AVAssetImageGenerator assetImageGeneratorWithAsset:copied(@"parts.mp4", AVFileTypeMPEG4)];
+  g.requestedTimeToleranceBefore = g.requestedTimeToleranceAfter = kCMTimeZero;
+  for (int i = 0; i < 9; i++) INT(shown(g, want[i].at, NULL), want[i].number);
 }
 void check_edges(void) {
   several();

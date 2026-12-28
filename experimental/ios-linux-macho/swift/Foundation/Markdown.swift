@@ -61,6 +61,7 @@ private struct Parser {
         let s = Array(text)
         var pieces: [Piece] = [], delimiters: [Delimiter] = [], brackets: [Bracket] = []
         var i = 0, plain = "", plainStart = 0
+        var noEnd: [String: Int] = [:], left = 1 << 20
 
         func flush() {
             if !plain.isEmpty { pieces.append(Piece(text: plain, from: plainStart, to: i)) }
@@ -120,7 +121,7 @@ private struct Parser {
                 flush()
                 guard let b = brackets.popLast(), b.active else { literal("]", 1); continue }
                 if b.kind == .attributes {
-                    guard let (body, end) = parenthesised(s, i + 1) else { literal("]", 1); continue }
+                    guard let (body, end) = parenthesised(s, i + 1, &left) else { literal("]", 1); continue }
                     let decoder = JSONDecoder()
                     decoder.allowsJSON5 = true
                     decoder.userInfo[ExtendedAttributes.keys] = keys
@@ -154,10 +155,10 @@ private struct Parser {
                 }
                 i = end
             case "<":
-                if let end = s[i...].firstIndex(of: ">"), case let inside = String(s[i + 1 ..< end]), !inside.contains(where: { $0.isWhitespace || $0 == "<" }),
+                if let end = s[(i + 1)...].firstIndex(where: { $0 == ">" || $0 == "<" || $0.isWhitespace }), s[end] == ">", case let inside = String(s[i + 1 ..< end]),
                    inside.wholeMatch(of: /[A-Za-z][A-Za-z0-9+.\-]{1,31}:.*/) != nil || inside.wholeMatch(of: /[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*/) != nil {
                     add(inside, end + 1 - i) { $0.link = URL(string: inside.contains(":") ? inside : "mailto:" + inside) }
-                } else if let tag = String(s[i...]).prefixMatch(of: /<(?:\/?[A-Za-z][A-Za-z0-9\-]*(?:\s+[A-Za-z_:][\w.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?|!--.*?--|\?.*?\?|![A-Z].*?)>/) {
+                } else if let end = tagEnd(s, i, &noEnd), let tag = String(s[i ... end]).wholeMatch(of: /<(?:\/?[A-Za-z][A-Za-z0-9\-]*(?:\s+[A-Za-z_:][\w.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?|!--.*?--|\?.*?\?|![A-Z].*?)>/) {
                     add(String(tag.output), tag.output.count, .inlineHTML)
                 } else {
                     literal("<", 1)
@@ -208,88 +209,138 @@ private struct Parser {
     /// How long the address is that begins here without brackets.
     private func bare(_ s: [Character], _ i: Int) -> Int? {
         let rest = String(s[i ..< Swift.min(s.count, i + 8)])
-        guard rest.hasPrefix("http://") || rest.hasPrefix("https://") || rest.hasPrefix("www.") else { return nil }
-        var n = s[i...].prefix { !$0.isWhitespace && $0 != "<" }.count
+        guard let scheme = ["https://", "http://", "www."].first(where: rest.hasPrefix) else { return nil }
+        let host = i + (scheme == "www." ? 0 : scheme.count)
+        guard let dot = s[host...].firstIndex(where: { $0 == "." || $0 == "/" || $0 == "<" || $0.isWhitespace }), s[dot] == "." else { return nil }
+        let text = s[i...].prefix { !$0.isWhitespace && $0 != "<" }
+        var n = text.count, open = 0  // more ")" than "("
+        for c in text { if c == ")" { open += 1 } else if c == "(" { open -= 1 } }
         while n > 0 {
-            let last = s[i + n - 1], text = s[i ..< i + n]
-            if "?!.,:*_~'\";".contains(last) || (last == ")" && text.filter { $0 == ")" }.count > text.filter { $0 == "(" }.count) { n -= 1 } else { break }
+            let last = s[i + n - 1]
+            if last == ")" && open > 0 { open -= 1 } else if !"?!.,:*_~'\";".contains(last) { break }
+            n -= 1
         }
-        let host = s[i ..< i + n].split(separator: "/", omittingEmptySubsequences: true).drop { $0.last == ":" }.first ?? []
-        return host.contains(".") && n > 4 ? n : nil
+        return dot < i + n && n > 4 ? n : nil
     }
 
     /// The text between parentheses, whose quotes may have some.
-    private func parenthesised(_ s: [Character], _ i: Int) -> (String, Int)? {
-        guard i < s.count, s[i] == "(" else { return nil }
+    /// `left`: how much may be looked at in vain, in all. UNDOCUMENTED
+    private func parenthesised(_ s: [Character], _ i: Int, _ left: inout Int) -> (String, Int)? {
+        guard left > 0, i < s.count, s[i] == "(" else { return nil }
         var depth = 0, quote: Character?, j = i
         while j < s.count {
             let c = s[j]
             if let q = quote { if c == "\\" { j += 1 } else if c == q { quote = nil } }
             else if c == "'" || c == "\"" { quote = c }
-            else if c == "(" { depth += 1 }
+            else if c == "(" { depth += 1; if depth > 32 { break } }
             else if c == ")" { depth -= 1; if depth == 0 { return (String(s[i + 1 ..< j]), j + 1) } }
             j += 1
         }
+        left -= j - i
         return nil
     }
 
     /// Where the link whose text ends at i goes: "(url 'title')", or the name of a definition.
     private func destination(_ s: [Character], _ i: Int, _ b: Bracket) -> (String, String?, Int)? {
-        if i + 1 < s.count, s[i + 1] == "(" {
-            var j = i + 2
-            func spaces() { while j < s.count, s[j].isWhitespace { j += 1 } }
-            spaces()
-            var target = ""
-            if j < s.count, s[j] == "<" {
-                j += 1
-                while j < s.count, s[j] != ">", !s[j].isNewline { if s[j] == "\\", j + 1 < s.count { j += 1 }; target.append(s[j]); j += 1 }
-                j += 1
-            } else {
-                var depth = 0
-                while j < s.count, !s[j].isWhitespace {
-                    if s[j] == "\\", j + 1 < s.count, s[j + 1].isPunctuationOfMarkdown { j += 1 } else if s[j] == "(" { depth += 1 } else if s[j] == ")" { if depth == 0 { break }; depth -= 1 }
-                    if depth > 32 { return nil }  // the least that the specification asks for; without an end "[a](" many times takes for ever
-                    target.append(s[j])
-                    j += 1
-                }
-            }
-            spaces()
-            var title: String?
-            if j < s.count, let close = ["\"": "\"", "'": "'", "(": ")"][s[j]].map(Character.init) {
-                j += 1
-                var t = ""
-                while j < s.count, s[j] != close { if s[j] == "\\", j + 1 < s.count { j += 1 }; t.append(s[j]); j += 1 }
-                j += 1
-                title = t
-                spaces()
-            }
-            if j < s.count, s[j] == ")" { return (target, title, j + 1) }
-        }
+        if i + 1 < s.count, s[i + 1] == "(", let found = Self.address(s, i + 2) { return found }
+        if definitions.isEmpty { return nil }
         // A label has at most 999 characters: the text of the outermost of many brackets is not looked at again for each.
-        if definitions.isEmpty || i - b.start > 1001 && !(i + 1 < s.count && s[i + 1] == "[") { return nil }
-        let own = String(s[b.start + (b.kind == .image ? 2 : 1) ..< i])
-        var name = own, end = i + 1
-        if i + 1 < s.count, s[i + 1] == "[", let close = s[(i + 2)...].firstIndex(of: "]") {
-            if close > i + 2 { name = String(s[i + 2 ..< close]) }
-            end = close + 1
+        func defined(_ from: Int, _ to: Int, _ end: Int) -> (String, String?, Int)? {
+            to - from > 999 ? nil : definitions[Self.label(String(s[from ..< to]))].map { ($0.url, $0.title, end) }
         }
-        return definitions[Self.label(name)].map { ($0.url, $0.title, end) }
+        let own = b.start + (b.kind == .image ? 2 : 1)
+        if i + 1 < s.count, s[i + 1] == "[", let close = s[(i + 2)...].prefix(1000).firstIndex(of: "]") {
+            return close > i + 2 ? defined(i + 2, close, close + 1) : defined(own, i, close + 1)
+        }
+        return defined(own, i, i + 1)
+    }
+    /// Where the tag, comment or instruction that may begin at `i` ends: only so much is looked at closely. `noEnd`: up to where there is no
+    /// end of a kind, so that many that begin do not each look for it.
+    private func tagEnd(_ s: [Character], _ i: Int, _ noEnd: inout [String: Int]) -> Int? {
+        guard i + 2 < s.count else { return nil }
+        if s[i + 1] == "!" || s[i + 1] == "?" {
+            let comment = s[i + 1] == "!" && s[i + 2] == "-"
+            let close: [Character] = comment ? ["-", "-", ">"] : s[i + 1] == "?" ? ["?", ">"] : [">"]
+            if i < noEnd[String(close)] ?? 0 { return nil }
+            var j = i + (comment ? 4 : 2)
+            while j + close.count <= s.count, !s[j].isNewline {
+                if s[j] == close[0], s[j ..< j + close.count].elementsEqual(close) { return j + close.count - 1 }
+                j += 1
+            }
+            noEnd[String(close)] = j
+            return nil
+        }
+        guard s[i + 1] == "/" || s[i + 1].isLetter else { return nil }
+        var j = i + 1, quote: Character?
+        while j < s.count {
+            if let q = quote { if s[j] == q { quote = nil } } else if s[j] == ">" { return j } else if s[j] == "<" { return nil } else if s[j] == "\"" || s[j] == "'" { quote = s[j] }
+            j += 1
+        }
+        return nil
+    }
+    /// What is in the parentheses of a link: where to, its title, and the place after them. Neither an address in angle brackets nor
+    /// a title in parentheses has another one of its opening mark in it, so many that begin and do not end cost no more than their length.
+    private static func address(_ s: [Character], _ from: Int) -> (String, String?, Int)? {
+        var j = from
+        func spaces() { while j < s.count, s[j].isWhitespace { j += 1 } }
+        func until(_ close: Character, not open: Character?, lines: Bool) -> String? {
+            var text = ""
+            while j < s.count, s[j] != close {
+                if s[j] == open || !lines && s[j].isNewline { return nil }
+                if s[j] == "\\", j + 1 < s.count, s[j + 1].isPunctuationOfMarkdown { j += 1 }
+                text.append(s[j])
+                j += 1
+            }
+            j += 1
+            return j <= s.count ? text : nil
+        }
+        spaces()
+        var target = ""
+        if j < s.count, s[j] == "<" {
+            j += 1
+            guard let inside = until(">", not: "<", lines: false) else { return nil }
+            target = inside
+        } else {
+            var depth = 0
+            while j < s.count, !s[j].isWhitespace {
+                if s[j] == "\\", j + 1 < s.count, s[j + 1].isPunctuationOfMarkdown { j += 1 } else if s[j] == "(" { depth += 1 } else if s[j] == ")" { if depth == 0 { break }; depth -= 1 }
+                if depth > 32 { return nil }  // the least that the specification asks for; without an end "[a](" many times takes for ever
+                target.append(s[j])
+                j += 1
+            }
+        }
+        spaces()
+        var title: String?
+        if j < s.count, let close = ["\"": "\"", "'": "'", "(": ")"][s[j]].map(Character.init) {
+            let open = s[j]
+            j += 1
+            title = until(close, not: open == "(" ? open : nil, lines: true)
+            if title == nil { return nil }
+            spaces()
+        }
+        return j < s.count && s[j] == ")" ? (target, title, j + 1) : nil
     }
     static func label(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
 
     /// The specification's "process emphasis": finds the opening mark of each closing one.
     private static func emphasise(_ pieces: inout [Piece], _ all: inout [Delimiter], _ bottom: Int) {
+        // For each sort of closing mark, where the marks begin that may open it: those before were looked at for another one of the sort.
+        struct Sort: Hashable { let mark: Character, opens: Bool, rest: Int }
+        var lowest: [Sort: Int] = [:]
         var c = bottom
         while c < all.count {
             guard all[c].closes else { c += 1; continue }
+            let sort = Sort(mark: all[c].mark, opens: all[c].opens, rest: all[c].mark == "~" ? all[c].count : all[c].original % 3)
+            let first = lowest[sort] ?? bottom
             var o = c - 1
-            while o >= bottom {
+            while o >= first {
                 let a = all[o], b = all[c]
                 let odd = a.mark != "~" && (a.closes || b.opens) && (a.original + b.original) % 3 == 0 && !(a.original % 3 == 0 && b.original % 3 == 0)
                 if a.mark == b.mark && a.opens && !odd && (a.mark != "~" || a.count == b.count) { break }
                 o -= 1
             }
-            guard o >= bottom else {
+            guard o >= first else {
+                lowest[sort] = c
                 if all[c].opens { c += 1 } else { all.remove(at: c) }
                 continue
             }
@@ -300,10 +351,11 @@ private struct Parser {
             pieces[all[c].piece].text.removeLast(use)
             all.removeSubrange(o + 1 ..< c)
             c = o + 1
+            lowest = lowest.mapValues { Swift.min($0, c) }
             all[o].count -= use
             all[c].count -= use
             if all[c].count == 0 { all.remove(at: c) }
-            if all[o].count == 0 { all.remove(at: o); c -= 1 }
+            if all[o].count == 0 { all.remove(at: o); c -= 1; lowest = lowest.mapValues { $0 > o ? $0 - 1 : $0 } }
         }
         all.removeSubrange(bottom...)
     }

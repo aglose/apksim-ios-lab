@@ -312,6 +312,11 @@ static Item resolve(Env env) {
     if (contains(cell, [_last objectForKey:group])) [_last removeObjectForKey:group];
   Item had = _item;
   if (!had || !contains(cell, had)) return;
+  // Rows may have come or gone above it since it got the focus. A list may lie in a row of another one: that has its own places.
+  NSIndexPath *now = nil;
+  if ([cell isKindOfClass:UITableViewCell.class] && ((UITableViewCell *)cell)->_table == _list) now = ((UITableViewCell *)cell)->_path;
+  else if ([cell isKindOfClass:UICollectionViewCell.class] && ((UICollectionViewCell *)cell)->_collection == _list) now = ((UICollectionViewCell *)cell)->_attributes.indexPath;
+  if (_path && now) _path = now;
   _item = nil;
   [_halo removeFromSuperlayer], _halo = nil;
   [self _apxTellCell:cell from:had to:nil];
@@ -543,6 +548,10 @@ static ApxFocusSpot *nearest(NSArray<ApxFocusSpot *> *all, Item now, CGRect from
 void ApxFocusReused(UIView *cell) {
   UIFocusSystem *s = shared();
   if (s && (s->_item || s->_last.count)) [s _apxReused:cell];
+}
+void ApxFocusShown(UIScrollView *list, NSIndexPath *path) {
+  UIFocusSystem *s = shared();
+  if (s && !s->_item && s->_list == list && [path isEqual:s->_path]) dispatch_async(dispatch_get_main_queue(), ^{ [s _apxResume:NO]; });
 }
 BOOL ApxFocusKey(UIKeyboardHIDUsage code, UIKeyModifierFlags flags, UIResponder *first) {
   UIFocusSystem *s = shared();
