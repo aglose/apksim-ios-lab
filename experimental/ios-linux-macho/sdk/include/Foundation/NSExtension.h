@@ -19,6 +19,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)cancelRequestWithError:(NSError *)error;
 - (void)openURL:(NSURL *)URL completionHandler:(void (^_Nullable)(BOOL success))completionHandler;
 @end
+@protocol NSExtensionRequestHandling <NSObject>
+- (void)beginRequestWithExtensionContext:(NSExtensionContext *)context;
+@end
 FOUNDATION_EXPORT int NSExtensionMain(int argc, char *_Nullable *_Nonnull argv);
 NS_ASSUME_NONNULL_END
 #endif

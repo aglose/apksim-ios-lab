@@ -413,6 +413,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
   if (IS("location")) return argc > 1 ? setParameter("location", rest(raw, 1)) : errorOf(@"location LAT LNG|none");
   if (IS("map")) return ApxMapCommand(rest(raw, 1));
   if (IS("motion")) return ApxMotionCommand(rest(raw, 1));
+  if (IS("spotlight")) return ApxSpotlightCommand(rest(raw, 1));
   if (IS("media")) return ApxMediaCommand(argc, argv);
   if (IS("audio")) return ApxAudioCommand(argc, argv);
   if (IS("health")) {

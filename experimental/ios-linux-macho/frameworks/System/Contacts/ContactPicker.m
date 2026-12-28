@@ -19,6 +19,38 @@
 }
 @end
 
+NSString *ApxContactName(CNContact *c, NSString *otherwise) {
+  return [CNContactFormatter stringFromContact:c style:CNContactFormatterStyleFullName] ?: c.nickname.length ? c.nickname : otherwise.length ? otherwise : @"No Name";
+}
+NSArray<CNContactProperty *> *ApxContactProperties(CNContact *c, NSArray<NSString *> *wanted) {
+  NSMutableArray *properties = [NSMutableArray array];
+  NSArray *usual = @[ CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactPostalAddressesKey,
+                      CNContactUrlAddressesKey, CNContactBirthdayKey, CNContactNoteKey ];
+  for (NSString *key in wanted ?: usual) {
+    if (![ApxContactKeys(@[ key ]) containsObject:key] || ![c respondsToSelector:NSSelectorFromString(key)]) continue;
+    id value = [c valueForKey:key];
+    for (id one in [value isKindOfClass:[NSArray class]] ? value : value ? @[ value ] : @[])
+      if (![one isEqual:@""]) [properties addObject:[[CNContactProperty alloc] _apxInitWith:c key:key value:one]];
+  }
+  return properties;
+}
+NSString *ApxContactText(id value) {
+  if ([value isKindOfClass:[CNPhoneNumber class]]) return [value stringValue];
+  if ([value isKindOfClass:[CNPostalAddress class]]) {
+    CNPostalAddress *a = value;
+    NSMutableArray *lines = [@[ a.street, a.postalCode, a.city, a.state, a.country ] mutableCopy];
+    [lines removeObject:@""];
+    return [lines componentsJoinedByString:@", "];
+  }
+  if ([value isKindOfClass:[NSDateComponents class]]) {
+    NSDate *date = [[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian] dateFromComponents:value];
+    NSDateFormatter *f = [NSDateFormatter new];  // a birthday may have no year
+    [f setLocalizedDateFormatFromTemplate:[value year] == NSDateComponentUndefined ? @"MMMMd" : @"yMMMMd"];
+    return date ? [f stringFromDate:date] : @"";
+  }
+  return [value description];
+}
+
 @interface CNContactPickerViewController () <UITableViewDataSource, UITableViewDelegate>
 @end
 @implementation CNContactPickerViewController {
@@ -66,39 +98,11 @@
   [d contactPicker:self didSelectContacts:chosen];
 }
 - (void)_apxShow:(CNContact *)c {
-  NSMutableArray *properties = [NSMutableArray array];
-  NSArray *usual = @[ CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactPostalAddressesKey,
-                      CNContactUrlAddressesKey, CNContactBirthdayKey, CNContactNoteKey ];
-  for (NSString *key in _displayedPropertyKeys ?: usual) {
-    if (![ApxContactKeys(@[ key ]) containsObject:key] || ![c respondsToSelector:NSSelectorFromString(key)]) continue;
-    id value = [c valueForKey:key];
-    for (id one in [value isKindOfClass:[NSArray class]] ? value : value ? @[ value ] : @[])
-      if (![one isEqual:@""]) [properties addObject:[[CNContactProperty alloc] _apxInitWith:c key:key value:one]];
-  }
   _shown = c;
-  _properties = properties;
-  _bar.title = [self _apxNameOf:c];
+  _properties = ApxContactProperties(c, _displayedPropertyKeys);
+  _bar.title = ApxContactName(c, nil);
   _bar.leftBarButtonItem.title = @"Contacts";
   [_table reloadData];
-}
-- (NSString *)_apxNameOf:(CNContact *)c {
-  return [CNContactFormatter stringFromContact:c style:CNContactFormatterStyleFullName] ?: c.nickname.length ? c.nickname : @"No Name";
-}
-static NSString *textOf(id value) {
-  if ([value isKindOfClass:[CNPhoneNumber class]]) return [value stringValue];
-  if ([value isKindOfClass:[CNPostalAddress class]]) {
-    CNPostalAddress *a = value;
-    NSMutableArray *lines = [@[ a.street, a.postalCode, a.city, a.state, a.country ] mutableCopy];
-    [lines removeObject:@""];
-    return [lines componentsJoinedByString:@", "];
-  }
-  if ([value isKindOfClass:[NSDateComponents class]]) {
-    NSDate *date = [[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian] dateFromComponents:value];
-    NSDateFormatter *f = [NSDateFormatter new];  // a birthday may have no year
-    [f setLocalizedDateFormatFromTemplate:[value year] == NSDateComponentUndefined ? @"MMMMd" : @"yMMMMd"];
-    return date ? [f stringFromDate:date] : @"";
-  }
-  return [value description];
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
   return (NSInteger)(_shown ? _properties.count : _all.count);
@@ -110,13 +114,13 @@ static NSString *textOf(id value) {
                                 reuseIdentifier:_shown ? @"property" : @"contact"];
   if (_shown) {
     CNContactProperty *p = _properties[(NSUInteger)path.row];
-    cell.textLabel.text = textOf(p.value);
+    cell.textLabel.text = ApxContactText(p.value);
     cell.detailTextLabel.text = p.label.length ? [CNLabeledValue localizedStringForLabel:p.label]
                                                : [CNContact localizedStringForKey:p.key];
     return cell;
   }
   CNContact *c = _all[(NSUInteger)path.row];
-  cell.textLabel.text = [self _apxNameOf:c];
+  cell.textLabel.text = ApxContactName(c, nil);
   cell.textLabel.enabled = [self _apxCan:c];
   cell.accessoryType = [_chosen containsObject:c.identifier] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
   return cell;

@@ -270,9 +270,11 @@ static NSError *noCard(void) { return [NSError errorWithDomain:PKPassKitErrorDom
 
 // ---- Wallet's side ----
 // The principal object of the first extension of the app whose class passes `fits`. It is kept, as the system keeps one that it has just asked.
-static id principal(NSString *key, BOOL (^fits)(Class)) {
+static NSMutableDictionary<NSString *, NSBundle *> *gExtensions;
+NSBundle *ApxExtensionBundle(NSString *key) { return gExtensions[key]; }
+id ApxExtensionPrincipal(NSString *key, BOOL (^fits)(Class)) {
   static NSMutableDictionary *found;
-  if (!found) found = [NSMutableDictionary dictionary];
+  if (!found) found = [NSMutableDictionary dictionary], gExtensions = [NSMutableDictionary dictionary];
   if (found[key]) return found[key];
   NSString *folder = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns"];
   for (NSString *name in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:folder error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
@@ -284,12 +286,14 @@ static id principal(NSString *key, BOOL (^fits)(Class)) {
     if (!NSClassFromString(class) && [program isKindOfClass:[NSString class]] && program.length)
       dlopen([bundle.bundlePath stringByAppendingPathComponent:program].fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
     Class c = NSClassFromString(class);
-    if (c && fits(c)) return found[key] = [[c alloc] init];
+    if (!c || !fits(c)) continue;
+    gExtensions[key] = bundle;
+    return found[key] = [[c alloc] init];
   }
   return nil;
 }
-// Runs the loop until the extension has answered: 20 s at most (UNDOCUMENTED: how long Wallet waits).
-static BOOL answered(void (^ask)(dispatch_block_t done)) {
+// Runs the loop until the extension has answered: 20 s at most (UNDOCUMENTED: how long the system waits).
+BOOL ApxExtensionAnswered(void (^ask)(dispatch_block_t done)) {
   __block _Atomic BOOL over = NO;
   ask(^{ over = YES; });
   for (NSDate *until = [NSDate dateWithTimeIntervalSinceNow:20]; !over && until.timeIntervalSinceNow > 0;)
@@ -313,13 +317,13 @@ static NSString *const kUsage = @"error: wallet cards | wallet add ID | wallet c
 static NSString *const kSilent = @"error: the extension did not answer";
 
 static NSString *cards(NSArray<NSString *> *words) {
-  PKIssuerProvisioningExtensionHandler *handler = principal(@"issuer", ^(Class c) { return [c isSubclassOfClass:[PKIssuerProvisioningExtensionHandler class]]; });
+  PKIssuerProvisioningExtensionHandler *handler = ApxExtensionPrincipal(@"issuer", ^(Class c) { return [c isSubclassOfClass:[PKIssuerProvisioningExtensionHandler class]]; });
   if (!handler) return @"error: the app has no extension of a bank";
   __block PKIssuerProvisioningExtensionStatus *status;
   __block NSArray<PKIssuerProvisioningExtensionPassEntry *> *here, *remote;
-  if (!answered(^(dispatch_block_t done) { [handler statusWithCompletion:^(PKIssuerProvisioningExtensionStatus *s) { status = s, done(); }]; })) return kSilent;
-  if (status.passEntriesAvailable && !answered(^(dispatch_block_t done) { [handler passEntriesWithCompletion:^(NSArray *all) { here = all, done(); }]; })) return kSilent;
-  if (status.remotePassEntriesAvailable && !answered(^(dispatch_block_t done) { [handler remotePassEntriesWithCompletion:^(NSArray *all) { remote = all, done(); }]; })) return kSilent;
+  if (!ApxExtensionAnswered(^(dispatch_block_t done) { [handler statusWithCompletion:^(PKIssuerProvisioningExtensionStatus *s) { status = s, done(); }]; })) return kSilent;
+  if (status.passEntriesAvailable && !ApxExtensionAnswered(^(dispatch_block_t done) { [handler passEntriesWithCompletion:^(NSArray *all) { here = all, done(); }]; })) return kSilent;
+  if (status.remotePassEntriesAvailable && !ApxExtensionAnswered(^(dispatch_block_t done) { [handler remotePassEntriesWithCompletion:^(NSArray *all) { remote = all, done(); }]; })) return kSilent;
   if ([words[0] isEqual:@"cards"]) {
     NSArray *(^told)(NSArray *) = ^(NSArray<PKIssuerProvisioningExtensionPassEntry *> *all) {
       NSMutableArray *some = [NSMutableArray array];
@@ -333,7 +337,7 @@ static NSString *cards(NSArray<NSString *> *words) {
     if (![e.identifier isEqual:words[1]] || ![e isKindOfClass:[PKIssuerProvisioningExtensionPaymentPassEntry class]]) continue;
     __block PKAddPaymentPassRequest *request;
     // The certificates and the signature are noise: a server that checks them refuses, as it should.
-    if (!answered(^(dispatch_block_t done) {
+    if (!ApxExtensionAnswered(^(dispatch_block_t done) {
           [handler generateAddPaymentPassRequestForPassEntryWithIdentifier:e.identifier configuration:e.addRequestConfiguration certificateChain:@[ noise(600), noise(600) ]
               nonce:noise(4) nonceSignature:noise(64) completionHandler:^(PKAddPaymentPassRequest *r) { request = r, done(); }];
         })) return kSilent;
@@ -345,7 +349,7 @@ static NSString *cards(NSArray<NSString *> *words) {
   return @"error: the extension offers no such card";
 }
 static NSString *code(NSArray<NSString *> *words) {
-  id<PKPaymentInformationRequestHandling> handler = principal(@"code", ^(Class c) { return (BOOL)(class_conformsToProtocol(c, @protocol(PKPaymentInformationRequestHandling)) ||
+  id<PKPaymentInformationRequestHandling> handler = ApxExtensionPrincipal(@"code", ^(Class c) { return (BOOL)(class_conformsToProtocol(c, @protocol(PKPaymentInformationRequestHandling)) ||
                                                                                                     [c instancesRespondToSelector:@selector(handleSignatureRequest:completion:)]); });
   if (!handler) return @"error: the app has no extension for codes";
   static NSString *const account = @"apx-account";
@@ -353,13 +357,13 @@ static NSString *code(NSArray<NSString *> *words) {
   if ([what isEqual:@"configure"]) {
     PKBarcodeEventConfigurationRequest *r = [PKBarcodeEventConfigurationRequest new];
     r.deviceAccountIdentifier = account, r.configurationData = noise(32), r.configurationDataType = PKBarcodeEventConfigurationDataTypeSigningKeyMaterial;
-    return answered(^(dispatch_block_t done) { [handler handleConfigurationRequest:r completion:done]; }) ? @"ok" : kSilent;
+    return ApxExtensionAnswered(^(dispatch_block_t done) { [handler handleConfigurationRequest:r completion:done]; }) ? @"ok" : kSilent;
   }
   if ([what isEqual:@"info"]) {
     PKBarcodeEventMetadataRequest *r = [PKBarcodeEventMetadataRequest new];
     r.deviceAccountIdentifier = account, r.lastUsedBarcodeIdentifier = words.count > 2 ? words[2] : @"";
     __block PKBarcodeEventMetadataResponse *got;
-    if (!answered(^(dispatch_block_t done) { [handler handleInformationRequest:r completion:^(PKBarcodeEventMetadataResponse *a) { got = a, done(); }]; })) return kSilent;
+    if (!ApxExtensionAnswered(^(dispatch_block_t done) { [handler handleInformationRequest:r completion:^(PKBarcodeEventMetadataResponse *a) { got = a, done(); }]; })) return kSilent;
     return json(@{@"paymentInformation" : hex(got.paymentInformation)});
   }
   if ([what isEqual:@"sign"] && words.count >= 5) {
@@ -370,7 +374,7 @@ static NSString *code(NSArray<NSString *> *words) {
     r.deviceAccountIdentifier = account, r.transactionIdentifier = [NSUUID UUID].UUIDString, r.barcodeIdentifier = @"apx-code", r.transactionStatus = @"approved";
     r.merchantName = r.rawMerchantName = merchant, r.amount = amount, r.currencyCode = words[3], r.transactionDate = [NSDate date], r.partialSignature = noise(64);
     __block PKBarcodeEventSignatureResponse *got;
-    if (!answered(^(dispatch_block_t done) { [handler handleSignatureRequest:r completion:^(PKBarcodeEventSignatureResponse *a) { got = a, done(); }]; })) return kSilent;
+    if (!ApxExtensionAnswered(^(dispatch_block_t done) { [handler handleSignatureRequest:r completion:^(PKBarcodeEventSignatureResponse *a) { got = a, done(); }]; })) return kSilent;
     return json(@{@"signedData" : hex(got.signedData)});
   }
   return kUsage;

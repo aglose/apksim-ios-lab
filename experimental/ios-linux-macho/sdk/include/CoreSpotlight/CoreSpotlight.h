@@ -65,7 +65,7 @@ FOUNDATION_EXPORT NSString *const CSSearchableItemActionType, *const CSSearchabl
 @end
 typedef void (^ApxIndexCompletion)(NSError *_Nullable);
 @class CSSearchableIndex;
-@protocol CSSearchableIndexDelegate <NSObject>  // nothing here loses an index, so nobody is asked for one again
+@protocol CSSearchableIndexDelegate <NSObject>  // asked by the control command `spotlight reindex`: nothing here loses an index
 - (void)searchableIndex:(CSSearchableIndex *)index
     reindexAllSearchableItemsWithAcknowledgementHandler:(void (^)(void))acknowledgementHandler;
 - (void)searchableIndex:(CSSearchableIndex *)index
@@ -136,5 +136,15 @@ FOUNDATION_EXPORT NSString *const CSSuggestionHighlightAttributeName;  // of the
 + (void)prepareProtectionClasses:(NSArray<NSFileProtectionType> *)protectionClasses;
 - (void)userEngagedWithItem:(CSSearchableItem *)item visibleItems:(NSArray<CSSearchableItem *> *)visibleItems userInteractionType:(CSUserInteraction)userInteractionType NS_SWIFT_NAME(userEngaged(_:visibleItems:interaction:));
 - (void)userEngagedWithSuggestion:(CSSuggestion *)suggestion visibleSuggestions:(NSArray<CSSuggestion *> *)visibleSuggestions userInteractionType:(CSUserInteraction)userInteractionType NS_SWIFT_NAME(userEngaged(_:visibleSuggestions:interaction:));
+@end
+// ---- Extensions: they run inside the app, when the control command `spotlight` asks for it ----
+@interface CSIndexExtensionRequestHandler : NSObject <NSExtensionRequestHandling, CSSearchableIndexDelegate>
+@end
+@interface CSImportExtension : NSObject <NSExtensionRequestHandling>
+- (BOOL)updateAttributes:(CSSearchableItemAttributeSet *)attributes forFileAtURL:(NSURL *)contentURL error:(NSError *_Nullable *_Nullable)error
+    NS_SWIFT_NAME(update(_:forFileAt:));
+@end
+@interface CSSearchableIndexDescription : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly, nullable) NSFileProtectionType protectionClass;
 @end
 NS_ASSUME_NONNULL_END

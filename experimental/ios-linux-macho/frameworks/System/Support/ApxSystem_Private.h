@@ -59,6 +59,13 @@ WKWebView *ApxBrowserView(CGRect frame, BOOL alone);
 // Dismisses it if it is presented.
 void ApxDismiss(UIViewController *vc);
 
+// App extensions run inside the app here (PassKit/PKProvisioning.m); both for the main thread. The principal object of the first extension whose class
+// passes `fits`, kept under `key`, or nil. And: runs the loop until `done` was called, 20 s at most.
+id ApxExtensionPrincipal(NSString *key, BOOL (^fits)(Class));
+NSBundle *ApxExtensionBundle(NSString *key);  // where that one is from
+BOOL ApxExtensionAnswered(void (^ask)(dispatch_block_t done));
+
+char *ApxSpotlightCommand(const char *arguments);  // of `spotlight` (CoreSpotlight/IndexExtensions.m)
 char *ApxHealthCommand(const char *arguments);  // the reply of the control command `health` (HealthKit/HKStore.m)
 char *ApxBackgroundCommand(int argc, char **argv);  // of `background`, or NULL (BackgroundTasks/BackgroundTasks.m)
 char *ApxMediaCommand(int argc, char **argv);    // of `media` (AVFoundation/AVPlayer.m)
