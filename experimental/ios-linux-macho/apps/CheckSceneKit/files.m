@@ -201,4 +201,8 @@ static void archives(void) {
   UIImage *p = taken(t, 0);
   DOT(p, 120, 100, UIColor.redColor), DOT(p, 50, 95, UIColor.greenColor), DOT(p, 90, 60, UIColor.clearColor);
 }
-void files(void) { wavefront(), exchange(), moving(), archives(); }
+void files(void) {
+  wavefront(), exchange();
+  @autoreleasepool { moving(); }  // its camera moves for ever
+  archives();
+}

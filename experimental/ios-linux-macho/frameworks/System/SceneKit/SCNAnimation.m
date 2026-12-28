@@ -634,6 +634,23 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
 @end
 
 @implementation ApxSCNStage
+// If a scene shows something that moves. Of what can be elsewhere than at its nodes, such as a camera or the contents of a material, nobody knows: yes.
+static BOOL shows(SCNScene *scene, id owner, NSMutableSet **known) {
+  if (![owner isKindOfClass:SCNMaterial.class] && ![owner isKindOfClass:SCNGeometry.class] && ![owner isKindOfClass:SCNLight.class] && ![owner isKindOfClass:SCNMorpher.class]) return YES;
+  if (!*known) {
+    NSMutableSet *all = *known = [NSMutableSet new];
+    void (^add)(SCNGeometry *) = ^(SCNGeometry *g) { if (g) [all addObject:[NSValue valueWithNonretainedObject:g]]; for (SCNMaterial *m in g.materials) [all addObject:[NSValue valueWithNonretainedObject:m]]; };
+    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n, BOOL *stop) {
+      add(n.geometry);
+      for (SCNLevelOfDetail *d in n.geometry.levelsOfDetail) add(d.geometry);
+      if (n.skinner) add(n.skinner.baseGeometry);
+      for (SCNGeometry *g in n.morpher.targets) add(g);
+      if (n.light) [all addObject:[NSValue valueWithNonretainedObject:n.light]];
+      if (n.morpher) [all addObject:[NSValue valueWithNonretainedObject:n.morpher]];
+    }];
+  }
+  return [*known containsObject:[NSValue valueWithNonretainedObject:owner]];
+}
 + (BOOL)animate:(SCNScene *)scene at:(double)now sceneTime:(double)sceneTime {
   NSMutableArray<ApxSCNPending *> *next = [NSMutableArray new];
   NSMutableArray<void (^)(void)> *ends = [NSMutableArray new];
@@ -641,6 +658,7 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
   NSArray<ApxSCNAnimations *> *those;
   APX_LOCKED { pending = nil, those = running.allObjects; }
   BOOL moves = NO;
+  NSMutableSet *known = nil;
   // what nodes are set to for a moment, and what they had before
   NSMapTable<SCNNode *, SCNNode *> *before = [NSMapTable strongToStrongObjectsMapTable];
   for (ApxSCNAnimations *a in those) {
@@ -662,7 +680,9 @@ id ApxSCNAnimated(CAAnimation *a, double t, id base) {  // the value at `t` of i
       p->_object = t.object, p->_key = t.key, p->_part = t.part, p->_index = t.index, p->_value = v;
       [next addObject:p];
     } ends:ends];
-    for (ApxSCNEntry *e in a.now) moves |= !e->_player || !(e->_player.paused || e->_player->_stopped || e->_over);
+    BOOL own = NO;
+    for (ApxSCNEntry *e in a.now) own |= !e->_player || !(e->_player.paused || e->_player->_stopped || e->_over);
+    if (own && !moves) moves = shows(scene, owner, &known);
   }
   for (SCNNode *n in before) [n performSelector:@selector(_apxShowInsteadOf:) withObject:[before objectForKey:n]];
   for (void (^end)(void) in ends) end();

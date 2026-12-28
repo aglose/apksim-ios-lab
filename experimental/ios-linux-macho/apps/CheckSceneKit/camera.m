@@ -371,6 +371,18 @@ static void mute(void) {  // a film that cannot come does not keep a view busy
   n.geometry.firstMaterial.diffuse.contents = [AVPlayer playerWithURL:[NSURL fileURLWithPath:@"/no/such/film.mp4"]];
   [s.rootNode addChildNode:n];
   CHECK(rests(s));
+  // nor does a material that changes in another scene, but one of its own does
+  SCNScene *other = dark(NULL);
+  SCNNode *far = plain([SCNPlane planeWithWidth:8 height:4], UIColor.redColor);
+  [other.rootNode addChildNode:far];
+  CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transparency"];
+  a.fromValue = @1, a.toValue = @0, a.duration = 1, a.repeatCount = INFINITY;
+  [far.geometry.firstMaterial addAnimation:a forKey:@"fade"];
+  CHECK(rests(s));
+  Counter *c = [Counter new];
+  stage.scene = other, stage.delegate = c;
+  CHECK(waits(^BOOL { return c.pictures > 20; }));
+  stage.scene = nil, stage.delegate = nil;
 }
 static void film(void) {  // needs the plugin "video"
   if (getenv("NO_VIDEO")) return;
