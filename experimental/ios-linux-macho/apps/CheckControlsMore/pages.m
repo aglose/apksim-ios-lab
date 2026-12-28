@@ -68,7 +68,9 @@ static NSString *numbers(NSArray *a) { return [[a valueForKey:@"number"] compone
 
 @interface CurlPage : Page
 @end
-@implementation CurlPage
+@implementation CurlPage {
+  __weak UIViewController *_under;
+}
 - (void)viewDidLoad {
   [super viewDidLoad];
   UIView *v = [[UIView alloc] initWithFrame:CGRectMake(50, 100, 200, 300)];
@@ -88,8 +90,13 @@ static NSString *numbers(NSArray *a) { return [[a valueForKey:@"number"] compone
     [under.view addSubview:l];
     under.modalPresentationStyle = UIModalPresentationFullScreen;
     under.modalTransitionStyle = UIModalTransitionStylePartialCurl;
+    self->_under = under;
     [self presentViewController:under animated:YES completion:^{ say(@"curled"); }];
   }];
 }
-- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; say(@"curl page appears"); }
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  say(@"curl page appears");
+  after(1, ^{ say(@"beneath it %d", self->_under != nil); });
+}
 @end

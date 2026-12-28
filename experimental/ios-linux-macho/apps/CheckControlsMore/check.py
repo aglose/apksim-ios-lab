@@ -23,6 +23,7 @@ def alone(app, name):
 def check(app):
     app.wait_text("page none")
     index(app)
+    quiet(app)
     rows(app)
     alone(app, "Take")
     alone(app, "Frames")
@@ -90,6 +91,13 @@ def index(app):
     app.expect(abs(app.wait_text("C0").rect[1] - letters[1]) < 40, f"at the top: {app.wait_text('C0').rect}, {letters}")
 
 
+def quiet(app):
+    page(app, "Quiet")
+    was = len(app.log)
+    two(app, path(middle(app, "A1"), middle(app, "A10")))
+    app.expect(not said(app, was, "began") and not said(app, was, "ended"), f"nobody has asked for it: {app.log[was:]}")
+
+
 def rows(app):
     page(app, "Rows")
     w, h, *_ = app.pixels()
@@ -100,7 +108,8 @@ def rows(app):
     was = len(app.log)
     app.cmd(f"swipe 400 {int(h * .7)} 400 {int(h * .5)} 300")
     app.settle()
-    app.expect(not said(app, was, "began"), "one finger scrolls")
+    app.expect(not said(app, was, "began"), "one finger does not select")
+    app.no_text("Row 0")  # it scrolls
     was = len(app.log)
     two(app, path((300, h * .7), (300, h - 90)), hold=1)
     count = int(re.search(r"ended with (\d+)", "\n".join(app.log[was:]))[1])
@@ -194,6 +203,8 @@ def curl(app):
     was = len(app.log)
     app.tap(150 * k, 80 * k)
     app.wait_for("it comes down again", lambda: said(app, was, "curl page appears"))
+    app.wait_for("what became of the page beneath", lambda: said(app, was, "beneath it "))
+    app.expect(said(app, was, "beneath it 0"), "nothing holds the page that was presented")
     app.wait_text("Partly")
 
 

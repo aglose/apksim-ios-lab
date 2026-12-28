@@ -47,6 +47,13 @@
 - (BOOL)collectionView:(UICollectionView *)c shouldSelectItemAtIndexPath:(NSIndexPath *)p { return p.item != 6; }
 @end
 
+// The same without a word about two fingers from the delegate: they select nothing.
+@interface QuietPage : IndexPage
+@end
+@implementation QuietPage
+- (BOOL)respondsToSelector:(SEL)s { return s != @selector(collectionView:shouldBeginMultipleSelectionInteractionAtIndexPath:) && [super respondsToSelector:s]; }
+@end
+
 @interface RowsPage : Page <UITableViewDataSource, UITableViewDelegate>
 @end
 @implementation RowsPage
