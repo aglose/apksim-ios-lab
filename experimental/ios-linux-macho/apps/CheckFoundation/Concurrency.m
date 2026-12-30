@@ -283,6 +283,27 @@ void check_loop(void) {
   CHECK(others == 2 && rounds < 100000);
   rounds = 100000;
   spin(0.01);
+  // Nor one that signals a source each time.
+  rounds = others = 0;
+  CFRunLoopSourceContext quiet = {.perform = source_perform};
+  CFRunLoopSourceRef each = CFRunLoopSourceCreate(NULL, 0, &quiet);
+  CFRunLoopAddSource(CFRunLoopGetMain(), each, kCFRunLoopDefaultMode);
+  __block __weak void (^signal)(void);
+  void (^signalling)(void) = ^{
+    if (++rounds >= 100000 || others >= 2) return;
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, signal);
+    CFRunLoopSourceSignal(each);
+  };
+  signal = signalling;
+  [NSRunLoop.mainRunLoop performBlock:signalling];
+  dispatch_async(dispatch_get_main_queue(), ^{ others++; });
+  [NSTimer scheduledTimerWithTimeInterval:0.001 repeats:NO block:^(NSTimer *x) { others++; }];
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  CHECK(others == 2 && rounds < 100000);
+  rounds = 100000;
+  CFRunLoopSourceInvalidate(each);
+  CFRelease(each);
+  spin(0.01);
   __weak Doer *weak;
   @autoreleasepool {
     Doer *held = [Doer new];

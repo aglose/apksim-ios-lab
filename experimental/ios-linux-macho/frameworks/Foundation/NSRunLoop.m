@@ -396,7 +396,7 @@ static BOOL turn(NSRunLoop *l, double limit, BOOL one, unsigned wakes) {
     // then wait for what the block does. Their items in the host's queue find nothing later.
     l->_served = NO;
     run_blocks(l);
-    if (run_sources(l, one)) { run_blocks(l); return YES; }
+    if (run_sources(l, one)) { run_blocks(l); l->_served = YES; }
     if (l->_served) { apx_run_loop_pass(); return YES; }  // timers get their turn too
     l->_told = YES;
     unsigned blocks = apx_loop_main_blocks();  // GCD's main queue is a source too

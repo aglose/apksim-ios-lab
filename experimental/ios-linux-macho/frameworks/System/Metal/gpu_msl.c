@@ -2344,6 +2344,7 @@ static int parameters(L *l, Param *out, int cap) {  // after "("
   if (is(tok(l), "void") && is(peek(l, 1), ")")) { l->at += 2; return 0; }
   do {
     if (n == cap) wrong(l, tok(l), "too many parameters");
+    spend(l, 200);
     Param *p = &out[n++];
     memset(p, 0, sizeof *p);
     p->m.index = -1;
