@@ -436,7 +436,7 @@ static int sh_availability_version_check(uint32_t n, const struct { uint32_t pla
   uint32_t v[3];
   os_system_version_get_current_version(v);
   for (uint32_t i = 0; i < n; i++)
-    if (wanted[i].platform == 2) return wanted[i].version <= (v[0] << 16 | v[1] << 8 | v[2]);  // PLATFORM_IOS
+    if (wanted[i].platform == 2 || wanted[i].platform == 7) return wanted[i].version <= (v[0] << 16 | v[1] << 8 | v[2]);  // PLATFORM_IOS, PLATFORM_IOSSIMULATOR
   return 0;
 }
 static int os_system_version_get_current_version(uint32_t out[3]) {

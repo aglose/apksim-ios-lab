@@ -394,7 +394,7 @@ def check_launcher_routing(fixtures, tmp):
                            capture_output=True, text=True, env=env, cwd=tmp)
         assert r.returncode == 2, r
         assert "macOS" in r.stderr and "apksim compat" in r.stderr and "apksim beam" in r.stderr, r.stderr
-        assert "Unencrypted arm64 device builds" in r.stderr and "Objective-C" not in r.stderr, r.stderr
+        assert "Unencrypted arm64 device and simulator builds" in r.stderr and "Objective-C" not in r.stderr, r.stderr
 
     # 2. With APKSIM_IOS_RUNNER override: verify all flags & env vars forwarded cleanly
     mock_runner = tmp / "mock_ios_runner.py"
