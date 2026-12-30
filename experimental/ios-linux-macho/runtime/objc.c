@@ -182,7 +182,7 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
 }
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
 
-static const char *const rr_names[] = {"retain", "release", "autorelease", "_tryRetain", "retainWeakReference"};
+static const char *const rr_names[] = {"retain", "release", "autorelease", "_tryRetain", "retainWeakReference", "allowsWeakReference"};
 static const char *class_getName(ObjcClass *c);
 enum { RR_NAMES = sizeof rr_names / sizeof *rr_names };
 static bool is_rr(SEL sel) { for (int i = 0; i < RR_NAMES; i++) if (!strcmp(sel, rr_names[i])) return true; return false; }
@@ -1522,6 +1522,7 @@ static id weak_register(id o, id *loc, bool or_nil) {  // weak_lock held; return
   bool native = is_native(o), dying;
   if (native) { SELECTOR(s, "allowsWeakReference"); dying = !asks_native(o, s); }
   else dying = (atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING) || !atomic_load(&HDR(o)->rc);
+  if (!dying && !native && obj_flags(o) & RT_CUSTOM_RR) { SELECTOR(s, "allowsWeakReference"); dying = !asks_native(o, s); }
   if (dying) {
     if (or_nil) return NULL;
     apx_fail(134, "Cannot form weak reference to instance (%p) of class %s. It is possible that this object was over-released, or is in the process of deallocation.", o, class_getName(*(ObjcClass **)o));

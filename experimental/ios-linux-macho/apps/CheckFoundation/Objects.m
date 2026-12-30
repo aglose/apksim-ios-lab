@@ -40,6 +40,12 @@ static __attribute__((noinline)) id read_weak(__weak id *from) { return *from; }
 @implementation Guarded
 - (BOOL)retainWeakReference { asked++; return !refuses && [super retainWeakReference]; }
 @end
+@interface Unweak : NSObject
+@end
+@implementation Unweak
+- (BOOL)allowsWeakReference { return !refuses; }
+@end
+extern id objc_storeWeakOrNil(__weak id *to, id o);
 static BOOL counts_itself(id self, SEL sel) { asked++; return !refuses; }
 static int loaded, initialized;
 @interface Early : NSObject
@@ -111,6 +117,13 @@ void check_objects(void) {
     g = nil;
   }
   CHECK(weak == nil);
+  @autoreleasepool {
+    Unweak *u = [Unweak new];
+    CHECK(objc_storeWeakOrNil(&weak, u) == u && read_weak(&weak) == u);
+    refuses = YES;
+    CHECK(!objc_storeWeakOrNil(&weak, u) && !read_weak(&weak));
+    refuses = NO;
+  }
   SEL trying = NSSelectorFromString(@"_tryRetain");
   Method usual = class_getInstanceMethod([NSObject class], trying);
   CHECK(usual != NULL);
