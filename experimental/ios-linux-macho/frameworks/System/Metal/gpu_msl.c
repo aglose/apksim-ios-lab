@@ -2332,8 +2332,14 @@ static void statement_(G *g) {
 
 // ---- Functions ----
 typedef struct { MtMember m; MtType q; int init; } Param;  // init: where the value is that it has without an argument, or 0
+static bool takes_types(const Token *t) {
+  static const char *const names[] = {"vec", "matrix", "array", "as_type", "static_cast", "reinterpret_cast", "numeric_limits"};
+  for (size_t k = 0; k < sizeof names / sizeof *names; k++) if (is(t, names[k])) return true;
+  return false;
+}
 static int parameters(L *l, Param *out, int cap) {  // after "("
   int n = 0;
+  spend(l, 20);
   if (accept(l, ")")) return 0;
   if (is(tok(l), "void") && is(peek(l, 1), ")")) { l->at += 2; return 0; }
   do {
@@ -2358,7 +2364,17 @@ static int parameters(L *l, Param *out, int cap) {  // after "("
       if (is(tok(l), ",") || is(tok(l), ")")) wrong(l, tok(l), "expected expression");
       while (!is(tok(l), ",") && !is(tok(l), ")")) {
         if (tok(l)->kind == T_END) wrong(l, tok(l), "expected ')'");
-        if (is(tok(l), "(") || is(tok(l), "{") || is(tok(l), "[")) skip_balanced(l); else l->at++;
+        if (is(tok(l), "(") || is(tok(l), "{") || is(tok(l), "[")) skip_balanced(l);
+        else if (is(peek(l, 1), "<") && takes_types(tok(l))) {  // the commas in vec<float, 2> end nothing
+          int deep = 0;
+          do {
+            l->at++;
+            spend(l, 5);
+            if (tok(l)->kind == T_END) wrong(l, tok(l), "expected '>'");
+            deep += is(tok(l), "<") - is(tok(l), ">");
+          } while (deep > 0);
+          l->at++;
+        } else spend(l, 5), l->at++;
       }
     }
   } while (accept(l, ","));
@@ -2438,7 +2454,7 @@ static int signature(L *l, int k, Param *out, int cap) {
     if (!early) early = brief(l, sizeof *early * (size_t)cap);
     l->at = l->funcs[q].params;
     bool alike = parameters(l, early, cap) == n;
-    for (int i = 0; i < n && alike; i++) alike = same(early[i].m.type, out[i].m.type);
+    for (int i = 0; i < n && alike; i++) alike = early[i].m.type == out[i].m.type;  // there is one of each type
     for (int i = 0; i < n && alike; i++) if (!out[i].init) out[i].init = early[i].init;
   }
   return n;
@@ -2492,7 +2508,9 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
     if (!params[k].init) wrong(l, name, "missing default argument on parameter '%s'", params[k].m.name);
     if (params[k].m.type->reference) wrong(l, name, "a reference with a value of its own is not supported");
     l->at = params[k].init;
-    Val from = cast(g, assignment(g), params[k].m.type, false);
+    Val value = assignment(g);
+    if (!is(tok(l), ",") && !is(tok(l), ")")) wrong(l, tok(l), "expected ')'");
+    Val from = cast(g, value, params[k].m.type, false);
     given[k] = variable(g, params[k].m.name, params[k].m.type);
     assign(g, given[k], from);
   }

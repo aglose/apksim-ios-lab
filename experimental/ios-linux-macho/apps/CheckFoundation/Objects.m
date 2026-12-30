@@ -35,10 +35,16 @@ static volatile int asked;
 static volatile BOOL refuses;
 // Not inline: the compiler leaves out a read that it knows the answer to.
 static __attribute__((noinline)) id read_weak(__weak id *from) { return *from; }
+static id holder;
 @interface Guarded : NSObject
 @end
 @implementation Guarded
-- (BOOL)retainWeakReference { asked++; return !refuses && [super retainWeakReference]; }
+- (BOOL)retainWeakReference {
+  asked++;
+  __weak id other = holder;  // the runtime's lock is no obstacle to weak references in here
+  if (holder && !other) return NO;
+  return !refuses && [super retainWeakReference];
+}
 @end
 @interface Unweak : NSObject
 @end
@@ -111,6 +117,7 @@ void check_objects(void) {
   // -_tryRetain into classes that it makes while the app runs, in place of NSObject's.
   @autoreleasepool {
     Guarded *g = [Guarded new];
+    holder = [NSObject new];
     weak = g;
     asked = 0;
     @autoreleasepool { CHECK(read_weak(&weak) == g && asked == 1); refuses = YES; CHECK(!read_weak(&weak)); refuses = NO; CHECK(read_weak(&weak) == g); }

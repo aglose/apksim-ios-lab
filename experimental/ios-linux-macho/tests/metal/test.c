@@ -446,7 +446,8 @@ static void language(void) {
       {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
       {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"},
       {"float f(float x, float y = 1) { return x + y; } kernel void a() { f(); }", "no matching function"}, {"float f(float x, float y = x) { return y; } kernel void a() { f(1); }", "undeclared identifier 'x'"},
-      {"float f(float x = 1, float y) { return y; } kernel void a() { f(); }", "missing default argument"}, {"float f(float x = ) { return x; }  kernel void a() { f(); }", "expected expression"},
+      {"float f(float x = 1, float y) { return y; } kernel void a() { f(); }", "missing default argument"}, {"float f(float x = 2 3) { return x; } kernel void a() { f(); }", "expected ')'"},
+      {"float f(float x = ) { return x; }  kernel void a() { f(); }", "expected expression"},
       {"float f(float x = f()) { return x; } kernel void a() { f(); }", "calls itself"}, {"float f(float x = (1", "not closed"}, {"kernel void a(device float *x [[buffer(0)]] = 0) {}", "of its own"},
       {"struct S { float x [[user(a) flat; };", "expected"}};
   for (size_t k = 0; k < sizeof wrong / sizeof *wrong; k++) {

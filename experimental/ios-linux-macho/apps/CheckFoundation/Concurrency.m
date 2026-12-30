@@ -267,6 +267,22 @@ void check_loop(void) {
   CHECK(again >= 1 && again < 100);
   again = 100000;
   spin(0.01);
+  // Nor one that wakes the loop as well: timers and the main queue have their turn all the same.
+  __block int rounds = 0, others = 0;
+  __block __weak void (^wake)(void);
+  void (^waking)(void) = ^{
+    if (++rounds >= 100000 || others >= 2) return;
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, wake);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+  };
+  wake = waking;
+  [NSRunLoop.mainRunLoop performBlock:waking];
+  dispatch_async(dispatch_get_main_queue(), ^{ others++; });
+  [NSTimer scheduledTimerWithTimeInterval:0.001 repeats:NO block:^(NSTimer *x) { others++; }];
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  CHECK(others == 2 && rounds < 100000);
+  rounds = 100000;
+  spin(0.01);
   __weak Doer *weak;
   @autoreleasepool {
     Doer *held = [Doer new];

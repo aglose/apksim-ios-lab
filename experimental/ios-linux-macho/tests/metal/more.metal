@@ -166,12 +166,13 @@ float later(float x, float y = 4);
 float later(float x, float y) { return x * y; }
 template <typename T> T twice(T x, float by = 2) { return x * T(by); }
 float inner(float x = weigh(2)) { float often = 1; return x + often; }
+float wide(float x, float2 p = vec<float, 2>(3, 4), float z = 1) { return x * p.x + p.y * z; }
 kernel void parameterValues(device float *results [[buffer(0)]], uint i [[thread_position_in_grid]]) {
     device float *o = results + i * 128;
     int n = 0;
     float by = 100, x = 7, often = 50;  // not what the values above mean
     PAIR(weigh(2), 5); PAIR(weigh(2, 1), 8); PAIR(weigh(2, 1, float2(1)), 3); PAIR(weigh(Twin{float2(i), 0}), i * -0.5); PAIR(weigh(Twin{float2(3), 0}, 2), 6);
-    PAIR(later(2), 8); PAIR(later(2, 3), 6); PAIR(twice(3.0f), 6); PAIR(twice(int2(4), 3).y, 12); PAIR(inner(), 6); PAIR(inner(1), 2); PAIR(by + x + often, 157);
+    PAIR(later(2), 8); PAIR(later(2, 3), 6); PAIR(twice(3.0f), 6); PAIR(twice(int2(4), 3).y, 12); PAIR(inner(), 6); PAIR(inner(1), 2); PAIR(by + x + often, 157); PAIR(wide(2), 10);
 }
 struct Marked { float4 position [[position]]; float bent [[user(one)]]; float level [[user(two) flat]]; float even [[center_no_perspective user(three)]]; };
 vertex Marked marked(uint id [[vertex_id]]) {  // the first corner says 1, the others 0
