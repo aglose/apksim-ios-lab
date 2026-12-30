@@ -49,7 +49,8 @@ static NSMethodSignature *signature_for(Class c, SEL sel, BOOL instance) {
 - (id)autorelease { return _objc_rootAutorelease(self); }
 - (NSUInteger)retainCount { return _objc_rootRetainCount(self); }
 - (BOOL)allowsWeakReference { return YES; }
-- (BOOL)retainWeakReference { return _objc_rootTryRetain(self); }
+- (BOOL)_tryRetain { return _objc_rootTryRetain(self); }  // Kotlin's runtime and others with a count of their own replace it
+- (BOOL)retainWeakReference { return [self _tryRetain]; }
 - (NSZone *)zone { return NULL; }
 
 + (Class)class { return self; }
@@ -204,7 +205,8 @@ const CFNullRef kCFNull = (CFNullRef)&null_object;
 - (NSUInteger)retainCount { return _objc_rootRetainCount(self); }
 - (NSZone *)zone { return NULL; }
 - (BOOL)allowsWeakReference { return YES; }
-- (BOOL)retainWeakReference { return _objc_rootTryRetain(self); }
+- (BOOL)_tryRetain { return _objc_rootTryRetain(self); }  // Kotlin's runtime and others with a count of their own replace it
+- (BOOL)retainWeakReference { return [self _tryRetain]; }
 - (id)self { return self; }
 - (Class)class { return object_getClass(self); }
 - (Class)superclass { return class_getSuperclass(object_getClass(self)); }

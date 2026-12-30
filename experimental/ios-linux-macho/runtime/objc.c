@@ -182,11 +182,12 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
 }
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
 
-static const char *const rr_names[] = {"retain", "release", "autorelease"};
+static const char *const rr_names[] = {"retain", "release", "autorelease", "_tryRetain", "retainWeakReference"};
 static const char *class_getName(ObjcClass *c);
-static bool is_rr(SEL sel) { return !strcmp(sel, rr_names[0]) || !strcmp(sel, rr_names[1]) || !strcmp(sel, rr_names[2]); }
+enum { RR_NAMES = sizeof rr_names / sizeof *rr_names };
+static bool is_rr(SEL sel) { for (int i = 0; i < RR_NAMES; i++) if (!strcmp(sel, rr_names[i])) return true; return false; }
 static bool own_rr(ObjcClass *cls) {
-  for (int i = 0; i < 3; i++)
+  for (int i = 0; i < RR_NAMES; i++)
     if (own_method(cls, sel_registerName(rr_names[i]))) return true;
   return false;
 }
@@ -1549,7 +1550,9 @@ static void objc_destroyWeak(id *loc) { objc_storeWeak(loc, NULL); }
 static id objc_loadWeakRetained(id *loc) {
   pthread_mutex_lock(&weak_lock);
   id o = *loc;
-  if (o && !apx_try_retain(o)) o = NULL;
+  // A class that counts its references itself is asked, as it is told of the release that follows.
+  if (o && obj_flags(o) & RT_CUSTOM_RR && !is_native(o)) { SELECTOR(s, "retainWeakReference"); if (!asks_native(o, s)) o = NULL; }
+  else if (o && !apx_try_retain(o)) o = NULL;
   pthread_mutex_unlock(&weak_lock);
   return o;
 }

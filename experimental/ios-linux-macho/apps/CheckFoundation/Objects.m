@@ -31,6 +31,16 @@ static int freed;
 @implementation Tracked
 - (void)dealloc { freed++; }
 @end
+static volatile int asked;
+static volatile BOOL refuses;
+// Not inline: the compiler leaves out a read that it knows the answer to.
+static __attribute__((noinline)) id read_weak(__weak id *from) { return *from; }
+@interface Guarded : NSObject
+@end
+@implementation Guarded
+- (BOOL)retainWeakReference { asked++; return !refuses && [super retainWeakReference]; }
+@end
+static BOOL counts_itself(id self, SEL sel) { asked++; return !refuses; }
 static int loaded, initialized;
 @interface Early : NSObject
 @end
@@ -91,6 +101,30 @@ void check_objects(void) {
   }
   INT(freed, 1);
   CHECK(weak == nil);
+  // Who counts the references of its objects itself is asked when a weak one is read. Kotlin's runtime puts its own
+  // -_tryRetain into classes that it makes while the app runs, in place of NSObject's.
+  @autoreleasepool {
+    Guarded *g = [Guarded new];
+    weak = g;
+    asked = 0;
+    @autoreleasepool { CHECK(read_weak(&weak) == g && asked == 1); refuses = YES; CHECK(!read_weak(&weak)); refuses = NO; CHECK(read_weak(&weak) == g); }
+    g = nil;
+  }
+  CHECK(weak == nil);
+  SEL trying = NSSelectorFromString(@"_tryRetain");
+  Method usual = class_getInstanceMethod([NSObject class], trying);
+  CHECK(usual != NULL);
+  Class made = objc_allocateClassPair([NSObject class], "MadeCounter", 0);
+  CHECK(class_addMethod(made, trying, (IMP)counts_itself, method_getTypeEncoding(usual)));
+  objc_registerClassPair(made);
+  @autoreleasepool {
+    id c = [made new];
+    weak = c;
+    asked = 0;
+    refuses = YES;
+    CHECK(!read_weak(&weak) && asked == 1);
+    refuses = NO;
+  }
   @autoreleasepool { id __autoreleasing a = [Tracked new]; INT(freed, 1); CHECK([a isKindOfClass:[Tracked class]]); }
   INT(freed, 2);
   INT(loaded, 1);
