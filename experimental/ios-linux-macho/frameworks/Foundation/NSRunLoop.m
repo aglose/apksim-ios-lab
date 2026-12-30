@@ -4,6 +4,7 @@
 #import "Foundation_Private.h"
 #import "ApxLoop.h"
 #include <objc/message.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -61,6 +62,7 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
   void (^_block)(void);
   NSRunLoop *_loop;  // not retained
   uint32_t _modes;
+  unsigned long _order;  // the first has 1
   BOOL _source;  // a run that ends after a source ends after this one: performSelector:onThread:
 }
 @end
@@ -96,6 +98,7 @@ static uint32_t mode_bits(NSArray *modes) {
   pthread_cond_t _cond;
   NSMutableArray *_timers, *_blocks, *_sources, *_observers;
   unsigned _stops, _wakes, _ports;
+  unsigned long _performed;  // how many blocks it was given
   uint32_t _common, _running;  // the common modes; the mode of the innermost run, 0 outside any
   BOOL _over;  // its thread has ended
   BOOL _waiting, _told, _served;  // told: of this turn's timers and sources; served: a source, in this turn
@@ -268,15 +271,21 @@ static void block_ran(_APXLoopBlock **it) {
 }
 // While it runs a block stays with the loop, of no mode, so that no other run finds it: a block that ends the thread does
 // not return here, and APXRunLoopEnd lets go of it.
-static BOOL run_block(NSRunLoop *l) {  // the first of this mode
+static BOOL run_block(NSRunLoop *l, unsigned long last) {  // the first of this mode, unless it came after `last`
   _APXLoopBlock *found __attribute__((cleanup(block_ran))) = nil;
   pthread_mutex_lock(&l->_lock);
-  for (_APXLoopBlock *b in l->_blocks) if (active(l, b->_modes)) { found = b; b->_modes = 0; break; }
+  for (_APXLoopBlock *b in l->_blocks) if (b->_order <= last && active(l, b->_modes)) { found = b; b->_modes = 0; break; }
   pthread_mutex_unlock(&l->_lock);
   if (!found) return NO;
   if (found->_source) l->_served = YES;
   found->_block();
   return YES;
+}
+static void run_blocks(NSRunLoop *l) {  // those that are there now: one that a block adds waits for the next time
+  pthread_mutex_lock(&l->_lock);
+  unsigned long last = l->_performed;
+  pthread_mutex_unlock(&l->_lock);
+  while (run_block(l, last)) {}
 }
 static BOOL run_sources(NSRunLoop *l, BOOL one) {
   BOOL did = NO;
@@ -294,7 +303,7 @@ static BOOL run_sources(NSRunLoop *l, BOOL one) {
   [all release];
   return did;
 }
-static void main_block(void *unused) { run_block([NSRunLoop mainRunLoop]); }
+static void main_block(void *unused) { run_block([NSRunLoop mainRunLoop], ULONG_MAX); }
 static void main_sources(void *unused) { run_sources([NSRunLoop mainRunLoop], NO); }
 static void fire_held(void *p) {
   NSTimer *t = p;
@@ -325,6 +334,7 @@ void APXRunLoopPerform(NSRunLoop *l, NSArray *modes, BOOL source, void (^block)(
   b->_modes = mode_bits(modes);
   b->_source = source;
   pthread_mutex_lock(&l->_lock);
+  b->_order = ++l->_performed;
   if (!l->_over) [l->_blocks addObject:b];
   l->_wakes++;
   pthread_cond_signal(&l->_cond);
@@ -382,19 +392,23 @@ static unsigned wakes_of(NSRunLoop *l) {
 static BOOL turn(NSRunLoop *l, double limit, BOOL one, unsigned wakes) {
   tell_turn(l);
   if (l->_main) {
-    if (run_sources(l, one)) return YES;
-    if (wakes != wakes_of(l)) return NO;  // stopped by an observer, perhaps
+    // A turn runs the blocks that wait, whatever else ends it: code may run the loop once for a block it just gave it, and
+    // then wait for what the block does. Their items in the host's queue find nothing later.
+    l->_served = NO;
+    run_blocks(l);
+    if (run_sources(l, one)) { run_blocks(l); l->_served = YES; }
+    if (l->_served) { apx_run_loop_pass(); return YES; }  // timers get their turn too
     l->_told = YES;
     unsigned blocks = apx_loop_main_blocks();  // GCD's main queue is a source too
-    l->_served = NO;
+    // Woken or stopped, by one of the blocks perhaps, it gives timers and the main queue their turn, and does not wait.
     if (!apx_run_loop_pass() && apx_run_loop_since(wakes, limit, 1)) apx_run_loop_pass();
     l->_told = l->_waiting = NO;
     return l->_served || blocks != apx_loop_main_blocks();
   }
   l->_served = NO;
-  while (run_block(l)) {}
+  run_blocks(l);
   run_sources(l, one);
-  if (l->_served) { while (run_block(l)) {} return YES; }
+  if (l->_served) { run_blocks(l); return YES; }
   double next = limit;
   if (fire_due(l, &next) || apx_now() >= limit) return NO;
   tell(l, kCFRunLoopBeforeWaiting);

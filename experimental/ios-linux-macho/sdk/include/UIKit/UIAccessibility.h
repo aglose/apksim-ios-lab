@@ -50,6 +50,7 @@ UIKIT_EXTERN UIBezierPath *UIAccessibilityConvertPathToScreenCoordinates(UIBezie
 - (nullable id)accessibilityElementAtIndex:(NSInteger)index;
 - (NSInteger)indexOfAccessibilityElement:(id)element;
 @property(nonatomic, strong, nullable) NSArray *accessibilityElements;
+@property(nonatomic, strong, nullable) NSArray *automationElements;
 @property(nonatomic) UIAccessibilityContainerType accessibilityContainerType;
 @end
 @interface NSObject (UIAccessibilityFocus)

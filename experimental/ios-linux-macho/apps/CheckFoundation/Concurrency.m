@@ -230,6 +230,80 @@ void check_loop(void) {
   usleep(60000);
   [NSRunLoop.mainRunLoop runUntilDate:NSDate.date];
   INT(ready, 3);
+  // One turn runs the blocks that wait, also when a source ends it: Compose runs the loop once for its block and then waits
+  // for that. Within a block too, and one that a block adds is for a later turn.
+  __block int sourced = 0;
+  CFRunLoopSourceContext ending = {.info = &sourced, .perform = source_perform};
+  CFRunLoopSourceRef ender = CFRunLoopSourceCreate(NULL, 0, &ending);
+  CFRunLoopAddSource(CFRunLoopGetMain(), ender, kCFRunLoopCommonModes);
+  for (int k = 0; k < 20; k++) {
+    __block int blocks = 0;
+    __block BOOL inner = NO;
+    [NSRunLoop.mainRunLoop performBlock:^{
+      blocks++;
+      CFRunLoopSourceSignal(ender);
+      [NSRunLoop.mainRunLoop performBlock:^{ inner = YES; }];
+      [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.date];
+      CHECK(inner);
+      [NSRunLoop.mainRunLoop performBlock:^{ blocks += 10; }];
+      INT(blocks, 1);
+    }];
+    CFRunLoopSourceSignal(ender);
+    [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.date];
+    CHECK(inner && blocks % 10 == 1);
+    [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.date];
+    INT(blocks, 11);
+  }
+  CHECK(sourced >= 20);
+  CFRunLoopSourceInvalidate(ender);
+  CFRelease(ender);
+  // A block that always asks for another does not keep a turn from ending.
+  __block int again = 0;
+  __block __weak void (^ask)(void);
+  void (^asking)(void) = ^{ if (++again < 100000) [NSRunLoop.mainRunLoop performBlock:ask]; };
+  ask = asking;
+  [NSRunLoop.mainRunLoop performBlock:asking];
+  [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.date];
+  CHECK(again >= 1 && again < 100);
+  again = 100000;
+  spin(0.01);
+  // Nor one that wakes the loop as well: timers and the main queue have their turn all the same.
+  __block int rounds = 0, others = 0;
+  __block __weak void (^wake)(void);
+  void (^waking)(void) = ^{
+    if (++rounds >= 100000 || others >= 2) return;
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, wake);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+  };
+  wake = waking;
+  [NSRunLoop.mainRunLoop performBlock:waking];
+  dispatch_async(dispatch_get_main_queue(), ^{ others++; });
+  [NSTimer scheduledTimerWithTimeInterval:0.001 repeats:NO block:^(NSTimer *x) { others++; }];
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  CHECK(others == 2 && rounds < 100000);
+  rounds = 100000;
+  spin(0.01);
+  // Nor one that signals a source each time.
+  rounds = others = 0;
+  CFRunLoopSourceContext quiet = {.perform = source_perform};
+  CFRunLoopSourceRef each = CFRunLoopSourceCreate(NULL, 0, &quiet);
+  CFRunLoopAddSource(CFRunLoopGetMain(), each, kCFRunLoopDefaultMode);
+  __block __weak void (^signal)(void);
+  void (^signalling)(void) = ^{
+    if (++rounds >= 100000 || others >= 2) return;
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, signal);
+    CFRunLoopSourceSignal(each);
+  };
+  signal = signalling;
+  [NSRunLoop.mainRunLoop performBlock:signalling];
+  dispatch_async(dispatch_get_main_queue(), ^{ others++; });
+  [NSTimer scheduledTimerWithTimeInterval:0.001 repeats:NO block:^(NSTimer *x) { others++; }];
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+  CHECK(others == 2 && rounds < 100000);
+  rounds = 100000;
+  CFRunLoopSourceInvalidate(each);
+  CFRelease(each);
+  spin(0.01);
   __weak Doer *weak;
   @autoreleasepool {
     Doer *held = [Doer new];

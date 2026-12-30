@@ -19,6 +19,7 @@ apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<N
             SWIFTFLAGS: more options for them, -Onone for a debug build. <Name>-Bridging-Header.h: what they see of the app's C.
             LDFLAGS with `-framework UIKit`: Swift's side of UIKit is linked as Xcode does it, from the framework.
             Those of swift/fixtures/, which Xcode builds, are built here too as far as our SwiftUI goes (UI_READY), and by name.
+            SIMULATOR (empty): built for the iOS simulator instead of a device, as Xcode does for a Mac with an Apple processor.
             Absent/<Framework>/: Swift code of a framework that the app is linked with and that is not there when it runs.
             Test resources: apps/<Name>/resources.py makes what Xcode compiles from storyboards, xibs and asset catalogs.
             Its build(app, nib, car) gets the .app folder and the modules tests/tools/make_nib.py and make_car.py.
@@ -169,8 +170,8 @@ PARTS = ["ARKit", "CarPlay", "CoreBluetooth", "CoreML", "CoreNFC", "EventKitUI",
 
 def tbd(path, framework, names):
     quoted = ", ".join(f"'{n}'" for n in sorted(names))
-    path.write_text(f"--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios ]\ninstall-name:    '{framework}'\n"
-                    f"exports:\n  - targets:         [ arm64-ios ]\n    symbols:         [ {quoted} ]\n...\n")
+    path.write_text(f"--- !tapi-tbd\ntbd-version:     4\ntargets:         [ arm64-ios, arm64-ios-simulator ]\ninstall-name:    '{framework}'\n"
+                    f"exports:\n  - targets:         [ arm64-ios, arm64-ios-simulator ]\n    symbols:         [ {quoted} ]\n...\n")
 
 
 def build_frameworks():
@@ -363,6 +364,7 @@ def build_app(folder):
     srcs = sorted(p for p in folder.rglob("*") if p.suffix in (".m", ".mm", ".c") and "Resources" not in p.parts) + (third.sources if third else [])
     info = app_info(folder)
     arc = [] if (folder / "NO_ARC").exists() else ["-fobjc-arc"]
+    simulator = (folder / "SIMULATOR").exists()
     incs = sorted({str(p.parent) for p in folder.rglob("*.h")})
     pch = sorted(folder.rglob("*.pch")) + (third.pch if third else [])
     key = stamp([*SDK.rglob("*.h"), *folder.rglob("*.h"), *pch, *(third.headers if third else []), *cxx_headers(srcs)])
@@ -371,6 +373,8 @@ def build_app(folder):
 
     def flags(src):
         out = [tool("clang"), *(cxx_flags() if src.suffix == ".mm" else []), *MACHO, "-Wno-unused-variable", "-Wno-unused-function"]
+        if simulator:
+            out += ["-target", "arm64-apple-ios15.0-simulator"]  # the last one counts
         if src.suffix in (".m", ".mm"):
             out += arc
             for p in pch:
@@ -409,7 +413,7 @@ def build_app(folder):
         out.parent.mkdir(parents=True, exist_ok=True)
         wanted = set().union(*(nm(a, "--undefined-only") for a in args if str(a).endswith((".o", ".a"))))
         args += tuple(p.with_suffix(".tbd") for p, names in parts_have.items() if names & wanted)  # before sdk.tbd, which has them too
-        rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios", "15.0", "17.0", "-ObjC",
+        rc, text = run([tool("ld64.lld"), "-arch", "arm64", "-platform_version", "ios-simulator" if simulator else "ios", "15.0", "17.0", "-ObjC",
                         *(["-fixup_chains"] if "-no_fixup_chains" not in more else []), "-F", OUT / "javascriptcore", *more, "-o", out, *args, *cxx, OUT / "sdk.tbd"])
         if rc:
             sys.exit(f"build.py: {name}: link failed (what the runner does not implement is undefined)\n{text}")

@@ -4,9 +4,11 @@ Runs unmodified arm64 iOS apps written in Objective-C, Objective-C++ or Swift, w
 no virtual machine, no Xcode, nothing of Apple's in the image. It is made for CI: an app is started, driven over apksim's control
 channel (tap, type, read the view tree, take screenshots) and judged by its answers and its exit status.
 
-**What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds (x86_64 or
-`iphonesimulator`: use the `coresim` backend on a Mac, docs/ios.md) and apps built with the C++ library of iOS 6. Each is refused at start
-with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
+It takes device builds (`iphoneos`) and simulator builds (`iphonesimulator`) alike, as long as they have arm64 code, so what a Mac
+with an Apple processor builds for its simulator, test binaries of Kotlin/Native included, runs here as it is.
+
+**What it does not run:** App Store builds (encrypted, so they run on their owner's devices only), simulator builds for x86_64 alone
+and apps built with the C++ library of iOS 6. Each is refused at start with a sentence that says why. An app that needs a Swift library which is not there starts, and ends with the name of the first thing of it
 that it uses ("Swift" below). Films show their pictures with the
 plugin `video`, and web pages are drawn with the plugin `web` ([PLUGINS.md](PLUGINS.md)); without them a film plays without pictures, and a web view
 shows only the text of its page. A map has only what the app puts on it; see "Gaps". What SwiftUI lacks is in `swift/SwiftUI/DESIGN.md`, sections 8 and 9.
@@ -61,11 +63,14 @@ layout looked at them, and counts as any other round.
     older Xcodes) and binds names; `archive.c` unpacks `.ipa` files. Both treat their input as hostile: `tests/loader.py`
     feeds them damaged files under the address and undefined-behaviour sanitizers.
   - `objc.c`, `msgsend.S`: the Objective-C runtime with Apple's ABI (classes and categories from the binary, ivar
-    sliding, ARC entry points, weak references, associated objects, `+load`/`+initialize`, forwarding).
+    sliding, ARC entry points, weak references, associated objects, `+load`/`+initialize`, forwarding). A class that counts its own references
+    (Kotlin/Native's do, for the objects its collector owns) is asked by `retainWeakReference`, and through it `_tryRetain`,
+    before a weak reference gives the object out.
   - `eh.c`: exceptions. Apple's compact unwind tables are turned into the DWARF that Linux's unwinder reads.
   - `cxx.c`: what C++ needs of the system: `atexit` and `thread_local` destructors, dyld's list of images, locales.
   - `libc.c`, `thunks.c`: the C library calls whose types, constants or calling convention differ (Apple passes variadic
-    arguments on the stack). `dispatch.c`: GCD and the main loop. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
+    arguments on the stack). `dispatch.c`: GCD and the main loop. The main loop runs the blocks
+    of `CFRunLoopPerformBlock` before and after its sources, as Apple's does (`NSRunLoop.m`): Compose's frames wait for each other through both. `net.c`, `regex.c`, `gfx.c`: curl, PCRE and cairo for
     the frameworks.
   - `plugin.c`: which plugins a launch was given, their descriptors, and opening one at its first use.
   - `main.c`: options, the control server (with `native/ios/common/`, shared with the Mac runners), crash reports.

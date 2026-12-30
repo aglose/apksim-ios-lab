@@ -1435,6 +1435,14 @@ static unsigned qos_class_self(void) {
   return apx_is_main_thread() ? 0x21 : 0x15;
 }
 static unsigned qos_class_main(void) { return 0x21; }
+// Classes of service change nothing here. That of another thread is not kept: it has the usual one.
+static int pthread_get_qos_class(pthread_t t, unsigned *qos, int *rel) {
+  if (qos) *qos = pthread_equal(t, pthread_self()) ? qos_class_self() : pthread_equal(t, main_thread) ? 0x21 : 0x15;
+  if (rel) *rel = 0;
+  return 0;
+}
+static void *pthread_override_start(pthread_t t, unsigned qos, int rel) { (void)t; (void)qos; (void)rel; return malloc(1); }
+static int pthread_override_end(void *override) { free(override); return 0; }
 static Object *dispatch_get_current_queue(void) {
   Queue *q = current_queue();
   if (!q) q = DEFAULT_QUEUE;  // a thread that is not GCD's
@@ -1548,6 +1556,8 @@ const ApxSym apx_syms_dispatch[] = {
     X(dispatch_resume) X(dispatch_suspend) X(dispatch_activate) AS("_dispatch_retain", objc_retain), AS("_dispatch_release", objc_release),
     AS("_os_retain", objc_retain), AS("_os_release", objc_release), X(voucher_adopt)
     X(dispatch_set_context) X(dispatch_get_context) X(dispatch_set_finalizer_f) X(dispatch_queue_get_qos_class) X(qos_class_self)
+    AS("_pthread_get_qos_class_np", pthread_get_qos_class), AS("_pthread_override_qos_class_start_np", pthread_override_start),
+    AS("_pthread_override_qos_class_end_np", pthread_override_end),
     X(qos_class_main) X(dispatch_get_current_queue) AS("_dispatch_main", apx_run_loop_forever),
     X(dispatch_block_create) X(dispatch_block_create_with_qos_class) X(dispatch_block_cancel) X(dispatch_block_testcancel)
     X(dispatch_block_wait) X(dispatch_block_notify) X(dispatch_block_perform)

@@ -14,7 +14,9 @@
 #import <SafariServices/SafariServices.h>
 #import <StoreKit/StoreKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <pthread.h>
 #include <stdatomic.h>
+#include <sys/qos.h>
 #include <mach/mach.h>
 
 // NSValue's structures of UIKit and Core Graphics in an archive.
@@ -130,6 +132,13 @@ void check_first(void) {
   INT(ids.count, N);
 }
 void check_threads(void) {
+  unsigned service = 0;
+  int relative = -1;
+  INT(pthread_get_qos_class_np(pthread_self(), &service, &relative), 0);
+  CHECK(service == QOS_CLASS_USER_INTERACTIVE && relative == 0);
+  pthread_override_t raised = pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
+  CHECK(raised != NULL);
+  INT(pthread_override_qos_class_end_np(raised), 0);
   long long least = LLONG_MAX;  // of a few rounds: other threads map something too
   for (int round = 0; round < 5; round++) {
     long long before = (long long)mapped();

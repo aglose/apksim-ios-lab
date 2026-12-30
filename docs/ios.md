@@ -12,7 +12,7 @@ apksim compat MyApp.ipa
 
 iOS apps run on macOS. On Linux, `apksim compat` inspects iOS bundles, `apksim serve` can catalog and upload iOS
 builds so macOS visitors run them locally via `apksim beam`, and an experimental runner executes
-unencrypted `arm64` device builds, in Objective-C or Swift, with UIKit or SwiftUI ([below](#ios-apps-on-linux-experimental)).
+unencrypted `arm64` device and simulator builds, in Objective-C or Swift, with UIKit or SwiftUI ([below](#ios-apps-on-linux-experimental)).
 
 ## Two macOS backends
 
@@ -243,7 +243,7 @@ Keep goldens separate for different rendering backends. The macOS runners lack t
 - **Plugins** add OpenGL ES (`opengl`), video and audio decoders (`video`), and full web pages (`web`). Each plugin runs trusted local code.
   See [PLUGINS.md](../experimental/ios-linux-macho/PLUGINS.md) for installation. With an ALSA device available, use
   `--plugin video --audio on` for AVPlayer file playback. Audio output defaults to off.
-- **Limits** include encrypted App Store builds, simulator builds, and apps built with the C++ library of iOS 6.
+- **Limits** include encrypted App Store builds, simulator builds without `arm64` code, and apps built with the C++ library of iOS 6.
   Metal uses software rendering and supports a subset of shaders. Maps can draw the app's own tiles. Widgets, Live Activities and Siri
   do not run. Check `gaps` or look for `[apksim] gap:` in the log to diagnose missing APIs.
 

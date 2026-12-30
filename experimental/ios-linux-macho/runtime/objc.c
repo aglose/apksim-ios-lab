@@ -182,11 +182,12 @@ static ClassRT *make_rt(ObjcClass *cls, const char *name, bool meta) {
 }
 static bool is_meta(ObjcClass *c) { return c->rt && (c->rt->flags & RT_META); }
 
-static const char *const rr_names[] = {"retain", "release", "autorelease"};
+static const char *const rr_names[] = {"retain", "release", "autorelease", "_tryRetain", "retainWeakReference", "allowsWeakReference"};
 static const char *class_getName(ObjcClass *c);
-static bool is_rr(SEL sel) { return !strcmp(sel, rr_names[0]) || !strcmp(sel, rr_names[1]) || !strcmp(sel, rr_names[2]); }
+enum { RR_NAMES = sizeof rr_names / sizeof *rr_names };
+static bool is_rr(SEL sel) { for (int i = 0; i < RR_NAMES; i++) if (!strcmp(sel, rr_names[i])) return true; return false; }
 static bool own_rr(ObjcClass *cls) {
-  for (int i = 0; i < 3; i++)
+  for (int i = 0; i < RR_NAMES; i++)
     if (own_method(cls, sel_registerName(rr_names[i]))) return true;
   return false;
 }
@@ -1504,7 +1505,7 @@ static void objc_storeStrong(id *loc, id o) {
 typedef struct WeakEntry { struct WeakEntry *next; id obj; id **locs; size_t n, cap; } WeakEntry;
 #define WEAK_BUCKETS 4096
 static WeakEntry *weak_table[WEAK_BUCKETS];
-static pthread_mutex_t weak_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t weak_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;  // a class that is asked with it held may use weak references itself
 static WeakEntry **weak_find(id o) {
   WeakEntry **p = &weak_table[((uintptr_t)o >> 4) % WEAK_BUCKETS];
   while (*p && (*p)->obj != o) p = &(*p)->next;
@@ -1521,6 +1522,11 @@ static id weak_register(id o, id *loc, bool or_nil) {  // weak_lock held; return
   bool native = is_native(o), dying;
   if (native) { SELECTOR(s, "allowsWeakReference"); dying = !asks_native(o, s); }
   else dying = (atomic_load(&HDR(o)->flags) & OBJ_DEALLOCATING) || !atomic_load(&HDR(o)->rc);
+  if (!dying && !native && obj_flags(o) & RT_CUSTOM_RR) { 
+    SELECTOR(s, "allowsWeakReference");
+    if (!class_respondsToSelector(*(ObjcClass **)o, s)) return NULL;  // a root class of the app's own
+    dying = !asks_native(o, s);
+  }
   if (dying) {
     if (or_nil) return NULL;
     apx_fail(134, "Cannot form weak reference to instance (%p) of class %s. It is possible that this object was over-released, or is in the process of deallocation.", o, class_getName(*(ObjcClass **)o));
@@ -1549,7 +1555,9 @@ static void objc_destroyWeak(id *loc) { objc_storeWeak(loc, NULL); }
 static id objc_loadWeakRetained(id *loc) {
   pthread_mutex_lock(&weak_lock);
   id o = *loc;
-  if (o && !apx_try_retain(o)) o = NULL;
+  // A class that counts its references itself is asked, as it is told of the release that follows.
+  if (o && obj_flags(o) & RT_CUSTOM_RR && !is_native(o)) { SELECTOR(s, "retainWeakReference"); if (!class_respondsToSelector(*(ObjcClass **)o, s) || !asks_native(o, s)) o = NULL; }
+  else if (o && !apx_try_retain(o)) o = NULL;
   pthread_mutex_unlock(&weak_lock);
   return o;
 }

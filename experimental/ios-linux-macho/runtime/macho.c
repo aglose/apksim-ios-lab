@@ -976,7 +976,6 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       WANT(24);
       uint32_t platform;
       memcpy(&platform, c + 8, 4);
-      if (is_app && platform == 7) BAD("%s is a simulator build; the Linux runner takes device builds (iphoneos, arm64)", img->name);
       if (platform != 2 && platform != 7) BAD("%s is not an iOS binary (platform %u)", img->name, platform);
     }
   });

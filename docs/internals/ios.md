@@ -200,7 +200,7 @@ bundles on Apple Silicon Macs:
       `HKStatisticsQuery`/`HKSampleQuery` backed by `health steps|heart-rate|energy|distance|grant|deny`.
 
 ## iOS apps on Linux (`experimental/ios-linux-macho`)
-It runs unencrypted arm64 device builds in Objective-C or Swift, with UIKit or SwiftUI. Its README has use, layout and tests,
+It runs unencrypted arm64 builds, for a device or for the simulator, in Objective-C or Swift, with UIKit or SwiftUI. Its README has use, layout and tests,
 `swift/SwiftUI/DESIGN.md` how SwiftUI is made and what of it is missing; this is what a session changing something near it needs to know.
 - It speaks `ios-protocol.md` through the same `native/ios/common/ios_protocol.c` as the Mac runners (`backend=linux`), so
   a change there needs `ios_protocol_test.c`, and on Linux `tests/host.py` and `tests/control.py`.
