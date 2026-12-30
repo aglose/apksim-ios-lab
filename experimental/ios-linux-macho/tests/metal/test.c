@@ -411,6 +411,12 @@ static void drawing(MtLibrary *l, MtLibrary *more) {
   for (int k = 0; k < 64; k++) dark += s.pixels[k * 4] == 50;
   check(dark == 64, "each side is culled once: %d", dark);
   done(&s);
+  s = scene(more, "marked", "seen", 16, 16, 1);
+  draw(&s);
+  int level = 0, least = 255;
+  for (int k = 0; k < 256; k++) { level += s.pixels[k * 4 + 1] == 255; least = s.pixels[k * 4] < least ? s.pixels[k * 4] : least; check(abs(s.pixels[k * 4] - s.pixels[k * 4 + 2]) <= 1, "without perspective: %d and %d", s.pixels[k * 4], s.pixels[k * 4 + 2]); }
+  check(level == 256 && least < 60, "[[user(two) flat]]: %d pixels of 256 have the first corner's number, and of the other one the least is %d", level, least);
+  done(&s);
   unshared(z); unshared(size); unshared(points); unshared(u);
 }
 
@@ -438,7 +444,11 @@ static void language(void) {
       {"static __attribute__((unknown)) float f() { return 1; }", "unsupported function attribute 'unknown'"},
       {"__attribute__((always_inline) float f() { return 1; }", "expected ')'"},
       {"struct S { float x; };\nkernel void a() {\n  S s;\n  s.y = 1;\n}", "program_source:4"}, {"#if 1\nfloat x", "unterminated"}, {"float f(float x) { return f(x); } kernel void a() { f(1); }", "calls itself"},
-      {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"}};
+      {"kernel void a() { const float x = 1; x = 2; }", "not assignable"}, {"kernel void a(device float *x) { x[0] = frobnicate(1.0); }", "frobnicate"}, {"kernel void a(float x) {}", "no attribute"}, {"constant int x;", "no value"},
+      {"float f(float x, float y = 1) { return x + y; } kernel void a() { f(); }", "no matching function"}, {"float f(float x, float y = x) { return y; } kernel void a() { f(1); }", "undeclared identifier 'x'"},
+      {"float f(float x = 1, float y) { return y; } kernel void a() { f(); }", "missing default argument"}, {"float f(float x = ) { return x; }  kernel void a() { f(); }", "expected expression"},
+      {"float f(float x = f()) { return x; } kernel void a() { f(); }", "calls itself"}, {"float f(float x = (1", "not closed"}, {"kernel void a(device float *x [[buffer(0)]] = 0) {}", "of its own"},
+      {"struct S { float x [[user(a) flat; };", "expected"}};
   for (size_t k = 0; k < sizeof wrong / sizeof *wrong; k++) {
     char *why = NULL;
     MtLibrary *l = apxm_compile(wrong[k][0], NULL, 0, &why);

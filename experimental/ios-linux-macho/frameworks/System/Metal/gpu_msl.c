@@ -559,7 +559,7 @@ static MtType *full_type(L *l, MtType *q, bool must) {
 }
 static MtType *parse_type(L *l, bool must) { deeper(l); MtType *t = full_type(l, NULL, must); l->deep--; return t; }
 
-// [[ name(argument), ... ]]: into the member or the argument that it stands behind.
+// [[ name(argument), ... ]], with or without the commas: into the member or the argument that it stands behind.
 static void attributes(L *l, MtMember *m) {
   while (accept(l, "[[")) {
     while (!is(tok(l), "]]") && tok(l)->kind != T_END) {
@@ -584,7 +584,7 @@ static void attributes(L *l, MtMember *m) {
       else if (!strcmp(what, "index") && !strcmp(m->role, "color")) m->index = index ? 8 : m->index;  // the second colour of blending with two
       else if (!strcmp(what, "function_constant") && text[0]) snprintf(m->text, sizeof m->text, "%s", text);
       else { snprintf(m->role, sizeof m->role, "%.39s", what); m->index = index; snprintf(m->text, sizeof m->text, "%s", text); }
-      if (!accept(l, ",")) break;
+      if (!accept(l, ",") && tok(l)->kind != T_NAME) break;  // [[user(locn1) flat]] too: Metal takes them without a comma
     }
     expect(l, "]]");
   }
@@ -2331,7 +2331,7 @@ static void statement_(G *g) {
 }
 
 // ---- Functions ----
-typedef struct { MtMember m; MtType q; } Param;
+typedef struct { MtMember m; MtType q; int init; } Param;  // init: where the value is that it has without an argument, or 0
 static int parameters(L *l, Param *out, int cap) {  // after "("
   int n = 0;
   if (accept(l, ")")) return 0;
@@ -2353,7 +2353,14 @@ static int parameters(L *l, Param *out, int cap) {  // after "("
       p->m.type = paren ? type(l, (MtType){.kind = MT_POINTER, .of = t, .space = p->q.space, .reference = true}) : t->kind == MT_ARRAY && (empty || p->q.n) ? type(l, (MtType){.kind = MT_POINTER, .of = t->of, .space = p->q.space}) : t;
     }
     attributes(l, &p->m);
-    if (accept(l, "=")) wrong(l, tok(l), "parameters with values of their own are not supported");
+    if (accept(l, "=")) {
+      p->init = l->at;
+      if (is(tok(l), ",") || is(tok(l), ")")) wrong(l, tok(l), "expected expression");
+      while (!is(tok(l), ",") && !is(tok(l), ")")) {
+        if (tok(l)->kind == T_END) wrong(l, tok(l), "expected ')'");
+        if (is(tok(l), "(") || is(tok(l), "{") || is(tok(l), "[")) skip_balanced(l); else l->at++;
+      }
+    }
   } while (accept(l, ","));
   expect(l, ")");
   return n;
@@ -2420,6 +2427,22 @@ static void bind_type(L *l, const Func *f, MtType *arg) {
   l->binding.type = f->generic[0] ? arg : NULL;
   if (l->binding.type) snprintf(l->binding.name, sizeof l->binding.name, "%s", f->generic);
 }
+// The parameters of function k. A value can also stand in an earlier declaration of it, as in C++.
+static int signature(L *l, int k, Param *out, int cap) {
+  Func *f = &l->funcs[k];
+  l->at = f->params;
+  int n = parameters(l, out, cap);
+  if (f->generic[0]) return n;
+  Param *early = NULL;
+  for (int q = 0; q < k; q++) if (l->funcs[q].body < 0 && !l->funcs[q].generic[0] && !strcmp(l->funcs[q].name, f->name)) {
+    if (!early) early = brief(l, sizeof *early * (size_t)cap);
+    l->at = l->funcs[q].params;
+    bool alike = parameters(l, early, cap) == n;
+    for (int i = 0; i < n && alike; i++) alike = same(early[i].m.type, out[i].m.type);
+    for (int i = 0; i < n && alike; i++) if (!out[i].init) out[i].init = early[i].init;
+  }
+  return n;
+}
 static Val call_function(G *g, const Token *name, Val *a, int n) {
   L *l = g->l;
   int back = l->at, best = -1, best_cost = 1 << 20;
@@ -2430,10 +2453,10 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   for (int k = 0; k < l->nfuncs; k++) if (is(name, l->funcs[k].name)) {
     bind_type(l, &l->funcs[k], &l->unbound);
     MtType *arg = NULL;
-    l->at = l->funcs[k].params;
-    int np = parameters(l, params, 24), cost = 0;
-    if (np != n || l->funcs[k].body < 0) continue;
-    for (int q = 0; q < np && cost >= 0; q++) {
+    if (l->funcs[k].body < 0) continue;
+    int np = signature(l, k, params, 24), cost = 0;
+    if (np < n || (np > n && !params[n].init)) continue;
+    for (int q = 0; q < n && cost >= 0; q++) {
       int c = match_argument(g, params[q].m.type, &a[q], &arg);
       cost = c < 0 ? -1 : cost + c;
     }
@@ -2446,8 +2469,7 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   Func *f = &l->funcs[best];
   if (f->open) wrong(l, name, "'%.*s' calls itself, which the language does not allow", name->len, name->at);
   bind_type(l, f, chosen);
-  l->at = f->params;
-  parameters(l, params, 24);
+  int all = signature(l, best, params, 24);
   int vars = g->nvars, taken = g->ntaken;
   g->ntaken = 0;
   const char **taken_names = brief(l, sizeof g->taken);
@@ -2465,10 +2487,18 @@ static Val call_function(G *g, const Token *name, Val *a, int n) {
   Var *mine = g->vars;
   int cap = g->cap_vars;
   g->vars = NULL, g->nvars = g->cap_vars = 0;
-  for (int k = 0; k < n; k++) declare(g, params[k].m.name, given[k]);
+  f->open = true;
+  for (int k = n; k < all; k++) {  // before the others have names: such a value cannot use them
+    if (!params[k].init) wrong(l, name, "missing default argument on parameter '%s'", params[k].m.name);
+    if (params[k].m.type->reference) wrong(l, name, "a reference with a value of its own is not supported");
+    l->at = params[k].init;
+    Val from = cast(g, assignment(g), params[k].m.type, false);
+    given[k] = variable(g, params[k].m.name, params[k].m.type);
+    assign(g, given[k], from);
+  }
+  for (int k = 0; k < all; k++) declare(g, params[k].m.name, given[k]);
   l->at = f->begin;
   MtType *returns = parse_type(l, true);
-  f->open = true;
   Val out = run_body(g, f, returns);
   f->open = false;
   l->binding = caller;
@@ -2703,6 +2733,7 @@ static void entry(G *g, const Func *f, MtFunction *info) {
   l->at = f->params;
   Param *params = brief(l, sizeof *params * 64);
   int n = parameters(l, params, 64), next[3] = {0, 0, 0};
+  for (int k = 0; k < n; k++) if (params[k].init) wrong(l, &l->tokens.t[params[k].init], "a parameter of a shader with a value of its own is not supported");
   bool taken[3][160] = {{0}};
   find_taken(g, f->body, f->end);
   g->p->early_tests = info->early;

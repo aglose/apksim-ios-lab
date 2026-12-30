@@ -58,7 +58,8 @@ contents, at most 60 times a second. `nextDrawable` waits one second and gives n
 *As text*: `gpu_msl.c` is written from Apple's published specification of the language. It has the preprocessor, scalars, vectors, matrices, structs,
 arrays, pointers, references, functions, templates' uses in the library (`texture2d<float>`), function constants, argument buffers, atomics, barriers
 and threadgroup memory, and the mathematics, geometry, integer, texture and derivative functions. A global `constexpr sampler` can
-use parentheses for its settings. A struct with `__attribute__((packed))` before its name or after the closing brace has byte alignment
+use parentheses for its settings. Inside `[[ ]]` the commas between attributes may be left out, as SPIRV-Cross writes them
+(`[[user(locn1) flat]]`). Parameters of functions that are not shaders may have default values, except references. A struct with `__attribute__((packed))` before its name or after the closing brace has byte alignment
 and no padding between members. The member types keep their own sizes. A struct may request a stronger alignment with
 `alignas` up to 16 bytes. A helper function can have one type parameter, deduced from `T`, `T&` or `T*`. At each call
 the compiler matches the signature with a placeholder, then reads it and the body with the inferred type. An ordinary
