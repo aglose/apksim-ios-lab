@@ -260,6 +260,9 @@ static void accessibility(void) {
   CHECK(v.accessibilityElementCount == 1 && [v accessibilityElementAtIndex:0] == e &&
             [v indexOfAccessibilityElement:e] == 0,
         "accessibilityElements", "wrong");
+  CHECK(!v.automationElements, "no automationElements", "some");
+  v.automationElements = @[ v, e ];
+  CHECK(v.automationElements.count == 2 && v.accessibilityElements.count == 1, "automationElements", "wrong");
 }
 
 // Old apps name their screens for a restoration that they never see here: nothing was saved.

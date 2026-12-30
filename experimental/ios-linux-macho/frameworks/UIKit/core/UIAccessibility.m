@@ -280,6 +280,13 @@ static NSAttributedString *rich(NSString *s) { return s ? [[NSAttributedString a
 - (void)setAccessibilityElements:(NSArray *)elements {
   set(self, @"elements", elements);
 }
+// Kept for the app. UNDOCUMENTED: what automation makes of them; the command `nodes` shows the accessibility elements.
+- (NSArray *)automationElements {
+  return get(self, @"automation");
+}
+- (void)setAutomationElements:(NSArray *)elements {
+  set(self, @"automation", elements);
+}
 - (NSInteger)accessibilityElementCount {
   NSArray *all = self.accessibilityElements;
   return all ? (NSInteger)all.count : NSNotFound;
