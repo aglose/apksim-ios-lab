@@ -23,7 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 // ---- Standard IndigoHID Wire Structures (CoreSimulator / SimulatorKit ABI) ----
@@ -558,13 +557,13 @@ bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text, char *wh
   // Its own words go to the runner's stderr.
   ApksimSpawnEnd end = {.spawn_errno = rc != 0 ? rc : pid <= 0 ? ECHILD : 0};
   int limit = sim_pool_time_left(SIM_CONTROL_MS), status = 0;
-  uint64_t deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + (uint64_t)limit * 1000000ull;
+  int64_t deadline = apksim_mono_nanos() + (int64_t)limit * 1000000LL;
   while (end.spawn_errno == 0) {
     pid_t w = waitpid(pid, &status, WNOHANG);
     if (w == pid) break;
     if (w < 0 && errno != EINTR) {
       end.spawn_errno = errno;
-    } else if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= deadline) {
+    } else if (apksim_mono_nanos() >= deadline) {
       kill(pid, SIGKILL);
       while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
       end.timeout_ms = limit;
