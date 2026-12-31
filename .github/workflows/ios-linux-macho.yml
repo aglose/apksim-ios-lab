@@ -100,7 +100,7 @@ jobs:
           name: ios-linux-image
           path: image.tar.gz
           compression-level: 0
-          retention-days: 1
+          retention-days: 3  # a failed job can be run again until then
           if-no-files-found: error
 
   arm64:
@@ -192,17 +192,20 @@ jobs:
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    strategy:
+    env:
+      IMAGE: ios-linux-image
+      REPORT: ios-linux-emulated
+    strategy: &shares
       fail-fast: false
       matrix:
         share: [1, 2, 3]
-    steps:
+    steps: &run-share
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
       - uses: actions/download-artifact@v4
         with:
-          name: ios-linux-image
+          name: ${{ env.IMAGE }}
       - run: docker load -i image.tar.gz && rm image.tar.gz
       - name: Run this share of the host's tests and the test apps
         run: >
@@ -214,9 +217,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-linux-emulated-${{ matrix.share }}
+          name: ${{ env.REPORT }}-${{ matrix.share }}
           path: share-${{ matrix.share }}.json
           if-no-files-found: error
+          overwrite: true  # when a failed share is run again
 
   # Fails when a share did, and when a test of the source ran in no share.
   emulated:
@@ -224,22 +228,26 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    steps:
+    env:
+      REPORT: ios-linux-emulated
+      RESULT: ${{ needs.emulated-share.result }}
+    steps: &check-shares
       - uses: actions/checkout@v4
       - run: python3 experimental/ios-linux-macho/tests/all.py --selftest
       - uses: actions/download-artifact@v4
         with:
-          pattern: ios-linux-emulated-*
+          pattern: ${{ env.REPORT }}-*
           path: reports
           merge-multiple: true
       - name: Every test ran in one share, and passed
         run: python3 experimental/ios-linux-macho/tests/all.py --check reports/*.json
       - name: Every share passed
         if: always()
-        run: test "${{ needs.emulated-share.result }}" = success
+        run: test "$RESULT" = success
 
-  # Whether the image can be built on x86_64 too, with that machine's own compilers. It takes twice as long as on arm64 and nothing waits for it,
-  # so a pull request goes without; its tests are those of `emulated`, but for the host's, as the host is what is compiled under emulation.
+  # The same image built on x86_64, as a user there would: the frameworks and the apps come from that machine's own compilers, and the host from
+  # one under emulation. All tests run with it too, in the same shares and with the same check. That takes twice as long to build as on arm64 and
+  # as much again to test, so a pull request goes without.
   image-x86_64:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -252,4 +260,31 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Build the image
         run: docker buildx build --platform linux/arm64 --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
-      - run: docker run --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test python3 tests/host.py run
+      - run: docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-linux-x86_64-image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  emulated-share-x86_64:
+    needs: image-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      IMAGE: ios-linux-x86_64-image
+      REPORT: ios-linux-x86_64-report
+    strategy: *shares
+    steps: *run-share
+
+  emulated-x86_64:
+    needs: emulated-share-x86_64
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      REPORT: ios-linux-x86_64-report
+      RESULT: ${{ needs.emulated-share-x86_64.result }}
+    steps: *check-shares
