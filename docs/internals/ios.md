@@ -58,12 +58,13 @@ interpolation).
   `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
   The two macOS E2E scripts each create a separate temporary pool. They wait for the control port for as long as the
   runner can take with every call at its limit, so that the runner gives up first and says what hung:
-  `scripts/ios_limits.py` adds that up from `sim_limits.h`, where every limit of a launch is (now 31 minutes for a first
-  launch, 20 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
+  `scripts/ios_limits.py` adds that up from `sim_limits.h`, which holds the limits for each step of a launch.
+  Passing hosted Macs took 173 to 286 seconds for a cold start and 11 to 85 for a warm one.
 - **Ready, and installs (`sim_install.h/.c`):** `simctl bootstatus` can report a boot as finished while the simulator
   does not answer yet: on hosted Macs, with a load average of 200 to 600, the calls after it (`launchctl list`,
   `terminate`) got no answer for up to a minute. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
-  180 s in all), and only then starts the diet and the install. An install has three attempts of 120 s. Only one that
+  180 s in all). If the simulator stays silent the runner logs a warning, tries the diet and install anyway and
+  checks readiness again on the next run. An install has three attempts of 120 s. Only one that
   ended without a verdict (our time limit, or a signal) is made again, with a line in the log each time; when `simctl`
   itself refuses, its status and words are the error at once. `--fresh` removes no app from a simulator that this run
   created. `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
@@ -124,6 +125,8 @@ interpolation).
     10 s for each reply, then the reply is `error: the app did not answer in time`. It used to be 2 s, and then the
     fallback's answer, which without Simulator.app is one `AXApplication` of no size: a slow app looked like an app
     with an empty screen. `tap-text` is not tried another way then, because the app may still make the tap.
+    For screen reads, `crawl.py` retries a silent app or a busy queue twice. It reports a persistent error
+    instead of recording it as a screen name or mistaking it for an empty tree.
     `ios-install-check.py` runs `sim_app_test.c`, with a stand-in for the dylib.
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for

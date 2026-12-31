@@ -690,7 +690,7 @@ class Instance(snapshot.Worker):
     def read_ui(self):
         """Reads (activity, recs) in one round-trip via `ui-tree`, falling back to `activity` + `nodes tree`."""
         if getattr(self, "_has_ui_tree", True):
-            reply = self.say("ui-tree fast" if self.ctx.get("explore_fast") else "ui-tree")
+            reply = self.ask_app("ui-tree fast" if self.ctx.get("explore_fast") else "ui-tree")
             if reply == "none":
                 return "none", []
             if "\x1d" in reply:
@@ -706,12 +706,16 @@ class Instance(snapshot.Worker):
         return act, parse_tree(self.ask_app("nodes tree"))
 
     def ask_app(self, cmd):
-        """The reply of an app that may be busy: an iOS runner says so after 10 s, which is neither a screen nor its name."""
+        """Only repeat reads. Either the runner's command queue or the app itself may be busy."""
         for _ in range(3):
             reply = self.say(cmd)
-            if not reply.startswith("error: the app did not answer"):
+            if not reply.startswith("error:"):
                 return reply
-        raise Gone(self.ended(cmd))
+            if not reply.startswith(("error: the app did not answer", "error: busy:")):
+                break
+        crash = self.ended(cmd)
+        crash["detail"] = f"{cmd}: {reply} ({crash['detail']})"
+        raise Gone(crash)
 
     def observe(self, expected_id=None):
         """The screen as it is: read until two reads in a row agree (a list still composing, a transition ending).
@@ -744,7 +748,7 @@ class Instance(snapshot.Worker):
             last = None
             for _ in range(10 if exact else 3):
                 rem_ms = max(50, int((deadline - time.monotonic()) * 1000))
-                reply = self.say(f"wait-tree {rem_ms}")
+                reply = self.ask_app(f"wait-tree {rem_ms}")
                 if reply.startswith("unknown"):
                     self._has_wait_tree = False
                     break

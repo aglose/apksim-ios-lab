@@ -83,34 +83,51 @@ def main():
 
     src = open(crawl.__file__).read()
     check(src.count('doc["screen_ids"] = SCREEN_IDS') == 2, "a finished and a stopped walk both write screen_ids")
-    class Busy(crawl.Instance):
-        """An iOS runner (no ui-tree) whose app is silent for the first [silent] questions."""
 
-        def __init__(self, silent):
-            self.ctx, self.silent = {}, silent
+    class Busy(crawl.Instance):
+        """A runner that fails a particular read a given number of times."""
+
+        def __init__(self, command, error, count):
+            self.ctx, self.command, self.error, self.count = {}, command, error, count
+            self.calls = 0
 
         def say(self, cmd):
-            if cmd == "ui-tree":
-                return "unknown command: ui-tree"
-            self.silent -= 1
-            if self.silent >= 0:
-                return "error: the app did not answer in time: its main thread is busy or stopped"
-            return "MainController" if cmd == "activity" else ""
+            if cmd == self.command or (self.command == "wait-tree" and cmd.startswith("wait-tree ")):
+                self.calls += 1
+                if self.calls <= self.count:
+                    return self.error
+            if cmd.startswith(("ui-tree", "wait-tree")):
+                return "unknown command: " + cmd
+            return "MainController" if cmd == "activity" else "0\tTextField\t\tvp\t0,0,80,30"
+
+        def read(self):
+            if self.command == "nodes tree all":
+                return self.password_shown()
+            if self.command == "wait-tree":
+                screen = self.wait_waypoint("target")
+                return screen["activity"], screen["nodes"]
+            activity, records = self.read_ui()
+            return activity, len(records)
 
         def ended(self, cmd):
-            return {"detail": "silent"}
+            return {"detail": "stopped"}
 
-    check(Busy(2).read_ui() == ("MainController", []), "a busy iOS app is asked again")
-    try:
-        got = Busy(99).password_shown()
-    except crawl.Gone:
-        got = "gone"
-    check(got == "gone", "nor one without a password field", str(got))
-    try:
-        got = Busy(99).read_ui()
-    except crawl.Gone:
-        got = "gone"
-    check(got == "gone", "one that stays silent is gone, not a screen named after the error", str(got))
+    silent = "error: the app did not answer in time: its main thread is busy or stopped"
+    queued = "error: busy: an earlier control command is still running"
+    for command in ("activity", "nodes tree", "nodes tree all", "ui-tree", "wait-tree"):
+        for error in (silent, queued):
+            app = Busy(command, error, 2)
+            got = app.read()
+            expected = True if command == "nodes tree all" else ("MainController", 1)
+            check(app.calls == 3 and got == expected, f"{command} recovers after two replies of {error}", str(got))
+        for error, attempts in ((silent, 3), (queued, 3), ("error: failed to read the screen", 1)):
+            app = Busy(command, error, 99)
+            try:
+                got = app.read()
+            except crawl.Gone as exc:
+                check(app.calls == attempts and error in str(exc), f"{command} reports {error} after {attempts} attempt(s)", str(exc))
+            else:
+                check(False, f"{command} accepted {error} as a screen", str(got))
     header = open(os.path.join(os.path.dirname(crawl.__file__), "../native/ios/coresim/sim_a11y.h")).read()
     check('SIM_A11Y_SILENT "error: the app did not answer' in header, "and the runner's words are the ones crawl.py looks for")
 
