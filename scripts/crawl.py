@@ -223,6 +223,10 @@ class ReplayFailed(Exception):
     pass
 
 
+class ScreenReadFailed(ReplayFailed):
+    """The current screen is unknown. This says nothing about whether a navigation step works."""
+
+
 # Files in a data slot that no screen shows, left out of Instance.data_state (paths relative to the slot).
 BOOKKEEPING = re.compile(r"(^|/)(cache|code_cache)/|^files/profileInstalled$|^no_backup/androidx\.work\.workdb|-shm$|"
                          r"(^|/)\.lock$")
@@ -708,12 +712,12 @@ class Instance(snapshot.Worker):
         # series of reads. Other failures of an optional command can use the older protocol.
         if optional and not reply.startswith(("error: the app did not answer", "error: busy:")):
             return None
-        raise ReplayFailed(f"{request!r}: {reply}")
+        raise ScreenReadFailed(f"{request!r}: {reply}")
 
     def read_nodes(self, cmd):
         recs = parse_tree(self.ask_app(cmd))
         if not recs:
-            raise ReplayFailed(f"{cmd!r}: empty or invalid node tree")
+            raise ScreenReadFailed(f"{cmd!r}: empty or invalid node tree")
         return recs
 
     def combined_tree(self, cmd, deadline=None):
@@ -748,7 +752,7 @@ class Instance(snapshot.Worker):
         if act.startswith("unknown command"):  # an iOS runner has no activities; the name is part of ids and file names
             act = "app"
         elif not act.strip() or act.startswith(snapshot.FAILED_REPLIES) or any(c in act for c in "\t\x1d\x1e"):
-            raise ReplayFailed("'activity': invalid activity reply")
+            raise ScreenReadFailed("'activity': invalid activity reply")
         return act, self.read_nodes("nodes tree")
 
     def observe(self, expected_id=None):
@@ -1843,7 +1847,7 @@ class Explorer:
         self.budget = Budget(args)
         self.t_explore = self.t_capture = 0.0
         self.explored = set()   # ids whose controls were tried in this run
-        self.partial = set()    # ids whose controls were tried only in part (the time ran out on them)
+        self.partial = set()    # ids whose controls were tried only in part (time limit or failed read)
         self.seed_unexplored = set()  # a seeded walk: the seed's own unexplored screens (carried as they were)
         self.cut_by = set()     # what left screens unexplored: max-seconds, max-screens, max-depth, stopped
         self.captured_now = set()  # a seeded walk: carried screens captured in this run (the seed, stopped, had none)
@@ -2300,6 +2304,9 @@ class Explorer:
                 try:
                     last_obs = inst.reach(screen["path"], waypoints=wp, explore_fast=self.explore_fast,
                                           count_failures=not self.args.no_stability_check)
+                except ScreenReadFailed:
+                    # An intermediate read failed. Retry the route, never substitute the page reached so far.
+                    raise
                 except ReplayFailed as e:
                     if not attempt:
                         continue
@@ -2510,6 +2517,15 @@ class Explorer:
         wp = self.waypoints.get(screen["id"])
         here = None
         parked_state = None
+
+        def incomplete(reason):
+            # No action, including a form fill or a drag, is safe at the old coordinates.
+            entry["truncated"] = True
+            entry["flaky"] = reason
+            entry["findings"].append({"kind": "replay", "detail": f"{screen['id']}: {reason}",
+                                      "path": screen["path"], "build": self.name})
+            return False, False, None, ()
+
         lenient = False  # the screen's path does not replay to it: its controls are tried where the path leads now
         flaky = None
         aliases = set()  # structures that are this screen: scrolled, or a flaky screen's other arrivals
@@ -2523,6 +2539,9 @@ class Explorer:
                     here = inst.reach_screen(screen, patient=attempt == 2, waypoints=wp, explore_fast=self.explore_fast,
                                              need_deps=bool(args.record_deps), count_failures=not args.no_stability_check)
                     break
+                except ScreenReadFailed as e:
+                    if attempt == 2:
+                        return incomplete(str(e))
                 except ReplayFailed as e:
                     flaky = str(e)
                 except Gone as e:
@@ -2544,6 +2563,8 @@ class Explorer:
             lenient = True
             try:
                 here = self.arrive(inst, screen, lenient=True, waypoints=wp, explore_fast=self.explore_fast, need_deps=bool(args.record_deps))
+            except ScreenReadFailed as e:
+                return incomplete(str(e))
             except ReplayFailed as e:
                 entry["flaky"] = f"{flaky}; then {e}"
                 entry["failed"] = True
@@ -2584,6 +2605,7 @@ class Explorer:
                 entry["unstable"] = self.instability(inst, here)
             except ReplayFailed as e:
                 entry["unstable"] = f"could not read the screen again: {e}"
+                return incomplete(entry["unstable"])
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, screen["path"]))
                 entry["flaky"] = "ended on arrival"
@@ -2601,9 +2623,8 @@ class Explorer:
                     inst.expect_ok(step)
                 inst.settle(SETTLE)
                 _, filled = inst.read_ui()
-            except ReplayFailed:
-                at_ok = False  # the form might have changed before the read failed
-                prep = []
+            except ReplayFailed as e:
+                return incomplete(f"could not finish filling the form: {e}")
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, self.full_path(screen, prep)))
                 entry["flaky"] = "ended while filling fields"
@@ -2629,8 +2650,13 @@ class Explorer:
                 if not (self.explore_fast and getattr(inst, "_has_fast_drag", True)):
                     inst.settle(SCROLL_SETTLE if self.explore_fast else SETTLE)
                 _, scrolled = inst.read_ui()
-            except ReplayFailed:
-                at_ok = False  # do not reuse the previous screen's coordinates after a failed read
+            except ScreenReadFailed as e:
+                return incomplete(f"could not read the screen after scrolling: {e}")
+            except ReplayFailed as e:
+                # A refused drag still leaves the controls already seen. Replay before trying them.
+                entry["truncated"] = True
+                entry["flaky"] = f"could not scroll: {e}"
+                at_ok = False
                 break
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, self.full_path(screen, prep + scrolls + [sc])))
@@ -3057,7 +3083,7 @@ class Explorer:
                     e["to"] = {"id": screen["id"]}
                     e["note"] = "the same controls with other data (this screen is flaky)"
             expected = len(acts[:self.args.max_actions])
-            truncated = (not entry["failed"]) and (len(edges) < expected)
+            truncated = entry["truncated"] or (not entry["failed"] and len(edges) < expected)
             results.append({"actions": [{k: a[k] for k in ("label", "cmd", "kind", "box", "skipped", "scrolls")} for a in acts],
                             "edges": edges, "findings": entry["findings"], "truncated": truncated,
                             "flaky": entry["flaky"], "deps": entry["deps"], "unstable": entry["unstable"]})
@@ -3162,7 +3188,7 @@ class Explorer:
         d = {"build": self.name, "apk": os.path.basename(self.apk), "screens": [self.screens[i] for i in self.order],
              "edges": self.edges, "findings": self.findings, "incomplete": self.incomplete,
              "seconds": {"explore": round(self.t_explore, 1), "capture": round(self.t_capture, 1)}}
-        # Screens found and never explored (or explored in part: the time ran out on them), in discovery order, and what
+        # Screens found and never explored (or explored in part), in discovery order, and what
         # cut the walk short: `--seed RUN --only-file` with these ids goes on from where it stopped.
         d["unexplored"] = self.unexplored()
         if self.partial:
@@ -4053,8 +4079,9 @@ def compare_edges(new, seed):
     if getattr(new, "diff_controls", "all") == "none":
         res["note"] = "--diff-controls none: controls were not all read, so removed transitions are not listed"
         return res
+    partial = getattr(new, "partial", set())
     for k, b in base.items():
-        if k not in cur:
+        if k not in cur and k[0] not in partial:
             res["removed"].append({"from": k[0], "action": k[1], "base_to": b["to"]})
     return res
 

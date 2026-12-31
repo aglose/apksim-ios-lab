@@ -365,6 +365,8 @@ The crawler does not decide what is affected; it is told.
    the new one. A path that fails is also a `replay` finding; one that ends the app or crashes keeps the old entry with
    `flaky` and no transitions. If the structure it reaches is already a screen of the seed, that screen is walked again
    (and `replaces` the old id) and the old entry is dropped.
+   If the crawler cannot read an intermediate screen even after retrying the path, it keeps the destination
+   in `unexplored`. A page reached partway through the path cannot replace that destination.
 5. `--start` is not used (every screen's path has its start). The matrix must be the seed's (`combos` in its
    `crawl.json`, so the carried captures fit; a different one is refused). `--seed` with neither `--only` nor `--only-file` would walk
    nothing and is refused (leave out `--seed` to walk everything again); `--seed` with `--base` or `--base-option`, and with
@@ -400,9 +402,11 @@ A carried screen that the new graph no longer leads to from a start is not `same
 gone, and `unknown` when one that led to it was neither (a screen the seed never explored, or it had no recorded way
 in), as it may still exist. `doc["edge_changes"]` (`edges` stays the graph's own list) lists the transitions out of screens walked again against the seed's:
 `added` (`from`, `action`, `to`), `removed` (`from`, `action`, `base_to`) and `retargeted` (`from`, `action`, `to`,
-`base_to`), with ids of screens replaced in the walk mapped to their new ids; skipped controls are ignored, and `removed` is
-unreliable when the walk was cut short. A screen walked again that crashed, was cut short or is `flaky` is unknown
-ground: what only it led to is `unknown`, not `gone`. `unknown` does not fail the exit status; `gone` does. With `--diff-controls none` (one screenful read, nothing
+`base_to`), with ids of screens replaced in the walk mapped to their new ids. The comparison ignores skipped controls
+and omits removals from partially explored screens. If a screen becomes unreadable while checking its stability,
+filling a form or scrolling, the crawler stops using its previous coordinates and marks it partly explored.
+Destinations reached only through a partial, crashed or flaky screen are `unknown`.
+Only `gone` causes a failing exit status here. With `--diff-controls none` (one screenful read, nothing
 tapped) no carried screen is ever `gone`, only `unknown`, and `removed` is left empty with a `note`; the same holds for
 what a screen led to when a budget kept one of its transitions from being followed. Transitions of carried screens are the
 seed's and are not listed. `scripts/crawl-diff-seed-check.py` (CI) checks this on a synthetic graph.
