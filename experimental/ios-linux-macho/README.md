@@ -29,6 +29,10 @@ python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'qui
 named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
 of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 
+**The version of iOS.** The runner is like iOS 17.0 and says so, or says the oldest version that the app is made for when that is newer.
+`--ios-version 26.0` tells the app another one, so that it takes what it has behind `if #available(iOS 26.0, *)`; what the runner lacks of
+that system is a gap then. It refuses a version that the app is not made for.
+
 | Exit status | Meaning |
 |---|---|
 | 0 | `quit`, `--exit-after-first-frame`, or the app's `main` returned 0 |
@@ -296,6 +300,12 @@ The Objective-C checks need no Swift libraries.
   for TCP_INFO. Those metrics then read zero. CheckSockets probes the host separately and checks the byte
   counts after cancellation in both cases. Duplicate and out-of-order byte counts are unavailable
   and report zero. UDP counts one packet per datagram. There is no radio type on the simulated interfaces.
+- **The calls of a URL session.** Its delegate queue should be serial, but some apps give one that runs several operations at once. UNDOCUMENTED: there
+  too the calls about one task come one at a time and in order, with its end last (`-[NSURLSessionTask _apxEnqueue:]`); those of different tasks may overlap.
+- **Numbers of an app's own.** A subclass of `NSNumber` need only have `objCType`, `getValue:` and the accessor of that type, as Kotlin/Native's boxed
+  numbers do; every other accessor, comparisons and texts are made from that one (`read_subclass` in `NSNumber.m`).
+- **Scroll views under bars.** `UIScrollViewContentInsetAdjustmentAutomatic` keeps short content clear of the bars only in the content view of a view
+  controller, UNDOCUMENTED: its view or the first one in it. Another scroll view gets the insets when it scrolls.
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no

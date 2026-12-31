@@ -19,6 +19,27 @@
 }
 @end
 
+// Under bars the controller's content keeps clear of them even when it is short. A view for gestures over it does not
+// scroll, and where a point in it is must not move.
+static void inBars(void) {
+  UIViewController *vc = [UIViewController new];
+  UITabBarController *tabs = [UITabBarController new];
+  tabs.viewControllers = @[ vc ];
+  tabs.view.frame = stage.bounds;
+  UIScrollView *content = [[UIScrollView alloc] initWithFrame:stage.bounds];
+  UIScrollView *over = [[UIScrollView alloc] initWithFrame:stage.bounds];
+  [vc.view addSubview:content];
+  [vc.view addSubview:over];
+  [stage addSubview:tabs.view];
+  [stage layoutIfNeeded];
+  NEAR(content.adjustedContentInset.top, 59, 0, "short content keeps clear of the bars");
+  NEAR(over.adjustedContentInset.top, 0, 0, "no inset for a view over the content with nothing to scroll");
+  NEAR([over convertPoint:CGPointMake(0, 100) toView:vc.view].y, 100, 0, "where a point in that view is");
+  over.contentSize = CGSizeMake(393, 3000);
+  NEAR(over.adjustedContentInset.top, 59, 0, "an inset once it scrolls");
+  [tabs.view removeFromSuperview];
+}
+
 // A control that refreshes holds the content down; however it goes away, the content comes up again.
 static void refreshing(void) {
   UIScrollView *s = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 100, 300, 400)];
@@ -206,6 +227,7 @@ void scrolling(void) {
   SAME(tops, @"39 ", "one change of the insets for one frame");
   [holder removeFromSuperview];
 
+  inBars();
   refreshing();
   observing();
   turning();

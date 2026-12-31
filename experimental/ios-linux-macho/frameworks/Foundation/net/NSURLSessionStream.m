@@ -92,8 +92,8 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
 }
 - (void)_apxFail:(__APXStreamStep *)step with:(NSError *)error {
   step->_done = YES;
-  if (step->_read) [_session _apxEnqueue:^{ step->_read(nil, NO, error); }];
-  if (step->_wrote) [_session _apxEnqueue:^{ step->_wrote(error); }];
+  if (step->_read) [self _apxEnqueue:^{ step->_read(nil, NO, error); }];
+  if (step->_wrote) [self _apxEnqueue:^{ step->_wrote(error); }];
 }
 // Does what can be done now, on the queue. The streams tell when more can.
 - (void)_apxStep {
@@ -117,7 +117,7 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
     [_reads removeObjectAtIndex:0];
     s->_done = YES;
     NSData *data = [s->_got copy];
-    [_session _apxEnqueue:^{ s->_read(data, end, nil); }];
+    [self _apxEnqueue:^{ s->_read(data, end, nil); }];
   }
   while (_writes.count && !_handedOver) {
     __APXStreamStep *s = _writes[0];
@@ -139,7 +139,7 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
     if (s->_at < s->_data.length) break;
     [_writes removeObjectAtIndex:0];
     s->_done = YES;
-    [_session _apxEnqueue:^{ s->_wrote(nil); }];
+    [self _apxEnqueue:^{ s->_wrote(nil); }];
   }
 }
 
@@ -165,7 +165,7 @@ void APXSocketStreams(NSString *host, NSInteger port, int fd, NSInputStream **in
 }
 - (void)_apxTell:(SEL)method then:(void (^)(id delegate))call {
   id d = [self _apxDelegateFor:method];
-  if (d) [_session _apxEnqueue:^{ call(d); }];
+  if (d) [self _apxEnqueue:^{ call(d); }];
 }
 - (void)closeRead {
   [self _apxThen:^{

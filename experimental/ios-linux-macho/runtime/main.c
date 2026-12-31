@@ -926,6 +926,7 @@ static const char usage[] =
     "  --map JSON                  the places and routes that MapKit finds, as the control command `map` takes them (without: its requests fail)\n"
     "  --motion COMMAND[;COMMAND...]  what the sensors tell, as the control command `motion` takes it (without: there are none)\n"
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
+    "  --ios-version X.Y              the version of iOS that the app is told (default 17.0, or what the app needs)\n"
     "  --permissions allow|deny  --biometrics STATE  --max-fps N  --no-network  --ios-net-proxy HOST:PORT  --ios-ca-cert PEM\n"
     "  --audio on|mute|off            AVPlayer to the default ALSA output (default off)\n"
     "  --ios-metal on|off             a device for Metal (on), or none, as on hardware without it\n"
@@ -1009,7 +1010,7 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof name, "%.*s", eq ? (int)(eq - a) : (int)strlen(a), a);
     static const struct { const char *opt, *param; } options[] = {
         {"--device", "device"}, {"--ios-device", "device"}, {"--appearance", "appearance"}, {"--locale", "locale"},
-        {"--timezone", "timezone"}, {"--location", "location"}, {"--motion", "motion"}, {"--map", "map"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"},
+        {"--timezone", "timezone"}, {"--location", "location"}, {"--motion", "motion"}, {"--map", "map"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"}, {"--ios-version", "iosVersion"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
@@ -1022,6 +1023,10 @@ int main(int argc, char **argv) {
     else die("%s needs a value", a);
     if (!strcmp(name, "--audio") && strcmp(v, "on") && strcmp(v, "off") && strcmp(v, "mute"))
       die("--audio wants on, mute or off");
+    int major, minor, patch, end = 0;
+    if (!strcmp(name, "--ios-version") && !((sscanf(v, "%2d.%2d%n", &major, &minor, &end) == 2 && !v[end]) ||
+                                            (sscanf(v, "%2d.%2d.%2d%n", &major, &minor, &patch, &end) == 3 && !v[end])))
+      die("--ios-version wants a version such as 26.0, not %s", v);
     if (options[k].param) apx_set_param(options[k].param, v);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
@@ -1103,10 +1108,16 @@ int main(int argc, char **argv) {
   // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does. It is told that this is the
   // oldest system that it knows: its compiler took out every question for a version that all of them have, but not in the descriptors of
   // Swift's opaque types, and a type that answers with the old system's layout does not fit code for the new one.
-  int major = 0, minor = 0;
-  if (minimum && sscanf(minimum, "%d.%d", &major, &minor) >= 1 && (major > APX_IOS_MAJOR || (major == APX_IOS_MAJOR && minor > APX_IOS_MINOR))) {
+  // With --ios-version it is told that one, so that it takes the ways that it has for a newer system.
+  const char *told = apx_param("iosVersion");
+  int major = 0, minor = 0, told_major = APX_IOS_MAJOR, told_minor = APX_IOS_MINOR;
+  if (told) sscanf(told, "%d.%d", &told_major, &told_minor);
+  if (minimum && sscanf(minimum, "%d.%d", &major, &minor) >= 1 && (major > told_major || (major == told_major && minor > told_minor))) {
+    if (told) die("the app is made for iOS %s and later, and --ios-version says %s", minimum, told);
     fprintf(stderr, "[apksim] the app is made for iOS %s and later, and is told that this is it; the runner is like iOS %s\n", minimum, APX_IOS_VERSION);
     apx_set_param("iosVersion", minimum);
+  } else if (told) {
+    fprintf(stderr, "[apksim] the app is told that this is iOS %s; the runner is like iOS %s\n", told, APX_IOS_VERSION);
   }
   free(minimum);
   apx_set_param("bundlePath", bundle);

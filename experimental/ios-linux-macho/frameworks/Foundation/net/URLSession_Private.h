@@ -13,7 +13,7 @@
 - (void)_apxAdopt:(NSURLSessionTask *)task;  // gives it the next identifier
 - (id)_apxTask:(Class)cls request:(NSURLRequest *)request handler:(id)handler;
 - (void)_apxInvalidated;                      // tells the delegate, once no task is left
-- (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue
+- (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue; a task has its own
 - (NSURLSessionConfiguration *)_apxConfig;    // the session's own, not a copy
 // Which open connections serve its requests when the delegate hears of certificates: a number of its own, as sessions
 // share none of these on iOS, unless it was given one. 0 is what everybody shares, where nobody is asked.
@@ -50,6 +50,7 @@ enum { APXTaskData, APXTaskUpload, APXTaskDownload };
 - (BOOL)_apxWasCancelled;
 - (void)_apxSetCurrent:(NSURLRequest *)request;
 - (id)_apxDelegateFor:(SEL)method;
+- (void)_apxEnqueue:(dispatch_block_t)block;  // on the delegate queue, after what the task put there before
 @end
 
 @interface NSURLSessionStreamTask ()

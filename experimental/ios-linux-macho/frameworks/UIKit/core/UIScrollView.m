@@ -345,13 +345,16 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   return down ? _contentSize.height + i.top + i.bottom > s.height + 0.01
               : _contentSize.width + i.left + i.right > s.width + 0.01;
 }
-- (BOOL)_apxInBars {  // under a navigation or tab bar controller even short content keeps clear of the bars
-  for (UIResponder *r = self.nextResponder; r; r = r.nextResponder) {
-    if (![r isKindOfClass:[UIViewController class]]) continue;
-    UIViewController *vc = (UIViewController *)r;
-    return vc.navigationController || vc.tabBarController;
-  }
-  return NO;
+// Under a navigation or tab bar controller even the short content of a controller's content view keeps clear of the bars.
+// UNDOCUMENTED which views count as that: the controller's view and the first one in it. One laid over others for its
+// gestures, with nothing to scroll, is no content.
+- (BOOL)_apxInBars {
+  UIResponder *r = self.nextResponder;
+  UIView *above = self.superview;
+  if (r == above && above.subviews.firstObject == self) r = above.nextResponder;
+  if (![r isKindOfClass:[UIViewController class]]) return NO;
+  UIViewController *vc = (UIViewController *)r;
+  return vc.navigationController || vc.tabBarController;
 }
 - (void)_apxAdjusts:(BOOL *)across down:(BOOL *)down {
   UIScrollViewContentInsetAdjustmentBehavior b = _behavior;

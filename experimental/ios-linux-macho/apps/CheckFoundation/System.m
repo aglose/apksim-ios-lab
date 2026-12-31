@@ -251,7 +251,10 @@ void check_files(void) {
   CHECK([f changeCurrentDirectoryPath:path(@"copy")] && [f fileExistsAtPath:@"y"]);
   SAME([f displayNameAtPath:path(@"a.txt")], @"a.txt");
   NSProcessInfo *info = NSProcessInfo.processInfo;
-  INT(info.operatingSystemVersion.majorVersion, 17);
+  const char *told = getenv("CHECK_IOS_VERSION");  // check.py's launch with --ios-version
+  NSOperatingSystemVersion now = info.operatingSystemVersion;
+  SAME(([NSString stringWithFormat:@"%ld.%ld", (long)now.majorVersion, (long)now.minorVersion]), told ? @(told) : @"17.0");
+  CHECK([info isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){26, 0, 0}] == (told != NULL));
   CHECK([info isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}] && info.processorCount > 0 &&
         info.physicalMemory > 1 << 20);
   SAME(info.processName, @"CheckFoundation");

@@ -228,8 +228,8 @@ void CheckHTTP(void) {
     [[s dataTaskWithURL:at([NSString stringWithFormat:@"/echo?i=%d", i]) completionHandler:^(NSData *d, NSURLResponse *q, NSError *e) {
       id json = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
       [lock lock];
-      ended++;
       ok += [json[@"path"] isEqual:[NSString stringWithFormat:@"/echo?i=%d", i]];
+      ended++;  // last: the wait below does not take the lock
       [lock unlock];
     }] resume];
   OK(Wait(30, ^{ return (BOOL)(ended == 30); }));
@@ -396,6 +396,7 @@ void CheckState(void) {
 @property BOOL done, refuse, toDownload, offMain, slow;  // slow: more comes while the delegate is still busy
 @property(strong) NSError *error;
 @property int64_t received, expected, body;
+@property int now, most;  // of calls about data at one time
 @property(strong) NSString *file;
 @property(strong) NSURLSessionTaskMetrics *metrics;
 @end
@@ -429,10 +430,12 @@ void CheckState(void) {
 }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didBecomeDownloadTask:(NSURLSessionDownloadTask *)d { [self say:@"became"]; }
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)d {
-  [self say:@"data"];
+  @synchronized(self) { self.most = MAX(self.most, ++self.now); }
+  [self told:self.body + d.length count:^{ return t.countOfBytesReceived; }];
+  [self say:@"data"];  // after its time: what does not wait for it is before it in the log
   self.received += d.length;
   self.body += d.length;
-  [self told:self.body count:^{ return t.countOfBytesReceived; }];
+  @synchronized(self) { self.now--; }
 }
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didWriteData:(int64_t)n totalBytesWritten:(int64_t)w
     totalBytesExpectedToWrite:(int64_t)all {
@@ -545,6 +548,16 @@ void CheckDelegates(void) {
     return (NSURLSessionTask *)[t uploadTaskWithRequest:r fromData:[NSMutableData dataWithLength:20000000]];
   });
   OK([w.log hasPrefix:@"sent response"]);
+  // Also on a queue that runs several at once: one call at a time, and the end last.
+  w = watch(^(TaskWatcher *x) {
+    x.slow = YES;
+    NSOperationQueue *wide = [NSOperationQueue new];
+    wide.maxConcurrentOperationCount = 8;
+    return [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:x delegateQueue:wide];
+  }, ^(NSURLSession *t) { return (NSURLSessionTask *)[t dataTaskWithURL:at(@"/slow?n=8")]; });
+  EQ(w.log, @"response data metrics complete ");
+  EQI(w.received, 80);
+  EQI(w.most, 1);
 
   // Suspend, resume and progress
   w = [TaskWatcher new];

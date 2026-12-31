@@ -308,7 +308,96 @@ void check_format(void) {
   SAME(([[NSString alloc] initWithFormat:@"%d" locale:[NSLocale localeWithLocaleIdentifier:@"en_US"], 1234567]),
        @"1,234,567");
 }
+// Numbers of an app, with no more than Apple's "Subclassing Notes" ask for: the type, the bytes and that type's accessor. Those that
+// Kotlin boxes for Objective-C are of this kind.
+#define OWN_NUMBER(name, type, encoding, accessor)            \
+  @interface name : NSNumber {                                \
+    type _own;                                                \
+  }                                                           \
+  @end                                                        \
+  @implementation name                                        \
+  +(instancetype)with : (type)v {                             \
+    name *n = [self new];                                     \
+    n->_own = v;                                              \
+    return n;                                                 \
+  }                                                           \
+  -(const char *)objCType { return encoding; }                \
+  -(void)getValue : (void *)out { *(type *)out = _own; }      \
+  -(type)accessor { return _own; }                            \
+  @end
+OWN_NUMBER(OwnChar, char, "c", charValue)
+OWN_NUMBER(OwnShort, short, "s", shortValue)
+OWN_NUMBER(OwnInt, int, "i", intValue)
+OWN_NUMBER(OwnLong, long long, "q", longLongValue)
+OWN_NUMBER(OwnUChar, unsigned char, "C", unsignedCharValue)
+OWN_NUMBER(OwnUShort, unsigned short, "S", unsignedShortValue)
+OWN_NUMBER(OwnUInt, unsigned, "I", unsignedIntValue)
+OWN_NUMBER(OwnULong, unsigned long long, "Q", unsignedLongLongValue)
+OWN_NUMBER(OwnFloat, float, "f", floatValue)
+OWN_NUMBER(OwnDouble, double, "d", doubleValue)
+@interface OwnBytes : NSNumber  // without the accessor
+@end
+@implementation OwnBytes
+- (const char *)objCType { return "i"; }
+- (void)getValue:(void *)out { *(int *)out = -9; }
+@end
+@interface OwnNothing : NSNumber
+@end
+@implementation OwnNothing
+- (const char *)objCType { return "i"; }
+@end
+
+static void check_own_numbers(void) {
+  NSArray<NSNumber *> *signs = @[ [OwnChar with:-5], [OwnShort with:-5], [OwnInt with:-5], [OwnLong with:-5], [OwnFloat with:-5], [OwnDouble with:-5] ];
+  for (NSNumber *n in signs) {
+    INT(n.charValue, -5);
+    INT(n.shortValue, -5);
+    INT(n.intValue, -5);
+    INT(n.longValue, -5);
+    INT(n.longLongValue, -5);
+    INT(n.integerValue, -5);
+    REAL(n.floatValue, -5);
+    REAL(n.doubleValue, -5);
+    CHECK(n.boolValue);
+    SAME(n.stringValue, @"-5");
+    SAME(n, @-5);
+    SAME(@-5, n);
+    INT(n.hash, @(-5).hash);
+    INT([n compare:@-4.5], NSOrderedAscending);
+    INT([@-4 compare:n], NSOrderedDescending);
+    SAME(@{@-5 : @"found"}[n], @"found");
+    SAME(F(@"%@", n), @"-5");
+  }
+  NSArray<NSNumber *> *large = @[ [OwnUChar with:200], [OwnUShort with:200], [OwnUInt with:200], [OwnULong with:200] ];
+  for (NSNumber *n in large) {
+    INT(n.unsignedCharValue, 200);
+    INT(n.unsignedShortValue, 200);
+    INT(n.unsignedIntValue, 200);
+    INT(n.unsignedLongLongValue, 200);
+    INT(n.unsignedIntegerValue, 200);
+    INT(n.longLongValue, 200);
+    REAL(n.doubleValue, 200);
+    SAME(n, @200);
+  }
+  INT([OwnUInt with:UINT_MAX].longLongValue, UINT_MAX);
+  SAME([OwnULong with:ULLONG_MAX].stringValue, @"18446744073709551615");
+  SAME([OwnULong with:ULLONG_MAX], @(ULLONG_MAX));
+  INT([[OwnULong with:ULLONG_MAX] compare:@(LLONG_MAX)], NSOrderedDescending);
+  INT([OwnLong with:LLONG_MIN].longLongValue, LLONG_MIN);
+  SAME([OwnDouble with:2.5].stringValue, @"2.5");
+  SAME([OwnFloat with:0.1f].stringValue, @"0.1");
+  CHECK(![OwnDouble with:0].boolValue && [OwnDouble with:0.5].boolValue && ![OwnChar with:0].boolValue);
+  long long bridged = 0;
+  CHECK(CFNumberGetValue((__bridge CFNumberRef)[OwnInt with:77], kCFNumberSInt64Type, &bridged) && bridged == 77);
+  NSData *json = [NSJSONSerialization dataWithJSONObject:@[ [OwnInt with:7], [OwnDouble with:1.5] ] options:0 error:nil];
+  SAME([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding], @"[7,1.5]");
+  SAME(([@[ [OwnInt with:3], [OwnLong with:1], @2 ] sortedArrayUsingSelector:@selector(compare:)]), (@[ @1, @2, @3 ]));
+  INT([OwnBytes new].longLongValue, -9);
+  THROWS(NSInvalidArgumentException, [[OwnNothing new] intValue]);
+}
+
 void check_numbers(void) {
+  check_own_numbers();
   SAME(@1, @1.0);
   INT(@(1).hash, @(1.0).hash);
   CHECK(@YES == @YES && [@YES isEqual:@1] && (id)@YES == (id)kCFBooleanTrue);

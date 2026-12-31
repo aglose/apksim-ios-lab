@@ -135,6 +135,11 @@ void check_threads(void) {
   unsigned service = 0;
   int relative = -1;
   INT(pthread_get_qos_class_np(pthread_self(), &service, &relative), 0);
+  pthread_mutexattr_t fair;
+  pthread_mutex_t lock;
+  INT(pthread_mutexattr_init(&fair), 0);
+  INT(pthread_mutexattr_setpolicy_np(&fair, PTHREAD_MUTEX_POLICY_FAIRSHARE_NP), 0);
+  INT(pthread_mutex_init(&lock, &fair) || pthread_mutex_lock(&lock) || pthread_mutex_unlock(&lock), 0);
   CHECK(service == QOS_CLASS_USER_INTERACTIVE && relative == 0);
   pthread_override_t raised = pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
   CHECK(raised != NULL);

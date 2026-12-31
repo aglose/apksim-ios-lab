@@ -230,6 +230,7 @@ typedef NS_ENUM(int, EventKind) { EventResponse, EventData, EventFinish, EventFa
   id _handler;
   NSProgress *_progress;
   int64_t _received, _sent, _expectSend, _expectReceive;
+  __weak NSOperation *_lastCall;  // on the delegate queue; the queue keeps it until it is over
   NSURLSessionTaskMetrics *_metrics;
 
   // The body
@@ -410,6 +411,23 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 }
 
 // ---- Talking to delegates ----
+// On the delegate queue, once what this task put there before is over. The queue should be serial, but apps do give ones
+// that are not, and UNDOCUMENTED: there too a task's calls come one at a time and in order, its end last.
+- (void)_apxEnqueue:(dispatch_block_t)block {
+  NSBlockOperation *call = [[NSBlockOperation alloc] init];
+  __weak NSBlockOperation *own = call;
+  [call addExecutionBlock:^{
+    NSBlockOperation *me = own;
+    for (NSOperation *o in me.dependencies) [me removeDependency:o];  // else a long transfer keeps all of them
+    block();
+  }];
+  @synchronized(_cond) {
+    NSOperation *before = _lastCall;
+    if (before) [call addDependency:before];
+    _lastCall = call;
+  }
+  [_session.delegateQueue addOperation:call];
+}
 - (id)_apxDelegateFor:(SEL)method {
   id d = self._apxFace.delegate;
   if ([d respondsToSelector:method]) return d;
@@ -420,7 +438,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 - (BOOL)_apxAsk:(void (^)(dispatch_block_t done))block {
   __block BOOL answered = NO;
   NSCondition *cond = _cond;
-  [_session _apxEnqueue:^{
+  [self _apxEnqueue:^{
     if (self->_cancelled) return;  // nobody waits any more
     block(^{
       [cond lock];
@@ -495,7 +513,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   _become = t;
   _toFile = YES;
   id d = [self _apxDelegateFor:@selector(URLSession:dataTask:didBecomeDownloadTask:)];
-  [_session _apxEnqueue:^{ [d URLSession:self->_session dataTask:(NSURLSessionDataTask *)self didBecomeDownloadTask:t]; }];
+  [self _apxEnqueue:^{ [d URLSession:self->_session dataTask:(NSURLSessionDataTask *)self didBecomeDownloadTask:t]; }];
   return [self _apxOpenFile:r];
 }
 - (BOOL)_apxOpenFile:(NSURLResponse *)r {
@@ -523,7 +541,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     _expectReceive = total;
     [_cond unlock];
     id d = [self _apxDelegateFor:@selector(URLSession:downloadTask:didResumeAtOffset:expectedTotalBytes:)];
-    if (d && !_handler) [_session _apxEnqueue:^{
+    if (d && !_handler) [self _apxEnqueue:^{
       [d URLSession:self->_session downloadTask:(NSURLSessionDownloadTask *)self._apxFace didResumeAtOffset:at expectedTotalBytes:total];
     }];
   }
@@ -566,7 +584,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   if (!d) [self _apxShowReceived:all];
   [self _apxUpdateProgress];
   // What arrives before the delegate gets to it is handed over in one piece.
-  if (queue) [_session _apxEnqueue:^{ [self _apxReport:d]; }];
+  if (queue) [self _apxEnqueue:^{ [self _apxReport:d]; }];
   return YES;
 }
 - (void)_apxShowReceived:(int64_t)count {
@@ -608,7 +626,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   [_cond unlock];
   if (!d) [self _apxShowSent:sent];
   [self _apxUpdateProgress];
-  if (queue) [_session _apxEnqueue:^{
+  if (queue) [self _apxEnqueue:^{
     [self->_cond lock];
     self->_sentQueued = NO;
     int64_t now = self->_sent, piece = now - self->_reportedSent;
@@ -675,19 +693,19 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   id handler = _handler;
   NSData *data = _collected ?: [NSData data];
   NSURL *file = _path && !error ? [NSURL fileURLWithPath:_path isDirectory:NO] : nil;
-  if (resumeHandler) [session _apxEnqueue:^{ resumeHandler(resume); }];
+  if (resumeHandler) [self _apxEnqueue:^{ resumeHandler(resume); }];
   if (_toFile && !handler && file) {
     id d = [self _apxDelegateFor:@selector(URLSession:downloadTask:didFinishDownloadingToURL:)];
-    [session _apxEnqueue:^{
+    [self _apxEnqueue:^{
       [d URLSession:session downloadTask:(NSURLSessionDownloadTask *)face didFinishDownloadingToURL:file];
       unlink(file.fileSystemRepresentation);  // unless the delegate moved it
     }];
   }
   id measured = [self _apxDelegateFor:@selector(URLSession:task:didFinishCollectingMetrics:)];
-  if (measured) [session _apxEnqueue:^{ [measured URLSession:session task:face didFinishCollectingMetrics:self->_metrics]; }];
+  if (measured) [self _apxEnqueue:^{ [measured URLSession:session task:face didFinishCollectingMetrics:self->_metrics]; }];
   id completed = handler ? nil : [self _apxDelegateFor:@selector(URLSession:task:didCompleteWithError:)];
   NSURLResponse *response = _response;
-  [session _apxEnqueue:^{
+  [self _apxEnqueue:^{
     // Completed means that the delegate hears nothing more but this end: what waits in the queue, the last progress too, comes before.
     [self setState:NSURLSessionTaskStateCompleted];
     // Off the session's list first: a handler that counts the tasks, itself or on another thread, does not find this one.
@@ -1162,7 +1180,7 @@ static NSString *originOf(NSURL *u) {
 }
 - (BOOL)_apxWaitForConnectivity {
   id d = [self _apxDelegateFor:@selector(URLSession:taskIsWaitingForConnectivity:)];
-  if (d) [_session _apxEnqueue:^{ [d URLSession:self->_session taskIsWaitingForConnectivity:self]; }];
+  if (d) [self _apxEnqueue:^{ [d URLSession:self->_session taskIsWaitingForConnectivity:self]; }];
   double limit = apx_now() + [_session _apxConfig].timeoutIntervalForResource;
   BOOL offline = YES;
   [_cond lock];
@@ -1371,7 +1389,7 @@ static NSString *originOf(NSURL *u) {
   BOOL done = t->_done;
   if (!done) t->_resumeHandler = [handler copy];
   [t->_cond unlock];
-  if (done) [t->_session _apxEnqueue:^{ handler(nil); }];
+  if (done) [t _apxEnqueue:^{ handler(nil); }];
   else [t cancel];
 }
 @end
