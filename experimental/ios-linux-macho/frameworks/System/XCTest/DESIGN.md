@@ -124,3 +124,12 @@ An event in the system's own alert (`com.apple.springboard`) is the test's answe
 
 `XCUIDevice` is there without the app, and stays as it is from launch to launch: what a test sets goes to the app that runs, and with the options of
 every later launch. An authorization that is reset while the app does not run is reset when it launches, whether that app asks or not. What `--permissions` says goes to the first launch only, as the app's data keeps it.
+
+## Text input outside the view hierarchy
+
+A cross-platform app can expose a separate accessibility element for each editor and use a shared input
+view to handle keystrokes. In an arm64 simulator app, three editors each carried traits `0x800000040000`.
+After a tap, bit `0x200000` appeared on that editor. On each of two presses of Next it moved to the next
+editor. The responder handled text throughout. These bits are UNDOCUMENTED. Only elements with the observed
+pair of traits and no more specific role are treated as text views. Reporting focus also requires a live
+responder that takes text. CheckUIKitCore checks the combination, each half alone and resignation.

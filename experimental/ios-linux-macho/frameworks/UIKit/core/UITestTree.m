@@ -431,8 +431,16 @@ static void walkElement(id e, UIView *host, int depth, Walk *w, NSMutableArray *
   CGRect r = [e accessibilityFrame];
   if (w->rowView) r = CGRectOffset(r, w->rowAt.x, w->rowAt.y);
   BOOL element = [e isAccessibilityElement];
-  NSMutableArray *me = node(element || t ? typeOfTraits(t) : Other, identifierOf(e), [e accessibilityLabel], [e accessibilityValue], nil, r,
-                            !(t & UIAccessibilityTraitNotEnabled), (t & UIAccessibilityTraitSelected) != 0, NO, n, children);
+  // Some cross-platform editors expose a separate accessibility element for each field and share
+  // a single input view. UNDOCUMENTED: the observed text-view pair stays set when focus moves,
+  // while 0x200000 follows the insertion point. Require the pair and a live editor for focus.
+  int type = element || t ? typeOfTraits(t) : Other;
+  const UIAccessibilityTraits textView = 0x800000040000ULL;
+  BOOL editor = type == Other && (t & textView) == textView;
+  BOOL focused = editor && (t & 0x200000) && !(t & UIAccessibilityTraitNotEnabled) && takesText(ApxFirstResponder());
+  NSMutableArray *me = node(editor ? TextView : type, identifierOf(e), [e accessibilityLabel], [e accessibilityValue], nil, r,
+                            !(t & UIAccessibilityTraitNotEnabled), (t & UIAccessibilityTraitSelected) != 0, focused, n, children);
+  if (focused) setFlag(me, 16, YES);
   if (element) setFlag(me, 32, YES);
   [out addObject:me];
 }

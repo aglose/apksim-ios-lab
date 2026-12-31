@@ -278,7 +278,7 @@ What works:
 | Events | `tap`, `doubleTap`, `twoFingerTap`, `tap(withNumberOfTaps:numberOfTouches:)`, `press(forDuration:)` with and without a drag, the four swipes with their velocities, `pinch`, `rotate`, `typeText`, `typeKey` for letters, digits and the editing keys, `adjust(toNormalizedSliderPosition:)`, `adjust(toPickerWheelValue:)`. An element that is scrolled away is scrolled to first |
 | `XCUICoordinate` | offsets, `screenPoint`, `tap`, `doubleTap`, `press(forDuration:)` with and without a drag |
 | `XCUIDevice` | `hasHardwareButton`, `press(.home)`, `orientation`, `appearance` and `location`. Set a location before launch or during a test. Clearing it restores the command-line location. The app still needs permission. |
-| Keyboard | Tap English letters, Shift, Space, Delete and Return. The keys appear in queries while an editor has focus. |
+| Keyboard | Tap English letters, Shift, Space, Delete and Return. The keys appear in queries while an editor has focus. Text views exposed as separate accessibility elements can report keyboard focus when they share an input view. |
 | Accessibility | `performAccessibilityAudit` for `.hitRegion` and `.sufficientElementDescription`, including an issue handler. The checks use visible frames and accessible descriptions, so findings can differ from Apple's. |
 | Pictures | `screenshot()` of the screen, the app and an element, `XCTAttachment` |
 | Alerts in the way | `addUIInterruptionMonitor`, for an alert of the system and for one of the app over the element that is touched. An alert that no monitor handles is answered as Apple's does: Cancel, or else what it asks for |

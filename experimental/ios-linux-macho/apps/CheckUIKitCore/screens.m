@@ -495,6 +495,21 @@ static NSString *stateName(UIGestureRecognizerState s) {
   [f addTarget:self action:@selector(editing:) forControlEvents:UIControlEventEditingDidBegin];
   [f addTarget:self action:@selector(done:) forControlEvents:UIControlEventEditingDidEnd];
   [self.view addSubview:f];
+
+  // A shared input view and separate accessible editors. Reproduce the observed trait combinations
+  // without relying on the widget names, labels or implementation classes of any particular app.
+  UIView *group = [[UIView alloc] initWithFrame:CGRectMake(10, 250, 320, 120)];
+  NSMutableArray *fields = [NSMutableArray array];
+  for (NSNumber *traits in @[ @0x800000240000ULL, @0x800000040000ULL, @0x240000, @0x800000200000ULL ]) {
+    UIAccessibilityElement *e = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:group];
+    e.isAccessibilityElement = YES;
+    e.accessibilityIdentifier = [NSString stringWithFormat:@"virtual-%lu", (unsigned long)fields.count];
+    e.accessibilityFrame = CGRectMake(10, 250 + fields.count * 30, 320, 30);
+    e.accessibilityTraits = traits.unsignedLongLongValue;
+    [fields addObject:e];
+  }
+  group.accessibilityElements = fields;
+  [self.view addSubview:group];
 }
 - (void)edited:(UITextField *)f { event(@"field %@", f.text); }
 - (void)editing:(UITextField *)f { event(@"field editing"); }
