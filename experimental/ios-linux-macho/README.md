@@ -44,7 +44,7 @@ or offset, or is in milliseconds since 1970. `restart` keeps the setting. As apk
 - *What comes due*: `dispatch_after` and sources with a wall time, absolute kqueue timers and local notifications wait for the date, so not while it stands, and at once
   when it jumps past theirs. A blocking wait with a date for its end (`pthread_cond_timedwait`, `-waitUntilDate:`, `runUntilDate:`, a semaphore with a wall
   time) takes as long as that date was away when it began, also while the clock stands. UNDOCUMENTED. A `Timer` fires when its interval has passed, or when the clock is set
-  to its `fireDate` or past it, once however many times it repeats. UNDOCUMENTED: Apple says only that a repeating one fires once for the times it missed.
+  to its `fireDate` or past it, once however many times it repeats; one that waits for the end of a scroll fires after that. UNDOCUMENTED: Apple says only that a repeating one fires once for the times it missed.
 - *What is told*: a jump posts `NSSystemClockDidChangeNotification`; `NSCalendarDayChangedNotification` once if the day is another, however many went by; and the
   significant time change, to the notification and the delegate, also at midnight and when daylight saving time begins or ends. An app in the background hears the last of those when it
   is back. All has been told when the command answers. Freezing and letting go move nothing and tell nothing. UNDOCUMENTED: that every jump is
@@ -52,7 +52,8 @@ or offset, or is in milliseconds since 1970. `restart` keeps the setting. As apk
 - *TLS*: connections and `SecTrust` compare certificates with the machine's real date, so a server is reached from any date; a date that an app gives
   `SecTrustSetVerifyDate` counts as given. A phone with a wrong date would refuse them.
 - *Limits*: files keep the times of the machine, and pages with the plugin `web` its `Date`; an app that asks for the date in a loop until some
-  time has passed never ends while it stands; durations that an app takes from two dates, `URLSessionTaskMetrics` among them, are 0 then. No status bar with a time is drawn.
+  time has passed never ends while it stands; durations that an app takes from two dates, `URLSessionTaskMetrics` among them, are 0 then; the `renewalDate` of a resource loader's request
+  is waited for as long as it was away when it was given. No status bar with a time is drawn.
 
 | Exit status | Meaning |
 |---|---|

@@ -1,6 +1,8 @@
 // The date that a test chooses: who reads it in C and Objective-C, what waits for a date, what only counts, and what the system says when somebody
 // sets the clock. Every line of the log begins with a word that check.py looks for; the clock itself is set from there.
+#import <AVFoundation/AVFoundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <GameKit/GameKit.h>
 #import <Security/Security.h>
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
@@ -156,6 +158,9 @@ static void waits(UIView *box) {
     while (!pthread_cond_timedwait(&c, &m, &at)) {}
     pthread_mutex_unlock(&m);
   });
+  GKGameActivity *game = [[GKGameActivity alloc] initWithDefinition:[[NSClassFromString(@"GKGameActivityDefinition") alloc] init]];
+  [game start];
+  [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:NO block:^(NSTimer *t) { [game pause]; printf("TOOK activity %d\n", (int)(game.duration * 1000)); }];
   // A server that takes the connection and says nothing.
   int s = socket(AF_INET, SOCK_STREAM, 0);
   struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -171,6 +176,43 @@ static void waits(UIView *box) {
   }] resume];
 }
 
+// ---- What comes while a block of the main queue runs the loop, which holds back the rest of that queue ----
+static double gArrived, gDay;
+static void notifyIn(double seconds) {
+  UNMutableNotificationContent *c = [UNMutableNotificationContent new];
+  c.title = @"Soon";
+  [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"soon" content:c
+      trigger:[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:seconds repeats:NO]] withCompletionHandler:^(NSError *e) { puts("ASKED"); }];
+}
+static void nested(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    double start = up();
+    gArrived = gDay = 0;
+    notifyIn(1);
+    while ((!gArrived || !gDay) && up() < start + 8) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    printf("NESTED notification=%d day=%d\n", gArrived ? (int)((gArrived - start) * 1000) : -1, gDay ? (int)((gDay - start) * 1000) : -1);
+  });
+}
+// ---- A timer of the default mode, which a scroll view that follows a finger holds back ----
+static void beatHeld(void) {
+  __block int n = 0;
+  [NSTimer scheduledTimerWithTimeInterval:1000 repeats:YES block:^(NSTimer *t) { printf("HELD %d %lld\n", ++n, ms(t.fireDate.timeIntervalSince1970)); }];
+  puts("HOLDING");
+}
+// ---- How long a transfer took, by a player's log ----
+static AVPlayer *gPlayer;
+static void play(void) {
+  gPlayer = [AVPlayer playerWithURL:[NSURL URLWithString:@(getenv("CHECKCLOCK_STREAM"))]];
+  [gPlayer play];
+  [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+    AVPlayerItemAccessLogEvent *e = gPlayer.currentItem.accessLog.events.firstObject;
+    if (e.numberOfMediaRequests < 2 || e.observedBitrate <= 0) return;
+    printf("LOG requests=%ld bytes=%lld took=%d bitrate=%lld\n", (long)e.numberOfMediaRequests, e.numberOfBytesTransferred, (int)(e.transferDuration * 1000), (long long)e.observedBitrate);
+    [t invalidate];
+    [gPlayer replaceCurrentItemWithPlayerItem:nil];
+  }];
+}
+
 @interface App : UIResponder <UIApplicationDelegate, UNUserNotificationCenterDelegate>
 @property(nonatomic) UIWindow *window;
 @end
@@ -181,7 +223,11 @@ static void waits(UIView *box) {
 - (void)act:(UIButton *)b {
   if (b.tag == 0) readers();
   else if (b.tag == 1) arm();
-  else waits(_box);
+  else if (b.tag == 2) waits(_box);
+  else if (b.tag == 3) nested();
+  else if (b.tag == 4) beatHeld();
+  else if (b.tag == 5) notifyIn(3600);
+  else play();
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -189,6 +235,7 @@ static void waits(UIView *box) {
   for (NSString *name in @[ NSSystemClockDidChangeNotification, NSCalendarDayChangedNotification, UIApplicationSignificantTimeChangeNotification ])
     [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) {
       printf("SAID %s %d%d\n", name.UTF8String, n.userInfo != nil, NSThread.isMainThread);
+      if (name == NSCalendarDayChangedNotification) gDay = up();
       [self show];
     }];
   UNUserNotificationCenter.currentNotificationCenter.delegate = self;
@@ -198,14 +245,14 @@ static void waits(UIView *box) {
   _date = [[UILabel alloc] initWithFrame:CGRectMake(20, 80, 350, 90)];
   _date.numberOfLines = 0;
   [root.view addSubview:_date];
-  _box = [[UIView alloc] initWithFrame:CGRectMake(20, 180, 40, 40)];
+  _box = [[UIView alloc] initWithFrame:CGRectMake(20, 290, 40, 20)];
   _box.backgroundColor = UIColor.systemBlueColor;
   [root.view addSubview:_box];
-  NSArray *names = @[ @"Read", @"Arm", @"Wait" ];
+  NSArray *names = @[ @"Read", @"Arm", @"Wait", @"Nested", @"Hold", @"Hour", @"Play" ];
   for (NSUInteger i = 0; i < names.count; i++) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.tag = (NSInteger)i;
-    b.frame = CGRectMake(20 + 110 * i, 240, 100, 44);
+    b.frame = CGRectMake(20 + 90 * (i % 4), 180 + 50 * (i / 4) + 10, 80, 44);
     [b setTitle:names[i] forState:UIControlStateNormal];
     [b addTarget:self action:@selector(act:) forControlEvents:UIControlEventTouchUpInside];
     [root.view addSubview:b];
@@ -213,6 +260,10 @@ static void waits(UIView *box) {
   UIDatePicker *p = [[UIDatePicker alloc] initWithFrame:CGRectMake(20, 320, 350, 200)];
   p.preferredDatePickerStyle = UIDatePickerStyleWheels;
   [root.view addSubview:p];
+  UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(20, 560, 350, 200)];
+  scroll.contentSize = CGSizeMake(350, 2000);
+  scroll.backgroundColor = UIColor.lightGrayColor;
+  [root.view addSubview:scroll];
   self.window.rootViewController = root;
   [self.window makeKeyAndVisible];
   [self show];
@@ -225,6 +276,7 @@ static void waits(UIView *box) {
 }
 - (void)applicationSignificantTimeChange:(UIApplication *)app { puts("SAID delegate"); }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)n withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+  gArrived = up();
   fired([@"notification " stringByAppendingString:n.request.identifier]);
   done(UNNotificationPresentationOptionNone);
 }

@@ -6,6 +6,8 @@ import UIKit
 
 @_silgen_name("apx_gap") private func gap(_ what: UnsafePointer<CChar>)
 
+private func uptime() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
 struct KeptDonation: Codable {
   var date: Date, info: Data
 }
@@ -31,10 +33,10 @@ final class TipStore: @unchecked Sendable {
   private var resets = false  // the file goes when it is known
   private var frequency: TimeInterval = 0
   private var watchers: [UUID: @Sendable () -> Void] = [:]
-  private var shown: [String: Date] = [:]  // on the screen, and since when
+  private var shown: [String: TimeInterval] = [:]  // on the screen, and since when: uptime, which a date that is set does not change
   private var longest: [String: TimeInterval] = [:]  // the MaxDisplayDuration of those
   private var asleep = false  // the app is not in front: no time passes for them
-  private var next: (id: String, until: Date)?  // the new tip that is about to come to the screen
+  private var next: (id: String, until: TimeInterval)?  // the new tip that is about to come to the screen, and the uptime until which it may
   private var late: Set<String> = []  // those that had that place and did not come: they are in a view that is not seen
   private var showAll = false, hideAll = false, show: [ObjectIdentifier] = [], hide: [ObjectIdentifier] = []
 
@@ -166,10 +168,10 @@ final class TipStore: @unchecked Sendable {
     let ignores = tip.options.contains { ($0 as? Tips.IgnoresDisplayFrequency)?.value == true }
     return locked {
       if frequency <= 0 || ignores || showAll || show.contains(kind) || shown[id] != nil || kept.tips[id]?.count ?? 0 > 0 || late.contains(id) { return true }
-      let now = Date()
+      let now = uptime()
       if let next, next.id != id, next.until > now { return false }
       if next?.id != id {
-        next = (id, now.addingTimeInterval(1))
+        next = (id, now + 1)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.01) { [self] in
           guard locked({ next?.id == id }) else { return }
           change {
@@ -203,7 +205,7 @@ final class TipStore: @unchecked Sendable {
       if showAll { return .available }
       if hideAll { return .pending }
       if shown[id] == nil, record.count >= most { return .invalidated(.displayCountExceeded) }
-      if record.seconds + (shown[id].map { asleep ? 0 : Date().timeIntervalSince($0) } ?? 0) >= longest { return .invalidated(.displayDurationExceeded) }
+      if record.seconds + (shown[id].map { asleep ? 0 : uptime() - $0 } ?? 0) >= longest { return .invalidated(.displayDurationExceeded) }
       // "Display frequency only applies to tips that have not appeared."
       if record.count == 0, !ignores, let last = kept.lastNew, Date().timeIntervalSince(last) < frequency { return .pending }
       return nil
@@ -225,7 +227,7 @@ final class TipStore: @unchecked Sendable {
     change {
       if kept.tips[id, default: Record()].count == 0 { kept.lastNew = Date() }
       kept.tips[id, default: Record()].count += 1
-      shown[id] = Date()
+      shown[id] = uptime()
       longest[id] = tip.options.lazy.compactMap { ($0 as? Tips.MaxDisplayDuration)?.value }.last
       if next?.id == id { next = nil }
       late.remove(id)
@@ -240,8 +242,8 @@ final class TipStore: @unchecked Sendable {
     guard locked({ asleep != now && !shown.isEmpty }) else { return locked { asleep = now } }
     change {
       for (id, since) in shown {
-        if now { kept.tips[id, default: Record()].seconds += Date().timeIntervalSince(since) }
-        shown[id] = Date()
+        if now { kept.tips[id, default: Record()].seconds += uptime() - since }
+        shown[id] = uptime()
       }
       asleep = now
     }
@@ -250,7 +252,7 @@ final class TipStore: @unchecked Sendable {
   func disappeared(_ id: String) {
     change {
       longest[id] = nil
-      if let since = shown.removeValue(forKey: id), !asleep { kept.tips[id, default: Record()].seconds += Date().timeIntervalSince(since) }
+      if let since = shown.removeValue(forKey: id), !asleep { kept.tips[id, default: Record()].seconds += uptime() - since }
     }
   }
 }

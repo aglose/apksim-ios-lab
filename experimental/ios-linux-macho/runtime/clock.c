@@ -35,7 +35,7 @@ void apx_clock_observe(void (*fn)(double by)) { observer = fn; }
 // From the second day of 1970 to 2100: outside of it dispatch_time_t (dispatch.c) and the certificates of a phone have no dates either.
 enum { FIRST = 86400 };
 static const int64_t LAST = 4102444800;
-static bool in_range(int64_t ns) { return ns >= FIRST * 1000000000ll && ns <= LAST * 1000000000; }
+static bool in_range(int64_t ns) { return ns >= FIRST * 1000000000ll && ns <= LAST * 1000000000; }  // which nanoseconds can count until 2262
 static bool digits(const char **p, int n, int *out) {
   for (*out = 0; n--; (*p)++) {
     if (!isdigit((unsigned char)**p)) return false;
@@ -78,9 +78,10 @@ static bool instant(const char *p, int64_t *ns) {
   int day = t.tm_mday;
   t.tm_year = year - 1900;
   t.tm_mon = month - 1;
-  int64_t s = timegm(&t);
+  int64_t s = timegm(&t) - sign * (zone_h * 3600 + zone_m * 60);
   if (t.tm_mday != day) return false;  // the 30th of February
-  *ns = (s - sign * (zone_h * 3600 + zone_m * 60)) * 1000000000 + part;
+  if (s < FIRST || s > LAST) return false;  // before there are more nanoseconds than fit
+  *ns = s * 1000000000 + part;
   return in_range(*ns);
 }
 // 1d, 2h30m, 90s, 500ms; without a unit it is milliseconds.

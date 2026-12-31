@@ -114,6 +114,7 @@ static ApxTimer *timer_start(double fire_at, int64_t wall, double interval, apx_
   return (ApxTimer *)handle;
 }
 ApxTimer *apx_timer_start(double fire_at, double interval, apx_fn fn, void *ctx) { return timer_start(fire_at, 0, interval, fn, ctx); }
+ApxTimer *apx_timer_start_at_date(int64_t ns, apx_fn fn, void *ctx) { return timer_start(0, ns ? ns : 1, 0, fn, ctx); }
 void apx_timer_stop(ApxTimer *handle) {
   pthread_mutex_lock(&main_lock);
   for (size_t i = 1; i <= timers.n; i++)

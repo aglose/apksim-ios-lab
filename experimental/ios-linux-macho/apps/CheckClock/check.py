@@ -1,14 +1,38 @@
 """The date that a test chooses (`--clock`, `clock`): who reads it in C and Objective-C, what comes due, and what must not hang (main.m).
 CheckClockSwift has Swift's side and SwiftUI's."""
 import datetime
+import http.server
+import os
+import pathlib
 import re
 import subprocess
+import threading
 import time
 
 import apptest
 
 ARGS = ["--clock", "freeze 2026-03-14T09:26:53.500Z", "--timezone", "America/New_York", "--permissions", "allow"]
 FROZEN = 1773480413500
+GAPS = {'decoders for video and sound (the plugin "video" is not there: PLUGINS.md)'}
+SLOWLY = 0.25  # seconds that the server below thinks about each request
+
+
+class Films(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        body = (pathlib.Path(__file__).resolve().parents[1] / "CheckVideo/Resources/hls" / os.path.basename(self.path)).read_bytes()
+        time.sleep(SLOWLY)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Films)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+ENV = {"CHECKCLOCK_STREAM": f"http://127.0.0.1:{server.server_port}/ts.m3u8"}
 DAY, SIGNIFICANT, SET = "SAID NSCalendarDayChangedNotification 01", "SAID UIApplicationSignificantTimeChangeNotification 01", "SAID NSSystemClockDidChangeNotification 01"
 
 
@@ -39,9 +63,13 @@ def check(app):
     waits(app)
     due(app)
     days(app)
+    transfers(app)
+    nested(app)
+    held(app)
     restart(app)
     running(app)
     words(app)
+    ends(app)
 
 
 def frozen(app):
@@ -68,7 +96,7 @@ def same_picture(app):
 def waits(app):
     after = len(app.log)
     app.tap_text("Wait")  # and `settle` ends
-    took = {k: int(v) for k, v in (s.split()[1:] for s in lines(app, after, "TOOK", 13))}
+    took = {k: int(v) for k, v in (s.split()[1:] for s in lines(app, after, "TOOK", 14))}
     app.expect(all(280 <= t < 5000 * apptest.SLOW for t in took.values()) and took["request"] >= 990, f"every wait ends in its time: {took}")
 
 
@@ -163,3 +191,76 @@ def words(app):
     says(app, "clock advance 995", "2026-03-15T11:29:05Z (frozen)")
     r = subprocess.run([apptest.RUNNER, "--clock", "noon", app.ipa], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     app.expect(r.returncode == 2 and "--clock: usage: clock" in r.stdout, f"{r.returncode} {r.stdout}")
+
+
+def transfers(app):
+    """How long a request took is no difference of two dates."""
+    app.cmd("clock freeze")
+    after = len(app.log)
+    app.tap_text("Play")
+    log = {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", lines(app, after, "LOG", seconds=20)[0])}
+    each = log["took"] / log["requests"]
+    app.expect(SLOWLY * 1000 <= each < 5000 * apptest.SLOW and log["bitrate"] < 9600 * 8 / SLOWLY, f"while the date stands: {log}")
+
+
+def nested(app):
+    """A block of the main queue that runs the loop holds back the rest of the queue, and neither a notification nor midnight."""
+    app.cmd("clock 2026-03-20T03:59:58.500Z")
+    after = len(app.log)
+    app.tap_text("Nested")
+    came = {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", lines(app, after, "NESTED", seconds=20)[0])}
+    app.expect(990 <= came["notification"] < 5000 * apptest.SLOW and 0 <= came["day"] < 5000 * apptest.SLOW, f"within a block: {came}")
+
+
+def held(app):
+    """A timer that waits for a finger to let go hears of every change of the clock meanwhile."""
+    says(app, "clock freeze 2026-03-21T12:00:00Z", "2026-03-21T12:00:00Z (frozen)")
+    at = 1774094400000
+    after = len(app.log)
+    app.tap_text("Hold")
+    lines(app, after, "HOLDING")
+    x, y = 400, 1400  # in the scroll view
+    app.cmd(f"touch down {x} {y}")
+    for i in range(1, 6):
+        app.cmd(f"touch move {x} {y - i * 20}")
+    app.cmd("clock advance 1100s")
+    time.sleep(0.3)
+    app.expect(not [s for s in app.log[after:] if s.startswith("HELD")], f"the scroll view follows the finger: {app.tail(5)}")
+    app.cmd("clock freeze 2026-03-21T12:00:00Z")
+    app.cmd(f"touch up {x} {y - 100}")
+    app.expect(lines(app, after, "HELD") == [f"HELD 1 {at + 900000}"], f"it comes when the finger lets go: {app.tail(5)}")
+    app.cmd("clock advance 1s")
+    time.sleep(0.3)
+    app.expect(len(lines(app, after, "HELD")) == 1, f"once: {app.tail(5)}")
+    app.cmd("clock advance 899s")
+    app.expect(lines(app, after, "HELD", 2)[1] == f"HELD 2 {at + 1900000}", f"and in its rhythm: {app.tail(5)}")
+
+
+def ends(app):
+    """The first and the last instant, and beyond them, where a product of seconds would no longer fit."""
+    for at in ("1970-01-02T00:00:00Z", "2100-01-01T00:00:00Z"):
+        says(app, f"clock freeze {at}", f"{at} (frozen)")
+    for wrong in ("clock advance 1ms", "clock advance 9223372036855s", "clock freeze 1970-01-01T23:59:59.999Z", "clock freeze 2100-01-01T00:00:00.001Z", "clock 2100-01-01T00:00:00-00:01",
+                  "clock 0000-01-01T00:00:00Z", "clock 1385-06-13T00:00:00Z", "clock 2262-04-12T00:00:00Z", "clock 2555-01-01T00:00:00Z", "clock freeze 3139-06-01T00:00:00Z",
+                  "clock 9999-12-31T23:59:59Z", "clock 86399999", "clock 4102444800001"):
+        got = app.raw(wrong)
+        app.expect(got.startswith("error: usage: clock "), f"`{wrong}` answered {got}")
+    says(app, "clock", "2100-01-01T00:00:00Z (frozen)")
+    says(app, "clock freeze 86400000", "1970-01-02T00:00:00Z (frozen)")
+    says(app, "clock freeze 4102444800000", "2100-01-01T00:00:00Z (frozen)")
+    # A notification of the years beyond 2096 waits as others do.
+    app.cmd("clock 2099-12-31T22:00:00Z")
+    after = len(app.log)
+    app.tap_text("Hour")
+    lines(app, after, "ASKED")
+    before = busy(app)
+    time.sleep(1.5)
+    app.expect(busy(app) - before < 0.7, f"{busy(app) - before} s of work in 1.5 s of nothing to do")
+    app.cmd("clock advance 1h")
+    lines(app, after, "FIRED notification")
+
+
+def busy(app):
+    """Seconds that the runner's process has worked."""
+    of = pathlib.Path(f"/proc/{app.proc.pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(of[11]) + int(of[12])) / os.sysconf("SC_CLK_TCK")
