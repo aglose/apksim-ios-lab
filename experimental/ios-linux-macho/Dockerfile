@@ -45,9 +45,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY experimental/ios-linux-macho/javascriptcore/fetch.py javascriptcore/
 RUN python3 javascriptcore/fetch.py build/quickjs-src
 
-# `swift` again: nothing is compiled, but now that the frameworks are there it is an error if one of the libraries needs what they lack.
-FROM swift AS macho
+# The frameworks. They need nothing of Swift's, so they are compiled beside it: Swift's libraries keep little more than one core busy.
+FROM tools AS kit
 COPY --from=quickjs /src/experimental/ios-linux-macho/build/quickjs-src/ build/quickjs-src/
+COPY experimental/ios-linux-macho/build.py ./
+COPY experimental/ios-linux-macho/sdk/ sdk/
+COPY experimental/ios-linux-macho/runtime/ runtime/
+COPY experimental/ios-linux-macho/webengine/ webengine/
+COPY experimental/ios-linux-macho/javascriptcore/ javascriptcore/
+COPY experimental/ios-linux-macho/frameworks/ frameworks/
+RUN python3 build.py frameworks javascriptcore
+
+# `frameworks`, `javascriptcore` and `swift` again: what the stages before have is linked anew or left as it is, and compiled only if a file
+# differs here. Now that both are there, it is an error if one of Swift's libraries needs what the frameworks lack.
+FROM swift AS macho
+COPY --from=kit /src/experimental/ios-linux-macho/build/ build/
 COPY experimental/ios-linux-macho/ ./
 RUN python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build && python3 tests/plugins.py build
 
@@ -58,7 +70,12 @@ WORKDIR /src/experimental/ios-linux-macho
 COPY experimental/ios-linux-macho/thirdparty/fetch.py thirdparty/
 RUN python3 thirdparty/fetch.py build/thirdparty/src
 
-FROM macho AS thirdparty
+# They are Objective-C and C++, so they do not wait for Swift either. build.py leaves out one with Swift code of its own, and tests/all.py --check
+# then fails, as the image lacks it: that one needs `FROM macho`.
+FROM kit AS thirdparty
+COPY --from=cxx /src/experimental/ios-linux-macho/build/cxx-src/ build/cxx-src/
+COPY --from=cxx /src/experimental/ios-linux-macho/build/libc++.1.dylib build/
+COPY experimental/ios-linux-macho/ ./
 COPY --from=libraries /src/experimental/ios-linux-macho/build/thirdparty/src/ build/thirdparty/src/
 RUN python3 build.py thirdparty
 
@@ -216,6 +233,7 @@ COPY --from=host /results_race /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
 COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
 COPY experimental/ios-linux-macho/swift/fixtures/ /opt/apksim-ios-linux/swift/fixtures/
+COPY --from=macho /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=thirdparty /src/experimental/ios-linux-macho/build/apps/ /opt/apksim-ios-linux/apps/
 COPY --from=macho /src/experimental/ios-linux-macho/build/host-check/ /opt/apksim-ios-linux/host-check/
 COPY --from=macho /src/experimental/ios-linux-macho/build/plugin-check/ /opt/apksim-ios-linux/plugin-check/
