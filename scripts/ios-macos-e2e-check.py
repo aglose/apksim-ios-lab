@@ -35,6 +35,9 @@ import ios_limits  # noqa: E402
 # its message says what it was. Passing hosted Macs took 173 to 286 s for a first launch, and 11 to 85 s for one after it.
 CORESIM_COLD_START_SECONDS = ios_limits.cold_start_seconds()
 CORESIM_WARM_START_SECONDS = ios_limits.warm_start_seconds()
+CORESIM_STREAM_SECONDS = ios_limits.stream_seconds()
+CORESIM_SHUTDOWN_SECONDS = ios_limits.shutdown_seconds()
+CORESIM_QUEUED_REPLY_SECONDS = ios_limits.queued_reply_seconds()
 
 UIKIT_APP_SOURCE = r'''
 #import <UIKit/UIKit.h>
@@ -390,9 +393,8 @@ def read_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
-def verify_stream(port: int, cmd: str, expect_handshake: str, expect_codec: str):
-    with socket.create_connection(("127.0.0.1", port), timeout=20.0) as s:
-        s.settimeout(20.0)
+def verify_stream(runner: "Runner", cmd: str, expect_handshake: str, expect_codec: str):
+    with socket.create_connection(("127.0.0.1", runner.port), timeout=20.0) as s:
         s.sendall((cmd + "\n").encode("utf-8"))
         line = bytearray()
         while not line.endswith(b"\n"):
@@ -402,8 +404,9 @@ def verify_stream(port: int, cmd: str, expect_handshake: str, expect_codec: str)
             line.extend(b)
         hs = line.decode("utf-8").strip()
         assert hs == expect_handshake, f"expected {expect_handshake!r}, got {hs!r}"
-        # Trigger a redraw to guarantee an immediate frame.
-        ctl_send(port, "redraw")
+        # The handshake only subscribes. A redraw may need a full simctl screenshot before the first frame.
+        ctl_send(runner.port, "redraw", timeout=runner.queued_reply_timeout)
+        s.settimeout(CORESIM_STREAM_SECONDS if runner.coresim else 20.0)
         while True:
             hdr_len = struct.unpack(">I", read_exact(s, 4))[0]
             assert 20 < hdr_len < 64 << 20, f"bad frame length {hdr_len}"
@@ -431,14 +434,16 @@ class NoControlPort(Exception):
 class Runner:
     """A launched runner. Its output is read for as long as it runs: a full pipe would block the app in a log call."""
 
-    def __init__(self, *args, state_dir: Path):
+    def __init__(self, *args, state_dir: Path, backend: str):
+        self.coresim = backend == "coresim"
+        self.queued_reply_timeout = CORESIM_QUEUED_REPLY_SECONDS if self.coresim else 15.0
         self.lines = []
         self.port = None
         self.clean = False  # quit() worked: nothing to explain
         self.up = threading.Event()  # the port is known, or the output ended
         self.started = time.monotonic()
         self.proc = subprocess.Popen(
-            [str(ROOT / "apksim"), "--headless", "--control", "auto", *(str(a) for a in args)],
+            [str(ROOT / "apksim"), "--headless", "--control", "auto", "--ios-backend", backend, *(str(a) for a in args)],
             cwd=str(ROOT), env=dict(os.environ, APKSIM_HOME=str(state_dir)),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
         )
@@ -464,8 +469,8 @@ class Runner:
         return self.port
 
     def quit(self):
-        assert ctl_send(self.port, "quit") == "ok"
-        rc = self.proc.wait(timeout=20.0)
+        assert ctl_send(self.port, "quit", timeout=self.queued_reply_timeout) == "ok"
+        rc = self.proc.wait(timeout=CORESIM_SHUTDOWN_SECONDS if self.coresim else 20.0)
         assert rc == 0, f"exit {rc} after quit"
         self.clean = True
 
@@ -474,7 +479,8 @@ class Runner:
         if self.proc.poll() is None:
             self.proc.terminate()
             try:
-                self.proc.wait(timeout=10)
+                # Once the server is up, SIGTERM goes through the same cleanup as quit.
+                self.proc.wait(timeout=CORESIM_SHUTDOWN_SECONDS if self.coresim and self.port else 10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
@@ -509,7 +515,7 @@ def build_refused_app(tmp: Path, sim_zip: Path) -> Path:
 
 def check_refused_install(app: Path, launch: tuple, state_dir: Path):
     """A bundle that simctl refuses fails with simctl's own words and status, and the refusal is not tried again."""
-    refused = Runner(*launch, app, state_dir=state_dir)
+    refused = Runner(*launch, app, state_dir=state_dir, backend="coresim")
     try:
         try:
             refused.wait_port(timeout=CORESIM_WARM_START_SECONDS)
@@ -537,10 +543,10 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     print(f"Available iOS runtimes: {[r['name'] for r in ios_runtimes]}", flush=True)
 
     state_dir = tmp / "state-coresim"
-    options = ("--ios-backend", "coresim", "--ios-profile", "diet")
+    options = ("--ios-profile", "diet")
     launch = (*options, sim_zip)
     try:
-        runner = Runner("--fresh", *launch, state_dir=state_dir)
+        runner = Runner("--fresh", *launch, state_dir=state_dir, backend="coresim")
         try:
             port = runner.wait_port(timeout=CORESIM_COLD_START_SECONDS)
             assert ctl_send(port, "ping") == "pong"
@@ -555,8 +561,8 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
             assert shot_light.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
             # Binary frame streams (JPEG + VideoToolbox H.264)
-            verify_stream(port, "stream 80", "ok stream", "jpeg")
-            verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
+            verify_stream(runner, "stream 80", "ok stream", "jpeg")
+            verify_stream(runner, "stream 80 h264 3000 still", "ok stream h264", "h264")
 
             # Device controls, UI tree & input
             ctl_ok(port, "appearance dark")
@@ -578,7 +584,7 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
             runner.close()
 
         # Warm second launch on the pooled diet simulator
-        warm = Runner(*launch, state_dir=state_dir)
+        warm = Runner(*launch, state_dir=state_dir, backend="coresim")
         try:
             assert ctl_send(warm.wait_port(timeout=CORESIM_WARM_START_SECONDS), "ping") == "pong"
             warm.quit()
@@ -594,7 +600,7 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
 def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool) -> bool:
     """Returns False when this host could not start the app at all; whatever fails after that is a failure."""
     print("\n=== 5. Apple Silicon UIKitForMac single-process .ipa E2E ===", flush=True)
-    runner = Runner("--fresh", "--ios-backend", "uikitmac", dev_ipa, state_dir=tmp / "state-uikitmac")
+    runner = Runner("--fresh", dev_ipa, state_dir=tmp / "state-uikitmac", backend="uikitmac")
     try:
         try:
             port = runner.wait_port(timeout=60.0)
@@ -621,8 +627,8 @@ def test_uikitmac_e2e(dev_ipa: Path, tmp: Path, strict: bool) -> bool:
 
         check_viewtree(port, tmp / "uikitmac_views.txt")
         check_buttons(port)
-        verify_stream(port, "stream 80", "ok stream", "jpeg")
-        verify_stream(port, "stream 80 h264 3000 still", "ok stream h264", "h264")
+        verify_stream(runner, "stream 80", "ok stream", "jpeg")
+        verify_stream(runner, "stream 80 h264 3000 still", "ok stream h264", "h264")
         check_data_round_trip(port, tmp / "uikitmac_export.zip")
         runner.quit()
     finally:

@@ -3,6 +3,13 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## macOS iOS runner
+
+- `.github/workflows/ios-macos-e2e.yml` runs `python3 scripts/ios_limits.py` before the Mac tests. It checks how
+  many times each repeated or optional call can delay the control port, and that the scripts outwait a fallback
+  screenshot and the runner's cleanup. A booted simulator can repeat the readiness checks if `listapps` timed out.
+  The 60-minute job allows one launch at its limit alongside an otherwise typical run.
+
 ## Linux iOS runner
 
 - `scripts/ios-linux-e2e-check.py RUNNER launcher mcp crawl tools serve` drives a built arm64 Linux runner. The `tools` group checks cold launch timing,

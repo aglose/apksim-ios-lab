@@ -331,11 +331,11 @@ def exercise_backend(label: str, archive: Path, backend: str, tmp: Path,
     state_dir = tmp / f"state-{backend}"
     hits_before = len(origin_hits)
     proxy_before = len(proxy_hits)
-    args = ["--fresh", "--ios-backend", backend, "--ios-net-proxy", f"127.0.0.1:{proxy_port}"]
+    args = ["--fresh", "--ios-net-proxy", f"127.0.0.1:{proxy_port}"]
     if backend == "coresim":
         args += ["--ios-profile", "diet"]
 
-    runner = e2e.Runner(*args, archive, state_dir=state_dir)
+    runner = e2e.Runner(*args, archive, state_dir=state_dir, backend=backend)
     try:
         port = runner.wait_port(timeout=e2e.CORESIM_COLD_START_SECONDS if backend == "coresim" else 60.0)
         assert e2e.ctl_send(port, "ping") == "pong"
