@@ -857,10 +857,11 @@ static void test_jpeg_stream_and_dedup(void) {
   CHECK(recv_line_timeout(fd2, line, sizeof(line), 2000) > 0);
   CHECK_STREQ(line, "ok stream jpeg");
 
+  atomic_store(&bctx.inactive_delay_ms, 100);  // the subscriber is gone before the callback says so
   close(fd);
   close(fd2);
-  // Wait for server to notice disconnects
-  for (int i = 0; i < 40 && apksim_server_has_subscribers(srv); i++) {
+  // Wait for the server to notice the disconnects, and then to report them: the callback comes after the count is 0.
+  for (int i = 0; i < 80 && (apksim_server_has_subscribers(srv) || atomic_load(&bctx.active_off_count) < 1); i++) {
     usleep(25000);
   }
   CHECK(!apksim_server_has_subscribers(srv));
@@ -1446,7 +1447,6 @@ static void test_sockets_not_inherited(void) {
   printf("PASS test_sockets_not_inherited\n");
 }
 
-int main(void) {
 // A settled screen's still came while the writer had not yet taken the last refinement: it was dropped, and a still
 // screen sends no other. The writer is held in send() by a keyframe larger than the socket's buffers, so everything
 // after it is still queued when the still is offered.
@@ -1534,6 +1534,7 @@ static void test_still_waits_for_video(void) {
   printf("PASS test_still_waits_for_video\n");
 }
 
+int main(void) {
   signal(SIGPIPE, SIG_IGN);
   alarm(120);  // a hang is a failure
   test_sanitize_one_line();
@@ -1553,7 +1554,7 @@ static void test_still_waits_for_video(void) {
   test_jpeg_without_h264();
   test_stream_defaults();
   test_sockets_not_inherited();
-  printf("ALL ios_protocol_test CHECKS PASSED!\n");
   test_still_waits_for_video();
+  printf("ALL ios_protocol_test CHECKS PASSED!\n");
   return 0;
 }
