@@ -265,7 +265,8 @@ apksim-ios-linux --xcuitest MyAppUITests-Runner.app --only LoginTests --junit re
   it first. Options such as `--device`, `--locale`, `--permissions` or `--no-network` are the app's.
   Each launch applies `--clock` to the app. The test bundle keeps real time, so its waits still expire.
 - Add `--xcui-app Helper.app` for each companion app the test runs. Use `XCUIApplication(bundleIdentifier:)` to select one.
-  Call `terminate()` before switching apps. Only one app runs at a time. A query made for the first app cannot act on a control in the second.
+  Call `terminate()` before switching apps within a test. Only one app runs at a time. The runner closes a companion
+  left open before the next test begins. A query made for the first app cannot act on a control in the second.
 - Nothing but the tests reaches the app while they run. `--control auto` opens a control port for each launch too, to look at it from outside.
 
 What works:

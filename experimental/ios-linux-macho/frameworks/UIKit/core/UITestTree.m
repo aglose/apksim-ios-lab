@@ -540,15 +540,18 @@ static NSArray *keyboard(void) {
   setFlag(window, 128, YES);
   return window;
 }
-static BOOL keyAvailable(_ApxSeen *s) {
-  UIResponder<UIKeyInput> *first = (id)ApxFirstResponder();
-  if (s->element != first || !takesText(first) || !apx_keyboard_keys_height() || keysRevision != apx_keyboard_revision()) return NO;
-  if ([s->key isEqual:@"\n"]) return returnEnabled(first);
-  return YES;
+static BOOL keyIsCurrent(_ApxSeen *s) {
+  UIResponder *first = ApxFirstResponder();
+  return s->element == first && takesText(first) && apx_keyboard_keys_height() && keysRevision == apx_keyboard_revision();
 }
+static BOOL disabledReturn(_ApxSeen *s) {
+  return [s->key isEqual:@"\n"] && !returnEnabled(s->element);
+}
+static const char disabledKey[] = "error: the Return key is disabled";
 static char *tapKey(int n) {
   _ApxSeen *s = n >= 0 && n < (int)gSeen.count ? gSeen[n] : nil;
-  if (!s || !s->key.length || !keyAvailable(s)) return strdup("error: the key is no longer available");
+  if (!s || !s->key.length || !keyIsCurrent(s)) return strdup("error: the key is no longer available");
+  if (disabledReturn(s)) return strdup(disabledKey);
   if ([s->key isEqual:@"shift"]) {
     manualShift = !shifted(s->element);
     shiftRevision = apx_keyboard_revision();
@@ -726,7 +729,8 @@ char *ApxXCUICommand(const char *raw, int argc, char **argv) {
     _ApxSeen *s = gSeen[n];
     CGRect all = UIScreen.mainScreen.bounds;
     if (s->key) {
-      if (!keyAvailable(s)) return strdup(IS("hittable") ? "no" : "gone");
+      if (!keyIsCurrent(s)) return strdup(IS("hittable") ? "no" : "gone");
+      if (disabledReturn(s)) return strdup(IS("hittable") ? "no" : disabledKey);
       return IS("hittable") ? strdup("yes") : s->key.length ? said(@"key %d", n) : strdup("keys");
     }
     if (!s->element && !s->table) return IS("hittable") ? strdup("yes") : said(@"%f %f", CGRectGetMidX(all), CGRectGetMidY(all));  // the application

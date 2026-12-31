@@ -30,6 +30,39 @@ final class LinuxOnlyTests: FixtureTests {
         XCTAssertTrue(target.buttons["Show Details"].exists)
     }
 
+    @MainActor func testDisabledReturn() {
+        app.launchArguments = ["--automatic-return"]
+        app.launch()
+        open("Form")
+        app.textFields["name"].tap()
+        let key = app.keyboards.buttons["Return"]
+        XCTAssertTrue(key.exists)
+        XCTAssertFalse(key.isEnabled)
+        XCTAssertFalse(key.isHittable)
+        key.tap()
+        XCTFail("Tapped a disabled Return key")
+    }
+
+    @MainActor func testLocationDetails() {
+        let device = XCUIDevice.shared
+        defer { device.location = nil }
+        device.location = XCUILocation(location: CLLocation(latitude: 1, longitude: 2))
+        app.launchArguments = ["--watch-location"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["1.000000 2.000000"].waitForExistence(timeout: 5))
+        let fix = CLLocation(coordinate: CLLocationCoordinate2D(latitude: -12.375, longitude: 130.75),
+                             altitude: 35, horizontalAccuracy: 6, verticalAccuracy: 8,
+                             course: 172.5, courseAccuracy: 3, speed: 7, speedAccuracy: 0.5, timestamp: Date())
+        device.location = XCUILocation(location: fix)
+        let position = app.staticTexts["-12.375000 130.750000"]
+        let motion = app.staticTexts["motion"]
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertEqual(motion.label, "35.0 172.5 7.0 6.0 8.0 3.0 0.5")
+        app.launch()
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertEqual(motion.label, "35.0 172.5 7.0 6.0 8.0 3.0 0.5")
+    }
+
     @MainActor func testLostFocus() {
         app.launchArguments = ["--disable-after-edit"]
         app.launch()

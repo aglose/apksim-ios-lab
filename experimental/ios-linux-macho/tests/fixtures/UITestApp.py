@@ -230,9 +230,11 @@ def check(app):
         "testRelaunchInPredicate": None,
         "testPressAction": "XCUIDevice.press of button 4 is not implemented",
         "testPressCamera": "XCUIDevice.press of button 5 is not implemented",
+        "testDisabledReturn": "the Return key is disabled",
         "testLostFocus": "nothing has the keyboard focus at character 1",
         "testLogicalKeyScreenshot": "Screenshots of the software keyboard is not implemented",
     })
     virtual("restore", {"testRestoreLocation": None}, "--permissions", "grant location", "--location", "3,4")
+    virtual("motion", {"testLocationDetails": None}, "--permissions", "grant location")
     virtual("clear", {"testClearLocation": None}, "--permissions", "grant location")
     check_runs(app, tests)

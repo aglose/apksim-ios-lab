@@ -252,6 +252,7 @@ final class FormController: ColumnController, UITextFieldDelegate {
             column.addArrangedSubview(field)
         }
         name.accessibilityIdentifier = "name"
+        name.enablesReturnKeyAutomatically = ProcessInfo.processInfo.arguments.contains("--automatic-return")
         if ProcessInfo.processInfo.arguments.contains("--disable-after-edit") {
             name.addAction(UIAction { [unowned self] _ in name.isEnabled = false }, for: .editingChanged)
         }
