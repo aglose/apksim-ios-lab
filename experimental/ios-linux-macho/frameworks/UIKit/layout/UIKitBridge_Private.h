@@ -15,6 +15,8 @@
 - (void)_apxInvalidateSafeArea;
 @end
 @interface UIScrollView (ApxBridge)
+- (void)_apxBecomePageContent;  // apx_vc_find_content
+- (BOOL)_apxHasRows;  // tables, and collections that go down
 - (BOOL)_apxSizesOwnContent;  // tables, collections and text: what is tied to their edges does not size their content
 @end
 @interface UIControl (ApxBridge)
@@ -71,6 +73,12 @@ void ApxFocusReused(UIView *cell);  // UIFocusSystem.m: the list has taken the c
 // The safe area of a controller's root view: the inherited insets (from the superview, clipped to the frame) plus the
 // controller's additionalSafeAreaInsets and what its container's bars cover.
 UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited);
+// After the safe area of the controller's view changed, and it was told. The page of a navigation controller now looks for its
+// content: its view or, down from there through first subviews, also those of child controllers, the first scroll view. That one
+// keeps short content clear of the bars, and does so for good: in another place, on another page and under a tab bar too. What
+// the app adds, takes away or puts in another order later counts at the next change. UNDOCUMENTED: Apple's text says no more than
+// "the content view" and has tab bar controllers too, but this is what the simulator of iOS 26.1 did in each of these cases.
+void apx_vc_find_content(UIViewController *vc);
 // What the controller's parent set for it with setOverrideTraitCollection:forChildViewController:, or nil.
 UITraitCollection *apx_vc_override_traits(UIViewController *vc);
 // Tells the one of its traits if they are not those that it was told of last; `before` if it never was. YES: they are not.

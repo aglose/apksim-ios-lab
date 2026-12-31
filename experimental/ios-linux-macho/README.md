@@ -29,6 +29,10 @@ python3 scripts/drive.py 7600 'settle' 'tap-text Continue' 'settle' 'nodes' 'qui
 named in commands (`shot`) are on the runner's side. What follows `--` after the app are the arguments of the app itself, as in a scheme
 of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 
+**The version of iOS.** The runner is like iOS 17.0 and says so, or says the oldest version that the app is made for when that is newer.
+`--ios-version 26.0` tells the app another one, so that it takes what it has behind `if #available(iOS 26.0, *)`; what the runner lacks of
+that system is a gap then. It refuses a version that the app is not made for.
+
 | Exit status | Meaning |
 |---|---|
 | 0 | `quit`, `--exit-after-first-frame`, or the app's `main` returned 0 |
@@ -296,6 +300,17 @@ The Objective-C checks need no Swift libraries.
   for TCP_INFO. Those metrics then read zero. CheckSockets probes the host separately and checks the byte
   counts after cancellation in both cases. Duplicate and out-of-order byte counts are unavailable
   and report zero. UDP counts one packet per datagram. There is no radio type on the simulated interfaces.
+- **The calls of a URL session.** Its delegate queue should be serial, but some apps give one that runs several operations at once. UNDOCUMENTED: there
+  too the calls about one task come one at a time and in order, with its end last (`-[NSURLSessionTask _apxEnqueue:]`); those of different tasks may overlap.
+  So a call that blocks until a later one about the same task has come waits for ever, as on a serial queue. A session tells that it is invalid when
+  the last call about every task is over.
+- **Numbers of an app's own.** A subclass of `NSNumber` need only have `objCType`, `getValue:` and the accessor of that type, as Kotlin/Native's boxed
+  numbers do; every other accessor, comparisons and texts are made from that one (`read_subclass` in `NSNumber.m`).
+- **Scroll views under bars.** With `UIScrollViewContentInsetAdjustmentAutomatic` short content keeps clear of the bars in the content of a page of a
+  navigation controller. The page finds it whenever its safe area changes: its view, or the first scroll view from there down through first subviews. So one in a
+  container counts, one after a background does not, nor one that the app adds when the page is already there. What was found once stays so. Tables, and collections
+  with a flow or compositional layout that goes down, always keep clear; with a layout of the app's own a collection is like any scroll view. UNDOCUMENTED: Apple's
+  text says "the content view" and names tab bar controllers too; this is what the simulator of iOS 26.1 did with an app of ours (CheckUIKitCore, `scrolling.m`).
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no

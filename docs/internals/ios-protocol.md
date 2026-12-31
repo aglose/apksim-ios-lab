@@ -265,6 +265,13 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
 | `--plugin` | `ID\|DIR` | *(none)* | Repeatable, `linux` only: a trusted local plugin (`experimental/ios-linux-macho/PLUGINS.md`). Passed on to `APKSIM_IOS_RUNNER` in order, a relative folder made absolute; refused with 2 in a beamed instance, for the Mac's runners and in saved options, and `serve`, beam and `mcp.py` do not take it from a page or a model |
 
+### The Linux runner's own option
+`apksim` and `apksim compat` do not take this one; it is given to `apksim-ios-linux` itself.
+
+| Flag | Values | Default | Purpose |
+|---|---|---|---|
+| `--ios-version` | `X.Y[.Z]` | *(17.0, or the app's `MinimumOSVersion` when that is newer)* | The version of iOS that the app is told, so that it takes its `if #available` ways for a newer system. The runner stays like iOS 17.0, and what the app then uses of the newer one is a gap when it is missing. Ends with 2 for something else than a version or for one older than the app's `MinimumOSVersion` |
+
 ### Runner invocation contract (`apksim` → native runner or `APKSIM_IOS_RUNNER`)
 `apksim` sets `APKSIM_ROOT="$ROOT"` and `APKSIM_STATE="$STATE"` in the environment and `exec`s the selected runner:
 - If `APKSIM_IOS_RUNNER` is set and non-empty: `exec "$APKSIM_IOS_RUNNER" <args...> <TARGET>` (runs on any OS, including Linux: `experimental/ios-linux-macho`'s `apksim-ios-linux`, which runs unencrypted arm64 device and simulator builds in Objective-C or Swift, or `scripts/ios_mock_runner.py`).

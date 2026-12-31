@@ -41,4 +41,6 @@ void symbols(UIView *page) {
   CHECK([t.contentTransition isKindOfClass:NSSymbolMagicReplaceContentTransition.class]);
   SAME(t.options, o);
   [v removeFromSuperview];
+  // Each has a drawing: check.py finds a gap otherwise.
+  for (NSString *name in @[ @"film.stack", @"film.stack.fill" ]) CHECK([UIImage systemImageNamed:name].size.width > 0);
 }

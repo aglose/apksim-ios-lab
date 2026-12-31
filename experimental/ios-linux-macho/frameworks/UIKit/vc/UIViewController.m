@@ -144,6 +144,13 @@ UIEdgeInsets apx_vc_safe_area(UIViewController *vc, UIEdgeInsets inherited) {
   return UIEdgeInsetsMake(i.top + more.top, i.left + more.left, i.bottom + more.bottom, i.right + more.right);
 }
 
+void apx_vc_find_content(UIViewController *vc) {
+  if (![vc->_parent isKindOfClass:[UINavigationController class]]) return;
+  UIView *v = vc->_view;
+  while (v && ![v isKindOfClass:[UIScrollView class]]) v = v.subviews.firstObject;
+  [(UIScrollView *)v _apxBecomePageContent];
+}
+
 UIViewController *apx_vc_top(UIWindow *window) {
   UIViewController *vc = window.rootViewController;
   while (vc) {

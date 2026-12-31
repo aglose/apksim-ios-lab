@@ -182,6 +182,46 @@ const CFBooleanRef kCFBooleanTrue = (CFBooleanRef)&__kCFBooleanTrue, kCFBooleanF
 
 BOOL APXIsBool(id n) { return n == (id)&__kCFBooleanTrue || n == (id)&__kCFBooleanFalse; }
 typedef struct { long long i; unsigned long long u; double d; int kind; } Num;
+// NSDecimalNumber, an app's subclass. Apple's "Subclassing Notes" of NSNumber: it has objCType, getValue: and the one accessor of
+// that type, which all others are derived from (Kotlin's boxed numbers have no more than these). UNDOCUMENTED: one that leaves the
+// accessor out is read with getValue:, and one that has neither raises, as NSValue's own getValue: does.
+static BOOL has_own(NSNumber *n, SEL method) {
+  return [n methodForSelector:method] != [NSNumber instanceMethodForSelector:method];
+}
+static Num read_subclass(NSNumber *n) {
+  Num r = {.kind = 'q'};
+  const char *type = [n objCType];
+#define READ(field, ctype, accessor)                                                                            \
+  {                                                                                                             \
+    ctype v = 0;                                                                                                \
+    if (has_own(n, @selector(accessor))) v = (ctype)[n accessor];                                               \
+    else if (has_own(n, @selector(getValue:))) [n getValue:&v];                                                 \
+    else APXRaise(NSInvalidArgumentException, @"*** %@: only defined for abstract class", APXMethodName(n, @selector(accessor))); \
+    r.field = v;                                                                                                \
+    break;                                                                                                      \
+  }
+  switch (type ? *type : 0) {
+    case 'c': READ(i, char, charValue)
+    case 'C': READ(i, unsigned char, unsignedCharValue)
+    case 'B': READ(i, bool, boolValue)
+    case 's': READ(i, short, shortValue)
+    case 'S': READ(i, unsigned short, unsignedShortValue)
+    case 'i': READ(i, int, intValue)
+    case 'I': READ(i, unsigned, unsignedIntValue)
+    case 'l': READ(i, int, longValue)  // 32 bits in an encoding, whatever `long` has
+    case 'L': READ(i, unsigned, unsignedLongValue)
+    case 'q': READ(i, long long, longLongValue)
+    case 'Q': READ(u, unsigned long long, unsignedLongLongValue)
+    case 'f': READ(d, float, floatValue)
+    case 'd': READ(d, double, doubleValue)
+    default: APXRaise(NSInvalidArgumentException, @"*** %@: %s is not the type of a number", APXMethodName(n, @selector(objCType)), type ?: "NULL");
+  }
+#undef READ
+  if (*type == 'd' || *type == 'f') r.kind = 'd';
+  else if (*type == 'Q' && r.u > LLONG_MAX) r.kind = 'Q';
+  if (*type == 'Q') r.i = (long long)r.u;
+  return r;
+}
 static Num read_number(NSNumber *n) {
   const void *isa = *(void **)n;
   Num r = {0};
@@ -206,12 +246,8 @@ static Num read_number(NSNumber *n) {
   } else if (isa == const_float_class) {
     r.kind = 'd';
     r.d = (double)((NSConstantFloatNumber *)n)->_value;
-  } else {  // NSDecimalNumber, an app's subclass
-    char t = *[n objCType];
-    r.kind = t == 'd' || t == 'f' ? 'd' : t == 'Q' && [n unsignedLongLongValue] > LLONG_MAX ? 'Q' : 'q';
-    if (r.kind == 'd') r.d = [n doubleValue];
-    else if (r.kind == 'Q') r.u = [n unsignedLongLongValue];
-    else r.i = [n longLongValue];
+  } else {
+    r = read_subclass(n);
   }
   if (r.kind == 'q') r.u = (unsigned long long)r.i;
   return r;

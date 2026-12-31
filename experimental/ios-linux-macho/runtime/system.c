@@ -1274,7 +1274,7 @@ const ApxSym apx_syms_system[] = {
     // threads
     AS("_pthread_set_qos_class_self_np", zero), AS("_pthread_attr_set_qos_class_np", zero), AS("_pthread_attr_setschedparam", zero),
     AS("_pthread_attr_setschedpolicy", zero), AS("_pthread_attr_setinheritsched", zero), AS("_pthread_attr_setscope", zero),
-    AS("_pthread_setschedparam", zero), AS("_pthread_mutexattr_setprotocol", zero), AS("_pthread_mutexattr_setpshared", zero),
+    AS("_pthread_setschedparam", zero), AS("_pthread_mutexattr_setprotocol", zero), AS("_pthread_mutexattr_setpolicy_np", zero), AS("_pthread_mutexattr_setpshared", zero),
     AS("_pthread_rwlockattr_init", zero), AS("_pthread_rwlockattr_destroy", zero), AS("_pthread_rwlockattr_setpshared", zero),
     AS("_pthread_condattr_init", zero), AS("_pthread_condattr_destroy", zero), AS("_pthread_condattr_setpshared", zero),
     AS("_pthread_cancel", sh_pthread_cancel), AS("_csops", sh_csops), AS("_connectx", sh_connectx), AS("_fsctl", no_fsctl), AS("_vm_remap", vm_remap), AS("_mach_vm_remap", vm_remap), AS("_sys_icache_invalidate", sh_icache),

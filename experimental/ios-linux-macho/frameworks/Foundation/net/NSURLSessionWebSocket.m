@@ -93,7 +93,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
   @synchronized(self) {
     if (!(end = _end)) frame(_frames, text ? APX_WS_TEXT : APX_WS_BINARY, data, handler);
   }
-  if (end) [_session _apxEnqueue:^{ handler(end); }];
+  if (end) [self _apxEnqueue:^{ handler(end); }];
   else [self _apxWake];
 }
 - (void)receiveMessageWithCompletionHandler:(Receiver)handler {
@@ -105,7 +105,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
       _held -= weight(m);
     } else if (!(end = _end)) [_receivers addObject:[handler copy]];
   }
-  if (m || end) [_session _apxEnqueue:^{ handler(m, m ? nil : end); }];
+  if (m || end) [self _apxEnqueue:^{ handler(m, m ? nil : end); }];
   if (m) [self _apxWake];
 }
 - (void)sendPingWithPongReceiveHandler:(Pong)handler {
@@ -116,7 +116,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
       [_pongs addObject:[handler copy]];
     }
   }
-  if (end) [_session _apxEnqueue:^{ handler(end); }];
+  if (end) [self _apxEnqueue:^{ handler(end); }];
   else [self _apxWake];
 }
 - (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)code reason:(NSData *)reason {
@@ -143,7 +143,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
     [_pongs removeAllObjects];
     [_frames removeAllObjects];
   }
-  [_session _apxEnqueue:^{
+  [self _apxEnqueue:^{
     for (__APXFrame *f in frames) if (f->_sent) f->_sent(error);
     for (Pong p in pongs) p(error);
     for (Receiver r in receivers) r(nil, error);
@@ -166,7 +166,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
   }
   _closed = YES;
   id d = [self _apxDelegateFor:@selector(URLSession:webSocketTask:didCloseWithCode:reason:)];
-  if (d) [_session _apxEnqueue:^{ [d URLSession:self->_session webSocketTask:self didCloseWithCode:code reason:reason]; }];
+  if (d) [self _apxEnqueue:^{ [d URLSession:self->_session webSocketTask:self didCloseWithCode:code reason:reason]; }];
 }
 
 - (void)_apxGot:(NSURLSessionWebSocketMessage *)m {
@@ -175,7 +175,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
     if ((r = _receivers.firstObject)) [_receivers removeObjectAtIndex:0];
     else if (!_end) [_messages addObject:m], _held += weight(m);
   }
-  if (r) [_session _apxEnqueue:^{ r(m, nil); }];
+  if (r) [self _apxEnqueue:^{ r(m, nil); }];
 }
 
 - (BOOL)_apxFull {  // the app reads slower than the server sends
@@ -210,7 +210,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
           @synchronized(self) {
             if ((pong = _pongs.firstObject)) [_pongs removeObjectAtIndex:0];
           }
-          if (pong) [_session _apxEnqueue:^{ pong(nil); }];
+          if (pong) [self _apxEnqueue:^{ pong(nil); }];
           break;
         case APX_WS_CLOSE:
           if (![self _apxWasCancelled]) closeFrame(answers, e.code == 1005 ? 0 : e.code, nil);
@@ -245,7 +245,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
   }
   [_session _apxConnectionFreed:self];  // it does not count among those that requests wait for
   id d = [self _apxDelegateFor:@selector(URLSession:webSocketTask:didOpenWithProtocol:)];
-  if (d) [_session _apxEnqueue:^{ [d URLSession:self->_session webSocketTask:self didOpenWithProtocol:chosen.length ? chosen : nil]; }];
+  if (d) [self _apxEnqueue:^{ [d URLSession:self->_session webSocketTask:self didOpenWithProtocol:chosen.length ? chosen : nil]; }];
 
   enum { Chunk = 1 << 16 };
   ApxWs *ws = apx_ws_new(0, MAX(0, _maximumMessageSize));
@@ -275,7 +275,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
       else if ((at += n) == f->_bytes.length) {
         at = 0;
         [out removeObjectAtIndex:0];
-        if (f->_sent) [_session _apxEnqueue:^{ f->_sent(nil); }];
+        if (f->_sent) [self _apxEnqueue:^{ f->_sent(nil); }];
       }
     }
     if (lost || (end && (!out.count || !until))) {
@@ -293,7 +293,7 @@ static NSUInteger weight(NSURLSessionWebSocketMessage *m) { return 64 + m.data.l
     while (read(_wake[0], sink, sizeof sink) > 0) {}
   }
   NSError *unsent = _end ?: APXURLError(NSURLErrorNetworkConnectionLost, self.currentRequest.URL);
-  for (__APXFrame *f in out) if (f->_sent) [_session _apxEnqueue:^{ f->_sent(unsent); }];
+  for (__APXFrame *f in out) if (f->_sent) [self _apxEnqueue:^{ f->_sent(unsent); }];
   free(buffer);
   apx_ws_free(ws);
   apx_tls_close(tls);
