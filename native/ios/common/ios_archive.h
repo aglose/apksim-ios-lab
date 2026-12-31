@@ -85,7 +85,7 @@ int apksim_spawn_run(const char *const *argv,
                      size_t *out_len,
                      ApksimSpawnEnd *end);
 
-// Writes how it ended and its own words on one line: `exit status 22: Invalid device`, `no answer in 120 s, and it said nothing`.
+// Writes how it ended and its own words on one line, of long ones the start and, mostly, the end: `exit status 22: Invalid device`, `no answer in 120 s, and it said nothing`.
 void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *buf, size_t cap);
 
 // Inspects a Mach-O executable (thin 32/64-bit, FAT, FAT64) for architectures,

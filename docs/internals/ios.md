@@ -56,19 +56,22 @@ interpolation).
 - **Warm pool (`sim_pool.h/.m`):** Reuses a headless simulator under `<STATE>/ios/pool` without launching
   `Simulator.app`, installs/launches the unpacked `.app`, and clears app data on `--fresh`. A run holds a `flock` on
   `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
-  The two macOS E2E scripts each create a separate temporary pool. Both allow 900 seconds for the first control
-  port, including boot, installation and launch: more than the runner needs to give up by itself on a simulator that
-  boots and then never answers, because only the runner's message says what hung. Passing hosted Macs took 173 to 281
-  seconds. The second launch in the same pool has 300 seconds; passing ones took 29 to 85.
+  The two macOS E2E scripts each create a separate temporary pool. They wait for the control port for as long as the
+  runner can take with every call at its limit, so that the runner gives up first and says what hung:
+  `scripts/ios_limits.py` adds that up from `sim_limits.h`, where every limit of a launch is (now 28 minutes for a first
+  launch, 17 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
 - **Ready, and installs (`sim_install.h/.c`):** `simctl bootstatus` can report a boot as finished while the simulator
   does not answer yet: on hosted Macs, with a load average of 200 to 600, the calls after it (`launchctl list`,
   `terminate`) got no answer for up to a minute. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
   180 s in all), and only then starts the diet and the install. An install has three attempts of 120 s. Only one that
   ended without a verdict (our time limit, or a signal) is made again, with a line in the log each time; when `simctl`
   itself refuses, its status and words are the error at once. `--fresh` removes no app from a simulator that this run
-  created. `sim_install_test.c` runs this logic with a scripted `simctl` (`run-quick-checks.py`).
+  created. `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
+  functions of `sim_pool.m` around it against a stand-in `simctl` that hangs, dies or refuses. Not covered: a `simctl`
+  that ends with a status because of a time limit of its own would count as a refusal; none was seen.
 - **Failures say how:** `apksim_spawn_run` tells an exit status, a signal, our time limit and a program that never
-  started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line. Use
+  started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and
+  the end. Use
   `sim_pool_simctl_why` for a call whose failure anybody is told about.
 - **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
   jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel

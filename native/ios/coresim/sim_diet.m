@@ -6,6 +6,7 @@
 // geod, accessibility) are deliberately preserved.
 #import "sim_diet.h"
 #import "ios_protocol.h"
+#import "sim_limits.h"
 
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
@@ -85,6 +86,9 @@ static const char *const kDietDaemons[] = {
     "com.apple.routined",
     NULL,
 };
+_Static_assert((sizeof(kDietDaemons) / sizeof(kDietDaemons[0]) - 1 + SIM_DIET_WORKERS - 1) / SIM_DIET_WORKERS * 2 * SIM_DIET_CALL_MS
+                   <= SIM_DIET_TOTAL_MS,
+               "the diet can take longer than sim_limits.h tells the E2E scripts");
 
 bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
   if (out_report) memset(out_report, 0, sizeof(*out_report));
@@ -98,7 +102,7 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
     const char *list_args[] = {"spawn", udid, "launchctl", "list", NULL};
     char *list_out = NULL;
     char why[384] = "";
-    int rc = sim_pool_simctl_why(pool, list_args, 60000, &list_out, why, sizeof(why));
+    int rc = sim_pool_simctl_why(pool, list_args, SIM_DIET_LIST_MS, &list_out, why, sizeof(why));
     if (rc != 0 || !list_out) {
       fprintf(stderr, "[apksim] warning: coresim diet skipped: listing the simulator's daemons failed: %s\n", why);
       fflush(stderr);
@@ -133,7 +137,7 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
       return true;
     }
 
-    // 2. Boot out matched daemons with bounded concurrency (8 workers).
+    // 2. Boot out matched daemons with bounded concurrency.
     struct {
       _Atomic int trimmed;
       _Atomic int skipped;
@@ -145,14 +149,14 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
 
     dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     dispatch_group_t grp = dispatch_group_create();
-    dispatch_semaphore_t sem = dispatch_semaphore_create(8);
+    dispatch_semaphore_t sem = dispatch_semaphore_create(SIM_DIET_WORKERS);
 
     int64_t began = apksim_mono_nanos();
     NSMutableArray<NSString *> *failures = [NSMutableArray array];
     for (NSString *label in targets) {
       dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
       // Where none of the first ones goes, as on a machine too busy to answer in time, the others only cost time.
-      if (atomic_load(trimmed_ptr) == 0 && atomic_load(skipped_ptr) >= 8) {
+      if (atomic_load(trimmed_ptr) == 0 && atomic_load(skipped_ptr) >= SIM_DIET_WORKERS) {
         dispatch_semaphore_signal(sem);
         break;
       }
@@ -161,7 +165,7 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
           NSString *svc = [NSString stringWithFormat:@"system/%@", label];
           const char *bootout_args[] = {"spawn", udid, "launchctl", "bootout", [svc UTF8String], NULL};
           char *out = NULL;
-          int brc = sim_pool_simctl(pool, bootout_args, 5000, &out);
+          int brc = sim_pool_simctl(pool, bootout_args, SIM_DIET_CALL_MS, &out);
           if (brc != 0) {
             NSString *said = out ? [[NSString stringWithUTF8String:out] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : nil;
             NSString *why = brc < 0 ? [NSString stringWithFormat:@"%@: no answer in 5 s", label]
@@ -173,7 +177,7 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
             // Fallback for older simulator runtimes that prefer `launchctl remove <label>`.
             const char *rm_args[] = {"spawn", udid, "launchctl", "remove", [label UTF8String], NULL};
             out = NULL;
-            brc = sim_pool_simctl(pool, rm_args, 5000, &out);
+            brc = sim_pool_simctl(pool, rm_args, SIM_DIET_CALL_MS, &out);
             free(out);
           }
           if (brc == 0) {

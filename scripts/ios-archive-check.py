@@ -123,8 +123,8 @@ int main(int argc, char **argv) {
 """
 
 
-def build(tmp: Path) -> tuple[Path, Path]:
-    """The driver with the sanitizers, and without them on a Mac's thread stack and PATH_MAX."""
+def portable_source(tmp: Path) -> tuple[Path, list[str]]:
+    """ios_archive.m as C, without the Info.plist reader, and the flags to build it here (ios-install-check.py too)."""
     text = SOURCE.read_text(encoding="utf-8")
     start = text.index("// ---- Info.plist Reader ----")
     end = text.index("// ---- Pure-C ZIP Central Directory Validator")
@@ -132,16 +132,23 @@ def build(tmp: Path) -> tuple[Path, Path]:
             "{ memset(i, 0, sizeof(*i)); snprintf(i->app_bundle_path, sizeof(i->app_bundle_path), \"%s\", p); return true; }\n")
     text = (text[:start] + stub + text[end:]).replace("#import <Foundation/Foundation.h>\n", "").replace("#import", "#include")
     (tmp / "ios_archive.c").write_text(text, encoding="utf-8")
+    if sys.platform == "darwin":
+        return tmp / "ios_archive.c", []
+    spec = importlib.util.spec_from_file_location("syntax", ROOT / "scripts/ios-native-syntax-check.py")
+    syntax = importlib.util.module_from_spec(spec)
+    sys.modules["syntax"] = syntax
+    spec.loader.exec_module(syntax)
+    inc, _ = syntax.materialize_mock_sdk(tmp / "sdk")
+    return tmp / "ios_archive.c", ["-I", str(inc)]
+
+
+def build(tmp: Path) -> tuple[Path, Path]:
+    """The driver with the sanitizers, and without them on a Mac's thread stack and PATH_MAX."""
+    source, sdk = portable_source(tmp)
+    text = source.read_text(encoding="utf-8")
     (tmp / "ios_archive_mac.c").write_text(re.sub(r"\bPATH_MAX\b", "1024", text), encoding="utf-8")
     (tmp / "driver.c").write_text(DRIVER, encoding="utf-8")
-    flags = ["-O1", "-g", "-pthread", "-D_GNU_SOURCE", "-I", str(SOURCE.parent)]
-    if sys.platform != "darwin":
-        spec = importlib.util.spec_from_file_location("syntax", ROOT / "scripts/ios-native-syntax-check.py")
-        syntax = importlib.util.module_from_spec(spec)
-        sys.modules["syntax"] = syntax
-        spec.loader.exec_module(syntax)
-        inc, _ = syntax.materialize_mock_sdk(tmp / "sdk")
-        flags += ["-I", str(inc)]
+    flags = ["-O1", "-g", "-pthread", "-D_GNU_SOURCE", "-I", str(SOURCE.parent), *sdk]
     out = []
     for name, src, extra in (("asan", "ios_archive.c", ["-DSTACK_KB=8192", "-fsanitize=address,undefined",
                                                         "-fno-sanitize-recover=undefined"]),
@@ -270,6 +277,12 @@ def main() -> int:
                 ("our limit, silent", 500, "exec sleep 30", "no answer in 0.5 s, and it said nothing")):
             ok, out = drive(asan, "spawn", limit, "/bin/sh", "-c", script)
             c.check(ok and out == f"ok {want}\n", f"how a program ended: {what}", out)
+        # The reason has room for 511 bytes: how it started, and most of all where it stopped.
+        for what, line, last in (("ASCII", "waiting for a service", "stuck at the last one"), ("UTF-8", "\u00e4\u20ac\U0001f600\u00e9 ", "\u20ac at the end")):
+            script = f"echo FIRST; i=0; while [ $i -lt 200 ]; do echo '{line}'; i=$((i+1)); done; echo '{last}'; exec sleep 30"
+            ok, out = drive(asan, "spawn", 2000, "/bin/sh", "-c", script)
+            c.check(ok and out.startswith("ok no answer in 2 s: FIRST") and " ... " in out and out.endswith(last + "\n")
+                    and 490 < len(out.encode()) <= 515 and "\ufffd" not in out, f"a long {what} answer keeps both ends", out)
         ok, out = drive(asan, "spawn", 1000, tmp / "not-there")
         c.check(ok and out.startswith("ok could not run: No such file"), "how a program ended: never started", out)
 

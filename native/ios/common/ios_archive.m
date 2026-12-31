@@ -287,6 +287,36 @@ int apksim_spawn_exec(const char *const *argv,
   return rc;
 }
 
+// Every run of white space as one space, none at the ends. Writes the bytes [from, to) of that, without a UTF-8 character
+// that either end cuts, and returns how many; with out NULL it returns the length of the whole.
+static size_t one_line(const char *said, char *out, size_t from, size_t to, size_t total) {
+  size_t n = 0, written = 0;
+  bool gap = false, started = false;
+  for (const char *p = said ? said : ""; *p; p++) {
+    if (strchr(" \t\r\n", *p)) {
+      gap = n > 0;
+      continue;
+    }
+    for (int space = gap ? 1 : 0; space >= 0; space--, n++) {
+      char c = space ? ' ' : *p;
+      if (!out || n < from || n >= to) continue;
+      if (!started && ((unsigned char)c & 0xC0) == 0x80) continue;
+      started = true;
+      out[written++] = c;
+    }
+    gap = false;
+  }
+  if (!out) return n;
+  if (to < total) {  // a character cut at the end
+    size_t k = written;
+    while (k > 0 && ((unsigned char)out[k - 1] & 0xC0) == 0x80) k--;
+    unsigned char lead = k > 0 ? (unsigned char)out[k - 1] : 0;
+    size_t want = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (k > 0 && written - (k - 1) < want) written = k - 1;
+  }
+  return written;
+}
+
 void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *buf, size_t cap) {
   if (!end || !buf || cap == 0) return;
   if (end->spawn_errno != 0) {
@@ -298,23 +328,26 @@ void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *bu
   } else {
     set_err(buf, cap, "exit status %d", end->status);
   }
-  const char *p = said ? said : "";
-  while (*p && strchr(" \t\r\n", *p)) p++;
+  size_t total = one_line(said, NULL, 0, 0, 0);
   size_t at = strlen(buf);
-  if (!*p) {
+  if (total == 0) {
     set_err(buf + at, cap - at, ", and it said nothing");
     return;
   }
   set_err(buf + at, cap - at, ": ");
   at = strlen(buf);
-  for (bool gap = false; *p && at + 2 < cap; p++) {
-    if (strchr(" \t\r\n", *p)) {
-      gap = true;
-      continue;
-    }
-    if (gap) buf[at++] = ' ';
-    gap = false;
-    buf[at++] = *p;
+  size_t room = cap - at - 1;
+  if (total <= room) {
+    at += one_line(said, buf + at, 0, total, total);
+  } else if (room > 16) {
+    // Progress comes before what it stopped at, so the end gets three quarters.
+    static const char gap[] = " ... ";
+    size_t head = (room - (sizeof(gap) - 1)) / 4;
+    size_t tail = room - (sizeof(gap) - 1) - head;
+    at += one_line(said, buf + at, 0, head, total);
+    memcpy(buf + at, gap, sizeof(gap) - 1);
+    at += sizeof(gap) - 1;
+    at += one_line(said, buf + at, total - tail, total, total);
   }
   buf[at] = '\0';
 }
