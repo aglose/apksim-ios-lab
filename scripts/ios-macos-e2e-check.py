@@ -313,7 +313,9 @@ def ctl_send(port: int, cmd: str, timeout: float = 15.0) -> str:
 
 def ctl_ok(port: int, cmd: str) -> str:
     """Sends a command that must succeed: neither unknown, nor an `error: ...` or `not found: ...` reply."""
-    ans = ctl_send(port, cmd, timeout=160.0 if cmd.startswith(("restart", "import-data")) else 60.0)
+    # import-data also waits for unzip (up to 120 s) before the relaunch.
+    timeout = 280 if cmd.startswith("import-data") else 160 if cmd.startswith("restart") else 60
+    ans = ctl_send(port, cmd, timeout=timeout)
     print(f"  {cmd} -> {ans[:200]}", flush=True)
     assert not ans.startswith(("unknown command:", "error", "not found:")), f"{cmd}: {ans}"
     return ans

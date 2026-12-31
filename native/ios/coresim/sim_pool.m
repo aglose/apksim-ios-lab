@@ -732,6 +732,25 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
   return true;
 }
 
+// listapps writes a property list keyed by bundle id. Only a complete, readable list can confirm absence:
+// get_app_container fails both for a missing app and for a simulator that is not answering.
+static const char *app_list_error(const char *text, const char *bundle_id) {
+  @autoreleasepool {
+    // Foundation also accepts a comment alone as an empty strings file.
+    if (!text || text[strspn(text, " \r\n\t")] != '{') return "expected a listapps dictionary";
+    NSData *data = [NSData dataWithBytes:text length:strlen(text)];
+    NSDictionary *apps = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable
+                                                                    format:NULL error:NULL];
+    NSString *target = [NSString stringWithUTF8String:bundle_id];
+    if (!target || ![apps isKindOfClass:[NSDictionary class]]) return "unreadable list";
+    for (NSString *key in apps) {
+      if (![apps[key] isKindOfClass:[NSDictionary class]]) return "unreadable list";
+      if ([key caseInsensitiveCompare:target] == NSOrderedSame) return "app still installed";
+    }
+    return NULL;
+  }
+}
+
 bool sim_pool_install_app(ApksimSimPool *pool,
                           const char *app_bundle_path,
                           const char *bundle_id,
@@ -745,10 +764,16 @@ bool sim_pool_install_app(ApksimSimPool *pool,
     ApksimSpawnEnd end;
     char why[384] = "";
     int un_rc = simctl_why(pool, un_args, SIM_UNINSTALL_MS, NULL, &end, why, sizeof(why));
-    char container[PATH_MAX];
-    if (un_rc != 0 && sim_pool_app_container(pool, bundle_id, container, sizeof(container))) {
-      pool_err(err_buf, err_cap, "--fresh could not remove the installed app: %s", why);
-      return false;
+    if (un_rc != 0) {
+      const char *list_args[] = {"listapps", pool->udid, NULL};
+      char *list = NULL, list_why[384] = "";
+      int rc = simctl_why(pool, list_args, SIM_READY_CALL_MS, &list, &end, list_why, sizeof(list_why));
+      const char *problem = rc ? list_why : app_list_error(list, bundle_id);
+      free(list);
+      if (problem) {
+        pool_err(err_buf, err_cap, "--fresh could not confirm app removal: uninstall: %s; listapps: %s", why, problem);
+        return false;
+      }
     }
   }
 

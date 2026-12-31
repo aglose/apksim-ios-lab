@@ -10,12 +10,17 @@
 Needs clang.
 """
 import importlib.util
+import io
+import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 CORESIM = ROOT / "native/ios/coresim"
@@ -243,6 +248,28 @@ class Checks:
         self.failed += not ok
 
 
+def client_waits(name: str, commands: list) -> list:
+    """Read the clients' actual socket timeouts without connecting to anything."""
+    script = str(ROOT / "scripts" / name)
+    with patch("socket.create_connection") as connect, redirect_stdout(io.StringIO()):
+        sock = connect.return_value
+        sock.__enter__.return_value = sock
+        sock.recv.return_value = b"ok\n"
+        sock.makefile.return_value.readline.return_value = "ok\n"
+        if name == "drive.py":
+            with patch.object(sys, "argv", [script, "1234", *commands]), patch.dict(os.environ, APKSIM_CONTROL_TOKEN_FILE=""):
+                runpy.run_path(script)
+        elif name == "ctl.py":
+            main = runpy.run_path(script)["main"]
+            with patch.dict(main.__globals__, instances=lambda: [(1, 1234)]):
+                main([";".join(commands)])
+        else:
+            ctl_ok = runpy.run_path(script)["ctl_ok"]
+            for cmd in commands:
+                ctl_ok(1234, cmd)
+        return [call.args[0] for call in sock.settimeout.call_args_list[-len(commands):]]
+
+
 def check_limits(c: Checks):
     c.check(not ios_limits.not_counted(), "every limit is in the E2E scripts' sum or named as not part of it", str(ios_limits.not_counted()))
     known = ios_limits.limits()
@@ -250,12 +277,20 @@ def check_limits(c: Checks):
     controls = (CORESIM / "sim_controls.m").read_text(encoding="utf-8")
     silent = [s for s in re.findall(r'"(error: simctl [^"]*)"', controls) if "%s" not in s.split("failed")[-1]]
     c.check(not silent, "every reply about a failed simctl call says how it ended", str(silent))
-    replies = [int(s) for s in re.findall(r"settimeout\([^\n]*?(\d+)\)", (ROOT / "scripts/ctl.py").read_text(encoding="utf-8"))]
-    c.check(replies and known["SIM_CONTROL_MS"] / 1000 < min(replies), "a control command gives up before ctl.py does", str(replies))
-    for name in ("ctl.py", "drive.py"):
-        waits = re.search(r"else (\d+) if cmd.startswith\(STARTS_APP\)", (ROOT / "scripts" / name).read_text(encoding="utf-8"))
-        c.check(waits and int(waits[1]) * 1000 > known["SIM_CONTROL_MS"] + known["SIM_RELAUNCH_MS"] + known["SIM_APP_REPLY_MS"],
-                f"{name} waits for a command that starts the app again", str(waits))
+    # Queue, container lookup and terminate share the control budget. Unzip has its own limit,
+    # then the app gets a new launch budget and time to show its window.
+    archive = (COMMON / "ios_archive.m").read_text(encoding="utf-8")
+    unzip = cut(archive, "apksim_safe_unzip")
+    unzip_ms = int(re.search(r"apksim_spawn_run\(argv, NULL, NULL, (\d+),", unzip)[1])
+    control = known["SIM_CONTROL_MS"]
+    restart = control + known["SIM_RELAUNCH_MS"] + known["SIM_APP_REPLY_MS"]
+    budgets = {"ping": control, "restart": restart, "import-data /a.zip": restart + unzip_ms}
+    for name in ("ctl.py", "drive.py", "ios-macos-e2e-check.py"):
+        waits = client_waits(name, list(budgets))
+        assert len(waits) == len(budgets), (name, waits)
+        for (cmd, budget), seconds in zip(budgets.items(), waits):
+            c.check(seconds * 1000 >= budget + ios_limits.REPLY_MARGIN_SECONDS * 1000,
+                    f"{name} allows time for {cmd} and its reply", f"{seconds} s for {budget} ms")
     for name in ("sim_pool.m", "sim_diet.m", "sim_controls.m", "sim_capture.m", "sim_input.m"):
         text = (CORESIM / name).read_text(encoding="utf-8")
         bare = re.findall(r"(?:simctl(?:_why|_ok)?|apksim_spawn_(?:run|exec))\([^;{]*?\b\d{4,}\b[^;{]*?\)", text)
@@ -275,16 +310,29 @@ def build(tmp: Path) -> Path:
     code = "\n".join(cut(text, name) for name in CUT)
     assert code.count('"/usr/bin/xcrun"') == 2
     code = code.replace('"/usr/bin/xcrun"', f'"{tmp}/simctl"')
-    (tmp / "harness.c").write_text(HARNESS.replace("@CUT@", code), encoding="utf-8")
+    harness = tmp / "harness.c"
+    if sys.platform == "darwin":
+        harness = tmp / "harness.m"
+        code = '#import <Foundation/Foundation.h>\n' + cut(text, "app_list_error") + code
+    else:
+        # Linux has no Foundation. Stand in for the plist reader with the absent-app fixture.
+        code = r'''
+static const char *app_list_error(const char *text, const char *bundle_id) {
+  return text && !strcmp(text, "{ \"other.app\" = {}; }\n") ? NULL : "not confirmed";
+}
+''' + code
+    harness.write_text(HARNESS.replace("@CUT@", code), encoding="utf-8")
     # The same limits, short. In front of the real header, whose include guard then leaves that one out.
     short = (CORESIM / "sim_limits.h").read_text(encoding="utf-8")
     short = re.sub(r"^(#define SIM_\w+_MS) (\d+)", lambda m: f"{m[1]} {2000 if 'LIMIT' in m[1] or 'CONTROL' in m[1] else 1000}", short, flags=re.M)
     (tmp / "short_limits.h").write_text(short, encoding="utf-8")
     source, flags = archive_check.portable_source(tmp)
+    if sys.platform == "darwin":
+        flags.extend(["-framework", "Foundation"])
     binary = tmp / "harness"
     subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-pthread",
                     "-include", str(tmp / "short_limits.h"), "-I", str(COMMON), "-I", str(CORESIM), *flags,
-                    str(tmp / "harness.c"), str(source), str(CORESIM / "sim_install.c"), "-o", str(binary)], check=True)
+                    str(harness), str(source), str(CORESIM / "sim_install.c"), "-o", str(binary)], check=True)
     (tmp / "simctl").write_text(SIMCTL.replace("@DIR@", str(tmp)))
     (tmp / "simctl").chmod(0o755)
     return binary
@@ -374,7 +422,7 @@ def check_installs_and_launches(c: Checks, tmp: Path):
         return harness(steps, fresh, created)
 
     def harness(steps: dict, *args):
-        for name in ("calls", "install", "uninstall", "get_app_container", "terminate", "launch", "openurl", "spawn", "keychain", "launched-ca"):
+        for name in ("calls", "install", "uninstall", "listapps", "get_app_container", "terminate", "launch", "openurl", "spawn", "keychain", "launched-ca"):
             (tmp / name).unlink(missing_ok=True)
         for verb, lines in steps.items():
             (tmp / verb).write_text("\n".join(lines) + "\n")
@@ -411,9 +459,18 @@ def check_installs_and_launches(c: Checks, tmp: Path):
     c.check(out == "ok" and calls == ["install"], "but asks nothing of a simulator that this run created", f"{out} {calls}")
     out, calls, _ = install({}, fresh=0)
     c.check(out == "ok" and calls == ["install"], "and without --fresh the app stays", f"{out} {calls}")
-    out, calls, _ = install({"uninstall": ["echo busy; exit 5"], "get_app_container": ["echo /data"]}, fresh=1)
-    c.check(out == "no --fresh could not remove the installed app: exit status 5: busy" and "install" not in calls,
-            "an app that --fresh cannot remove is an error", f"{out} {calls}")
+    absent = """echo '{ "other.app" = {}; }'"""
+    present = """echo '{ "AN.APP" = {}; }'"""
+    probe = ["terminate", "uninstall", "listapps"]
+    for listing in (present, "echo '{'", "echo '// warning'", "exit 0", absent + "; exit 5", "kill -9 $$"):
+        out, calls, _ = install({"uninstall": ["echo busy; exit 5"], "listapps": [listing]}, fresh=1)
+        c.check(out.startswith("no --fresh could not confirm app removal: uninstall: exit status 5: busy") and calls == probe,
+                f"--fresh refuses an installed app or inconclusive list ({listing})", f"{out} {calls}")
+    out, calls, _ = install({"uninstall": [HANG], "get_app_container": [HANG], "listapps": [HANG]}, fresh=1)
+    c.check(calls == probe and out.startswith("no --fresh") and out.count("no answer in 1 s") == 2,
+            "--fresh never installs over old data after both removal and verification time out", f"{out} {calls}")
+    out, calls, _ = install({"uninstall": ["exit 2"], "listapps": [absent]}, fresh=1)
+    c.check(out == "ok" and calls == probe + ["install"], "--fresh installs when the app is confirmed absent", f"{out} {calls}")
 
     works = "echo an.app: 4711"
     out, calls, log = harness({"launch": [HANG, works]}, "launch", "", 0)
