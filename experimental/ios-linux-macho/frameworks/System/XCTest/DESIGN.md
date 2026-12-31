@@ -16,8 +16,8 @@ is the app's alone, and no test can reach into the app. So here too:
 
 - The first process shows nothing. It gets the test bundle as its app, as `--xctest` does, so that finding, filtering, observing and
   reporting tests is the code that was there (Tests.m, Results.m).
-- runtime/uitest.c starts the second with the runner's own executable, the device options of the first, and one data container for all
-  launches, and forwards its log. It ends with the first (PR_SET_PDEATHSIG), however that ends.
+- runtime/uitest.c starts the second with the runner's own executable, the device options of the first, and one data container per
+  bundle identifier, and forwards its log. It ends with the first (PR_SET_PDEATHSIG), however that ends.
 - They talk with the commands of the control channel, which every tool uses already, and not in a second protocol. One command was missing: `xcui`
   (UIKit/core/UITestTree.m), which gives what a UI test sees. Text in it is JSON, so that every label survives it.
 - These commands read the screen and write files, and a port on this machine is open to all its users. So they go over a pair of sockets that the
@@ -44,7 +44,9 @@ also those that never were on the screen (its data source is asked for them), an
 has its placeholder for a `value`.
 
 System windows (a permission alert) are not the app's. `xcui system` has them, and `XCUIApplication(bundleIdentifier:
-"com.apple.springboard")` is a view of that tree. Every other bundle identifier but the app's own is a gap.
+"com.apple.springboard")` is a view of that tree. Register other apps explicitly with `--xcui-app`.
+Each bundle has its own data container and lock. The host runs one app at a time, so a switch requires terminating
+the first app. A query keeps its owning app even after a switch. A control with the same name in the new app cannot satisfy it.
 
 ## Queries
 
@@ -65,8 +67,28 @@ test waits until the app is quiet (`settle`), at most a few seconds, as an app w
 the screen is scrolled to before it is touched, as is documented.
 
 Swipes are played as the fixture's canvas felt them on the simulator: 200 points through the middle of the element, or less in a smaller one, at three speeds
-(XCUIEvents.m). A list goes as far as there. The keyboard is not drawn by this runner: `app.keyboards` has a
-keyboard of the size that the layout makes room for, with the return key alone. A touch of the keyboard fails the test, as what it would do is not known.
+(XCUIEvents.m). A list goes as far as there. The keyboard takes the space reserved by the layout.
+`KeyboardProbe` in ios_app/UITests/Experiments/OnDevice records which keys are buttons, their labels and identifiers,
+and how the letters change after Shift. The runner supplies a logical English keyboard with approximate key rectangles.
+Both a key tap and a tap at its center edit the current responder. There are no keyboard pixels in screenshots.
+
+## Accessibility audits
+
+The driver audits one snapshot. An issue handler may query the element, ignore an issue by returning true,
+or throw an error. The Swift overlay relays the error after the synchronous Objective-C walk and stops
+calling the handler. Unhandled findings fail the test. Unsupported audit options fail even when mixed
+with supported ones, before examining any element.
+
+The heuristics are UNDOCUMENTED. The driver checks visible accessibility elements for missing spoken
+descriptions and compares enabled controls with a 28 by 28 point minimum. An identifier alone cannot
+name a control for VoiceOver. Frame dimensions cannot reveal a custom hit area.
+
+## Device settings
+
+Only Home is present on the virtual device. A capability query for an absent button returns false. A press fails explicitly.
+A [simulated location](https://developer.apple.com/documentation/xcode/simulating-location-in-tests) overrides the launch fix
+until cleared. The driver keeps the original location object. The app receives the coordinates and motion fields through the
+location command and uses a fresh timestamp for the simulated fix. Authorization and delegate callbacks go through Core Location.
 
 ## Interruptions
 

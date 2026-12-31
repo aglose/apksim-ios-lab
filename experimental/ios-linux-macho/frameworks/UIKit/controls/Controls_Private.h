@@ -96,3 +96,5 @@ void apx_show_menu_beside(UIMenu *menu, UIView *source, CGRect rect, void (^show
 // How much of the bottom of a window the keyboard (or an inputView with its accessory) covers now, in points.
 CGFloat apx_keyboard_height(UIWindow *window);
 CGFloat apx_keyboard_keys_height(void);
+// A pending Shift belongs to one focus session, until the next input.
+NSUInteger apx_keyboard_revision(void);

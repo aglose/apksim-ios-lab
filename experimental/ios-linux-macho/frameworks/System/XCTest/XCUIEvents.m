@@ -14,14 +14,13 @@ XCUIKeyboardKey const XCUIKeyboardKeyDelete = @"\x7f", XCUIKeyboardKeyReturn = @
 static BOOL reach(XCUIElement *e, NSString *purpose, ApxUINode **node, CGPoint *at, NSString **key) {
   NSString *why = nil;
   for (int i = 0; i < 3; i++) {
-    ApxUISettle();
     ApxUIInterruptions(e);
     ApxUINode *n = [e _apxNode:purpose];
     if (!n) return NO;
     NSString *answer = ApxUIAsk([NSString stringWithFormat:@"xcui hit %ld", (long)n->number]);
     if ([answer isEqual:@"gone"]) { why = @"it went away meanwhile"; continue; }
     if ([answer isEqual:@"away"]) { why = [NSString stringWithFormat:@"no part of it is on the screen, nor can be scrolled there: %@", n]; ApxUIPass(1); continue; }
-    if ([answer isEqual:@"keys"]) { why = @"the keyboard is over it, whose keys this runner does not draw"; ApxUIPass(1); continue; }
+    if ([answer isEqual:@"keys"]) { why = @"the keyboard covers this point"; ApxUIPass(1); continue; }
     if ([answer hasPrefix:@"error"]) { why = answer; break; }
     if (node) *node = n;
     if ([answer hasPrefix:@"key "]) {
@@ -43,7 +42,15 @@ static void play(NSString *purpose, NSString *command) {
   if ([answer hasPrefix:@"error"]) ApxUIFail(@"Failed to %@: %@", purpose, answer);
   else ApxUISettle();
 }
-static void tap(CGPoint at, NSUInteger taps, NSUInteger fingers, double seconds, NSString *purpose) {
+static void tap(CGPoint at, NSUInteger taps, NSUInteger fingers, double seconds, NSString *purpose, NSString *key) {
+  if (key) {
+    if (taps != 1 || fingers != 1 || seconds != 0.035) {
+      ApxUIUnsupported(@"A multiple tap or long press on a software keyboard key");
+      return;
+    }
+    play(purpose, [@"xcui key " stringByAppendingString:key]);
+    return;
+  }
   play(purpose, [NSString stringWithFormat:@"xcui tap %f %f %lu %lu %f", at.x, at.y, (unsigned long)taps, (unsigned long)fingers, seconds * 1000]);
 }
 // The speed of a drag that names none is UNDOCUMENTED, and so are the three that have a name: these are points a second.
@@ -63,8 +70,7 @@ static NSString *to(NSString *verb, id what) { return [NSString stringWithFormat
   NSString *key = nil, *purpose = to(verb, self);
   if (!taps || !fingers || taps > 50 || fingers > 10) { ApxUIFail(@"Failed to %@: %lu taps with %lu fingers", purpose, (unsigned long)taps, (unsigned long)fingers); return; }
   if (!reach(self, purpose, NULL, &at, &key)) return;
-  if (key) for (NSUInteger i = 0; i < taps; i++) play(purpose, [@"key " stringByAppendingString:key]);
-  else tap(at, taps, fingers, seconds, purpose);
+  tap(at, taps, fingers, seconds, purpose, key);
 }
 - (void)tap { [self _apxTap:1 fingers:1 seconds:0.035 purpose:@"tap"]; }
 - (void)doubleTap { [self _apxTap:2 fingers:1 seconds:0.035 purpose:@"double tap"]; }
@@ -155,7 +161,6 @@ static NSString *to(NSString *verb, id what) { return [NSString stringWithFormat
 
 - (void)typeText:(NSString *)text {
   NSString *purpose = [NSString stringWithFormat:@"synthesize event: type into %@", self];
-  ApxUISettle();
   ApxUIInterruptions(self);
   ApxUINode *n = [self _apxNode:purpose];
   if (!n || !text.length) return;
@@ -171,7 +176,6 @@ static NSString *to(NSString *verb, id what) { return [NSString stringWithFormat
   unichar c = key.length == 1 ? [key characterAtIndex:0] : 0;
   NSString *name = names[key] ?: (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? names[key] ?: key.uppercaseString : nil;
   if (!name || flags & (XCUIKeyModifierCapsLock | XCUIKeyModifierFunction)) { ApxUIUnsupported([NSString stringWithFormat:@"XCUIElement.typeKey with the key %@", key]); return; }
-  ApxUISettle();
   ApxUIInterruptions(self);
   if (![self _apxNode:purpose]) return;
   NSMutableString *command = [NSMutableString stringWithFormat:@"key %@ 1", name];
@@ -220,19 +224,20 @@ static NSString *to(NSString *verb, id what) { return [NSString stringWithFormat
 - (NSString *)description {
   return [NSString stringWithFormat:@"{%.1f, %.1f} + {%.1f, %.1f} of %@", _normalized.dx, _normalized.dy, _offset.dx, _offset.dy, _referencedElement];
 }
-- (BOOL)_apxReach:(CGPoint *)at purpose:(NSString *)purpose {
-  ApxUISettle();
-  ApxUIInterruptions(nil);
+- (BOOL)_apxReach:(CGPoint *)at purpose:(NSString *)purpose key:(NSString **)key {
+  ApxUIInterruptions(_referencedElement._apxApplication);  // system alerts only, on this coordinate's app
   if (![self _apxPlace:at purpose:purpose]) return NO;
   NSString *answer = ApxUIAsk([NSString stringWithFormat:@"xcui at %f %f", at->x, at->y]);
   if ([answer isEqual:@"ok"]) return YES;
-  ApxUIFail(@"Failed to %@: %@", purpose, [answer isEqual:@"keys"] ? @"the keyboard is there, whose keys this runner does not draw" : answer);
+  if (key && [answer hasPrefix:@"key "]) { *key = [answer substringFromIndex:4]; return YES; }
+  ApxUIFail(@"Failed to %@: %@", purpose, [answer hasPrefix:@"key"] ? @"unsupported touch on the software keyboard" : answer);
   return NO;
 }
 - (void)_apxTap:(NSUInteger)taps seconds:(double)seconds purpose:(NSString *)verb {
   CGPoint at;
   NSString *purpose = to(verb, self);
-  if ([self _apxReach:&at purpose:purpose]) tap(at, taps, 1, seconds, purpose);
+  NSString *key = nil;
+  if ([self _apxReach:&at purpose:purpose key:&key]) tap(at, taps, 1, seconds, purpose, key);
 }
 - (void)tap { [self _apxTap:1 seconds:0.035 purpose:@"tap"]; }
 - (void)doubleTap { [self _apxTap:2 seconds:0.035 purpose:@"double tap"]; }
@@ -243,7 +248,7 @@ static NSString *to(NSString *verb, id what) { return [NSString stringWithFormat
 - (void)pressForDuration:(NSTimeInterval)duration thenDragToCoordinate:(XCUICoordinate *)other withVelocity:(XCUIGestureVelocity)velocity thenHoldForDuration:(NSTimeInterval)hold {
   CGPoint a, b;
   NSString *purpose = to(@"press and drag", self);
-  if ([self _apxReach:&a purpose:purpose] && [other _apxPlace:&b purpose:to(@"drag to", other)]) drag(a, b, duration, velocity, hold, purpose);
+  if ([self _apxReach:&a purpose:purpose key:NULL] && [other _apxPlace:&b purpose:to(@"drag to", other)]) drag(a, b, duration, velocity, hold, purpose);
 }
 - (void)hover { ApxUIUnsupported(@"XCUICoordinate.hover"); }
 - (void)click { ApxUIUnsupported(@"XCUICoordinate.click"); }

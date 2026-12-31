@@ -163,7 +163,9 @@ static UIWindow *window_of(UIResponder *responder) {
 
 CGFloat apx_keyboard_height(UIWindow *window) { return shown_height; }
 static CGFloat keys_height;  // of the system's keys in it, without an accessory; 0 when the app has a view of its own there
-CGFloat apx_keyboard_keys_height(void) { return keys_height; }
+static NSUInteger keyboard_revision;
+NSUInteger apx_keyboard_revision(void) { return keyboard_revision; }
+CGFloat apx_keyboard_keys_height(void) { return current ? keys_height : 0; }
 CGFloat apx_keyboard_overlap(UIView *view) {
   if (!shown_height || !view.window) return 0;
   CGRect r = [view convertRect:view.bounds toView:view.window];
@@ -266,7 +268,9 @@ static void update_keyboard(UIResponder *responder) {
   if (shown_input && shown_input != input) [shown_input removeFromSuperview];
   if (shown_accessory && shown_accessory != accessory) [shown_accessory removeFromSuperview];
   shown_input = wants ? input : nil;
-  keys_height = keys && !input ? height : 0;
+  CGFloat new_keys_height = keys && !input ? height : 0;
+  if (new_keys_height != keys_height) keyboard_revision++;
+  keys_height = new_keys_height;
   shown_accessory = wants ? accessory : nil;
   if (shown_input) place(shown_input, CGRectMake(0, bottom - height, screen.size.width, height), window);
   if (shown_accessory) place(shown_accessory, CGRectMake(0, bottom - total, screen.size.width, extra), window);
@@ -317,6 +321,7 @@ static BOOL on_screen(UIResponder *r) {
 
 void (*apx_first_responder_watch)(void);
 void apx_first_responder_changed(UIResponder *before, UIResponder *now) {
+  keyboard_revision++;
   current = now;
   if (apx_first_responder_watch) apx_first_responder_watch();
   apx_text_interactions_changed();
@@ -381,6 +386,7 @@ int apx_type_text(UIResponder *responder, NSString *text) {
       *stop = YES;
       return;
     }
+    keyboard_revision++;
     typed = YES;
     if ([r respondsToSelector:@selector(_apxKey:)]) [(id<ApxTextEditor>)r _apxKey:key];
     else if (!takes_key((id)r, key)) return;

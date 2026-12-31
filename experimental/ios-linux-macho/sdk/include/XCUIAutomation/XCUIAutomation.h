@@ -1,6 +1,7 @@
 // Sources and reproducible measurements: frameworks/System/XCTest/EVIDENCE.md.
 #ifndef APX_XCUI_AUTOMATION_H
 #define APX_XCUI_AUTOMATION_H
+#import <CoreLocation/CoreLocation.h>
 #import <UIKit/UIKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -319,6 +320,13 @@ APX_XCUI_QUERIES(APX_QUERY_PROPERTY)
 - (void)scrollByDeltaX:(CGFloat)x deltaY:(CGFloat)y;
 @end
 
+@interface XCUIAccessibilityAuditIssue : NSObject
+@property(readonly) XCUIAccessibilityAuditType auditType;
+@property(readonly, copy) NSString *compactDescription;
+@property(readonly, copy) NSString *detailedDescription;
+@property(readonly, strong, nullable) XCUIElement *element;
+@end
+
 @interface XCUIApplication : XCUIElement
 + (instancetype)new;
 - (instancetype)init;
@@ -330,10 +338,17 @@ APX_XCUI_QUERIES(APX_QUERY_PROPERTY)
 - (void)launch;
 - (void)openURL:(NSURL *)url NS_SWIFT_NAME(open(_:));
 - (BOOL)performAccessibilityAuditWithAuditTypes:(XCUIAccessibilityAuditType)types
-                                  issueHandler:(nullable BOOL (NS_NOESCAPE ^)(XCUIAccessibilityAuditIssue *))handler error:(NSError **)error;
+                                  issueHandler:(nullable BOOL (NS_NOESCAPE ^)(XCUIAccessibilityAuditIssue *))handler error:(NSError **)error
+    NS_SWIFT_NAME(_apxPerformAccessibilityAudit(_:issueHandler:));
 - (void)resetAuthorizationStatusForResource:(XCUIProtectedResource)resource NS_SWIFT_NAME(resetAuthorizationStatus(for:));
 - (void)terminate;
 - (BOOL)waitForState:(XCUIApplicationState)state timeout:(NSTimeInterval)timeout NS_SWIFT_NAME(wait(for:timeout:));
+@end
+
+@interface XCUILocation : NSObject
+- (instancetype)initWithLocation:(CLLocation *)location;
+@property(readonly, copy) CLLocation *location;
+@property(readonly, copy) NSString *debugDescription;
 @end
 
 @interface XCUIDevice : NSObject

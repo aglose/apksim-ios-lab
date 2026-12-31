@@ -175,6 +175,7 @@ char *apx_swift_name(const char *symbol);         // as it is in the source, mal
 
 // ---- Gaps, crashes (main.c) ----
 // uitest.c, beside what apx.h has of it
+void apx_target_add(const char *identifier, const char *path);  // before the tests start, both strings live through the run
 // The side of the app under test: `answer` gives what a command says, malloc'd, and `over` ends the process. fd: the channel, lock: of the folder
 // `data`, which the tests keep. 0, or it cannot be.
 int apx_under_test(int fd, int lock, const char *data, char *(*answer)(const char *line, bool *over), void (*over)(const char *why));

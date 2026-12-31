@@ -71,6 +71,9 @@ static ApxUINode *nodeFrom(NSArray *a) {
   n.enabled = flags & 1;
   n.selected = (flags & 2) != 0;
   n->keyboardFocus = (flags & 16) != 0;
+  n->accessibilityElement = (flags & 32) != 0;
+  n->clipsChildren = (flags & 64) != 0;
+  n->syntheticKeyboard = (flags & 128) != 0;
   n->typing = (flags & 4) != 0;
   n->behind = (flags & 8) != 0;
   n->number = [a[10] integerValue];
@@ -92,6 +95,9 @@ ApxUINode *ApxUITree(BOOL system) {
   if (!tree) ApxUIFail(@"Failed to get a snapshot of the application: its answer cannot be read");
   return tree;
 }
+
+// Start with the proxy that owns the query. Even fetching a tree replaces the live child's element numbers.
+static ApxUINode *treeFor(XCUIApplication *app) { return app._apxIsCurrent ? ApxUITree(app._apxIsSystem) : nil; }
 
 // ---- Queries ----
 typedef enum { Relatives, Matching, Containing } Step;
@@ -138,6 +144,8 @@ static NSArray<ApxUINode *> *below(NSArray<ApxUINode *> *roots, BOOL children) {
 }
 - (NSArray<ApxUINode *> *)_apxInput:(ApxUINode *)tree { return _base ? [_base _apxIn:tree] : [_before _apxIn:tree]; }
 - (NSArray<ApxUINode *> *)_apxIn:(ApxUINode *)tree {
+  // A block predicate can call back into the driver and even replace the app.
+  NSUInteger generation = ApxUILaunchGeneration();
   NSArray<ApxUINode *> *from = [self _apxInput:tree];
   if (_step == Relatives) from = below(from, _children);
   NSMutableArray *found = [NSMutableArray array];
@@ -149,7 +157,7 @@ static NSArray<ApxUINode *> *below(NSArray<ApxUINode *> *roots, BOOL children) {
     for (ApxUINode *inside in below(@[ n ], NO))
       if ([self _apxTakes:inside]) { [found addObject:n]; break; }
   }
-  return found;
+  return generation == ApxUILaunchGeneration() ? found : @[];
 }
 - (NSString *)_apxWords {
   NSString *what = _predicate ? [NSString stringWithFormat:@"predicate '%@'", _predicate] : _identifier ? [NSString stringWithFormat:@"predicate '\"%@\" IN identifiers'", _identifier] : nil;
@@ -181,10 +189,14 @@ static NSArray<ApxUINode *> *below(NSArray<ApxUINode *> *roots, BOOL children) {
 
 // Observed: `exists` and what else is a yes or no says no of an app that does not run, and a query that is asked what it finds fails.
 - (NSArray<ApxUINode *> *)_apxAll:(NSString *)purpose {
-  BOOL system = [self _apxApplication]._apxIsSystem;  // it runs, and shows nothing without the app
-  ApxUINode *tree = ApxUITree(system);
-  if (!tree && !system && !ApxUIRunning()) ApxUIFail(@"Failed to %@: Application %@ is not running", purpose, ApxUITargetName());
-  return tree ? [self _apxIn:tree] : @[];
+  XCUIApplication *app = self._apxApplication;
+  ApxUINode *tree = treeFor(app);
+  if (!tree && !app._apxIsSystem && (!ApxUIRunning() || !app._apxIsCurrent))
+    ApxUIFail(@"Failed to %@: Application %@ is not running", purpose, app._apxTargetName);
+  NSUInteger generation = ApxUILaunchGeneration();
+  NSArray *matches = tree ? [self _apxIn:tree] : @[];
+  if (generation != ApxUILaunchGeneration()) ApxUIFail(@"Failed to %@: the application changed during the query", purpose);
+  return matches;
 }
 - (NSUInteger)count { return [self _apxAll:@"get matching snapshots"].count; }
 - (XCUIElement *)element { return [[XCUIElement alloc] _apxInitWithQuery:self index:-1]; }
@@ -231,7 +243,7 @@ APX_XCUI_QUERIES(QUERY)
 }
 - (NSString *)debugDescription {
   NSMutableString *s = [NSMutableString string];
-  [self _apxDescribe:s tree:ApxUITree([self _apxApplication]._apxIsSystem)];
+  [self _apxDescribe:s tree:treeFor(self._apxApplication)];
   return s;
 }
 @end
@@ -272,13 +284,20 @@ APX_XCUI_QUERIES(QUERY)
   NSString *why = nil;
   for (int i = 0; i < 3; i++) {
     if (i) ApxUIPass(1);
-    ApxUINode *tree = ApxUITree([self _apxApplication]._apxIsSystem);
+    XCUIApplication *app = self._apxApplication;
+    if (!app._apxIsCurrent) {
+      why = [NSString stringWithFormat:@"Application %@ is not running", app._apxTargetName];
+      break;
+    }
+    ApxUINode *tree = ApxUITree(app._apxIsSystem);
     if (!tree) {
-      if (!ApxUIRunning()) why = [NSString stringWithFormat:@"Application %@ is not running", ApxUITargetName()];
+      if (!ApxUIRunning()) why = [NSString stringWithFormat:@"Application %@ is not running", app._apxTargetName];
       if (!why) return nil;  // that was a failure of its own
       continue;
     }
+    NSUInteger generation = ApxUILaunchGeneration();
     NSArray<ApxUINode *> *found = [self _apxIn:tree];
+    if (generation != ApxUILaunchGeneration() || !app._apxIsCurrent) { why = @"The application changed while evaluating the query"; break; }
     if (found.count == 1) return found.firstObject;
     if (!found.count) { why = [self _apxMissing:tree]; continue; }
     why = [NSString stringWithFormat:@"Find single matching element. Multiple matching elements found for %@: {(%@)}", [_query _apxWords], [found componentsJoinedByString:@",\n    "]];
@@ -323,18 +342,19 @@ static ApxUINode *inFront(ApxUINode *n) {
   return n;
 }
 - (id<XCUIElementSnapshot>)snapshotWithError:(NSError **)error {
-  ApxUINode *tree = ApxUITree([self _apxApplication]._apxIsSystem);
+  ApxUINode *tree = treeFor(self._apxApplication);
   NSArray<ApxUINode *> *found = tree ? [self _apxIn:tree] : @[];
   if (found.count == 1) return inFront(found.firstObject);
+  if (!self._apxApplication._apxIsCurrent) tree = nil;
   if (error) {
-    NSString *why = !tree ? [NSString stringWithFormat:@"Application %@ is not running", ApxUITargetName()] : found.count ? @"Multiple matching elements found" : [self _apxMissing:tree];
+    NSString *why = !tree ? [NSString stringWithFormat:@"Application %@ is not running", self._apxApplication._apxTargetName] : found.count ? @"Multiple matching elements found" : [self _apxMissing:tree];
     *error = [NSError errorWithDomain:@"com.apple.dt.xctest.ui-testing.error" code:!tree ? 10001 : found.count ? 10006 : 10008 userInfo:@{NSLocalizedDescriptionKey : why}];
   }
   return nil;
 }
 
 - (BOOL)exists {
-  ApxUINode *tree = ApxUITree([self _apxApplication]._apxIsSystem);
+  ApxUINode *tree = treeFor(self._apxApplication);
   return tree && [self _apxIn:tree].count;
 }
 - (BOOL)_apxWaitUntil:(BOOL)there timeout:(NSTimeInterval)timeout {
@@ -349,9 +369,9 @@ static ApxUINode *inFront(ApxUINode *n) {
 - (BOOL)waitForExistenceWithTimeout:(NSTimeInterval)timeout { return [self _apxWaitUntil:YES timeout:timeout]; }
 - (BOOL)waitForNonExistenceWithTimeout:(NSTimeInterval)timeout { return [self _apxWaitUntil:NO timeout:timeout]; }
 - (BOOL)isHittable {  // observed: of several matches NO, and no failure
-  ApxUINode *tree = ApxUITree([self _apxApplication]._apxIsSystem);
+  ApxUINode *tree = treeFor(self._apxApplication);
   NSArray<ApxUINode *> *found = tree ? [self _apxIn:tree] : @[];
-  return found.count == 1 && [ApxUIAsk([NSString stringWithFormat:@"xcui hittable %ld", (long)found.firstObject->number]) isEqual:@"yes"];
+  return found.count == 1 && self._apxApplication._apxIsCurrent && [ApxUIAsk([NSString stringWithFormat:@"xcui hittable %ld", (long)found.firstObject->number]) isEqual:@"yes"];
 }
 - (XCUIElementQuery *)descendantsMatchingType:(XCUIElementType)type { return [[XCUIElementQuery alloc] _apxInitWithBase:self type:type children:NO]; }
 - (XCUIElementQuery *)childrenMatchingType:(XCUIElementType)type { return [[XCUIElementQuery alloc] _apxInitWithBase:self type:type children:YES]; }
@@ -363,7 +383,7 @@ static void outline(NSMutableString *s, ApxUINode *n, int depth) {
   for (ApxUINode *c in n.children) outline(s, c, depth + 1);
 }
 - (NSString *)debugDescription {
-  ApxUINode *tree = ApxUITree([self _apxApplication]._apxIsSystem);
+  ApxUINode *tree = treeFor(self._apxApplication);
   NSArray<ApxUINode *> *found = tree ? [self _apxIn:tree] : @[];
   NSMutableString *s = [NSMutableString stringWithFormat:@"%@\n", self];
   if (!found.count) [s appendString:tree ? @"No matches found\n" : @"The application is not running\n"];

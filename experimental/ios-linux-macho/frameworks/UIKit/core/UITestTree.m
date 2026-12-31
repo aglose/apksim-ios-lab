@@ -12,7 +12,7 @@
 #define ROWS 1000  // of a table that are out of sight and asked for all the same
 
 // XCUIElementType values measured by ios_app/UITests/Experiments/OnDevice/Values.m.
-enum { Other = 1, Application, Group, Window, Sheet, Alert = 7, Button = 9, Keyboard = 19, NavigationBar = 21, TabBar, Toolbar = 24, Table = 26, CollectionView = 32, Slider,
+enum { Other = 1, Application, Group, Window, Sheet, Alert = 7, Button = 9, Keyboard = 19, Key, NavigationBar = 21, TabBar, Toolbar = 24, Table = 26, CollectionView = 32, Slider,
        PageIndicator, ProgressIndicator, ActivityIndicator, SegmentedControl, Picker, PickerWheel, Switch, Link = 42, Image, SearchField = 45, ScrollView, StaticText = 48,
        TextField, SecureTextField, DatePicker, TextView, Map = 57, WebView, Cell = 75, Stepper = 79 };
 
@@ -42,7 +42,7 @@ enum { Other = 1, Application, Group, Window, Sheet, Alert = 7, Button = 9, Keyb
   UITableView *table;     // of a row that is out of sight
   NSIndexPath *row;
   int inRow;              // which of what is in the row, in the order of the tree
-  NSString *key;          // of the keyboard: what the control channel calls it
+  NSString *key;          // text to send, "shift" to change case, empty for the keyboard itself
   BOOL system;
 }
 @end
@@ -65,6 +65,8 @@ static NSString *identifierOf(id e) { return [e respondsToSelector:@selector(acc
 static id<UICoordinateSpace> screen(void) { return UIScreen.mainScreen.coordinateSpace; }
 
 // Flags: 1 enabled, 2 selected, 4 it or something in it is typed into, 8 behind what is presented or modal beside it, 16 the keyboard responder itself.
+// 32 isAccessibilityElement: an accessibility audit must distinguish a spoken element from a view exposed only to queries.
+// 64 clips children to bounds, 128 belongs to the logical keyboard and has no backing pixels.
 // [type, identifier, label, value or null, placeholder or null, x, y, width, height, flags, number, [children]], and of a slider its place, 0 to 1
 static NSMutableArray *node(int type, NSString *identifier, NSString *label, id value, NSString *placeholder, CGRect r, BOOL enabled, BOOL selected, BOOL typing, int number,
                             NSArray *children) {
@@ -100,7 +102,7 @@ static BOOL isClass(UIView *v, const char *name) {
   Class c = NSClassFromString(@(name));
   return c && [v isKindOfClass:c];
 }
-static int typeOf(UIView *v) {
+static int typeOf(UIView *v, BOOL element) {
   static struct { const char *name; int type; } kinds[] = {
       {"UIWindow", Window}, {"UINavigationBar", NavigationBar}, {"UITabBar", TabBar}, {"UIToolbar", Toolbar}, {"UITableView", Table}, {"UICollectionView", CollectionView},
       {"UISearchTextField", SearchField}, {"UITextField", TextField}, {"UITextView", TextView}, {"UISwitch", Switch}, {"UISlider", Slider}, {"UIStepper", Stepper},
@@ -120,7 +122,7 @@ static int typeOf(UIView *v) {
   if ([v isKindOfClass:UILabel.class]) return t & UIAccessibilityTraitLink ? Link : t & UIAccessibilityTraitButton || tappable(v) ? Button : StaticText;
   if ([v isKindOfClass:UIImageView.class]) return t & UIAccessibilityTraitLink ? Link : t & UIAccessibilityTraitButton ? Button : Image;
   if ([v isKindOfClass:UIButton.class]) return Button;
-  return v.isAccessibilityElement || t ? typeOfTraits(t) : Other;
+  return element || t ? typeOfTraits(t) : Other;
 }
 static NSString *symbolOf(UIView *v) { return [v isKindOfClass:UIImageView.class] ? [((UIImageView *)v).image _apxSymbolName] : nil; }
 static BOOL ofSwiftUI(UIView *v) { return v->_superview && [NSStringFromClass(v->_superview.class) hasPrefix:@"SwiftUI."]; }
@@ -170,10 +172,15 @@ static BOOL isSelected(UIView *v, UIAccessibilityTraits t) {
   if (t & UIAccessibilityTraitSelected) return YES;
   return [v isKindOfClass:UITableViewCell.class] ? ((UITableViewCell *)v).selected : [v isKindOfClass:UICollectionViewCell.class] && ((UICollectionViewCell *)v).selected;
 }
+static BOOL takesText(UIResponder *r) {
+  if ([r isKindOfClass:UITextView.class] && !((UITextView *)r).editable) return NO;
+  if ([r isKindOfClass:UITextField.class] && !((UITextField *)r).enabled) return NO;
+  return [r conformsToProtocol:@protocol(UIKeyInput)];
+}
 static BOOL isTyping(UIView *v) {
   UIResponder *r = ApxFirstResponder();
   if (!r || !([r isKindOfClass:UIView.class] ? [(UIView *)r isDescendantOfView:v] : [v.nextResponder isEqual:r])) return NO;
-  return [r conformsToProtocol:@protocol(UIKeyInput)];
+  return takesText(r);
 }
 static CGRect placeOf(UIView *v, Walk *w) {
   if (!w->rowView) return UIAccessibilityConvertFrameToScreenCoordinates(v.bounds, v);
@@ -264,6 +271,8 @@ static BOOL walkSwift(UIView *v, int depth, Walk *w, NSMutableArray *out) {
   NSString *label = v.accessibilityLabel, *identifier = v.accessibilityIdentifier ?: @"";
   id value = v.accessibilityValue;
   NSMutableArray *me = node(Other, identifier, label, value, nil, placeOf(v, w), !(t & UIAccessibilityTraitNotEnabled), (t & UIAccessibilityTraitSelected) != 0, isTyping(v), n, inside);
+  if (element) setFlag(me, 32, YES);
+  if (v.clipsToBounds) setFlag(me, 64, YES);
   if (button) {
     NSMutableArray *words = [NSMutableArray array], *images = [NSMutableArray array];
     spoken(inside, words, images);
@@ -305,6 +314,7 @@ static BOOL walkSwift(UIView *v, int depth, Walk *w, NSMutableArray *out) {
       if (type != Other && ([one[Type] intValue] == StaticText || [one[Type] intValue] == Image || [one[Type] intValue] == Other)) one[Type] = @(type);
       if (t & UIAccessibilityTraitSelected) setFlag(one, 2, YES);
       if (t & UIAccessibilityTraitNotEnabled) setFlag(one, 1, NO);
+      setFlag(one, 32, YES);  // carries the enclosing accessibility element's attributes
       [out addObject:one];
       return YES;
     }
@@ -340,7 +350,8 @@ static void walk(UIView *v, int depth, Walk *w, NSMutableArray *out) {
   if (isSilent(v) || depth > DEPTH || gSeen.count >= LIMIT || [w->seen containsObject:v]) return;
   [w->seen addObject:v];
   if (walkSwift(v, depth, w, out)) return;
-  int type = typeOf(v);
+  BOOL element = v.isAccessibilityElement;
+  int type = typeOf(v, element);
   NSString *label = labelOf(v, type), *identifier = nameOf(v, type);
   if ([v isKindOfClass:UILabel.class] && !((UILabel *)v).text.length && !label.length && !identifier.length) return;
   if (type == Image && !label.length && !identifier.length && v.bounds.size.height < 1) return;  // the line below or above a bar
@@ -363,7 +374,7 @@ static void walk(UIView *v, int depth, Walk *w, NSMutableArray *out) {
       break;
     case Button:
       // The title and picture of a button are elements in it. Those of a bar and of an alert are not.
-      if ([v isKindOfClass:UIButton.class] ? !inside(v, UINavigationBar.class) : isClass(v, "UITabBarButton") || !v.isAccessibilityElement) {
+      if ([v isKindOfClass:UIButton.class] ? !inside(v, UINavigationBar.class) : isClass(v, "UITabBarButton") || !element) {
         for (UIView *s in v.subviews)
           if (![s isKindOfClass:UILabel.class] || ![v.superview isKindOfClass:UITabBar.class]) walk(s, depth + 1, w, children);
       }
@@ -372,7 +383,7 @@ static void walk(UIView *v, int depth, Walk *w, NSMutableArray *out) {
       if ([v isKindOfClass:UISwitch.class]) break;
       if (given) {
         for (id e in given) walkElement(e, v, depth + 1, w, children);
-      } else if (!v.isAccessibilityElement || type == Switch || type == Cell || type == Alert || type == Sheet || [v isKindOfClass:UIScrollView.class] ||
+      } else if (!element || type == Switch || type == Cell || type == Alert || type == Sheet || [v isKindOfClass:UIScrollView.class] ||
                  [v respondsToSelector:NSSelectorFromString(@"_apxAccessibilityPriority")]) {  // one of SwiftUI, whose parts stay in what combines them
         // Beside a modal view, or what a controller presents, the others are behind it.
         UIView *front = nil;
@@ -394,7 +405,9 @@ static void walk(UIView *v, int depth, Walk *w, NSMutableArray *out) {
   }
   nameStepper(children);
   NSMutableArray *me = node(type, identifier, label, value, hint, placeOf(v, w), !off, isSelected(v, t), isTyping(v), n, children);
-  if (v == ApxFirstResponder() && [v conformsToProtocol:@protocol(UIKeyInput)]) setFlag(me, 16, YES);
+  if (element) setFlag(me, 32, YES);
+  if (v.clipsToBounds) setFlag(me, 64, YES);
+  if (v == ApxFirstResponder() && takesText(v)) setFlag(me, 16, YES);
   if ([v isKindOfClass:UISlider.class]) {
     UISlider *s = (UISlider *)v;
     double span = s.maximumValue - s.minimumValue;
@@ -417,27 +430,126 @@ static void walkElement(id e, UIView *host, int depth, Walk *w, NSMutableArray *
   for (id c in ApxAccessibilityElementsOf(e)) walkElement(c, host, depth + 1, w, children);
   CGRect r = [e accessibilityFrame];
   if (w->rowView) r = CGRectOffset(r, w->rowAt.x, w->rowAt.y);
-  [out addObject:node([e isAccessibilityElement] || t ? typeOfTraits(t) : Other, identifierOf(e), [e accessibilityLabel], [e accessibilityValue], nil, r,
-                      !(t & UIAccessibilityTraitNotEnabled), (t & UIAccessibilityTraitSelected) != 0, NO, n, children)];
+  BOOL element = [e isAccessibilityElement];
+  NSMutableArray *me = node(element || t ? typeOfTraits(t) : Other, identifierOf(e), [e accessibilityLabel], [e accessibilityValue], nil, r,
+                            !(t & UIAccessibilityTraitNotEnabled), (t & UIAccessibilityTraitSelected) != 0, NO, n, children);
+  if (element) setFlag(me, 32, YES);
+  [out addObject:me];
 }
 
-// The system's keys have no picture here. The keyboard is where the layout makes room for it, and has the one key that tests press most.
+// The system's keys have no picture here. KeyboardProbe (iOS 26.1) observed the types, identifiers and
+// labels of the letters, space, delete, shift and Return. Frames, other layouts and Shift selection are UNDOCUMENTED.
+// Manual Shift lasts until the next input (including typeText), dismissal or change of responder.
+static NSUInteger shiftRevision = NSNotFound, keysRevision;
+static BOOL manualShift;
+static NSArray *keyNodes;  // same frames for coordinate taps as in the last tree
+static BOOL shifted(id<UIKeyInput> first) {
+  if (shiftRevision == apx_keyboard_revision()) return manualShift;
+  if (![first respondsToSelector:@selector(autocapitalizationType)] ||
+      ([first respondsToSelector:@selector(isSecureTextEntry)] && first.secureTextEntry)) return NO;
+  UITextAutocapitalizationType mode = first.autocapitalizationType;
+  if (mode == UITextAutocapitalizationTypeNone ||
+      ([first respondsToSelector:@selector(keyboardType)] && first.keyboardType == UIKeyboardTypeNamePhonePad)) return NO;
+  if (mode == UITextAutocapitalizationTypeAllCharacters) return YES;
+  if (![first conformsToProtocol:@protocol(UITextInput)]) return !first.hasText;
+  // Approximate word and sentence starts from the text immediately before the insertion point.
+  id<UITextInput> input = (id)first;
+  UITextPosition *end = input.selectedTextRange.start;
+  if (!end) return !first.hasText;
+  UITextPosition *start = [input positionFromPosition:end offset:-16] ?: input.beginningOfDocument;
+  UITextRange *range = [input textRangeFromPosition:start toPosition:end];
+  NSString *before = range ? [input textInRange:range] : nil;
+  NSUInteger n = before.length;
+  if (!n) return YES;
+  NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+  if (![spaces characterIsMember:[before characterAtIndex:n - 1]]) return NO;
+  if (mode == UITextAutocapitalizationTypeWords) return YES;
+  while (n && [spaces characterIsMember:[before characterAtIndex:n - 1]]) {
+    if ([before characterAtIndex:--n] == '\n') return YES;
+  }
+  if (!n) return YES;
+  unichar last = [before characterAtIndex:n - 1];
+  return last == '.' || last == '!' || last == '?';
+}
+static BOOL returnEnabled(id<UIKeyInput> first) {
+  return ![first respondsToSelector:@selector(enablesReturnKeyAutomatically)] || !first.enablesReturnKeyAutomatically || first.hasText;
+}
 static NSArray *keyboard(void) {
   CGFloat height = apx_keyboard_keys_height();
-  if (height <= 0) return nil;
+  UIResponder<UIKeyInput> *first = (id)ApxFirstResponder();
+  if (height <= 0 || !takesText(first)) return nil;
   CGSize all = UIScreen.mainScreen.bounds.size;
   CGRect r = CGRectMake(0, all.height - height, all.width, height);
-  static NSString *const names[] = {@"Return", @"Go", @"Google", @"Join", @"Next", @"Route", @"Search", @"Send", @"Yahoo", @"Done", @"Emergency call", @"Continue"};
-  UIResponder *first = ApxFirstResponder();
-  NSInteger kind = [first respondsToSelector:@selector(returnKeyType)] ? [(id<UITextInputTraits>)first returnKeyType] : UIReturnKeyDefault;
-  NSString *name = names[kind < 0 || kind > 11 ? 0 : kind];  // UNDOCUMENTED but for the first
+  UIKeyboardType layout = [first respondsToSelector:@selector(keyboardType)] ? first.keyboardType : UIKeyboardTypeDefault;
   Walk none = {0};
-  int whole = number(nil, nil, &none), key = number(nil, nil, &none);
-  gSeen[whole]->key = @"", gSeen[key]->key = @"ENTER";
-  NSArray *back = node(Button, name, name.lowercaseString, nil, nil, CGRectMake(all.width * 0.75, all.height - height * 0.4, all.width * 0.24, height * 0.16), YES, NO, NO, key, @[]);
-  return node(Window, @"", @"", nil, nil, UIScreen.mainScreen.bounds, YES, NO, NO, whole, @[ node(Keyboard, @"", @"", nil, nil, r, YES, NO, NO, whole, @[ back ]) ]);
+  int whole = number(first, nil, &none);
+  gSeen[whole]->key = @"";
+  keysRevision = apx_keyboard_revision();
+  NSMutableArray *keys = [NSMutableArray array];
+  CGFloat unit = all.width / 10, row = height * 0.19;
+  void (^add)(int, NSString *, NSString *, NSString *, CGFloat, int, CGFloat, BOOL, BOOL) =
+      ^(int type, NSString *identifier, NSString *label, NSString *text, CGFloat x, int y, CGFloat width, BOOL enabled, BOOL selected) {
+    Walk w = {0};
+    int n = number(first, nil, &w);
+    gSeen[n]->key = text;
+    CGRect frame = CGRectMake(x * unit, r.origin.y + height * 0.12 + y * row, width * unit, row);
+    [keys addObject:node(type, identifier, label, nil, nil, frame, enabled, selected, NO, n, @[])];
+  };
+  BOOL pad = layout == UIKeyboardTypeNumberPad || layout == UIKeyboardTypeASCIICapableNumberPad ||
+             layout == UIKeyboardTypeDecimalPad || layout == UIKeyboardTypePhonePad;
+  if (pad) {
+    for (int i = 0; i < 10; i++) {
+      NSString *digit = [@((i + 1) % 10) stringValue];
+      add(Key, @"", digit, digit, i == 9 ? 10.0 / 3 : (i % 3) * 10.0 / 3, i / 3, 10.0 / 3, YES, NO);
+    }
+    if (layout == UIKeyboardTypeDecimalPad) add(Key, @"", @".", @".", 0, 3, 10.0 / 3, YES, NO);
+    add(Key, @"delete", @"delete", @"\b", 20.0 / 3, 3, 10.0 / 3, YES, NO);
+  } else {
+    if (layout != UIKeyboardTypeNumbersAndPunctuation) {
+      BOOL upper = shifted(first);
+      NSArray<NSString *> *rows = @[@"qwertyuiop", @"asdfghjkl", @"zxcvbnm"];
+      for (int y = 0; y < 3; y++) {
+        NSString *letters = upper ? rows[y].uppercaseString : rows[y];
+        if (y == 2) add(Button, @"shift", @"shift", @"shift", 0, 2, 1.5, YES, upper);
+        for (NSUInteger i = 0; i < letters.length; i++) {
+          NSString *letter = [letters substringWithRange:NSMakeRange(i, 1)];
+          add(Key, @"", letter, letter, (10 - letters.length) * 0.5 + i, y, 1, YES, NO);
+        }
+      }
+    }
+    add(Key, @"delete", @"delete", @"\b", 8.5, 2, 1.5, YES, NO);
+    if (layout != UIKeyboardTypeURL) add(Key, @"space", @" ", @" ", 2.5, 3, 5, YES, NO);
+    static NSString *const names[] = {@"Return", @"Go", @"Google", @"Join", @"Next", @"Route", @"Search", @"Send", @"Yahoo", @"Done", @"Emergency call", @"Continue"};
+    NSInteger kind = [first respondsToSelector:@selector(returnKeyType)] ? first.returnKeyType : UIReturnKeyDefault;
+    NSString *name = names[kind < 0 || kind > 11 ? 0 : kind];  // UNDOCUMENTED but for the first
+    add(Button, name, name.lowercaseString, @"\n", 7.5, 3, 2.5, returnEnabled(first), NO);
+  }
+  keyNodes = keys;
+  for (NSMutableArray *key in keys) setFlag(key, 128, YES);
+  NSMutableArray *keyboard = node(Keyboard, @"", @"", nil, nil, r, YES, NO, NO, whole, keys);
+  setFlag(keyboard, 128, YES);
+  NSMutableArray *window = node(Window, @"", @"", nil, nil, UIScreen.mainScreen.bounds, YES, NO, NO, whole, @[ keyboard ]);
+  setFlag(window, 128, YES);
+  return window;
+}
+static BOOL keyAvailable(_ApxSeen *s) {
+  UIResponder<UIKeyInput> *first = (id)ApxFirstResponder();
+  if (s->element != first || !takesText(first) || !apx_keyboard_keys_height() || keysRevision != apx_keyboard_revision()) return NO;
+  if ([s->key isEqual:@"\n"]) return returnEnabled(first);
+  return YES;
+}
+static char *tapKey(int n) {
+  _ApxSeen *s = n >= 0 && n < (int)gSeen.count ? gSeen[n] : nil;
+  if (!s || !s->key.length || !keyAvailable(s)) return strdup("error: the key is no longer available");
+  if ([s->key isEqual:@"shift"]) {
+    manualShift = !shifted(s->element);
+    shiftRevision = apx_keyboard_revision();
+    keysRevision = NSNotFound;  // old letter keys no longer describe this layout
+  } else if (!apx_type_text(s->element, s->key)) return strdup("error: the focused responder takes no text");
+  return strdup("ok");
 }
 static char *tree(BOOL system) {
+  keyNodes = nil;
   gSeen = [NSMutableArray array];
   NSMutableArray *windows = [NSMutableArray array];
   Walk w = {.system = system, .seen = [[NSHashTable alloc] initWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality capacity:256]};
@@ -454,7 +566,7 @@ static char *tree(BOOL system) {
   if (keys) [windows addObject:keys];
   NSDictionary *info = NSBundle.mainBundle.infoDictionary;
   NSString *name = system ? @" " : info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"] ?: @"";
-  NSArray *all = node(Application, @"", name, nil, nil, UIScreen.mainScreen.bounds, YES, NO, !system && ApxFirstResponder() != nil, app, windows);
+  NSArray *all = node(Application, @"", name, nil, nil, UIScreen.mainScreen.bounds, YES, NO, !system && takesText(ApxFirstResponder()), app, windows);
   NSData *json = [NSJSONSerialization dataWithJSONObject:all options:0 error:NULL];
   if (!json) return strdup("error: the tree does not fit into JSON");
   char *text = malloc(json.length + 1);
@@ -559,7 +671,7 @@ static char *type(const char *escaped) {
     unichar c = [one characterAtIndex:0];
     const char *key = c == '\n' || c == '\r' || c == 3 ? "ENTER" : c == 8 || c == 0x7f ? "DEL" : c == '\t' ? "TAB" : c == 0x1b ? "ESCAPE" : c == 0xf700 ? "UP" : c == 0xf701 ? "DOWN"
                       : c == 0xf702 ? "LEFT" : c == 0xf703 ? "RIGHT" : NULL;
-    if (!r) wrong = said(@"error: nothing has the keyboard focus at character %lu", (unsigned long)range.location);
+    if (!takesText(r)) wrong = said(@"error: nothing has the keyboard focus at character %lu", (unsigned long)range.location);
     else if (c >= 0xf704 && c <= 0xf8ff) wrong = said(@"error: no key %04x", c);
     else if (key ? ApxKeyPress(key, 0) < 0 : !apx_type_text(r, one)) wrong = said(@"error: what has the focus takes no text at character %lu", (unsigned long)range.location);
     *stop = wrong != NULL;
@@ -577,7 +689,7 @@ static char *turn(int n, NSString *value) {
   return said(@"error: no row of the wheel says %@", value);
 }
 char *ApxXCUICommand(const char *raw, int argc, char **argv) {
-  static const char usage[] = "error: xcui tree|system|state|hittable N|hit N|at X Y|wheel N VALUE|screen|scale|tap X Y [TAPS] [FINGERS] [MS]|drag X1 Y1 X2 Y2 PRESS MS HOLD|twist X Y RADIANS MS|type TEXT|orientation [NAME]";
+  static const char usage[] = "error: xcui tree|system|state|hittable N|hit N|key N|at X Y|wheel N VALUE|screen|scale|tap X Y [TAPS] [FINGERS] [MS]|drag X1 Y1 X2 Y2 PRESS MS HOLD|twist X Y RADIANS MS|type TEXT|orientation [NAME]";
   if (argc < 2) return strdup(usage);
   const char *c = argv[1];
 #define IS(name) (!strcmp(c, name))
@@ -589,8 +701,14 @@ char *ApxXCUICommand(const char *raw, int argc, char **argv) {
   if (IS("scale")) return said(@"%f", UIScreen.mainScreen.scale);
   if (IS("at") && argc == 4) {
     if (!CGRectContainsPoint(UIScreen.mainScreen.bounds, CGPointMake(a[0], a[1]))) return strdup("error: it is not on the screen");
-    return strdup(a[1] >= UIScreen.mainScreen.bounds.size.height - apx_keyboard_keys_height() ? "keys" : "ok");
+    if (a[1] < UIScreen.mainScreen.bounds.size.height - apx_keyboard_keys_height()) return strdup("ok");
+    for (NSArray *k in keyNodes) {
+      CGRect frame = CGRectMake([k[X] doubleValue], [k[Y] doubleValue], [k[Width] doubleValue], [k[Height] doubleValue]);
+      if (CGRectContainsPoint(frame, CGPointMake(a[0], a[1]))) return said(@"key %@", k[Number]);
+    }
+    return strdup("keys");
   }
+  if (IS("key") && argc == 3) return tapKey(atoi(argv[2]));
   if (IS("wheel") && argc == 4) return turn(atoi(argv[2]), [@(argv[3]) stringByRemovingPercentEncoding]);
   if (IS("orientation")) return orientation(argc, argv);
   if (IS("type") && argc > 2) return type(argv[2]);
@@ -599,7 +717,10 @@ char *ApxXCUICommand(const char *raw, int argc, char **argv) {
     if (n < 0 || n >= (int)gSeen.count) return strdup("error: no such element in the last tree");
     _ApxSeen *s = gSeen[n];
     CGRect all = UIScreen.mainScreen.bounds;
-    if (s->key) return IS("hittable") ? strdup("yes") : s->key.length ? said(@"key %@", s->key) : strdup("keys");
+    if (s->key) {
+      if (!keyAvailable(s)) return strdup(IS("hittable") ? "no" : "gone");
+      return IS("hittable") ? strdup("yes") : s->key.length ? said(@"key %d", n) : strdup("keys");
+    }
     if (!s->element && !s->table) return IS("hittable") ? strdup("yes") : said(@"%f %f", CGRectGetMidX(all), CGRectGetMidY(all));  // the application
     CGPoint at = CGPointZero;
     Place p = find(s, IS("hit"), &at);

@@ -19,6 +19,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 APPLE = json.loads((HERE / "UITestApp.json").read_text())
 # What the failures have to say, one for each part, so that a test does not fail here for a reason of its own.
 SAYS = {
+    "AccessibilityAuditTests/testNoHandler": "Accessibility audit: Missing accessibility description",
+    "AccessibilityAuditTests/testReportCanvas": "Accessibility audit: Missing accessibility description",
     "FailingTests/testHittableInPredicate": "hittable",
     "FailingTests/testIndexTooLarge": "No matches found for Element at index 2",
     "FailingTests/testLabelOfNothing": "No matches found for Elements matching predicate '\"nothing\" IN identifiers'",
@@ -47,8 +49,12 @@ SAYS = {
     "BrokenSetUpTests/test": "In setUp|In tearDown",
     "ObjCTests/testFails": "is false) failed - It is there",
 }
-# These pass there and fail here, and have to say why: what is not implemented by its name, and a crash of the app that no assertion of the test saw.
-STRICTER = {"UnsupportedTests/testPlace": "XCUIDevice.location is not implemented|The test used what is not implemented on Linux", "UnsupportedTests/testAppCrashes": "ended by itself with status"}
+# Unsupported checks and a crash that no assertion saw must fail on Linux.
+STRICTER = {
+    "AccessibilityAuditTests/testAll": "XCUIApplication.performAccessibilityAudit for all",
+    "AccessibilityAuditTests/testMixedUnsupported": "XCUIApplication.performAccessibilityAudit for contrast",
+    "UnsupportedTests/testAppCrashes": "ended by itself with status",
+}
 CRASHES = "CrashingTests/testCrash"  # it ends the run, so it gets one of its own; and Xcode's too, so it is not in the JSON
 HANGS = "CrashingTests/testHang"
 OBSERVED = "CrashingTests/testObservedEnd"
@@ -136,7 +142,7 @@ def check_runs(app, tests):
                            "--control", "auto", "--control-token-file", token, at="control port", during=knock)
         granted = pool.submit(alone, app, tests, "granted", 60, "--permissions", "grant camera", "--only", RESETS)
         observed = pool.submit(alone, app, tests, "observed", 60, "--only", f"{OBSERVED},PassingTests/testActivities")
-        nothing = pool.submit(alone, app, tests, "nothing", 60, "--skip", ",".join({name.split("/")[0] for name in [*APPLE, CRASHES]}))
+        nothing = pool.submit(alone, app, tests, "nothing", 60, "--skip", ",".join({name.split("/")[0] for name in [*APPLE, CRASHES, "LinuxOnlyTests"]}))
 
     status, _, log, cases = relaunch.result()
     app.expect(status == 0 and cases == {"PassingTests/testRelaunchWithArguments": []}, f"another run of the app got its data between two launches: {cases}\n{log}")
@@ -206,4 +212,27 @@ def check(app):
     skipped = ET.parse(folder / "report.xml").getroot()
     app.expect("all selected tests were skipped" in log and skipped.get("tests") == skipped.get("skipped") == "1"
                and skipped.find("testcase/skipped") is not None, log)
+    # Explicitly check both unsupported calls and successful assertions on this virtual device.
+    def virtual(name, expected, *options):
+        selection = ",".join(f"LinuxOnlyTests/{method}" for method in expected)
+        folder, log = run(name, int(any(expected.values())), "--only", selection, *options)
+        cases = ET.parse(folder / "report.xml").getroot().findall("testcase")
+        app.expect(len(cases) == len(expected) and {c.get("name") for c in cases} == set(expected), log)
+        for case in cases:
+            reason = expected[case.get("name")]
+            errors = failures(case)
+            ok = not errors if reason is None else len(errors) == 1 and reason in errors[0]
+            app.expect(case.find("skipped") is None and ok, f"{case.get('name')}: {errors}\n{log}")
+
+    virtual("device", {
+        "testVirtualButtons": None,
+        "testAuditClipping": None,
+        "testRelaunchInPredicate": None,
+        "testPressAction": "XCUIDevice.press of button 4 is not implemented",
+        "testPressCamera": "XCUIDevice.press of button 5 is not implemented",
+        "testLostFocus": "nothing has the keyboard focus at character 1",
+        "testLogicalKeyScreenshot": "Screenshots of the software keyboard is not implemented",
+    })
+    virtual("restore", {"testRestoreLocation": None}, "--permissions", "grant location", "--location", "3,4")
+    virtual("clear", {"testClearLocation": None}, "--permissions", "grant location")
     check_runs(app, tests)

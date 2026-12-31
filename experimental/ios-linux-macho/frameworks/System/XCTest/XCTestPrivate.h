@@ -47,6 +47,7 @@ void ApxUIAttachments(XCTestCase *test, NSArray<XCTAttachment *> *kept);
  @public
   NSInteger number;
   BOOL typing, behind, keyboardFocus;  // behind: something presented is over it
+  BOOL accessibilityElement, clipsChildren, syntheticKeyboard;
   double position;  // of a slider, 0 to 1; of anything else -1
 }
 @property(nonatomic, copy) NSArray<ApxUINode *> *children;
@@ -65,6 +66,7 @@ NSString *ApxUITypeName(XCUIElementType type);
 
 // ---- The app under test (Application.m) ----
 BOOL ApxUIRunning(void);
+NSUInteger ApxUILaunchGeneration(void);
 NSString *ApxUITargetName(void);
 NSString *ApxUIWhyNot(void);                                     // how the app ended
 NSString *ApxUIAsk(NSString *command);                           // one command of the control channel; "error: ..." when there is no answer
@@ -89,6 +91,8 @@ void ApxUIInterruptions(XCUIElement *target);                    // before an ev
 @end
 @interface XCUIApplication ()
 @property(nonatomic, readonly) BOOL _apxIsSystem;
+@property(nonatomic, readonly) BOOL _apxIsCurrent;  // this proxy owns the channel, or shows its system alerts
+@property(nonatomic, readonly) NSString *_apxTargetName;
 @end
 @interface XCUICoordinate ()
 - (instancetype)_apxInitWithElement:(XCUIElement *)element normalized:(CGVector)normalized offset:(CGVector)offset APX_INIT;
