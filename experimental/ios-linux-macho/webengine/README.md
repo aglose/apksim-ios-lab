@@ -24,7 +24,8 @@ a page and names the plugin as a gap. Here are the program, the runner's side of
     python3 tests/protocol.py                              # what works, against the real engine
 
 The other tests need compiled programs: a peer that lies on either end (`hostile.py`), the walls from the inside (`sandbox.py`), libFuzzer over the message check
-(`fuzz.c`). `docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .` runs them all, as CI does.
+(`fuzz.c`). `protocol.py first` compiles `order.c` itself (`$CLANG`, or `clang-18`).
+`docker buildx build --target web-tests -f experimental/ios-linux-macho/Dockerfile .` runs them all, as CI does.
 
 ## In the runner
 
@@ -75,6 +76,7 @@ Needs no privileges and works in a plain container, as root or not, with a read-
 
 What does **not** hold:
 - The files of Unix sockets that the user may open can be reached by the helper and the network process (Landlock has no rule for that), not by the page's process.
+  D-Bus is one of them: the engine is told of none (`launch.c`, as a connection could stop the network process for good at its start), which is a setting and no wall.
 - `/proc` can be read, so command lines of other processes of the same machine or container can. Give no secrets to programs as arguments.
 - Whether a file outside is there, and its size and times, can be asked (`stat`); not its contents.
 - A network namespace of its own is only made where the kernel allows it to a user (on many hosts, not in a container, and not where
