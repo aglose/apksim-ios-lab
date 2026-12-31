@@ -4,6 +4,9 @@
 
 #import <Foundation/Foundation.h>
 
+#include "sim_app.h"
+#include "sim_limits.h"
+
 #include <crt_externs.h>
 #include <ctype.h>
 #include <errno.h>
@@ -484,8 +487,17 @@ static bool unlock_device(ApksimSimControls *c, char *err, size_t err_cap) {
   return !c->locked;
 }
 
+bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms) {
+  char why[64] = "";
+  if (sim_app_wait_window(pool, limit_ms, why, sizeof(why))) return true;
+  fprintf(stderr, "[apksim] warning: the app shows no window (waited up to %d s): %s\n", limit_ms / 1000, why);
+  fflush(stderr);
+  return false;
+}
+
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
   if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
+  sim_controls_wait_window(c->pool, SIM_APP_REPLY_MS);
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   sim_capture_request_redraw(c->capture);
   return true;
@@ -506,11 +518,14 @@ static bool app_running(const ApksimSimControls *c) {
 // Has the running app's shim apply a `network` command. The hooks it needs go in only when the app
 // starts, so a run launched without any network option can only get it with a restart.
 static bool network_live(ApksimSimControls *c, const char *line, char *reply_buf, size_t reply_cap) {
-  char *live = sim_a11y_query_shim(c->pool, line);
+  bool silent = false;
+  char *live = sim_app_ask(c->pool, line, &silent);
   bool ok = live && strncmp(live, "ok", 2) == 0;
   free(live);
   snprintf(reply_buf, reply_cap, "%s",
-           ok ? "ok" : "error: the running app has no network hooks: `restart` applies it");
+           ok       ? "ok"
+           : silent ? SIM_A11Y_SILENT
+                    : "error: the running app has no network hooks: `restart` applies it");
   return ok;
 }
 
@@ -800,12 +815,13 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "activity") == 0) {
-    *heap_reply = sim_a11y_query_shim(c->pool, "activity");
+    bool silent = false;
+    *heap_reply = sim_app_ask(c->pool, "activity", &silent);
     if (!*heap_reply) {
       pid_t app_pid = sim_pool_app_pid(c->pool);
       bool ended = app_pid > 0 && kill(app_pid, 0) != 0;
       // Without the shim there is no such command, and crawl.py has a name for screens that lack one.
-      snprintf(reply_buf, reply_cap, "%s", ended ? "none" : "unknown command: activity");
+      snprintf(reply_buf, reply_cap, "%s", ended ? "none" : silent ? SIM_A11Y_SILENT : "unknown command: activity");
     }
     return 0;
   }
@@ -816,7 +832,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "(no windows)");
       return 0;
     }
-    if (argc >= 2) {
+    if (argc >= 2 && strncmp(tree, "error:", 6) != 0) {
       const char *path = path_arg(raw_line);
       FILE *f = fopen(path, "wb");
       if (!f) {
@@ -847,6 +863,10 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     int tx = 0, ty = 0;
     int hit = sim_a11y_tap_text(c->a11y, text, &tx, &ty);
+    if (hit < 0) {
+      snprintf(reply_buf, reply_cap, "%s; it may still make this tap", SIM_A11Y_SILENT);
+      return 0;
+    }
     if (hit == 0) {
       snprintf(reply_buf, reply_cap, "not found: %s", text);
       return 0;
@@ -1144,7 +1164,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     char line[64];
     snprintf(line, sizeof(line), "animscale %g", scale);
-    char *live = sim_a11y_query_shim(c->pool, line);
+    char *live = sim_app_ask(c->pool, line, NULL);
     bool ok = live && strcmp(live, "ok") == 0;
     free(live);
     snprintf(reply_buf, reply_cap, "%s",

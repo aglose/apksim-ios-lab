@@ -3,21 +3,17 @@
 // `SimDevice -sendAccessibilityRequestAsync:completionQueue:completionHandler:`.
 // Compiles cleanly with standard macOS SDK headers only.
 #import "sim_a11y.h"
+#include "sim_app.h"
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
-#include <arpa/inet.h>
 #include <dlfcn.h>
-#include <errno.h>
 #include <math.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #define APKSIM_A11Y_MAX_DEPTH 48
 #define APKSIM_A11Y_MAX_NODES 2000
@@ -579,94 +575,34 @@ static NSString *flat_tree_val(NSString *s) {
   return m;
 }
 
-char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd) {
-  if (!pool || !cmd || !cmd[0]) return NULL;
-  int port = sim_pool_shim_port(pool);
-  if (port <= 0) return NULL;
-
-  int fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) return NULL;
-  struct timeval tv;
-  tv.tv_sec = 2;
-  tv.tv_usec = 0;
-  (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-  (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-  struct sockaddr_in addr;
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  addr.sin_port = htons((uint16_t)port);
-  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-    close(fd);
-    return NULL;
+// What to say when the shim is there and silent. The bridge can still speak for another app in front, but without
+// Simulator.app it has only an application of no size for ours: passed on, that reads as an app with an empty screen.
+static NSArray<ApksimA11yNodeObj *> *bridge_nodes(ApksimSimA11y *a11y, bool silent, char **error) {
+  NSArray<ApksimA11yNodeObj *> *nodes = collect_nodes(a11y);
+  if (!silent) return nodes;
+  for (ApksimA11yNodeObj *n in nodes) {
+    if (n.right > n.left && n.bottom > n.top) return nodes;
   }
-
-  size_t len = strlen(cmd);
-  char *wire = (char *)malloc(len + 2);
-  if (!wire) {
-    close(fd);
-    return NULL;
-  }
-  memcpy(wire, cmd, len);
-  wire[len] = '\n';
-  wire[len + 1] = '\0';
-  size_t off = 0;
-  while (off < len + 1) {
-    ssize_t n = write(fd, wire + off, len + 1 - off);
-    if (n > 0) off += (size_t)n;
-    else if (n < 0 && errno == EINTR) continue;
-    else break;
-  }
-  free(wire);
-
-  size_t cap = 8192, used = 0;
-  char *buf = (char *)malloc(cap);
-  if (!buf) {
-    close(fd);
-    return NULL;
-  }
-  bool complete = false;
-  for (;;) {
-    if (used + 4096 > cap) {
-      if (cap >= 4 * 1024 * 1024) break;
-      cap *= 2;
-      char *grown = (char *)realloc(buf, cap);
-      if (!grown) break;
-      buf = grown;
-    }
-    ssize_t n = read(fd, buf + used, cap - 1 - used);
-    if (n > 0) {
-      used += (size_t)n;
-    } else if (n < 0 && errno == EINTR) {
-      continue;
-    } else {
-      complete = (n == 0);  // the shim ends a reply by closing
-      break;
-    }
-  }
-  close(fd);
-  buf[used] = '\0';
-  if (used == 0 || !complete) {
-    free(buf);
-    return NULL;
-  }
-  return buf;
+  *error = strdup(SIM_A11Y_SILENT);
+  return nodes;
 }
 
 char *sim_a11y_nodes(ApksimSimA11y *a11y, bool tree_mode, bool include_all, bool include_ids) {
+  bool silent = false;
   if (a11y && a11y->pool) {
     char q[128];
     snprintf(q, sizeof(q), "nodes%s%s%s",
              tree_mode ? " tree" : "",
              include_all ? " all" : "",
              include_ids ? " ids" : "");
-    char *shim_out = sim_a11y_query_shim(a11y->pool, q);
+    char *shim_out = sim_app_ask(a11y->pool, q, &silent);
     if (shim_out) return shim_out;
   }
   (void)include_all;
   @autoreleasepool {
-    NSArray<ApksimA11yNodeObj *> *nodes = collect_nodes(a11y);
+    char *error = NULL;
+    NSArray<ApksimA11yNodeObj *> *nodes = bridge_nodes(a11y, silent, &error);
+    if (error) return error;
     NSMutableString *out = [NSMutableString string];
 
     if (tree_mode) {
@@ -721,15 +657,18 @@ char *sim_a11y_nodes(ApksimSimA11y *a11y, bool tree_mode, bool include_all, bool
 }
 
 char *sim_a11y_viewtree(ApksimSimA11y *a11y) {
+  bool silent = false;
   if (a11y && a11y->pool) {
-    char *shim_out = sim_a11y_query_shim(a11y->pool, "viewtree");
+    char *shim_out = sim_app_ask(a11y->pool, "viewtree", &silent);
     if (shim_out) return shim_out;
   }
   @autoreleasepool {
-    if (!a11y || !a11y->available) {
+    if (!silent && (!a11y || !a11y->available)) {
       return strdup("(accessibility bridge unavailable)\n");
     }
-    NSArray<ApksimA11yNodeObj *> *nodes = collect_nodes(a11y);
+    char *error = NULL;
+    NSArray<ApksimA11yNodeObj *> *nodes = bridge_nodes(a11y, silent, &error);
+    if (error) return error;
     int w = sim_capture_width(a11y->capture);
     int h = sim_capture_height(a11y->capture);
     NSMutableString *out = [NSMutableString string];
@@ -792,8 +731,10 @@ int sim_a11y_tap_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *ou
     char *cmd = (char *)malloc(len + 16);
     if (cmd) {
       snprintf(cmd, len + 16, "tap-text %s", text);
-      char *resp = sim_a11y_query_shim(a11y->pool, cmd);
+      bool silent = false;
+      char *resp = sim_app_ask(a11y->pool, cmd, &silent);
       free(cmd);
+      if (silent) return -1;
       if (resp) {
         int x = 0, y = 0;
         if (sscanf(resp, "activated %d,%d", &x, &y) == 2) {

@@ -7,6 +7,7 @@
 - A label inside a row of a list is placed by its row, so rows that differ only in text still fold into one.
 - SCREEN_IDS 1 makes ids as before (the label's own centre), and a seed without "screen_ids" walks with 1, one with 2
   with 2, so a seeded walk's ids match its seed's; a stopped or finished walk writes "screen_ids".
+- The error of an iOS runner whose app is busy is asked again and never becomes a screen; an app that stays silent is gone.
 
 Exit status 1 on any failed expectation.
 """
@@ -82,6 +83,32 @@ def main():
 
     src = open(crawl.__file__).read()
     check(src.count('doc["screen_ids"] = SCREEN_IDS') == 2, "a finished and a stopped walk both write screen_ids")
+    class Busy(crawl.Instance):
+        """An iOS runner (no ui-tree) whose app is silent for the first [silent] questions."""
+
+        def __init__(self, silent):
+            self.ctx, self.silent = {}, silent
+
+        def say(self, cmd):
+            if cmd == "ui-tree":
+                return "unknown command: ui-tree"
+            self.silent -= 1
+            if self.silent >= 0:
+                return "error: the app did not answer in time: its main thread is busy or stopped"
+            return "MainController" if cmd == "activity" else ""
+
+        def ended(self, cmd):
+            return {"detail": "silent"}
+
+    check(Busy(2).read_ui() == ("MainController", []), "a busy iOS app is asked again")
+    try:
+        got = Busy(99).read_ui()
+    except crawl.Gone:
+        got = "gone"
+    check(got == "gone", "one that stays silent is gone, not a screen named after the error", str(got))
+    header = open(os.path.join(os.path.dirname(crawl.__file__), "../native/ios/coresim/sim_a11y.h")).read()
+    check('SIM_A11Y_SILENT "error: the app did not answer' in header, "and the runner's words are the ones crawl.py looks for")
+
     if failures:
         print(f"{len(failures)} check(s) failed")
         sys.exit(1)

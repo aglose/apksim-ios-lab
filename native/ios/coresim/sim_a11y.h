@@ -12,6 +12,9 @@
 extern "C" {
 #endif
 
+// The reply of `nodes`, `viewtree` and the like when the app has the shim and its main thread does not answer.
+#define SIM_A11Y_SILENT "error: the app did not answer in time: its main thread is busy or stopped"
+
 typedef struct ApksimSimA11y ApksimSimA11y;
 
 ApksimSimA11y *sim_a11y_create(ApksimSimPool *pool, ApksimSimCapture *capture);
@@ -32,12 +35,9 @@ bool sim_a11y_find_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *
 // Queries the in-process simulator shim (when loaded) or AXPTranslator to tap/find text.
 // Returns: 2 = already activated in-process (e.g. SwiftUI accessibilityActivate),
 //          1 = found coordinates (*out_x, *out_y) for HID tap,
-//          0 = not found.
+//          0 = not found,
+//         -1 = the app did not answer (SIM_A11Y_SILENT) and may still make the tap: do not make another.
 int sim_a11y_tap_text(ApksimSimA11y *a11y, const char *text, int *out_x, int *out_y);
-
-// Sends one command line to the shim inside the running app. Returns its malloc'd reply, or NULL when
-// there is no shim or it does not answer.
-char *sim_a11y_query_shim(const ApksimSimPool *pool, const char *cmd);
 
 void sim_a11y_destroy(ApksimSimA11y *a11y);
 

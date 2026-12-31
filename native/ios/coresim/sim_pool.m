@@ -893,6 +893,7 @@ pid_t sim_pool_app_pid(const ApksimSimPool *pool) { return pool ? (pid_t)atomic_
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid) {
   if (pool) atomic_store(&pool->app_pid, (int)pid);
 }
+bool sim_pool_has_shim(const ApksimSimPool *pool) { return pool && pool->shim_port_file[0]; }
 int sim_pool_shim_port(const ApksimSimPool *pool) {
   if (!pool || !pool->shim_port_file[0]) return 0;
   FILE *f = fopen(pool->shim_port_file, "r");
