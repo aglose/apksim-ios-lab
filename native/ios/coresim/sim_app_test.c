@@ -5,6 +5,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -34,6 +35,9 @@ typedef struct {
 } App;
 
 static App app;
+static pthread_t server, publisher;
+static int lfd = -1, port;
+static _Atomic bool stopping;
 static struct ApksimSimPool pool;
 static _Atomic int asked;
 static int64_t started;
@@ -46,8 +50,10 @@ static int64_t clock_ms(void) {
 }
 
 static void *serve(void *arg) {
-  int lfd = *(int *)arg;
-  for (;;) {
+  (void)arg;
+  struct pollfd listener = {.fd = lfd, .events = POLLIN};
+  while (!stopping) {
+    if (poll(&listener, 1, 50) <= 0) continue;
     int fd = accept(lfd, NULL, NULL);
     if (fd < 0) return NULL;
     char line[256];
@@ -60,6 +66,7 @@ static void *serve(void *arg) {
     }
     close(fd);
   }
+  return NULL;
 }
 
 static void *publish(void *arg) {
@@ -68,30 +75,31 @@ static void *publish(void *arg) {
   return NULL;
 }
 
-static int lfd, port;
+// After a timeout the previous reply or port can still be on its way. Finish both before reusing the fixture.
+static void stop(void) {
+  if (lfd < 0) return;
+  stopping = true;
+  if (pthread_join(server, NULL)) exit(9);
+  if (app.port_after_ms && pthread_join(publisher, NULL)) exit(9);
+  close(lfd);
+  lfd = -1;
+}
 
 static void start(App a) {
-  if (lfd > 0) {
-    shutdown(lfd, SHUT_RDWR);
-    close(lfd);
-  }
+  stop();
+  stopping = false;
   app = a;
   asked = 0;
   started = clock_ms();
   pool = (struct ApksimSimPool){.shim = true, .app = getpid()};
   struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
   socklen_t len = sizeof(addr);
-  static int fds[32];
-  static int n;
-  lfd = fds[n] = socket(AF_INET, SOCK_STREAM, 0);
+  lfd = socket(AF_INET, SOCK_STREAM, 0);
   if (bind(lfd, (struct sockaddr *)&addr, len) || listen(lfd, 8) || getsockname(lfd, (struct sockaddr *)&addr, &len)) exit(9);
   port = ntohs(addr.sin_port);
-  pthread_t th;
-  pthread_create(&th, NULL, serve, &fds[n++]);
-  pthread_detach(th);
+  if (pthread_create(&server, NULL, serve, NULL)) exit(9);
   if (a.port_after_ms) {
-    pthread_create(&th, NULL, publish, &port);
-    pthread_detach(th);
+    if (pthread_create(&publisher, NULL, publish, &port)) exit(9);
   } else {
     pool.port = port;
   }
@@ -216,8 +224,10 @@ static void check_wait(void) {
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   check_ask();
+  stop();
   check_full_queue();
   check_wait();
+  stop();
   printf("sim_app_test: %s\n", failures ? "FAILED" : "PASS");
   return failures ? 1 : 0;
 }
