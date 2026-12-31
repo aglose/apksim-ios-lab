@@ -62,6 +62,7 @@ def check(app):
     same_picture(app)
     waits(app)
     due(app)
+    app.relaunch()  # Leave the repeating timer and dispatch source behind before later jumps check what fired.
     days(app)
     transfers(app)
     nested(app)
