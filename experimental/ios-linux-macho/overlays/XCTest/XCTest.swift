@@ -95,8 +95,15 @@ public func XCTAssertEqual<T: FloatingPoint>(_ lhs: @autoclosure () throws -> T,
     return a == b || abs(a - b) <= accuracy ? nil : "\(a) and \(b) differ by more than \(accuracy)"
   }
 }
-// Of numbers without a sign the smaller cannot have the larger taken from it.
-private func distance<T: Numeric>(_ a: T, _ b: T) -> T.Magnitude { (a.magnitude > b.magnitude ? a - b : b - a).magnitude }
+private func negative<I: BinaryInteger>(_ value: I) -> Bool { value < 0 }
+
+private func distance<T: Numeric>(_ a: T, _ b: T) -> T.Magnitude {
+  // Opposite signed extremes are a full unsigned range apart. Their difference need not fit in T.
+  if let x = a as? any BinaryInteger, let y = b as? any BinaryInteger, negative(x) != negative(y) {
+    return a.magnitude + b.magnitude
+  }
+  return (a.magnitude > b.magnitude ? a - b : b - a).magnitude
+}
 public func XCTAssertEqual<T: Numeric>(_ lhs: @autoclosure () throws -> T, _ rhs: @autoclosure () throws -> T,
     accuracy: T, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {
   check("XCTAssertEqual", message, file, line) {

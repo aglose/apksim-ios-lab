@@ -16,6 +16,7 @@
 
 typedef struct Issue {
   struct Issue *_Atomic next;
+  bool error;
   char xml[];
 } Issue;
 struct ApxCase {
@@ -23,11 +24,10 @@ struct ApxCase {
   ApxCase *outer;
   char *cls, *name, *skipped;
   double start, seconds;
-  bool ended;
   Issue *_Atomic issues;
-  atomic_int errors, failures;
+  Issue *through;  // last issue included in the totals, used only by the writer
 };
-static int file = -1;
+static atomic_int file = -1;
 static char *suite, *where, *part;  // the report is written into `part`, and gets its name when it is whole
 static double started;
 static ApxCase *_Atomic done, *_Atomic running;
@@ -37,26 +37,33 @@ static atomic_bool writer_known;
 
 static void *grown(size_t size) { return calloc(1, size) ?: (apx_fail(1, "out of memory"), NULL); }
 int apx_report_to(const char *path, const char *name) {
+  // main opens it before loading the bundle. ApxRunXCTests can also be called directly, without the command line.
+  if (!path || atomic_load(&file) >= 0) return 0;
   started = apx_now();
   suite = strdup(name);
-  if (!path) return 0;
+  int fd;  // publish only once the crash handler can use all the paths and the descriptor
   // Now, so that a path that is wrong is known before the tests, and no old report stays if these are killed.
   struct stat st;
   bool there = !stat(path, &st);
   where = there ? realpath(path, NULL) : strdup(path);  // what a link leads to
   if ((!there || S_ISREG(st.st_mode)) && where && asprintf(&part, "%s.part", where) >= 0) {
-    file = open(part, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (file >= 0 && !there) {  // the tests may change the working folder
+    fd = open(part, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0 && !there) {  // the tests may change the working folder
       char *whole = realpath(part, NULL);
       if (whole) { part = whole; where = strndup(whole, strlen(whole) - 5); }
     }
-    if (file >= 0 && !unlink(where)) return 0;
-    if (file >= 0 && errno == ENOENT) return 0;
-    if (file >= 0) { close(file); unlink(part); }
+    if (fd >= 0 && (!unlink(where) || errno == ENOENT)) {
+      atomic_store(&file, fd);
+      return 0;
+    }
+    if (fd >= 0) { close(fd); unlink(part); }
   }
   part = NULL;  // a pipe, a device, or a folder that takes no new file
-  file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-  return file < 0 ? errno : 0;
+  fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) return errno;
+  if (!where) where = strdup(path);
+  atomic_store(&file, fd);
+  return 0;
 }
 ApxCase *apx_report_begin(const char *cls, const char *name) {
   ApxCase *c = grown(sizeof *c);
@@ -71,13 +78,12 @@ void apx_report_issue(ApxCase *c, int error, const char *xml) {
   size_t n = strlen(xml) + 1;
   Issue *i = grown(sizeof *i + n);
   memcpy(i->xml, xml, n);
-  atomic_fetch_add(error ? &c->errors : &c->failures, 1);
+  i->error = error;
   Issue *_Atomic *at = &c->issues;
   for (Issue *none = NULL; !atomic_compare_exchange_strong(at, &none, i); none = NULL) at = &atomic_load(at)->next;
 }
 void apx_report_end(ApxCase *c, double seconds, const char *skipped, int keep) {
   c->seconds = seconds;
-  c->ended = true;
   c->skipped = skipped ? strdup(skipped) : NULL;
   if (keep) {
     ApxCase *_Atomic *at = &done;
@@ -111,14 +117,42 @@ static void put_escaped(const char *s) {
     put(*s == '&' ? "&amp;" : *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '"' ? "&quot;" : one);
   }
 }
-static void put_case(const ApxCase *c, const char *ended) {
-  char text[64];
+// The crash handler may have interrupted stdio. Format the counts and monotonic durations here.
+static void number(uint64_t value, unsigned width) {
+  char text[24], *p = text + sizeof text - 1;
+  *p = 0;
+  do {
+    *--p = '0' + value % 10;
+    value /= 10;
+  } while (value || p > text + sizeof text - 1 - width);
+  put(p);
+}
+static void duration(double seconds) {
+  double micros = seconds * 1e6 + 0.5;
+  uint64_t us = micros > 0 && micros < (double)UINT64_MAX ? (uint64_t)micros : 0;
+  number(us / 1000000, 1), put("."), number(us % 1000000, 6);
+}
+// An issue is published whole, with its kind. Count exactly the prefix we will print, even if another issue arrives meanwhile.
+static bool snapshot(ApxCase *c) {
+  bool error = false;
+  for (Issue *i = atomic_load(&c->issues); i; i = atomic_load(&i->next)) {
+    c->through = i;
+    error |= i->error;
+  }
+  return error;
+}
+static void put_case(const ApxCase *c, bool active, const char *ended) {
   put("  <testcase classname=\""), put(c->cls), put("\" name=\""), put(c->name);
-  snprintf(text, sizeof text, "\" time=\"%.6f\">", c->ended ? c->seconds : apx_now() - c->start);
-  put(text);
-  for (Issue *i = atomic_load(&c->issues); i; i = atomic_load(&i->next)) put(i->xml);
+  // Only cases published on the done list have stable seconds and skipped fields.
+  put("\" time=\""), duration(active ? apx_now() - c->start : c->seconds), put("\">");
+  if (c->through) {
+    for (Issue *i = atomic_load(&c->issues); ; i = atomic_load(&i->next)) {
+      put(i->xml);
+      if (i == c->through) break;
+    }
+  }
   if (ended) put("<error message=\"The run ended in this test: "), put_escaped(ended), put("\"/>");
-  else if (c->skipped && !atomic_load(&c->issues)) put("<skipped message=\""), put(c->skipped), put("\"/>");
+  else if (!active && !c->through && c->skipped) put("<skipped message=\""), put(c->skipped), put("\"/>");
   put("</testcase>\n");
 }
 // Up to `tail`: tests go on to end while another thread writes this.
@@ -128,7 +162,7 @@ static bool within(const ApxCase *c, const ApxCase *tail) {
 }
 // Once, whoever comes first; anybody else waits for it, as the process may end after this. ended: why it ends before its tests did, or NULL.
 int apx_report_write(const char *ended) {
-  if (file < 0) return 1;
+  if (atomic_load(&file) < 0) return 1;
   if (atomic_exchange(&written, true)) {
     if (atomic_load(&writer_known) && pthread_equal(writer, pthread_self())) return 1;  // a signal in the middle of it
     for (int i = 0; i < 500 && !atomic_load(&complete); i++) nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
@@ -137,10 +171,10 @@ int apx_report_write(const char *ended) {
   writer = pthread_self();
   atomic_store(&writer_known, true);
   // What has ended by now, and what runs: a test that ends between the two looks is in one of them, and not in both.
-  const ApxCase *last, *tail;
+  ApxCase *last, *tail;
   do {
     last = atomic_load(&running), tail = NULL;
-    for (const ApxCase *c = atomic_load(&done); c; c = atomic_load(&c->next)) tail = c;
+    for (ApxCase *c = atomic_load(&done); c; c = atomic_load(&c->next)) tail = c;
   } while (last != atomic_load(&running));
   static ApxCase run = {.name = "the run"};  // before the first test, or after the last one
   run.cls = suite;
@@ -149,31 +183,40 @@ int apx_report_write(const char *ended) {
   while (last && within(last, tail)) last = last->outer ?: &run;
   if (!ended) last = NULL;
   unsigned tests = 0, failures = 0, errors = 0, skipped = 0;
-  for (const ApxCase *c = tail ? atomic_load(&done) : NULL; c; c = c == tail ? NULL : atomic_load(&c->next)) {
+  for (ApxCase *c = tail ? atomic_load(&done) : NULL; c; c = c == tail ? NULL : atomic_load(&c->next)) {
     tests++;
-    if (atomic_load(&c->errors)) errors++;
-    else if (atomic_load(&c->failures)) failures++;
+    if (snapshot(c)) errors++;
+    else if (c->through) failures++;
     else skipped += c->skipped != NULL;
   }
-  if (last) tests++, errors++;
+  if (last) {
+    snapshot(last);
+    tests++, errors++;
+  }
   // The classes and suites around it have not ended either. They count as at their end: when something went wrong in them.
-  for (const ApxCase *c = last ? last->outer : NULL; c; c = c->outer) {
-    if (!atomic_load(&c->issues)) continue;
+  for (ApxCase *c = last ? last->outer : NULL; c; c = c->outer) {
+    bool error = snapshot(c);
+    if (!c->through) continue;
     tests++;
-    if (atomic_load(&c->errors)) errors++;
+    if (error) errors++;
     else failures++;
   }
   put("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\""), put_escaped(suite);
-  char text[160];
-  snprintf(text, sizeof text, "\" tests=\"%u\" failures=\"%u\" errors=\"%u\" skipped=\"%u\" time=\"%.6f\">\n", tests, failures, errors, skipped, apx_now() - started);
-  put(text);
-  for (const ApxCase *c = tail ? atomic_load(&done) : NULL; c; c = c == tail ? NULL : atomic_load(&c->next)) put_case(c, NULL);
-  if (last) put_case(last, ended);
-  for (const ApxCase *c = last ? last->outer : NULL; c; c = c->outer) if (atomic_load(&c->issues)) put_case(c, NULL);
+  put("\" tests=\""), number(tests, 1), put("\" failures=\""), number(failures, 1);
+  put("\" errors=\""), number(errors, 1), put("\" skipped=\""), number(skipped, 1);
+  put("\" time=\""), duration(apx_now() - started), put("\">\n");
+  for (ApxCase *c = tail ? atomic_load(&done) : NULL; c; c = c == tail ? NULL : atomic_load(&c->next)) put_case(c, false, NULL);
+  if (last) put_case(last, true, ended);
+  for (ApxCase *c = last ? last->outer : NULL; c; c = c->outer) if (c->through) put_case(c, true, NULL);
   put("</testsuite>\n");
   flush();
   if (part && !failed) failed = rename(part, where) != 0;
   atomic_store(&complete, true);
-  if (failed) dprintf(2, "XCTest: cannot write %s\n", where);
+  if (failed) {
+    const char msg[] = "XCTest: cannot write ";
+    write(2, msg, sizeof msg - 1);
+    if (where) write(2, where, strlen(where));
+    write(2, "\n", 1);
+  }
   return !failed;
 }

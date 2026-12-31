@@ -13,10 +13,10 @@ OTHERS = "EndingTests,EndingClassTests,ObservedTests"  # each has a run of its o
 def check(app):
     app.expect("observed 6 starts, 6 finishes, 2 skips" in app.log, app.tail(50))
 
-    def run(status, *filters):
+    def run(status, *filters, env=None):
         report = pathlib.Path(app.tmp.name) / "report & results.xml"
         report.unlink(missing_ok=True)
-        test = App(app.ipa, args=["--headless", "--xctest", "--junit", report, *filters], exits=True)
+        test = App(app.ipa, args=["--headless", "--xctest", "--junit", report, *filters], exits=True, env=env)
         try:
             test.wait_exit(status, 60)
             app.expect(not test.gaps() and report.exists(), test.tail(60))
@@ -41,6 +41,7 @@ def check(app):
     app.expect(len(failures) == 2 and "second 2" in failures[1].text, log)
     app.expect("café 🧪 <&> \"quoted\" 'word'\n�" in failures[0].get("message"), failures[0].attrib)
     app.expect("main.m:" in failures[0].text and "SwiftTests.swift:" in cases["SwiftFailureTests", "testFailure"].find("failure").text, log)
+    app.expect(any("outside tolerance" in f.get("message") for f in cases["SwiftFailureTests", "testFailure"].findall("failure")), log)
     app.expect(len(cases["SwiftFailureTests", "testUnwrap"].findall("failure")) == 1, log)
 
     said = {name: [f.get("message") for f in cases[name]] for name in cases if name[0] in ("StoppingTests", "BrokenSetUpTests")}
@@ -57,6 +58,9 @@ def check(app):
     _, cases, log = run(1, "--only", "ObservedTests")
     said = {name: [f.get("message") for f in case] for (_, name), case in cases.items()}
     app.expect(said == {"testFinish": ["at the end"], "testRaise": ["NSGenericException in an observer: raised"], "testStart": ["at the start"], "testThen": []} and "the body ran" in log, log)
+
+    root, cases, log = run(1, env={"CHECK_XCTEST_EARLY_EXIT": "1"})
+    app.expect(root.get("errors") == "1" and list(cases) == [("All tests", "the run")], log)
 
     # A run that ends in the middle of a test is no success, ends, and leaves what it knew.
     for status, cls, name, why in ((1, "EndingTests", "testExit", "The run ended in this test: "), (134, "EndingTests", "testCrashWhileReading", "the tests crash"),

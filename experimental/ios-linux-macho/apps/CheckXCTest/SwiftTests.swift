@@ -15,6 +15,11 @@ final class SwiftTests: XCTestCase {
     XCTAssertNotIdentical(object, NSObject())
     XCTAssertEqual("word", "word")
     XCTAssertEqual(2.1, 2.11, accuracy: 0.02)
+    XCTAssertNotEqual(Int8(100), Int8(-100), accuracy: 1)
+    XCTAssertNotEqual(Int64.min, Int64.max, accuracy: Int64.max)
+    XCTAssertEqual(Int8(-60), Int8(60), accuracy: 120)
+    XCTAssertEqual(Int.min, Int.min + 1, accuracy: 1)
+    XCTAssertNotEqual(UInt64(0), UInt64.max, accuracy: 1)
     XCTAssertNotEqual(1, 2)
     XCTAssertGreaterThan(3, 2)
     XCTAssertGreaterThanOrEqual(2, 2)
@@ -40,7 +45,11 @@ final class SwiftTests: XCTestCase {
 }
 
 final class SwiftFailureTests: XCTestCase {
-  func testFailure() { XCTAssertEqual(2, 3, "Swift mismatch") }
+  func testFailure() {
+    continueAfterFailure = true
+    XCTAssertEqual(2, 3, "Swift mismatch")
+    XCTAssertEqual(Int8(100), Int8(-100), accuracy: 1, "outside tolerance")
+  }
   func testUnwrap() throws { _ = try XCTUnwrap(Int("bad")) }
   func testAsyncThrows() async throws { throw SampleError.example }
 }

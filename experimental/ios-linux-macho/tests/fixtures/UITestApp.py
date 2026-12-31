@@ -148,6 +148,7 @@ def check_runs(app, tests):
     app.expect(status == 0 and cases == {RESETS: []}, f"--permissions undid a reset: {cases}\n{log}")
     status, _, log, cases = observed.result()
     app.expect(status == 1 and list(cases) == [OBSERVED, "PassingTests/testActivities"] and [len(c) for c in cases.values()] == [1, 0] and "nothing" in cases[OBSERVED][0], f"an observer that fails: {status}, {cases}\n{log}")
+    app.expect(" testObservedEnd]' failed" in log and " testObservedEnd]' passed" not in log, log)
     status, _, log, cases = nothing.result()
     app.expect(status == 1 and not cases and "no tests selected" in log, f"all tests skipped: {status}, {cases}\n{log}")
 
@@ -196,4 +197,8 @@ def check(app):
     run("passes", 0, "--only", "PassingTests/testTabs")
     app.expect("holds no test bundle" in run("no-tests", 2, bundle=app.ipa)[1], "an app instead of tests was taken")
     app.expect("no tests selected" in run("no-match", 1, "--only", "NoSuchTests")[1], "no test, and no word about it")
+    folder, log = run("skipped", 1, "--only", "SkippedTests/testSkipped")
+    skipped = ET.parse(folder / "report.xml").getroot()
+    app.expect("all selected tests were skipped" in log and skipped.get("tests") == skipped.get("skipped") == "1"
+               and skipped.find("testcase/skipped") is not None, log)
     check_runs(app, tests)

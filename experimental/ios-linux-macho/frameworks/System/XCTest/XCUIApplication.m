@@ -164,6 +164,27 @@ void ApxUIInterruptions(XCUIElement *target) {
 }
 
 // ---- The app ----
+// The child greets us before it loads the app. Only a reply from its main thread shows that it started.
+static BOOL launchReply(NSString *command, NSString *reply, BOOL valid) {
+  if (!ApxUIRunning()) {
+    expected = NO;  // report this exit once, with its status
+    ApxUIFail(@"Failed to launch: %@", ApxUIWhyNot());
+  } else if (!valid) {
+    ApxUIFail(@"Failed to launch %@: %@ returned '%@'", ApxUITargetName(), command, reply);
+  } else return YES;
+  return NO;
+}
+// settle wraps even an error from on_main in "not settled". Accept only the busy replies of probe() in runtime/main.c:
+// an animation can go on forever, but the main thread has to have answered the last probe.
+static BOOL settledOrBusy(NSString *reply) {
+  if ([reply isEqual:@"settled"]) return YES;
+  NSString *prefix = @"error: not settled within 10000 ms: ";
+  if (![reply hasPrefix:prefix]) return NO;
+  return [@[ @"animations running", @"the screen is still changing", @"graphics work is under way", @"work is queued on the main thread",
+             @"identical frames with work queued on the main thread", @"it was quiet for too short a time" ]
+      containsObject:[reply substringFromIndex:prefix.length]];
+}
+
 @implementation XCUIApplication {
   NSString *_identifier;  // that was asked for, or nil: the one under test
 }
@@ -192,7 +213,7 @@ void ApxUIInterruptions(XCUIElement *target) {
   if (_identifier && name && !self._apxIsSystem && ![_identifier isEqual:name]) { [self _apxIsTarget:@"elements"]; return @[]; }
   return [super _apxIn:tree];
 }
-- (void)_apxLaunch {
+- (BOOL)_apxLaunch {
   NSUInteger args = _launchArguments.count, i = 0;
   const char **a = calloc(args + 1, sizeof *a), **e = calloc(_launchEnvironment.count + 1, sizeof *e);
   NSMutableArray *kept = [NSMutableArray array];
@@ -212,19 +233,23 @@ void ApxUIInterruptions(XCUIElement *target) {
     NSString *text = @(why);
     free(why);
     ApxUIFail(@"Failed to launch %@: %@", ApxUITargetName(), text);
-    return;
+    return NO;
   }
   expected = YES;
   // The app takes the option in when it first asks, and this one may end before. `ask` changes nothing, and takes it in now.
-  if (toAnswer.count && ![ApxUIAsk(@"permission ask") hasPrefix:@"error"]) [toAnswer removeAllObjects];
-  NSArray *state = [ApxUIAsk(@"xcui state") componentsSeparatedByString:@" "];
-  if (state.count == 2) name = state[1];
-  if (_identifier && ![_identifier isEqual:name]) { [self _apxIsTarget:@"launch"]; return; }
-  ApxUIAsk(@"settle 10000 80");
-  if (!ApxUIRunning()) {
-    expected = NO;
-    ApxUIFail(@"Failed to launch: %@", ApxUIWhyNot());
+  if (toAnswer.count) {
+    NSString *reply = ApxUIAsk(@"permission ask");
+    if (!launchReply(@"permission ask", reply, [reply isEqual:@"ok"])) return NO;
+    [toAnswer removeAllObjects];
   }
+  NSString *reply = ApxUIAsk(@"xcui state");
+  NSArray<NSString *> *state = [reply componentsSeparatedByString:@" "];
+  BOOL valid = state.count == 2 && ([state[0] isEqual:@"foreground"] || [state[0] isEqual:@"background"]) && state[1].length;
+  if (!launchReply(@"xcui state", reply, valid)) return NO;
+  name = state[1];
+  if (_identifier && ![_identifier isEqual:name]) { [self _apxIsTarget:@"launch"]; return NO; }
+  reply = ApxUIAsk(@"settle 10000 80");
+  return launchReply(@"settle", reply, settledOrBusy(reply));
 }
 - (void)launch { if ([self _apxIsTarget:@"launch"]) [self _apxLaunch]; }
 - (void)terminate {
@@ -235,13 +260,14 @@ void ApxUIInterruptions(XCUIElement *target) {
 }
 - (void)activate {
   if (![self _apxIsTarget:@"activate"]) return;
-  if (!ApxUIRunning()) [self _apxLaunch];  // observed: with its arguments too
-  else if (self.state != XCUIApplicationStateRunningForeground) ApxUIDo(@"activate the application", @"resume");
+  if (!ApxUIRunning()) {
+    if (![self _apxLaunch]) return;  // observed: with its arguments too
+  } else if (self.state != XCUIApplicationStateRunningForeground) ApxUIDo(@"activate the application", @"resume");
   ApxUISettle();
 }
 - (void)openURL:(NSURL *)url {
   if (![self _apxIsTarget:@"open"]) return;
-  if (!ApxUIRunning()) [self _apxLaunch];
+  if (!ApxUIRunning() && ![self _apxLaunch]) return;
   if (ApxUIDo([NSString stringWithFormat:@"open %@", url], [@"open " stringByAppendingString:url.absoluteString ?: @""])) ApxUISettle();
 }
 - (XCUIApplicationState)state {

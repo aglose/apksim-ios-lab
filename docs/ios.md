@@ -258,7 +258,7 @@ apksim-ios-linux --xcuitest MyAppUITests-Runner.app --only LoginTests --junit re
 
 - The tests are the `NAME-Runner.app` folder that Xcode makes, the `NAME.xctest` in it, or a `.zip` of either. Only the test bundle is used:
   Apple's program and frameworks around it are not loaded and need not be copied.
-- `--only` and `--skip` take `Class` or `Class/test`, several with commas. The exit status is 0 when all tests passed, and 1 when none was selected.
+- `--only` and `--skip` take `Class` or `Class/test`, several with commas. A successful run needs at least one passing test and no failures. Empty selections and runs where every test skipped exit with status 1.
 - A run that crashes or reaches `--timeout` still writes the `--junit` report, with the test that it ended in as an error. One that is killed (SIGKILL) leaves no report, but `results.xml.part`.
 - `--attachments DIR` keeps what the tests attach, by test, and `failure.png`, the screen at the end of a test that failed.
 - The app runs as a process of its own, as on a phone, and each `launch()` starts a new one. All launches share one set of data; `--fresh` empties
