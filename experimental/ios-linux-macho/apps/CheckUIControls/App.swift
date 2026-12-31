@@ -89,6 +89,7 @@ struct Values: View {
   @State private var amount = 1
   @State private var all = [true, false]
   @State private var progress = 0.25
+  @State private var work = { let p = Progress(totalUnitCount: 4); p.completedUnitCount = 1; return p }()
   @Environment(\.isEnabled) private var isEnabled
   var body: some View {
     VStack(spacing: 8) {
@@ -101,7 +102,10 @@ struct Values: View {
       Slider(value: $steps, in: 0...10, step: 2) { Text("Steps") }
       Text("level \(level, specifier: "%.2f") steps \(steps, specifier: "%.0f") edits \(editing)")
       Stepper("Amount \(amount)", value: $amount, in: 0...3)
-      ProgressView(value: progress) { Text("Loading") } currentValueLabel: { Text("\(Int(progress * 100)) percent") }
+      HStack(spacing: 20) {
+        ProgressView(value: progress) { Text("Loading") } currentValueLabel: { Text("\(Int(progress * 100)) percent") }
+        ProgressView(work).progressViewStyle(Around())
+      }
       HStack(spacing: 20) { ProgressView(); ProgressView().controlSize(.large); ProgressView("Wait"); ProgressView(value: progress).progressViewStyle(Ring()) }
       Gauge(value: progress) { Text("Speed") } currentValueLabel: { Text("\(Int(progress * 100))") }
       HStack(spacing: 20) {
@@ -109,7 +113,7 @@ struct Values: View {
         Gauge(value: progress) { Text("B") } currentValueLabel: { Text("b25") }.gaugeStyle(.accessoryCircularCapacity).tint(.orange)
         Gauge(value: progress) { Text("C") }.gaugeStyle(.accessoryLinear)
       }
-      Button("More") { withAnimation { progress += 0.5 } }
+      Button("More") { withAnimation { progress += 0.5 }; work.completedUnitCount += 2 }
     }
   }
 }
@@ -119,6 +123,8 @@ struct Boxes: ToggleStyle {
     Button { configuration.isOn.toggle() } label: { HStack { Image(systemName: configuration.isOn ? "checkmark.square" : "square"); configuration.label; Text(isEnabled ? "own" : "own off") } }
   }
 }
+/// With a view of its configuration, as a style has that adds something to the default one.
+struct Around: ProgressViewStyle { func makeBody(configuration: Configuration) -> some View { HStack { ProgressView(configuration); Text("around") } } }
 struct Ring: ProgressViewStyle { func makeBody(configuration: Configuration) -> some View { Text("ring \(configuration.fractionCompleted ?? -1, specifier: "%.2f")") } }
 
 struct Choices: View {
