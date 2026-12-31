@@ -154,6 +154,17 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
   }
   [all removeObjectsInRange:NSMakeRange(bottom, all.count - bottom)];
 }
+// The text of a link's address or title, without the backslashes that say that a character is meant as it is: in an address only those before punctuation.
+static NSString *unescaped(NSString *s, NSUInteger from, NSUInteger to, BOOL address) {
+  NSMutableString *t = [NSMutableString string];
+  for (NSUInteger i = from; i < to; i++) {
+    if ([s characterAtIndex:i] != '\\' || i + 1 >= to || (address && !punctuation([s characterAtIndex:i + 1]))) continue;
+    [t appendString:[s substringWithRange:NSMakeRange(from, i - from)]];
+    from = ++i;
+  }
+  [t appendString:[s substringWithRange:NSMakeRange(from, to - from)]];
+  return t;
+}
 // Where the link goes whose text ends at i: "(url 'title')", or the name of a definition. nil: it is no link.
 - (NSArray *)targetIn:(NSString *)s at:(NSUInteger)i from:(ApxMarkdownMark *)b end:(NSUInteger *)end {
   NSUInteger n = s.length;
@@ -161,36 +172,35 @@ static void emphasise(NSArray<ApxMarkdownPiece *> *pieces, NSMutableArray<ApxMar
     __block NSUInteger j = i + 2;
     void (^skip)(void) = ^{ while (j < n && space([s characterAtIndex:j])) j++; };
     skip();
-    NSMutableString *to = [NSMutableString string];
     BOOL bracketed = j < n && [s characterAtIndex:j] == '<';
     if (bracketed) j++;
+    NSUInteger to = j, toEnd, title = 0, titleEnd = 0;  // read only once it is known to be a link
     BOOL good = YES;  // what cannot be in an address or a title ends the search, so that "[a](" many times is not many searches to the end
     for (int depth = 0; j < n; j++) {
       unichar c = [s characterAtIndex:j];
       if (bracketed ? c == '>' : space(c)) break;
       if (bracketed && (c == '<' || c == '\n')) { good = NO; break; }
-      if (c == '\\' && j + 1 < n && punctuation([s characterAtIndex:j + 1])) c = [s characterAtIndex:++j];
+      if (c == '\\' && j + 1 < n && punctuation([s characterAtIndex:j + 1])) j++;
       else if (!bracketed && c == '(' && ++depth > MaxDepth) { good = NO; break; }
       else if (!bracketed && c == ')' && depth-- == 0) break;
-      [to appendFormat:@"%C", c];
     }
+    toEnd = MIN(j, n);
     if (bracketed) j++;
     skip();
-    NSMutableString *title = nil;
     unichar open = j < n ? [s characterAtIndex:j] : 0, close = open == '(' ? ')' : open == '"' || open == '\'' ? open : 0;
     if (good && close) {
-      title = [NSMutableString string];
-      for (j++; j < n && [s characterAtIndex:j] != close; j++) {
+      for (title = ++j; j < n && [s characterAtIndex:j] != close; j++) {
         if (open == '(' && [s characterAtIndex:j] == '(') { good = NO; break; }
         if ([s characterAtIndex:j] == '\\' && j + 1 < n) j++;
-        [title appendFormat:@"%C", [s characterAtIndex:j]];
       }
+      titleEnd = MIN(j, n);
       j++;
       skip();
     }
     if (good && j < n && [s characterAtIndex:j] == ')') {
       *end = j + 1;
-      return title ? @[to, title] : @[to];
+      NSString *address = unescaped(s, to, toEnd, YES);
+      return title ? @[address, unescaped(s, title, titleEnd, NO)] : @[address];
     }
   }
   if (!_definitions.count) return nil;
