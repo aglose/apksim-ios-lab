@@ -70,6 +70,8 @@ void wait_for(BOOL (^good)(void)) {
   CHECK([[self value:@"document.title"] isEqual:@"A page"] && !objc_getClass("JSContext"));
 
   // Values.
+  NSString *system = [UIDevice.currentDevice.systemVersion stringByReplacingOccurrencesOfString:@"." withString:@"_"];
+  CHECK([[self value:@"navigator.userAgent"] containsString:[NSString stringWithFormat:@" OS %@ like Mac OS X", system]]);
   CHECK([[self value:@"1 + 1"] isEqual:@2] && !objc_getClass("JSContext") == engine && [[self value:@"document.title + '!'"] isEqual:@"A page!"]);
   CHECK([[self value:@"({a: [1, 'b', null]})"] isEqual:(@{@"a": @[@1, @"b", NSNull.null]})] && ![self value:@"undefined"] && [self value:@"null"] == NSNull.null);
   CHECK([[self value:@"var kept = 5; kept"] isEqual:@5] && [[self value:@"window.kept + 1"] isEqual:@6]);

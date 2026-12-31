@@ -24,7 +24,7 @@ def versions(app):
     before = sum(s.endswith(" failed") for s in app.log)
     app.relaunch("--ios-version", "26.1")
     result(app, before)
-    for version, why in ("14.0", "the app is made for iOS 15.0"), ("26", "wants a version"), ("26.0x", "wants a version"):
+    for version, why in ("14.0", "the app is made for iOS 15.0"), ("26", "wants a version"), ("26.0x", "wants a version"), ("-1.0", "wants a version"), ("26.-1", "wants a version"):
         other = App(app.ipa, args=["--ios-version", version], exits=True)
         try:
             other.wait_exit(2, 30)

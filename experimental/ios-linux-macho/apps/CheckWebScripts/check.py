@@ -1,6 +1,8 @@
 """The app's own scripts in a web view, with JavaScriptCore and without a page engine, pages of the app's own schemes, and web extensions. The program checks itself."""
 import os
 
+from apptest import App
+
 EXTENSIONS = {
     "WebKit: the background content, injected scripts and rules of a web extension do not run: only its manifest, permissions and pages are there",
     "WebKit: the scripts of a web extension do not run: a command or its button does nothing",
@@ -14,6 +16,15 @@ GAPS = EXTENSIONS if os.environ.get("APKSIM_IOS_PLUGINS") else EXTENSIONS | {
 
 
 def check(app):
+    assertions(app)
+    other = App(app.ipa, args=["--ios-version", "26.1"])  # the user agent says so too
+    try:
+        assertions(other)
+    finally:
+        other.close()
+
+
+def assertions(app):
     done = 0
 
     def result():

@@ -23,6 +23,7 @@ static void run_task(void *ctx) {
   NSMutableDictionary<NSString *, NSNumber *> *_active;                    // host -> transfers under way
   NSMutableDictionary<NSString *, NSMutableArray<NSURLSessionTask *> *> *_waiting;
   NSMutableDictionary<NSString *, NSURLCredential *> *_accepted;
+  NSUInteger _ending;  // tasks off the list whose last call is not over: on a concurrent delegate queue there may be several
 }
 @synthesize sessionDescription = _sessionDescription;
 
@@ -162,12 +163,16 @@ static int64_t newConnections(void) {
     @synchronized(self) { self->_delegate = nil; }
   }];
 }
-- (BOOL)_apxTaskFinished:(NSURLSessionTask *)t {
+- (void)_apxTasksFinish:(NSArray<NSURLSessionTask *> *)tasks {
   @synchronized(self) {
-    NSUInteger before = _tasks.count;
-    [_tasks removeObjectIdenticalTo:t];
-    return _invalid && before && !_tasks.count;
+    for (NSURLSessionTask *t in tasks) [_tasks removeObjectIdenticalTo:t];
+    _ending++;
   }
+}
+- (void)_apxTaskEnded {
+  BOOL last;
+  @synchronized(self) { last = !--_ending && _invalid && !_tasks.count; }
+  if (last) [self _apxInvalidated];
 }
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)r completionHandler:(APXDataTaskCompletion)h {
   return [self _apxTask:[NSURLSessionDataTask class] request:r handler:h];
@@ -247,7 +252,7 @@ static int64_t newConnections(void) {
   @synchronized(self) {
     if (_invalid) return;
     _invalid = YES;
-    done = !_tasks.count;
+    done = !_tasks.count && !_ending;
   }
   if (done) [self _apxInvalidated];
 }

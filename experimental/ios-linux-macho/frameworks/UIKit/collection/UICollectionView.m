@@ -756,6 +756,14 @@ static NSString *queue_name(UICollectionElementCategory category, NSString *kind
   }
   _showing = NO;
 }
+- (BOOL)_apxHasRows {
+  UICollectionViewLayout *l = self.collectionViewLayout;
+  if ([l isKindOfClass:[UICollectionViewFlowLayout class]])
+    return ((UICollectionViewFlowLayout *)l).scrollDirection == UICollectionViewScrollDirectionVertical;
+  if ([l isKindOfClass:[UICollectionViewCompositionalLayout class]])
+    return ((UICollectionViewCompositionalLayout *)l).configuration.scrollDirection == UICollectionViewScrollDirectionVertical;
+  return NO;
+}
 - (BOOL)_apxSizesOwnContent {
   return YES;
 }

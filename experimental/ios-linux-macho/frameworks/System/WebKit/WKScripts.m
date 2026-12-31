@@ -2,6 +2,7 @@
 // JavaScriptCore, which is loaded with the first of them. There is no page engine, so `document` has only what the view knows of its page, and
 // everything else that belongs to one throws and is a gap with its name. The page's own scripts do not run.
 #import "WebKit_Private.h"
+#import "WebEngine_Private.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
@@ -108,7 +109,7 @@ static id host_answer(WKWebView *view, NSString *question) {
   if ([question isEqual:@"scrollX"] || [question isEqual:@"pageXOffset"]) return @(scroll.contentOffset.x);
   if ([question isEqual:@"scrollY"] || [question isEqual:@"pageYOffset"]) return @(scroll.contentOffset.y);
   if ([question isEqual:@"navigator.language"]) return NSLocale.preferredLanguages.firstObject;
-  if ([question isEqual:@"navigator.userAgent"]) return view.customUserAgent ?: @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+  if ([question isEqual:@"navigator.userAgent"]) return view.customUserAgent ?: APXWebPhoneAgent();
   return [view _apxWebAnswer:question];
 }
 - (JSContext *)_apxContext:(WKContentWorld *)world {

@@ -345,23 +345,30 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   return down ? _contentSize.height + i.top + i.bottom > s.height + 0.01
               : _contentSize.width + i.left + i.right > s.width + 0.01;
 }
-// Under a navigation or tab bar controller even the short content of a controller's content view keeps clear of the bars.
-// UNDOCUMENTED which views count as that: the controller's view and the first one in it. One laid over others for its
-// gestures, with nothing to scroll, is no content.
-- (BOOL)_apxInBars {
-  UIResponder *r = self.nextResponder;
-  UIView *above = self.superview;
-  if (r == above && above.subviews.firstObject == self) r = above.nextResponder;
-  if (![r isKindOfClass:[UIViewController class]]) return NO;
-  UIViewController *vc = (UIViewController *)r;
-  return vc.navigationController || vc.tabBarController;
+// Under a navigation controller even short content keeps clear of the bars, when it is the content of the page: the scroll
+// view is the page's view, or the first subview of that, or the first one of that, and so on, also through a child
+// controller. UNDOCUMENTED: Apple's text says no more than "the content view" and has tab bar controllers too, but the
+// simulator of iOS 26.1 does this, and under a tab bar alone nothing for short content.
+- (BOOL)_apxIsPageOfNavigation {
+  for (UIView *v = self; v; v = v.superview) {
+    UIResponder *r = v.nextResponder;
+    if ([r isKindOfClass:[UIViewController class]] &&
+        [((UIViewController *)r).parentViewController isKindOfClass:[UINavigationController class]]) return YES;
+    if (v.superview.subviews.firstObject != v) return NO;
+  }
+  return NO;
+}
+// Rows that go down count as content that scrolls, however few they are. UNDOCUMENTED, the simulator again.
+- (BOOL)_apxHasRows {
+  return NO;
 }
 - (void)_apxAdjusts:(BOOL *)across down:(BOOL *)down {
   UIScrollViewContentInsetAdjustmentBehavior b = _behavior;
   *across = *down = b == UIScrollViewContentInsetAdjustmentAlways;
   if (b != UIScrollViewContentInsetAdjustmentAutomatic && b != UIScrollViewContentInsetAdjustmentScrollableAxes) return;
   *across = [self _apxLong:NO] || _bounceX;
-  *down = [self _apxLong:YES] || _bounceY || (b == UIScrollViewContentInsetAdjustmentAutomatic && [self _apxInBars]);
+  *down = [self _apxLong:YES] || _bounceY || [self _apxHasRows] ||
+          (b == UIScrollViewContentInsetAdjustmentAutomatic && [self _apxIsPageOfNavigation]);
 }
 - (BOOL)_apxSizesOwnContent {
   return NO;

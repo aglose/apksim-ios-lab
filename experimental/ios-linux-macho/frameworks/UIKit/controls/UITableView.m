@@ -487,6 +487,9 @@ static id from_nib(id nib) {
 
 // ---- Layout ----
 
+- (BOOL)_apxHasRows {
+  return YES;
+}
 - (BOOL)_apxSizesOwnContent {
   return YES;
 }

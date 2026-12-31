@@ -9,7 +9,9 @@
 // Runs the task on a thread of its own once its host has a connection free.
 - (void)_apxStart:(NSURLSessionTask *)task;
 - (void)_apxConnectionFreed:(NSURLSessionTask *)task;
-- (BOOL)_apxTaskFinished:(NSURLSessionTask *)task;  // YES: the last one of an invalidated session, which is told after its handler
+// Around the last call about a task. Once no task is left and no last call runs, an invalidated session tells its delegate.
+- (void)_apxTasksFinish:(NSArray<NSURLSessionTask *> *)tasks;  // the session does not list them any more
+- (void)_apxTaskEnded;
 - (void)_apxAdopt:(NSURLSessionTask *)task;  // gives it the next identifier
 - (id)_apxTask:(Class)cls request:(NSURLRequest *)request handler:(id)handler;
 - (void)_apxInvalidated;                      // tells the delegate, once no task is left

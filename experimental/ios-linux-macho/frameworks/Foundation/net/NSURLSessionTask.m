@@ -709,8 +709,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     // Completed means that the delegate hears nothing more but this end: what waits in the queue, the last progress too, comes before.
     [self setState:NSURLSessionTaskStateCompleted];
     // Off the session's list first: a handler that counts the tasks, itself or on another thread, does not find this one.
-    BOOL last = [session _apxTaskFinished:face];
-    if (face != self) last |= [session _apxTaskFinished:self];
+    [session _apxTasksFinish:@[ face, self ]];
     if (handler && self->_toFile) {
       ((APXDownloadTaskCompletion)handler)(file, response, error);
       if (file) unlink(file.fileSystemRepresentation);
@@ -718,7 +717,7 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
     else [completed URLSession:session task:face didCompleteWithError:error];
     self->_handler = nil;
     self->_resumeHandler = nil;
-    if (last) [session _apxInvalidated];
+    [session _apxTaskEnded];
   }];
 }
 - (void)_apxStoreInCache {

@@ -462,6 +462,15 @@ void CheckState(void) {
   self.done = YES;
 }
 @end
+@interface Farewell : NSObject <NSURLSessionTaskDelegate> { @public _Atomic int _began, _ended, _invalid; }
+@end
+@implementation Farewell
+- (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
+  usleep(_began++ ? 200000 : 700000);  // the first to begin is the last to end
+  _ended++;
+}
+- (void)URLSession:(NSURLSession *)s didBecomeInvalidWithError:(NSError *)e { _invalid = _ended ?: -1; }
+@end
 static TaskWatcher *watch(NSURLSession *(^make)(TaskWatcher *), NSURLSessionTask *(^task)(NSURLSession *)) {
   TaskWatcher *w = [TaskWatcher new];
   w.log = [NSMutableString string];
@@ -558,6 +567,15 @@ void CheckDelegates(void) {
   EQ(w.log, @"response data metrics complete ");
   EQI(w.received, 80);
   EQI(w.most, 1);
+  // The session's own end comes after the last call of every task, here of two at once.
+  Farewell *f = [Farewell new];
+  NSOperationQueue *wide = [NSOperationQueue new];
+  wide.maxConcurrentOperationCount = 8;
+  NSURLSession *leaving = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:f delegateQueue:wide];
+  for (int i = 0; i < 2; i++) [[leaving dataTaskWithURL:at(@"/text")] resume];
+  [leaving finishTasksAndInvalidate];
+  OK(Wait(20, ^{ return (BOOL)(f->_invalid != 0); }));
+  EQI(f->_invalid, 2);  // that many tasks had their last call behind them
 
   // Suspend, resume and progress
   w = [TaskWatcher new];

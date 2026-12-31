@@ -1024,8 +1024,9 @@ int main(int argc, char **argv) {
     if (!strcmp(name, "--audio") && strcmp(v, "on") && strcmp(v, "off") && strcmp(v, "mute"))
       die("--audio wants on, mute or off");
     int major, minor, patch, end = 0;
-    if (!strcmp(name, "--ios-version") && !((sscanf(v, "%2d.%2d%n", &major, &minor, &end) == 2 && !v[end]) ||
-                                            (sscanf(v, "%2d.%2d.%2d%n", &major, &minor, &patch, &end) == 3 && !v[end])))
+    if (!strcmp(name, "--ios-version") && (v[strspn(v, "0123456789.")] ||  // %d takes signs and spaces
+                                           !((sscanf(v, "%2d.%2d%n", &major, &minor, &end) == 2 && !v[end]) ||
+                                             (sscanf(v, "%2d.%2d.%2d%n", &major, &minor, &patch, &end) == 3 && !v[end]))))
       die("--ios-version wants a version such as 26.0, not %s", v);
     if (options[k].param) apx_set_param(options[k].param, v);
     if (!strcmp(name, "--state")) state = v;

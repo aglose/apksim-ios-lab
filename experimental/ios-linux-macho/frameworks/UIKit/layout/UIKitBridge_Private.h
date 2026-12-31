@@ -15,6 +15,7 @@
 - (void)_apxInvalidateSafeArea;
 @end
 @interface UIScrollView (ApxBridge)
+- (BOOL)_apxHasRows;  // tables, and collections that go down
 - (BOOL)_apxSizesOwnContent;  // tables, collections and text: what is tied to their edges does not size their content
 @end
 @interface UIControl (ApxBridge)
