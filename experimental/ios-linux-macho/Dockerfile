@@ -11,6 +11,7 @@ WORKDIR /src/experimental/ios-linux-macho
 # LLVM's libc++ for the apps that link it. The sources (155 MB, checked by SHA-256) are a layer that only fetch.py changes;
 # the library is compiled again when these files do.
 FROM tools AS cxx
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/cxx/fetch.py cxx/
 RUN python3 cxx/fetch.py build/cxx-src
 COPY experimental/ios-linux-macho/build.py ./
@@ -219,6 +220,6 @@ COPY --from=macho /src/experimental/ios-linux-macho/build/plugin-check/ /opt/apk
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
 WORKDIR /opt/apksim-ios-linux
 ENTRYPOINT []
-CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/plugins.py run && python3 tests/run.py --junit /tmp/ios-tests.xml"]
+CMD ["python3", "tests/all.py", "--junit", "/tmp/ios-tests.xml"]
 
 FROM runner

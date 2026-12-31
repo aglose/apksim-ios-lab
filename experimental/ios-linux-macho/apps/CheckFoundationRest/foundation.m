@@ -164,6 +164,11 @@ void markdown(void) {
   SAME([[s attribute:NSLinkAttributeName atIndex:10 effectiveRange:NULL] absoluteString], @"f(g)");
   CHECK(![s attribute:NSLinkAttributeName atIndex:13 effectiveRange:NULL]);
   SAME(plain(@"[a ![i](u) [b](c) d](e)"), @"[a i b d](e)");  // no link in a link, but a picture
+  s = [[NSAttributedString alloc] initWithMarkdownString:@"![a](b\\)\\(c 't\\'u') ![](<d\\-e>) ![](f \"\")" options:nil baseURL:nil error:&e];  // backslashes in an address and a title
+  SAME([[s attribute:NSImageURLAttributeName atIndex:0 effectiveRange:NULL] relativeString], @"b)(c");
+  SAME([s attribute:NSAlternateDescriptionAttributeName atIndex:0 effectiveRange:NULL], @"t'u");
+  SAME([[s attribute:NSImageURLAttributeName atIndex:2 effectiveRange:NULL] relativeString], @"d-e");
+  SAME([s attribute:NSAlternateDescriptionAttributeName atIndex:4 effectiveRange:NULL], @"");
   NSDictionary *marks = @{@"*foo**bar*" : @"foo**bar", @"foo******bar*********baz" : @"foobar***baz", @"**foo*" : @"*foo", @"*foo**" : @"foo*", @"*foo *bar**" : @"foo bar",
                           @"***foo** bar*" : @"foo bar", @"*a _b* c_ *d*" : @"a _b c_ d", @"~~g~~ ~h ~~i~" : @"g h ~~i", @"a* b* _c* d_ *e*" : @"a* b* c* d e"};
   for (NSString *text in marks) SAME(plain(text), marks[text]);
