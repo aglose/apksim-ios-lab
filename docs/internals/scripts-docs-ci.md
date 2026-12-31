@@ -241,7 +241,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   pcm|opus`, and no `o` message once the server has answered a `t` sent after `audio codec pcm`, 12 times mid-sound;
   ci-smoke's serve leg), `audio-page-check.py URL` (the
   same in Chrome: what the page hands Web Audio for PCM and for Opus; by hand), `check-gles-race.sh` (threads
-  that first use GLES at the same moment; by hand, on a Mac: 150 JVMs, about a minute), `check-opus-tap.sh` (CI quick checks,
+  that first use GLES at the same moment; by hand, on a Mac: 150 JVMs, about a minute), `check-stream-still.sh` (CI quick checks,
+  `FrameStreamCheck`: a settled screen's still that comes before the writer took the last video frame is sent after it, and
+  voided by a newer frame, an overflow or a close), `check-opus-tap.sh` (CI quick checks,
   `OpusTapCheck`: `Resampler` on tones and `OpusTap.Stream` with a stand-in encoder: 20 ms packets timed from the first
   chunk less the lookahead, a jump moving the times without silence put in, the end of a sound sent padded once quiet
   and played, at most 66.5 ms after its time; `OpusTap`'s thread with stand-ins: an encoder's error closes the stream

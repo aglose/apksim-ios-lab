@@ -112,7 +112,7 @@ Every frame packet consists of a 4-byte length prefix followed by a 20-byte head
   - `frame[20]` = 1-byte flag:
     - `1` — **Keyframe (IDR):** followed by an Annex B H.264 access unit (`00 00 00 01` start-code delimited SPS, PPS, and IDR slice NALUs; no B-frames / no reordering; Constrained Baseline or High profile, level <= 5.1).
     - `0` — **Delta frame (P-frame):** followed by an Annex B H.264 access unit.
-    - `2` — **Lossless settled still (PNG):** ONLY sent when the subscriber requested `still`. Followed by an opaque RGB PNG (`\x89PNG\r\n\x1a\n...`) at the video encoder's even dimensions (`encodedW & ~1`, `encodedH & ~1`) with the same `headerW`/`headerH` as the preceding video frame. Emitted once motion stops and refinements complete (~240 ms after last visual change), and suppressed if a newer frame arrived or the subscriber queue is non-empty.
+    - `2` — **Lossless settled still (PNG):** ONLY sent when the subscriber requested `still`. Followed by an opaque RGB PNG (`\x89PNG\r\n\x1a\n...`) at the video encoder's even dimensions (`encodedW & ~1`, `encodedH & ~1`) with the same `headerW`/`headerH` as the preceding video frame. Emitted once motion stops and refinements complete (~240 ms after last visual change), and suppressed if a newer frame arrived or the subscriber waits for a keyframe. It is never queued with video: one still per subscriber waits until the queued frames have been sent, and a newer video frame, an overflow or the end of the connection voids it.
 - **`vp9`:** Same 1-byte flag at `frame[20]` (`1` keyframe, `0` interframe, `2` PNG still if requested) followed by raw VP9 frame or PNG bytes.
 
 ### 3.4 Viewport downscaling (`headerW` / `headerH` packing)

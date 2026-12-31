@@ -49,6 +49,7 @@ CHECKS = [
     ("serve pacing check", ["scripts/check-pacer.sh"]),
     ("GitHub issue claims", ["node", "--test", "scripts/issue-claims-check.mjs"]),
     ("Browser frame playout under simulated jitter", ["node", "scripts/playout-check.cjs"]),
+    ("Stream still frame check", ["scripts/check-stream-still.sh"]),
     ("serve adaptive bitrate check", ["scripts/check-bitrate.sh"]),
     ("control channel gate check", ["scripts/check-control-auth.sh"]),
     ("AndroidKeyStore entry API check", ["scripts/check-simkeystore.sh"]),

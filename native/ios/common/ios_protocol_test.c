@@ -77,7 +77,9 @@ static _Atomic int g_jpeg_last_quality = 0;
 static _Atomic uint32_t g_jpeg_last_first_px = 0;
 static _Atomic bool g_h264_works = true;   // false: a host without a video encoder
 static _Atomic int g_jpeg_delay_ms = 0;
-static pthread_mutex_t g_png_gate = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int g_h264_encodes = 0;
+static _Atomic int g_h264_key_padding = 0;  // bytes added to a keyframe: enough of them hold the writer in send()
+static _Atomic int g_png_encodes = 0;
 
 static void reset_encoder_stats(void) {
   atomic_store(&g_h264_opens, 0);
@@ -144,9 +146,10 @@ bool apksim_h264_encode(ApksimH264Encoder *enc,
   (void)pts_micros;
   if (!enc || !pixels || !out_buf || stride < enc->w * 4) return false;
   // Format: [flag(1)] [00 00 00 01] [nal_type(1)] [kbps_hi kbps_lo] [px0..3]
-  size_t len = 12;
-  uint8_t *buf = (uint8_t *)malloc(len);
+  size_t len = 12 + (force_keyframe ? (size_t)atomic_load(&g_h264_key_padding) : 0);
+  uint8_t *buf = (uint8_t *)calloc(1, len);
   if (!buf) return false;
+  atomic_fetch_add(&g_h264_encodes, 1);
   buf[0] = force_keyframe ? 1 : 0;
   buf[1] = 0x00;
   buf[2] = 0x00;
@@ -209,8 +212,7 @@ bool apksim_encode_png(const uint8_t *pixels,
   (void)bgra;
   (void)opaque;
   if (!pixels || !out_buf || width <= 0 || height <= 0 || stride < width * 4) return false;
-  pthread_mutex_lock(&g_png_gate);
-  pthread_mutex_unlock(&g_png_gate);
+  atomic_fetch_add(&g_png_encodes, 1);
   static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
   size_t pre = (prefix_byte >= 0) ? 1u : 0u;
   size_t len = pre + sizeof(kPngSig) + 4u;
@@ -891,9 +893,6 @@ static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   uint8_t *pix = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
   CHECK(pix != NULL);
   fill_solid(pix, w, h, 0x10, 0x20, 0x30, 0xff);
-  // The server drops a still if the writer hasn't dequeued the last refinement.
-  // Hold the PNG stub until the client has read both, regardless of thread order.
-  pthread_mutex_lock(&g_png_gate);
   apksim_server_push_frame(srv, pix, w, h, w * 4, true);
 
   // 1. Initial IDR keyframe (flag 1)
@@ -922,7 +921,6 @@ static void test_h264_refinements_still_viewport_pace_bitrate_key(void) {
   }
 
   // 3. Settled lossless PNG still (flag 2 + PNG magic)
-  pthread_mutex_unlock(&g_png_gate);
   WireFrame sf;
   CHECK(recv_wire_frame(fd, &sf, 2000));
   CHECK_EQ_INT(sf.header_w, w);
@@ -1449,6 +1447,93 @@ static void test_sockets_not_inherited(void) {
 }
 
 int main(void) {
+// A settled screen's still came while the writer had not yet taken the last refinement: it was dropped, and a still
+// screen sends no other. The writer is held in send() by a keyframe larger than the socket's buffers, so everything
+// after it is still queued when the still is offered.
+static int stream_held_at_still(ApksimServer *srv, uint8_t *pix, int w, int h) {
+  int pngs = atomic_load(&g_png_encodes);
+  int fd = connect_loopback(apksim_server_port(srv));
+  char line[64];
+  send_str(fd, "stream 80 h264 3000 still\n");
+  CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
+  CHECK_STREQ(line, "ok stream h264");
+  fill_solid(pix, w, h, 0x10, 0, 0, 0xff);
+  apksim_server_push_frame(srv, pix, w, h, w * 4, true);
+  for (int i = 0; i < 500 && atomic_load(&g_png_encodes) == pngs; i++) usleep(10000);
+  CHECK_EQ_INT(atomic_load(&g_png_encodes), pngs + 1);
+  usleep(100000);  // it is offered just after it is encoded
+  return fd;
+}
+
+// Reads one frame and returns its flag, its first pixel byte in *px.
+static int recv_flag(int fd, int *px) {
+  WireFrame f;
+  CHECK(recv_wire_frame(fd, &f, 5000));
+  int flag = f.payload[0];
+  *px = f.payload[flag == 2 ? 9 : 8];
+  free_wire_frame(&f);
+  return flag;
+}
+
+static void test_still_waits_for_video(void) {
+  enum { W = 16, H = 16 };
+  uint8_t pix[W * H * 4];
+  TestBackendCtx bctx = {0};
+  ApksimServer *srv = start_test_server(&bctx, 0);
+  CHECK(srv != NULL);
+  atomic_store(&g_h264_key_padding, 24 << 20);
+  int px = 0;
+
+  // 1. It is sent once the frames before it have gone, and once only.
+  int fd = stream_held_at_still(srv, pix, W, H);
+  CHECK_EQ_INT(recv_flag(fd, &px), 1);
+  CHECK_EQ_INT(recv_flag(fd, &px), 0);
+  CHECK_EQ_INT(recv_flag(fd, &px), 0);
+  struct pollfd pfd = {fd, POLLIN, 0};
+  CHECK_EQ_INT(poll(&pfd, 1, 2000), 1);  // the still: dropped before
+  CHECK_EQ_INT(recv_flag(fd, &px), 2);
+  CHECK_EQ_INT(px, 0x10);
+  CHECK_EQ_INT(poll(&pfd, 1, 300), 0);
+  close(fd);
+  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+
+  // 2. A newer frame voids it: the only still that comes is the new screen's.
+  fd = stream_held_at_still(srv, pix, W, H);
+  fill_solid(pix, W, H, 0x20, 0, 0, 0xff);
+  apksim_server_push_frame(srv, pix, W, H, W * 4, true);
+  int flag, videos = 0;
+  while ((flag = recv_flag(fd, &px)) != 2) videos++;
+  CHECK_EQ_INT(px, 0x20);
+  CHECK_EQ_INT(videos, 6);  // the keyframe, two refinements, the new frame, its two
+  close(fd);
+  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+
+  // 3. So does a queue that overflowed (the chain is lost until the next keyframe): the old still is not sent between.
+  fd = stream_held_at_still(srv, pix, W, H);
+  for (int n = 0; n < 40; n++) {
+    int before = atomic_load(&g_h264_encodes);
+    fill_solid(pix, W, H, (uint8_t)(0x40 + n), 0, 0, 0xff);
+    apksim_server_push_frame(srv, pix, W, H, W * 4, true);
+    for (int i = 0; i < 500 && atomic_load(&g_h264_encodes) == before; i++) usleep(1000);
+  }
+  CHECK_EQ_INT(recv_flag(fd, &px), 1);
+  CHECK_EQ_INT(recv_flag(fd, &px), 1);  // what was queued went with the overflow
+  while ((flag = recv_flag(fd, &px)) != 2) {}
+  CHECK_EQ_INT(px, 0x40 + 39);
+  close(fd);
+  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+
+  // 4. A viewer that leaves, and a server that ends, with a still waiting (freed once: ASan, and LSan on Linux).
+  close(stream_held_at_still(srv, pix, W, H));
+  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+  CHECK(!apksim_server_has_subscribers(srv));
+  fd = stream_held_at_still(srv, pix, W, H);
+  apksim_server_destroy(srv);
+  close(fd);
+  atomic_store(&g_h264_key_padding, 0);
+  printf("PASS test_still_waits_for_video\n");
+}
+
   signal(SIGPIPE, SIG_IGN);
   alarm(120);  // a hang is a failure
   test_sanitize_one_line();
@@ -1469,5 +1554,6 @@ int main(void) {
   test_stream_defaults();
   test_sockets_not_inherited();
   printf("ALL ios_protocol_test CHECKS PASSED!\n");
+  test_still_waits_for_video();
   return 0;
 }
