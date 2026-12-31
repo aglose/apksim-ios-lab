@@ -16,6 +16,17 @@ xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -Xcc -f
   -F"$platform/Library/Frameworks" -I"$platform/usr/lib" -parse-as-library -c Imports.swift -o "$out/imports.o" \
   2> >(grep '^Imports.swift:' >&2)
 nm -u "$out/imports.o" | xcrun swift-demangle | grep XCTest
+simulator() {
+  xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fno-caret-diagnostics -fobjc-arc -fmodules \
+    -fno-autolink -F"$platform/Library/Frameworks" "$@" 2> >(grep -E '^(asserts|selectors)\.m:' >&2)
+}
+simulator -Werror=objc-method-access -c selectors.m -o "$out/selectors.o"
+for selector in setUpWithCompletionHandler: tearDownWithCompletionHandler: expectationForPredicate:evaluatedWithObject:handler:; do
+  nm -u "$out/selectors.o" | grep -F "objc_msgSend\$$selector"
+done
+for lang in objective-c objective-c++; do
+  simulator -x "$lang" -S -emit-llvm asserts.m -o - | python3 check-calls.py
+done
 compile -x objective-c++ -fmodules -fno-autolink -c asserts.m -o "$out/calls.o"
 nm -u "$out/calls.o" | grep XCT
 compile printer.m "$out/calls.o" -lc++ -framework Foundation -o "$out/printer"

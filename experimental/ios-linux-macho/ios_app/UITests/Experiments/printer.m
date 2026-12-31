@@ -16,9 +16,12 @@ NSString *_XCTDescriptionForValue(NSValue *value) {
   printf("  value of type %s\n", value.objCType);
   return @"DESCRIBED";
 }
-NSString *_XCTGetCurrentExceptionReasonWithFallback(void) { return @"REASON"; }
-NSString *_XCTFailureFormat(unsigned which, unsigned how) {
-  printf("  format %u %u\n", which, how);
+NSString *_XCTGetCurrentExceptionReasonWithFallback(const void *fallback) {
+  if (fallback) abort();
+  return @"REASON";
+}
+NSString *_XCTFailureFormat(NSUInteger which, NSUInteger how) {
+  printf("  format %lu %lu\n", (unsigned long)which, (unsigned long)how);
   return @"FORMAT";
 }
 
@@ -27,22 +30,22 @@ static void message(NSString *format, va_list args) {
 }
 #define SHOW_MESSAGE() do { va_list args; va_start(args, format); message(format, args); va_end(args); } while (0)
 
-void _XCTFailureHandler(id test, BOOL expected, const char *file, unsigned line, NSString *condition, NSString *format, ...) {
-  printf("  failure %s %d %s:%u %s\n", test ? "test" : "nil", expected, file, line, condition.UTF8String);
+void _XCTFailureHandler(XCTestCase *test, BOOL expected, const char *file, NSUInteger line, NSString *condition, NSString *format, ...) {
+  printf("  failure %s %d %s:%lu %s\n", test ? "test" : "nil", expected, file, (unsigned long)line, condition.UTF8String);
   SHOW_MESSAGE();
 }
-void _XCTSkipHandler(const char *file, unsigned line, NSString *format, ...) {
-  printf("  skip %s:%u\n", file, line);
-  SHOW_MESSAGE();
-  @throw [_XCTSkipFailureException exceptionWithName:@"skip" reason:nil userInfo:nil];
-}
-void _XCTSkipHandlerForExpectedValue(NSString *expression, BOOL value, const char *file, unsigned line, NSString *format, ...) {
-  printf("  skip %s %d %s:%u\n", expression.UTF8String, value, file, line);
+_Noreturn void _XCTSkipHandler(const char *file, NSUInteger line, NSString *format, ...) {
+  printf("  skip %s:%lu\n", file, (unsigned long)line);
   SHOW_MESSAGE();
   @throw [_XCTSkipFailureException exceptionWithName:@"skip" reason:nil userInfo:nil];
 }
-void _XCTSkipHandlerForException(NSString *expression, NSException *e, const char *file, unsigned line, NSString *format, ...) {
-  printf("  skip %s %s %s:%u\n", expression.UTF8String, e.name.UTF8String, file, line);
+_Noreturn void _XCTSkipHandlerForExpectedValue(NSString *expression, BOOL value, const char *file, NSUInteger line, NSString *format, ...) {
+  printf("  skip %s %d %s:%lu\n", expression.UTF8String, value, file, (unsigned long)line);
+  SHOW_MESSAGE();
+  @throw [_XCTSkipFailureException exceptionWithName:@"skip" reason:nil userInfo:nil];
+}
+_Noreturn void _XCTSkipHandlerForException(NSString *expression, NSException *e, const char *file, NSUInteger line, NSString *format, ...) {
+  printf("  skip %s %s %s:%lu\n", expression.UTF8String, e.name.UTF8String, file, (unsigned long)line);
   SHOW_MESSAGE();
   @throw [_XCTSkipFailureException exceptionWithName:@"skip" reason:nil userInfo:nil];
 }
