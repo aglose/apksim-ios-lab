@@ -83,15 +83,18 @@ def check(app):
     name = b"HKQuantityTypeIdentifierBodyMass"
     expect(name in data, "the log has the weight")
     log.write_bytes(data.replace(name, b"HKQuantityTypeIdentifierBodyMars") + struct.pack(">I", 3) + b"abc")
+    start = len(app.log)
     try:
         app.launch()
         after = app.cmd("health status")
         expect(after == before.replace("BodyMass=1 ", ""), f"{before} became {after}")
-        expect(any("cannot be read" in line for line in app.log), "nothing says that a record was left out")
     except AssertionError as e:
         wrong.append("a damaged log: " + str(e)[:400])
         log.unlink()
         app.launch()
+    else:
+        warning = re.compile(r"HealthKit: record \d+ of the store cannot be read and is left out:")
+        app.wait_for("the damaged record warning", lambda: any(warning.search(line) for line in app.log[start:]))
 
     # Nobody is asked about a correlation itself.
     app.cmd("permission reset health")

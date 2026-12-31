@@ -1,6 +1,10 @@
+import datetime
 import time
 
-ARGS = ["--health", "set biologicalSex 1; set dateOfBirth 1990-04-05; add StepCount 1200 count -86400 -86300; "
+# Keep the 100-second sample wholly in yesterday, even when the test starts just before midnight UTC.
+offset = datetime.datetime.now(datetime.timezone.utc).hour - 12  # Etc/GMT signs are west of UTC
+ARGS = ["--timezone", f"Etc/GMT{offset:+d}" if offset else "UTC",
+        "--health", "set biologicalSex 1; set dateOfBirth 1990-04-05; add StepCount 1200 count -86400 -86300; "
                     "add SleepAnalysis 3 -30900 -14700"]
 
 
