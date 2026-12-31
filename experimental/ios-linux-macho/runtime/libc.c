@@ -870,7 +870,7 @@ static int lower_rune(int c) { return c >= 0 && c < 128 ? sh_tolower(c) : apx_wi
 static int upper_rune(int c) { return c >= 0 && c < 128 ? sh_toupper(c) : apx_wide_upper(c); }
 
 // ---- Process ----
-void sh_exit(int code) { apx_exit_handlers(); fflush(NULL); apx_exit(code, "the app called exit"); }
+void sh_exit(int code) { apx_exit_begins(code); apx_exit(code, "the app called exit"); }
 static void sh_quick_exit(int code) { apx_exit(code, "the app called _exit"); }
 static void sh_assert_rtn(const char *fn, const char *file, int line, const char *expr) {
   apx_fail(134, "Assertion failed: (%s), function %s, file %s, line %d.", expr, fn ? fn : "?", file, line);

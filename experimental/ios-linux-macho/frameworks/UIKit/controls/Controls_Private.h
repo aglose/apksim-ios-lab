@@ -95,3 +95,4 @@ void apx_show_menu_beside(UIMenu *menu, UIView *source, CGRect rect, void (^show
 @end
 // How much of the bottom of a window the keyboard (or an inputView with its accessory) covers now, in points.
 CGFloat apx_keyboard_height(UIWindow *window);
+CGFloat apx_keyboard_keys_height(void);

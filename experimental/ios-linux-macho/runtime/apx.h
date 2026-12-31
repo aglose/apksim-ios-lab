@@ -16,6 +16,7 @@ void apx_log(const char *line);  // one line to stderr, prefixed
 // Something an app used that is not implemented. Logged once per name and listed by the `gaps` control command, which
 // the app tests assert on: call it rather than silently doing nothing.
 void apx_gap(const char *what);
+long apx_gap_uses(char *last, size_t cap);  // how often a gap was met, each time it was, and which one last
 // Work for the graphics processor begins (1) and has ended with its handlers (-1): `settle` waits for it, as what it draws is not on the
 // screen before. Any thread.
 void apx_drawing(int by);
@@ -53,6 +54,22 @@ void apx_symbolize(const void *pc, char *out, size_t cap);
 // appearance (dark|light), proxy (host:port), caCert (PEM path), noNetwork ("1"), fontsDir. NULL when not set.
 const char *apx_param(const char *key);
 void apx_set_param(const char *key, const char *value);
+
+// ---- The app under test (uitest.c), of the process that runs UI tests ----
+char *apx_target_launch(const char *const *arguments, const char *const *variables, double seconds);
+char *apx_target_command(const char *command, double seconds);
+int apx_target_running(int *status);
+void apx_target_end(void);
+void apx_target_option(const char *name, const char *value);  // of every launch from now on
+
+// ---- The results of tests (results.c) ----
+// In the order in which it happens, on the main thread but for the issues. All text is as it has to be in XML.
+typedef struct ApxCase ApxCase;
+int apx_report_to(const char *path, const char *suite);  // path: of the JUnit file, or NULL. 0, or errno
+ApxCase *apx_report_begin(const char *cls, const char *name);
+void apx_report_issue(ApxCase *c, int error, const char *xml);
+void apx_report_end(ApxCase *c, double seconds, const char *skipped, int keep);  // keep: it goes into the report
+int apx_report_write(const char *ended);  // 0: it cannot be written. ended: see results.c
 
 // ---- Clock, main run loop ----
 double apx_now(void);  // monotonic seconds

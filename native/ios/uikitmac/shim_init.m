@@ -174,14 +174,13 @@ static void start_shim_server_once(void) {
     }
 
     NSString *bindAddr = env_string("APKSIM_IOS_CONTROL_BIND");
-    NSString *tokenFile = env_string("APKSIM_IOS_CONTROL_TOKEN_FILE");
     NSString *stateDir = env_string("APKSIM_IOS_STATE_DIR") ?: env_string("APKSIM_STATE");
 
     ApksimControlConfig ctrlCfg;
     memset(&ctrlCfg, 0, sizeof(ctrlCfg));
     ctrlCfg.port = reqPort;
     ctrlCfg.bind_addr = bindAddr.length > 0 ? bindAddr.UTF8String : "127.0.0.1";
-    ctrlCfg.token_file = tokenFile.length > 0 ? tokenFile.UTF8String : NULL;
+    ctrlCfg.token_file = getenv("APKSIM_IOS_CONTROL_TOKEN_FILE");  // an empty path is refused
     ctrlCfg.announce_port = true;
     ctrlCfg.state_dir = stateDir.length > 0 ? stateDir.UTF8String : NULL;
     ctrlCfg.app_path = cfg.appPath.length > 0 ? cfg.appPath.UTF8String : NULL;

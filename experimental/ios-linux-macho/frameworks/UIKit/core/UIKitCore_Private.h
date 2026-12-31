@@ -304,6 +304,11 @@ char *ApxVoiceOverCommand(int argc, char **argv, NSString *text, CGPoint *tap); 
 BOOL ApxReveal(UIView *view, CGRect rect);          // scrolls all around the view until it shows
 char *ApxControlCommand(const char *raw, int argc, char **argv);
 char *ApxNodes(int tree, int all, int ids);
+BOOL ApxViewShows(UIView *view);  // not hidden, and not transparent
+char *ApxXCUICommand(const char *raw, int argc, char **argv);  // UITestTree.m
+void ApxGestureTap(CGPoint at, int taps, int fingers, double hold);  // Control.m; points of the screen, seconds
+void ApxGestureDrag(CGPoint from, CGPoint to, double press, double seconds, double hold);
+void ApxGestureTwist(CGPoint at, double radians, double seconds);
 char *ApxViewTree(void);
 BOOL ApxSaysNothingYet(void);  // `nodes` is empty, and the app draws its own screen: such engines make their words when they are first asked
 BOOL ApxFindText(NSString *text, CGPoint *at);  // device pixels to tap; scrolls it into view

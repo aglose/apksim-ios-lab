@@ -35,8 +35,19 @@ void apx_log(const char *line) { if (atomic_load(&log_on)) fprintf(stderr, "[app
 static pthread_mutex_t gap_lock = PTHREAD_MUTEX_INITIALIZER;
 static char **gaps;
 static size_t ngaps;
+static long gap_uses;
+static char last_gap[512];
+long apx_gap_uses(char *last, size_t cap) {
+  pthread_mutex_lock(&gap_lock);
+  long n = gap_uses;
+  if (cap) snprintf(last, cap, "%s", last_gap);
+  pthread_mutex_unlock(&gap_lock);
+  return n;
+}
 void apx_gap(const char *what) {
   pthread_mutex_lock(&gap_lock);
+  gap_uses++;
+  snprintf(last_gap, sizeof last_gap, "%s", what);
   size_t i = 0;
   while (i < ngaps && strcmp(gaps[i], what)) i++;
   if (i == ngaps) {
@@ -107,6 +118,7 @@ void apx_set_param(const char *key, const char *value) {
 static char **first_environ;  // as it was given to us: main changes HOME, TMPDIR and TZ
 static char **first_argv;
 static int data_lock = -1;
+static int channel = -1;  // to the tests, of an app under test
 static double deadline;  // --timeout
 static char *resumed, *resumed_server;
 
@@ -158,10 +170,40 @@ static atomic_bool exiting;
 static __thread bool reporting;
 static double started;
 
+// However stuck the process is, it ends: this many seconds from now at the latest, and with the results of its tests.
+static int end_code;
+static void end_now(int sig) {
+  (void)sig;
+  apx_report_write("it hung while it ended");
+  _exit(end_code);
+}
+static void end_within(unsigned seconds, int code) {
+  if (!end_code) end_code = code;  // the first thing that went wrong
+  struct sigaction a = {.sa_handler = end_now, .sa_flags = SA_ONSTACK};
+  sigaction(SIGALRM, &a, NULL);
+  sigset_t alarms;
+  sigemptyset(&alarms);
+  sigaddset(&alarms, SIGALRM);
+  pthread_sigmask(SIG_UNBLOCK, &alarms, NULL);
+  alarm(seconds);
+}
+static int in_test(int code) { return !code && apx_report_running() ? 1 : code; }  // exit(0) in the middle of a test is no success
+// exit(): the app's own handlers get a minute, and its streams what finish() has for everything. A thread that reads from one keeps its lock.
+void apx_exit_begins(int code) {
+  end_within(60, in_test(code));
+  apx_exit_handlers();
+  end_within(10, in_test(code));
+  fflush(NULL);
+}
 // Every way out: the exit line, the gaps, then the process ends. The app's own exit handlers have run if it called exit or
 // its main returned, and not after `quit`, a signal, a crash or --timeout: iOS kills an app too.
 static void finish(int code, const char *why) {
-  if (atomic_exchange(&exiting, true)) { if (reporting) _exit(code); for (;;) pause(); }
+  code = in_test(code);
+  end_within(10, code);
+  if (atomic_exchange(&exiting, true)) {  // another thread is at it
+    if (reporting) { apx_report_write(why); _exit(code); }
+    for (;;) pause();
+  }
   fprintf(stderr, "[apksim] exit %d: %s\n", code, why);
   if (!pthread_mutex_trylock(&gap_lock)) {
     if (ngaps) {
@@ -171,7 +213,8 @@ static void finish(int code, const char *why) {
     }
     pthread_mutex_unlock(&gap_lock);
   }
-  fflush(NULL);
+  apx_report_write(why);
+  fflush(NULL);  // waits for whoever has a stream's lock
   if (server && code != 134) apksim_server_destroy(server);  // removes the discovery files; bounded
   _exit(code);
 }
@@ -222,6 +265,7 @@ void apx_fail(int code, const char *fmt, ...) {
   va_end(ap);
   if (code == 134 && !reporting) {
     reporting = true;
+    end_within(60, code);  // the report takes its time under emulation
     fprintf(stderr, "[apksim] fatal: %s\n", why);
     backtrace_from((uint64_t)__builtin_frame_address(0), 0);
   }
@@ -262,8 +306,9 @@ static void on_crash(int sig, siginfo_t *info, void *context) {
     at_call->pc = at_call->regs[30];
     return;
   }
-  if (reporting) _exit(134);
+  if (reporting) { apx_report_write("a crash, and another in the report of it"); _exit(134); }
   reporting = true;
+  end_within(60, 134);
   const ucontext_t *u = context;
   const mcontext_t *m = &u->uc_mcontext;
   char at[512], why[2048];
@@ -453,6 +498,7 @@ static void *timeout_thread(void *arg) {
   double seconds = fmax(deadline - apx_now(), 0);
   struct timespec t = {(time_t)seconds, (long)((seconds - floor(seconds)) * 1e9)};
   while (nanosleep(&t, &t)) {}
+  end_within(60, 124);
   char why[64];
   snprintf(why, sizeof why, "--timeout %g reached%s", *(double *)arg, report_main_thread() ? " with the main thread busy" : "");
   finish(124, why);
@@ -782,7 +828,7 @@ static const char *state_dir;
 static char *quit_why;
 static char *cmd_quit(char *raw, int argc, char **argv) {
   (void)argc; (void)argv;
-  if (have_ui) free(ui.command("will-terminate", 1, (char *[]){"will-terminate", NULL}));
+  if (have_ui && strcmp(argv[0], "kill")) free(ui.command("will-terminate", 1, (char *[]){"will-terminate", NULL}));
   save_defaults();
   const char *why = rest(raw);
   quit_why = say("quit%s%s", *why ? ": " : "", why);
@@ -864,12 +910,13 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     *heap = settle(argc > 1 ? atoi(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0);
     return 0;
   }
-  if (!strcmp(verb, "nodes") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) {
+  if (!strcmp(verb, "nodes") || !strcmp(verb, "xcui") || !strcmp(verb, "viewtree") || !strcmp(verb, "tap-text")) {
     if ((*heap = words(until))) return 0;
   }
   if (!strcmp(verb, "redraw")) { apksim_server_force_redraw(server); request_redraw(NULL); strcpy(reply, "ok"); return 0; }
-  if (!strcmp(verb, "quit")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
+  if (!strcmp(verb, "quit") || !strcmp(verb, "kill")) { *heap = on_main(cmd_quit, raw, argc, argv, 3); return 1; }
   if (!strcmp(verb, "restart")) {
+    if (channel >= 0) { strcpy(reply, "error: it is for the test to launch the app again"); return 0; }
     if (strlen(raw) > cap - 32) { strcpy(reply, "error: the URL is too long"); return 0; }
     if (atomic_exchange(&restarting, true)) { strcpy(reply, "error: it is restarting already"); return 0; }
     free(on_main(cmd_quit, "restart", 1, (char *[]){"restart", NULL}, 3));
@@ -889,6 +936,18 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
   *heap = on_main(fn, raw, argc, argv, fn == cmd_export || fn == cmd_import ? 60 : until - apx_now());
   return 0;
 }
+// The same of a UI test, which has a channel of its own (uitest.c).
+static char *answer_test(const char *line, bool *over) {
+  char *raw = strdup(line), *words = strdup(line), *argv[64], *left, reply[4096] = "", *heap = NULL;
+  int argc = 0;
+  for (char *w = strtok_r(words, " \t", &left); w && argc < 64; w = strtok_r(NULL, " \t", &left)) argv[argc++] = w;
+  int result = argc ? handle_command(NULL, raw, argc, argv, reply, sizeof reply, &heap) : 0;
+  char *text = apksim_sanitize_one_line(heap ? heap : *reply ? reply : "ok");
+  *over = result == 1;
+  free(heap), free(words), free(raw);
+  return text;
+}
+static void end_under_test(const char *why) { finish(why ? 1 : 0, why ? why : quit_why); }
 static void *server_thread(void *arg) {  // ends the process after `quit`
   (void)arg;
   apksim_server_wait(server);
@@ -935,6 +994,8 @@ static const char usage[] =
     "  --plugin ID|DIR                add what the runner lacks: trusted local code (repeatable, PLUGINS.md)\n"
     "  --timeout SEC                  end with status 124 after that long\n"
     "  --xctest [--only F] [--skip F] [--junit FILE.xml]  run XCTest cases in the loaded bundle\n"
+    "  --xcuitest TESTS [--only F] [--skip F] [--junit FILE.xml] [--attachments DIR] APP\n"
+    "                                 run a UI test bundle that Xcode built (NAME-Runner.app, NAME.xctest or a .zip of one) against the app\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
 static void die(const char *fmt, ...) {
@@ -964,7 +1025,7 @@ static char *claim_data(const char *base, bool slot) {
 }
 static uint64_t hash_text(uint64_t h, const char *s) { for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211u; return h; }
 // Unpacks an archive once per version of the file; later launches find it there.
-static char *unpack(const char *archive, const char *state) {
+static char *unpack(const char *archive, const char *state, char *(*find)(const char *dir), const char *lacks) {
   struct stat st;
   if (stat(archive, &st)) die("cannot open %s: %s", archive, strerror(errno));
   char key[128], dir[PATH_MAX], tmp[PATH_MAX];
@@ -972,7 +1033,7 @@ static char *unpack(const char *archive, const char *state) {
   snprintf(key, sizeof key, "%lld-%lld-%ld", (long long)st.st_size, (long long)st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
   snprintf(dir, sizeof dir, "%s/ios-linux/apps/%016llx", state, (unsigned long long)hash_text(hash_text(1469598103934665603u, real), key));
   free(real);
-  char *app = apx_find_app(dir);
+  char *app = find(dir);
   if (app) return app;
   snprintf(tmp, sizeof tmp, "%s.%d", dir, getpid());
   free(apx_remove_tree(tmp));
@@ -980,8 +1041,8 @@ static char *unpack(const char *archive, const char *state) {
   char *err = apx_unzip(archive, tmp);
   if (err) { free(apx_remove_tree(tmp)); die("%s", err); }
   if (rename(tmp, dir)) free(apx_remove_tree(tmp));  // another launch was first
-  app = apx_find_app(dir);
-  if (!app) { free(apx_remove_tree(dir)); die("%s holds no app (Payload/NAME.app with an Info.plist)", archive); }
+  app = find(dir);
+  if (!app) { free(apx_remove_tree(dir)); die("%s holds no %s", archive, lacks); }
   return app;
 }
 
@@ -993,7 +1054,7 @@ int main(int argc, char **argv) {
   while (environ[nenv]) nenv++;
   read_resume();
   first_environ = memcpy(calloc(nenv + 1, sizeof *environ), environ, nenv * sizeof *environ);
-  const char *state = getenv("APKSIM_STATE"), *data = NULL, *slots = NULL, *control = NULL, *target = NULL, *device = NULL;
+  const char *state = getenv("APKSIM_STATE"), *data = NULL, *slots = NULL, *control = NULL, *target = NULL, *device = NULL, *tests = NULL;
   static double timeout;
   bool fresh = false, xctest = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
@@ -1006,7 +1067,7 @@ int main(int argc, char **argv) {
     if (!strcmp(a, "--fresh")) { fresh = true; continue; }
     if (!strcmp(a, "--xctest")) { xctest = true; continue; }
     if (!strcmp(a, "--headless")) continue;
-    if (!strcmp(a, "--no-network")) { apx_set_param("noNetwork", "1"); continue; }
+    if (!strcmp(a, "--no-network")) { apx_target_option(a, NULL); apx_set_param("noNetwork", "1"); continue; }
     if (!strcmp(a, "--exit-after-first-frame")) { exit_after_first = true; continue; }
     char name[64];
     snprintf(name, sizeof name, "%.*s", eq ? (int)(eq - a) : (int)strlen(a), a);
@@ -1016,7 +1077,9 @@ int main(int argc, char **argv) {
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
-        {"--clock", NULL}, {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"}};
+        {"--clock", NULL}, {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"},
+        {"--xcuitest", NULL}, {"--attachments", "uiAttachments"},
+        {"--under-test", NULL}, {"--orientation", "orientation"}};  // uitest.c's, for the app
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
     if (k == count) die("unknown option %s (see --help)", a);
@@ -1033,9 +1096,13 @@ int main(int argc, char **argv) {
     if (options[k].param) apx_set_param(options[k].param, v);
     char *wrong = !strcmp(name, "--clock") && !resumed ? apx_clock_option(v) : NULL;
     if (wrong) die("--clock: %s", wrong + 7);
+    if ((options[k].param && strncmp(options[k].param, "xct", 3) && strncmp(options[k].param, "ui", 2)) || !strcmp(name, "--plugin")) apx_target_option(name, v);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
     else if (!strcmp(name, "--data-slots")) slots = v;
+    else if (!strcmp(name, "--xcuitest")) tests = v;
+    else if (!strcmp(name, "--under-test")) { if (sscanf(v, "%d,%d", &channel, &data_lock) != 2 || channel < 0 || (data_lock >= 0 && !data)) die("--under-test is the runner's own"); }
+    else if (!strcmp(name, "--orientation") && (v[0] < '1' || v[0] > '4' || v[1])) die("--orientation wants 1 to 4, not %s", v);
     else if (!strcmp(name, "--control")) control = v;
     else if (!strcmp(name, "--control-bind")) cfg.bind_addr = v;
     else if (!strcmp(name, "--control-token-file")) cfg.token_file = v;
@@ -1065,6 +1132,24 @@ int main(int argc, char **argv) {
     max_fps = atof(resume_each("maxfps", NULL));
     fresh = false;
     shot_path = NULL;
+  }
+  if (tests) {  // the tests are what runs here; the app is a process of its own (uitest.c), with the data that was asked for
+    // With --control auto each launch of the app has a port as well, which the log says. The tests have a channel of their own.
+    if (xctest || shot_path || exit_after_first || (control && strcmp(control, "auto"))) die("--xcuitest does not go with --xctest, --shot, --exit-after-first-frame or a --control other than auto");
+    if (control) apx_target_option("--control", control);
+    if (cfg.token_file) apx_target_option("--control-token-file", cfg.token_file);
+    if (cfg.bind_addr) apx_target_option("--control-bind", cfg.bind_addr);
+    control = NULL;
+    if (own) die("--xcuitest: the app's arguments are the tests' to give (XCUIApplication.launchArguments), not what follows --");
+    char *app = realpath(target, NULL);
+    if (!app) die("cannot open %s: %s", target, strerror(errno));
+    apx_set_param("uiTarget", app);
+    if (data) { if (apx_mkdirs(data)) die("cannot create %s: %s", data, strerror(errno)); apx_set_param("uiData", realpath(data, NULL)); }
+    if (slots) apx_target_option("--data-slots", slots);
+    if (fresh) apx_set_param("uiFresh", "1");
+    target = tests;
+    data = slots = NULL;
+    xctest = true;
   }
   // Before anything of the app. A process that was replaced has the folders as they were: the app may be in another one since.
   char *refused = apx_plugin_configure(resumed ? apx_param("plugins") ? apx_param("plugins") : "" : NULL);
@@ -1104,7 +1189,11 @@ int main(int argc, char **argv) {
   state = state_dir = realpath(state, NULL);
   struct stat st;
   if (stat(target, &st)) die("cannot open %s: %s", target, strerror(errno));
-  char *found = S_ISDIR(st.st_mode) ? strdup(target) : unpack(target, state), *bundle = realpath(found, NULL);
+  char *found = S_ISDIR(st.st_mode) ? tests ? apx_find_tests(target) : strdup(target)
+                : tests ? unpack(target, state, apx_find_tests, "test bundle (NAME.xctest with an Info.plist), or more than one")
+                        : unpack(target, state, apx_find_app, "app (Payload/NAME.app with an Info.plist)");
+  if (!found) die("%s holds no test bundle (NAME.xctest with an Info.plist), or more than one", target);
+  char *bundle = realpath(found, NULL);
   snprintf(path, sizeof path, "%s/Info.plist", bundle);
   if (access(path, R_OK)) die("%s has no Info.plist", bundle);
   char *exec = apx_plist_string(path, "CFBundleExecutable"), *id = apx_plist_string(path, "CFBundleIdentifier");
@@ -1139,7 +1228,8 @@ int main(int argc, char **argv) {
   else if (named) snprintf(path, sizeof path, "%s/cache/data/%s/%s", state, id, slots);
   else if (slots) snprintf(path, sizeof path, "%s/%s", slots, id);
   else snprintf(path, sizeof path, "%s/ios-linux/data/%s", state, id);
-  char *slot = resumed ? strdup(data) : claim_data(path, named), *container_dir = realpath(slot, NULL);
+  if (data_lock >= 0) fcntl(data_lock, F_SETFD, FD_CLOEXEC);  // it came with the folder
+  char *slot = resumed || data_lock >= 0 ? strdup(data) : claim_data(path, named), *container_dir = realpath(slot, NULL);
   if (fresh) for (int i = 0; container[i]; i++) {
     snprintf(path, sizeof path, "%s/%s", container_dir, container[i]);
     char *err = apx_remove_tree(path);
@@ -1189,6 +1279,10 @@ int main(int argc, char **argv) {
     if (!server) die("cannot start the control channel");
     pthread_create(&t, NULL, server_thread, NULL);
   }
+  if (channel >= 0) {
+    fcntl(channel, F_SETFD, FD_CLOEXEC);
+    if (apx_under_test(channel, data_lock, container_dir, answer_test, end_under_test)) die("cannot talk to the tests");
+  }
   ApxImage *frameworks = apx_image_load(kit, false);
   apx_dispatch_init();
   apx_libc_init();
@@ -1202,6 +1296,7 @@ int main(int argc, char **argv) {
     int (*run)(const char *, const char *, const char *) = apx_kit_part_symbol("XCTest", "_ApxRunXCTests", 1);
     if (!run) die("XCTest is unavailable");
     int result = run(apx_param("xctOnly"), apx_param("xctSkip"), apx_param("xctJUnit"));
+    apx_target_end();
     apx_exit_handlers();
     finish(result, "XCTest finished");
   }

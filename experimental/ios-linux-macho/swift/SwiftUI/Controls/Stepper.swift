@@ -6,16 +6,19 @@ import UIKit
 
 public struct Stepper<Label: View>: View {
   let label: Label, up: (() -> Void)?, down: (() -> Void)?, editing: (Bool) -> Void
+  var said: String? = nil  // the value, for who does not see it
   nonisolated public init(@ViewBuilder label: () -> Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
     self.label = label(); up = onIncrement; down = onDecrement; editing = onEditingChanged
   }
   @_disfavoredOverload nonisolated public init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
     self.init(label: label, onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) }, onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }, onEditingChanged: onEditingChanged)
+    said = "\(value.wrappedValue)"
   }
   @_disfavoredOverload nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
     let v = value.wrappedValue
     self.init(label: label, onIncrement: v < bounds.upperBound ? { value.wrappedValue = min(bounds.upperBound, value.wrappedValue.advanced(by: step)) } : nil,
               onDecrement: v > bounds.lowerBound ? { value.wrappedValue = max(bounds.lowerBound, value.wrappedValue.advanced(by: -step)) } : nil, onEditingChanged: onEditingChanged)
+    said = "\(v)"
   }
   // The order of the arguments that apps built with newer SDKs name.
   nonisolated public init<V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
@@ -24,7 +27,7 @@ public struct Stepper<Label: View>: View {
   nonisolated public init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) {
     self.init(value: value, step: step, label: label, onEditingChanged: onEditingChanged)
   }
-  public var body: some View { HStack(spacing: 8) { label; Spacer(minLength: 0); _ApxStepperView(up: up, down: down, editing: editing) } }
+  public var body: some View { HStack(spacing: 8) { label; Spacer(minLength: 0); _ApxStepperView(up: up, down: down, editing: editing, said: said) } }
 }
 extension Stepper where Label == Text {
   nonisolated public init(_ titleKey: LocalizedStringKey, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }) { self.init(label: { Text(titleKey) }, onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
@@ -38,11 +41,12 @@ extension Stepper where Label == Text {
 /// UIKit's stepper counts from -1 to 1 around the value that it is always put back to: the binding has the value.
 struct _ApxStepperView: View {
   typealias Body = Never
-  let up: (() -> Void)?, down: (() -> Void)?, editing: (Bool) -> Void
+  let up: (() -> Void)?, down: (() -> Void)?, editing: (Bool) -> Void, said: String?
   static func _apxNode(_ v: Self, _ old: _ApxNode?, _ cx: _ApxContext) -> _ApxNode {
     let n = old as? _ApxStepperNode ?? _ApxStepperNode(cx)
     n.context = cx; n.value = v
     n.ui.minimumValue = v.down == nil ? 0 : -1; n.ui.maximumValue = v.up == nil ? 0 : 1
+    n.ui.accessibilityValue = v.said
     n.ui.isEnabled = cx.environment.isEnabled
     return n
   }

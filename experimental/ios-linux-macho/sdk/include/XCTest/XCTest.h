@@ -1,6 +1,7 @@
 #ifndef APX_XCTEST_H
 #define APX_XCTEST_H
 #import <Foundation/Foundation.h>
+#import <XCUIAutomation/XCUIAutomation.h>
 
 NS_ASSUME_NONNULL_BEGIN
 @class XCTestRun, XCTestCase, XCTestSuite, XCTestExpectation, XCTIssue, XCTAttachment;
@@ -13,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)runTest NS_SWIFT_NAME(run());
 - (void)performTest:(XCTestRun *)run NS_SWIFT_NAME(perform(_:));
 - (void)setUp;
+- (void)setUpWithCompletionHandler:(void (^)(NSError *_Nullable))completion NS_SWIFT_ASYNC_NAME(setUp());
+- (void)tearDownWithCompletionHandler:(void (^)(NSError *_Nullable))completion NS_SWIFT_ASYNC_NAME(tearDown());
 - (void)tearDown;
 - (BOOL)setUpWithError:(NSError **)error NS_SWIFT_NAME(setUpWithError());
 - (BOOL)tearDownWithError:(NSError **)error NS_SWIFT_NAME(tearDownWithError());
@@ -56,7 +59,12 @@ __attribute__((swift_attr("@objcMembers")))
 - (void)invokeTest;
 + (void)setUp;
 + (void)tearDown;
-- (void)addTeardownBlock:(void (^)(void))block;
+- (void)addTeardownBlock:(void (^)(void))block NS_REFINED_FOR_SWIFT;
+- (id<NSObject>)addUIInterruptionMonitorWithDescription:(NSString *)description handler:(BOOL (^)(XCUIElement *))handler
+    NS_SWIFT_NAME(addUIInterruptionMonitor(withDescription:handler:));
+- (void)removeUIInterruptionMonitor:(id<NSObject>)monitor;
+- (XCTestExpectation *)expectationForPredicate:(NSPredicate *)predicate evaluatedWithObject:(nullable id)object handler:(nullable BOOL (^)(void))handler
+    NS_SWIFT_NAME(expectation(for:evaluatedWith:handler:));
 @property BOOL continueAfterFailure;
 - (void)recordIssue:(XCTIssue *)issue NS_SWIFT_NAME(record(_:));
 - (void)recordFailureWithDescription:(NSString *)description inFile:(nullable NSString *)file atLine:(NSInteger)line expected:(BOOL)expected;
@@ -90,6 +98,14 @@ __attribute__((swift_attr("@objcMembers")))
 - (void)fulfill;
 @end
 
+typedef BOOL (^XCPredicateExpectationHandler)(void);
+@interface XCTNSPredicateExpectation : XCTestExpectation
+- (instancetype)initWithPredicate:(NSPredicate *)predicate object:(nullable id)object;
+@property(copy, nullable) XCPredicateExpectationHandler handler;
+@property(readonly, strong, nullable) id object;
+@property(readonly, copy) NSPredicate *predicate;
+@end
+
 typedef NS_ENUM(NSInteger, XCTWaiterResult) {
   XCTWaiterResultCompleted = 1, XCTWaiterResultTimedOut, XCTWaiterResultIncorrectOrder,
   XCTWaiterResultInvertedFulfillment, XCTWaiterResultInterrupted
@@ -115,8 +131,8 @@ typedef NS_ENUM(NSInteger, XCTWaiterResult) {
 @end
 
 typedef NS_ENUM(NSInteger, XCTIssueType) {
-  XCTIssueTypeAssertionFailure, XCTIssueTypePerformanceRegression, XCTIssueTypeSystem,
-  XCTIssueTypeUncaughtException, XCTIssueTypeThrownError, XCTIssueTypeUnmatchedExpectedFailure
+  XCTIssueTypeAssertionFailure = 0, XCTIssueTypePerformanceRegression = 3, XCTIssueTypeSystem = 4,
+  XCTIssueTypeThrownError = 1, XCTIssueTypeUncaughtException = 2, XCTIssueTypeUnmatchedExpectedFailure = 5
 };
 @interface XCTIssue : NSObject
 - (instancetype)initWithType:(XCTIssueType)type compactDescription:(NSString *)description;
@@ -131,8 +147,25 @@ typedef NS_ENUM(NSInteger, XCTIssueType) {
 @property(readonly, copy) NSArray<XCTAttachment *> *attachments;
 @end
 
-typedef NS_ENUM(NSInteger, XCTAttachmentLifetime) { XCTAttachmentLifetimeDeleteOnSuccess, XCTAttachmentLifetimeKeepAlways };
+@protocol XCTActivity <NSObject>
+@property(readonly, copy) NSString *name;
+- (void)addAttachment:(XCTAttachment *)attachment NS_SWIFT_NAME(add(_:));
+@end
+@interface XCTContext : NSObject
++ (void)runActivityNamed:(NSString *)name block:(void (NS_NOESCAPE ^)(id<XCTActivity>))block NS_REFINED_FOR_SWIFT;
+@end
+
+typedef NS_ENUM(NSInteger, XCTAttachmentLifetime) {
+  XCTAttachmentLifetimeDeleteOnSuccess = 1, XCTAttachmentLifetimeKeepAlways = 0
+} NS_SWIFT_NAME(XCTAttachment.Lifetime);
+typedef NS_ENUM(NSInteger, XCTImageQuality) {
+  XCTImageQualityLow = 2, XCTImageQualityMedium = 1, XCTImageQualityOriginal = 0
+} NS_SWIFT_NAME(XCTAttachment.ImageQuality);
 @interface XCTAttachment : NSObject
++ (instancetype)attachmentWithImage:(UIImage *)image;
++ (instancetype)attachmentWithImage:(UIImage *)image quality:(XCTImageQuality)quality;
++ (instancetype)attachmentWithScreenshot:(XCUIScreenshot *)screenshot;
++ (instancetype)attachmentWithScreenshot:(XCUIScreenshot *)screenshot quality:(XCTImageQuality)quality;
 + (instancetype)attachmentWithData:(NSData *)data uniformTypeIdentifier:(NSString *)identifier;
 + (instancetype)attachmentWithString:(NSString *)string;
 @property(copy, nullable) NSString *name;
@@ -159,9 +192,10 @@ typedef NS_ENUM(NSInteger, XCTAttachmentLifetime) { XCTAttachmentLifetimeDeleteO
 - (void)removeTestObserver:(id<XCTestObservation>)observer;
 @end
 
+FOUNDATION_EXPORT void ApxXCTThrown(NSError *error);
 FOUNDATION_EXPORT int ApxRunXCTests(const char *_Nullable only_filter, const char *_Nullable skip_filter, const char *_Nullable junit_path);
 FOUNDATION_EXPORT XCTestCase *_Nullable _XCTCurrentTestCase(void);
-FOUNDATION_EXPORT void ApxXCTFailureHandler(XCTestCase *_Nullable test, BOOL expected, NSString *file, NSUInteger line,
+FOUNDATION_EXPORT void ApxXCTFailureHandler(XCTestCase *_Nullable test, BOOL expected, NSString *_Nullable file, NSUInteger line,
                                             NSString *condition, NSString *_Nullable format, ...);
 FOUNDATION_EXPORT void ApxXCTFail(NSString *message, NSString *file, NSUInteger line);
 FOUNDATION_EXPORT void _XCTSkip(NSString *_Nullable format, ...) __attribute__((noreturn));

@@ -121,6 +121,7 @@ void apx_callout(void *fn, void *a, size_t b);  // msgsend.S
 void apx_eh_use_cxx(ApxImage *lib);  // libc++ was loaded: exceptions are its own from here on
 
 // ---- What C++ needs of the system (cxx.c) ----
+void apx_exit_begins(int code);  // the first half of exit(); apx_exit() is the other
 void apx_exit_handlers(void);  // what a normal exit runs first: thread_local destructors, then atexit's, newest first
 void apx_images_added(void);   // tells _dyld_register_func_for_add_image's callbacks
 ApxImage *apx_image_by_index(uint32_t i);  // in dyld's order, the app's executable first
@@ -173,6 +174,13 @@ const char *apx_missing_at(const void *address);  // the symbol that has this ad
 char *apx_swift_name(const char *symbol);         // as it is in the source, malloc'd
 
 // ---- Gaps, crashes (main.c) ----
+// uitest.c, beside what apx.h has of it
+// The side of the app under test: `answer` gives what a command says, malloc'd, and `over` ends the process. fd: the channel, lock: of the folder
+// `data`, which the tests keep. 0, or it cannot be.
+int apx_under_test(int fd, int lock, const char *data, char *(*answer)(const char *line, bool *over), void (*over)(const char *why));
+// results.c, beside what apx.h has of it
+int apx_report_running(void);  // a test began, and has not ended
+char *apx_find_tests(const char *dir);  // the one NAME.xctest that this is or that is in it, malloc'd, or NULL
 char *apx_gaps_text(void);  // malloc'd, one per line
 void apx_install_crash_handler(void);
 // As the app sees them.

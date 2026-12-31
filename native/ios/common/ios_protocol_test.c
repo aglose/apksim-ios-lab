@@ -520,6 +520,10 @@ static void test_invalid_token_files(void) {
   cfg.token_file = "/tmp/apksim-nonexistent-token-file-99999";
   CHECK(apksim_server_start(&cfg, &backend) == NULL);
 
+  // An empty path is no wish for a port without a token
+  cfg.token_file = "";
+  CHECK(apksim_server_start(&cfg, &backend) == NULL);
+
   // Too short (< 16 bytes)
   char tmp1[] = "/tmp/apksim-tok-short-XXXXXX";
   int fd1 = mkstemp(tmp1);

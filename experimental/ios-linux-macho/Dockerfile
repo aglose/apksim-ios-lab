@@ -88,6 +88,7 @@ WORKDIR /src
 COPY native/ios/common/ native/ios/common/
 COPY experimental/ios-linux-macho/ experimental/ios-linux-macho/
 RUN python3 experimental/ios-linux-macho/build.py host
+RUN cd experimental/ios-linux-macho && cc -g -O1 -D_GNU_SOURCE -pthread -I runtime -o /results_race tests/results_race.c runtime/results.c
 
 # Plugins (PLUGINS.md): images that hold a folder and nothing else, made only when they are asked for by --target, from the same base as the
 # runner, so that they bring just what it lacks.
@@ -211,6 +212,7 @@ FROM runner AS test
 RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl procps && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/fixtures/ /opt/apksim-ios-linux/fixtures/
 COPY experimental/ios-linux-macho/tests/ /opt/apksim-ios-linux/tests/
+COPY --from=host /results_race /opt/apksim-ios-linux/tests/
 COPY experimental/ios-linux-macho/apps/ /opt/apksim-ios-linux/apps/
 COPY experimental/ios-linux-macho/thirdparty/ /opt/apksim-ios-linux/thirdparty/
 COPY experimental/ios-linux-macho/swift/fixtures/ /opt/apksim-ios-linux/swift/fixtures/

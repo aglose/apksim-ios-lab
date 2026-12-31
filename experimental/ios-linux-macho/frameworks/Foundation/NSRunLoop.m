@@ -484,11 +484,19 @@ static BOOL turn(NSRunLoop *l, double limit, BOOL one, unsigned wakes) {
   return NO;
 }
 static double clock_of(NSDate *date) { return apx_now() + MIN([date timeIntervalSinceNow], 1e9); }
+typedef struct { NSRunLoop *loop; NSString *mode; uint32_t before, bit; unsigned stops; } Run;
+static void run_over(Run *r) {  // also when an exception leaves it, of a timer or an observer
+  NSRunLoop *l = r->loop;
+  l->_stops = r->stops;  // a stop ends the innermost run only
+  l->_running = r->before;
+  l->_mode = r->mode;
+  if (l->_main && (r->before ?: DEFAULT) != r->bit) main_mode_changed(l);
+}
 static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL one) {
   uint32_t bit = mode_bit(mode), before = l->_running;
   if (is_empty(l, bit)) return kCFRunLoopRunFinished;
-  NSString *old = l->_mode;
   unsigned stops = l->_stops;
+  Run this __attribute__((cleanup(run_over), unused)) = {l, l->_mode, before, bit, stops};
   l->_running = bit;
   l->_mode = mode;
   if (l->_main && (before ?: DEFAULT) != bit) main_mode_changed(l);
@@ -506,10 +514,6 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
     else if (is_empty(l, bit)) r = kCFRunLoopRunFinished;
   }
   tell(l, kCFRunLoopExit);
-  l->_stops = stops;  // a stop ends the innermost run only
-  l->_running = before;
-  l->_mode = old;
-  if (l->_main && (before ?: DEFAULT) != bit) main_mode_changed(l);
   return r;
 }
 - (void)run { while (run(self, NSDefaultRunLoopMode, INFINITY, NO) != kCFRunLoopRunFinished) {} }

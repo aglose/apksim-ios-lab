@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs all tests that the `test` image holds: the host's (host.py, control.py, plugins.py) and every app's (run.py). Or one share of them.
+"""Runs all tests that the `test` image holds: the host's (host.py, control.py, plugins.py, results.py) and every app's (run.py). Or one share of them.
 
   tests/all.py [--junit FILE] [--shard I/N] [--report FILE]     I counts from 1; the report says which tests ran and how they ended
   tests/all.py --plan N                 the N shares, with the time that each should take
@@ -27,7 +27,7 @@ import run  # noqa: E402
 TESTS = pathlib.Path(__file__).resolve().parent
 HERE = TESTS.parent
 TIMES = TESTS / "times.txt"
-SUITES = {"host.py": ["run"], "control.py": [], "plugins.py": ["run"]}  # these run first, one after the other
+SUITES = {"host.py": ["run"], "control.py": [], "plugins.py": ["run"], "results.py": []}  # these run first, one after the other
 AT_ONCE = 2  # apps at once on CI's machines (run.py's -j), while a suite has the machine to itself
 ONLY_XCODE = {"CheckFlutter", "CheckSwiftDataModel", "Notebook"}  # apps that the image cannot have (swift/fixtures/README.md)
 
@@ -92,6 +92,7 @@ def check(files):
 def selftest():
     names = sorted(set(in_source()) - ONLY_XCODE)
     known = times()
+    assert "results.py" in names and "UITestApp" in names
     for n in (1, 2, 3, 7):
         lists, load = shares([*names, "New"], n, known)
         assert sorted(x for part in lists for x in part) == sorted([*names, "New"]), n

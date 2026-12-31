@@ -1025,8 +1025,9 @@ ApxImage *apx_image_load(const char *path, bool is_app) {
       memcpy(&name_off, c + 8, 4);
       if (name_off >= cmd[1] || !memchr(c + name_off, 0, cmd[1] - name_off)) BAD("%s: damaged library name", real);
       const char *name = (const char *)c + name_off;
-      if (!strcmp(name, "@rpath/XCTest.framework/XCTest"))
+      if (!strcmp(name, "@rpath/XCTest.framework/XCTest") || !strcmp(name, "@rpath/XCUIAutomation.framework/XCUIAutomation"))
         name = "/System/Library/Frameworks/XCTest.framework/XCTest";
+      if (!strcmp(name, "@rpath/libXCTestSwiftSupport.dylib")) name = "/usr/lib/swift/libswiftXCTest.dylib";
       if (img->ndeps == 256) BAD("%s needs too many libraries", real);
       int slot = img->ndeps++;
       img->dep_names[slot] = strdup(name);
