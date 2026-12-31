@@ -7,13 +7,10 @@ void check(BOOL ok, const char *file, int line, NSString *what) {
   else failed++, NSLog(@"FAIL %s:%d: %@", file, line, what);
 }
 BOOL waits(BOOL (^until)(void)) {
-  static BOOL vain;
   double slow = atof(getenv("APKSIM_TEST_SLOW") ?: "1") ?: 1;  // as tests/apptest.py has it: emulation, or a busy machine
-  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:(vain ? .5 : 15) * slow]; !until() && end.timeIntervalSinceNow > 0;)
+  for (NSDate *end = [NSDate dateWithTimeIntervalSinceNow:(getenv("CHECKSERVICES_DRIVER") ? 15 : .5) * slow]; !until() && end.timeIntervalSinceNow > 0;)
     [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
-  BOOL done = until();
-  if (!done) vain = YES;
-  return done;
+  return until();
 }
 void checkHealth(void);
 void checkShortcuts(void);

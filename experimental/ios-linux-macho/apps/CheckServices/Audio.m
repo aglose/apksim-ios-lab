@@ -74,12 +74,16 @@ static void checkRoutes(AVAudioSession *s) {
 
   // Playing and recording: the headset's own microphone, then the phone's by choice.
   CHECK([s setCategory:AVAudioSessionCategoryPlayAndRecord error:NULL]);
-  CHECK([told(changed).userInfo[reason] intValue] == AVAudioSessionRouteChangeReasonCategoryChange);
-  SAME(route(s.currentRoute), @"MicrophoneWired>Headphones");
-  PLEASE(@"audio microphone on");
-  // the category gave the inputs too, and what tells of that can come only now
-  NEED(waits(^BOOL { return s.availableInputs.count == 2 && last(AVAudioSessionAvailableInputsChangeNotification) != nil; }));
+  // The category changes both the route and the inputs, on separate queues. Wait for both before asking for another input.
+  NSString *inputs = AVAudioSessionAvailableInputsChangeNotification;
+  CHECK(waits(^BOOL { return last(changed) && last(inputs); }));
+  CHECK([last(changed).userInfo[reason] intValue] == AVAudioSessionRouteChangeReasonCategoryChange);
   @synchronized(gTold) { [gTold removeAllObjects]; }
+  SAME(route(s.currentRoute), @"MicrophoneWired>Headphones");
+  CHECK(s.availableInputs.count == 1);
+  PLEASE(@"audio microphone on");
+  CHECK(told(inputs) != nil);
+  CHECK(s.availableInputs.count == 2);
   AVAudioSessionPortDescription *phone = nil;
   for (AVAudioSessionPortDescription *p in s.availableInputs) if ([p.portType isEqual:AVAudioSessionPortBuiltInMic]) phone = p;
   NEED(phone != nil);
