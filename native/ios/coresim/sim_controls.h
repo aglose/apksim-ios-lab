@@ -43,6 +43,9 @@ void sim_controls_apply_initial(ApksimSimControls *ctrl,
                                 const char *permissions,
                                 const char *biometrics);
 
+// Waits after a launch until the app has a window, and says in the log when it has none after limit_ms.
+bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms);
+
 // ApksimBackend.handle_command implementation.
 int sim_controls_handle_command(void *ctx,
                                 const char *raw_line,

@@ -698,12 +698,20 @@ class Instance(snapshot.Worker):
                 return act, parse_tree(tree)
             if reply.startswith("unknown"):
                 self._has_ui_tree = False
-        act = self.say("activity")
+        act = self.ask_app("activity")
         if act == "none":
             return "none", []
         if act.startswith("unknown command"):  # an iOS runner has no activities; the name is part of ids and file names
             act = "app"
-        return act, parse_tree(self.say("nodes tree"))
+        return act, parse_tree(self.ask_app("nodes tree"))
+
+    def ask_app(self, cmd):
+        """The reply of an app that may be busy: an iOS runner says so after 10 s, which is neither a screen nor its name."""
+        for _ in range(3):
+            reply = self.say(cmd)
+            if not reply.startswith("error: the app did not answer"):
+                return reply
+        raise Gone(self.ended(cmd))
 
     def observe(self, expected_id=None):
         """The screen as it is: read until two reads in a row agree (a list still composing, a transition ending).

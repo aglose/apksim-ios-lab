@@ -336,7 +336,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   needs zlib's headers and Pillow, `djpeg` or `ffmpeg`), `ios-shim-logic-check.py` (the `uikitmac` shim's input, tree and
   capture logic on GNUstep, with the small UIKit in `ios-shim-logic/`; needs clang, `gobjc`, `libgnustep-base-dev` and
   `libblocksruntime-dev`), `ios-shim-exit-check.py` (the status and exit line a `uikitmac` app's process ends
-  with, and its last lines on stderr; needs clang), `ios-install-check.py` (how the coresim runner installs, against a stand-in `simctl`, and that the E2E
+  with, and its last lines on stderr; needs clang), `ios-install-check.py` (how the coresim runner installs, against a stand-in `simctl`, what it makes of an app that does not answer, and that the E2E
   scripts wait longer than its limits), `ios-archive-check.py` (`native/ios/common/ios_archive.m` on hostile and mutated archives, and how a program it ran ended, under the
   sanitizers; needs clang, `zip` and `unzip`): all five in `run-quick-checks.py` on Linux, where a missing tool or
   package is a failure, not a skip; ios.md "What was checked" has the other `ios-*` scripts,

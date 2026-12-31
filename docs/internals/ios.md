@@ -59,7 +59,7 @@ interpolation).
   The two macOS E2E scripts each create a separate temporary pool. They wait for the control port for as long as the
   runner can take with every call at its limit, so that the runner gives up first and says what hung:
   `scripts/ios_limits.py` adds that up from `sim_limits.h`, where every limit of a launch is (now 28 minutes for a first
-  launch, 17 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
+  launch, 18 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
 - **Ready, and installs (`sim_install.h/.c`):** `simctl bootstatus` can report a boot as finished while the simulator
   does not answer yet: on hosted Macs, with a load average of 200 to 600, the calls after it (`launchctl list`,
   `terminate`) got no answer for up to a minute. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
@@ -112,6 +112,12 @@ interpolation).
     SwiftUI (`accessibilityElements` + `accessibilityActivate`), and Compose accessibility trees plus 100%
     `--ios-net-proxy` interception (including `127.0.0.1` loopback URLs), falling back automatically to
     `AXPTranslator` (`dlopen`) when injection is unavailable (`activity` has no such fallback).
+    `sim_app.c` asks the dylib. The control port opens when the app has a window, or after 30 s with a warning (10 s for
+    `restart` and the like): before that `nodes` is empty and `activity` is `none`. An app whose main thread is busy gets
+    10 s for each reply, then the reply is `error: the app did not answer in time`. It used to be 2 s, and then the
+    fallback's answer, which without Simulator.app is one `AXApplication` of no size: a slow app looked like an app
+    with an empty screen. `tap-text` is not tried another way then, because the app may still make the tap.
+    `ios-install-check.py` runs `sim_app_test.c`, with a stand-in for the dylib.
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
     `--ios-ca-cert`, `get_app_container` for `export-data`/`import-data`, `spawn log stream` for `logcat`).

@@ -138,7 +138,7 @@ def build_native_ios_targets():
         "-framework", "IOSurface", "-framework", "VideoToolbox",
         "-framework", "CoreMedia", "-framework", "CoreVideo",
         "-o", out_dir / "apksim-ios-coresim",
-        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_install.c", coresim / "sim_diet.m",
+        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_install.c", coresim / "sim_app.c", coresim / "sim_diet.m",
         coresim / "sim_capture.m", coresim / "sim_input.m", coresim / "sim_a11y.m",
         coresim / "sim_controls.m",
         common / "ios_protocol.c", common / "ios_encoder.m", common / "ios_archive.m",
@@ -309,29 +309,37 @@ def ctl_send(port: int, cmd: str, timeout: float = 15.0) -> str:
 
 def ctl_ok(port: int, cmd: str) -> str:
     """Sends a command that must succeed: neither unknown, nor an `error: ...` or `not found: ...` reply."""
-    ans = ctl_send(port, cmd, timeout=30.0)
+    ans = ctl_send(port, cmd, timeout=60.0)
     print(f"  {cmd} -> {ans[:200]}", flush=True)
     assert not ans.startswith(("unknown command:", "error", "not found:")), f"{cmd}: {ans}"
     return ans
 
 
-def wait_for_node(port: int, text: str, timeout: float = 10.0) -> tuple:
-    """Waits until `nodes` holds a node with exactly [text]; returns its [left, top, right, bottom]."""
+def wait_for_reply(port: int, cmd: str, wanted, what: str, timeout: float = 45.0) -> str:
+    """Asks [cmd], which changes nothing, until [wanted] accepts the reply; gives up with the last one after [timeout]. The
+    runner itself answers with an error when a busy app has not answered in 10 s."""
     deadline = time.monotonic() + timeout
+    asked = 0
     while True:
-        nodes = ctl_send(port, "nodes")
-        m = re.search(r'\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] [^;]*?(?:text|desc)="' + re.escape(text) + '"', nodes)
-        if m:
-            return tuple(int(x) for x in m.groups())
-        assert time.monotonic() < deadline, f"no node {text!r} within {timeout:.0f}s: {nodes[:600]}"
+        reply = ctl_send(port, cmd, timeout=30.0)
+        asked += 1
+        if wanted(reply):
+            print(f"  {cmd} -> {reply[:200]}" + (f" (asked {asked} times)" if asked > 1 else ""), flush=True)
+            return reply
+        assert time.monotonic() < deadline, f"{cmd}: no {what} within {timeout:.0f}s, asked {asked} times; last answer: {reply[:1200]}"
         time.sleep(0.25)
+
+
+def wait_for_node(port: int, text: str) -> tuple:
+    """Waits until `nodes` holds a node with exactly [text]; returns its [left, top, right, bottom]."""
+    node = re.compile(r'\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] [^;]*?(?:text|desc)="' + re.escape(text) + '"')
+    return tuple(int(x) for x in node.search(wait_for_reply(port, "nodes", node.search, f"node {text!r}")).groups())
 
 
 def check_viewtree(port: int, path: Path):
     """The indentation, which says which view a view is in, is in the one-line reply as well as in the lines of a file."""
-    reply = ctl_ok(port, "viewtree")
-    assert "Increment" in reply and ";   " in reply, reply[:400]
-    assert ctl_ok(port, f"viewtree {path}").startswith("ok, ")
+    wait_for_reply(port, "viewtree", lambda reply: "Increment" in reply and ";   " in reply, "indented view 'Increment'")
+    wait_for_reply(port, f"viewtree {path}", lambda reply: reply.startswith("ok, "), "file")
     assert "\n  " in path.read_text(encoding="utf-8"), path
 
 

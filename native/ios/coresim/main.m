@@ -10,6 +10,7 @@
 #import "sim_controls.h"
 #import "sim_diet.h"
 #import "sim_input.h"
+#include "sim_limits.h"
 #import "sim_pool.h"
 
 #import <Foundation/Foundation.h>
@@ -363,7 +364,9 @@ int main(int argc, char **argv) {
       return 1;
     }
 
-    (void)tell_stage("app launched", stage);
+    stage = tell_stage("app launched", stage);
+    // The control port says that the app can be asked: before its first window `nodes` is empty and `activity` is "none".
+    if (sim_controls_wait_window(pool, SIM_APP_WINDOW_MS)) (void)tell_stage("app has a window", stage);
 
     char container_dir[PATH_MAX] = {0};
     if (sim_pool_app_container(pool, app_info.bundle_id, container_dir, sizeof(container_dir))) {

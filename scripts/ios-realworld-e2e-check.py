@@ -354,8 +354,9 @@ def exercise_backend(label: str, archive: Path, backend: str, tmp: Path,
         e2e.ctl_ok(port, f"shot {shot}")
         assert shot.stat().st_size > 1000
 
-        tree = e2e.ctl_ok(port, "viewtree") + "\n" + e2e.ctl_ok(port, "nodes")
-        assert "SmokeKit-Dynamic-1.0" in tree, f"{backend}: the embedded framework's text is not on screen: {tree[:1200]}"
+        e2e.wait_for_reply(port, "nodes", lambda reply: "SmokeKit-Dynamic-1.0" in reply, "text of the embedded framework")
+        e2e.wait_for_node(port, "Increment")
+        e2e.wait_for_reply(port, "viewtree", lambda reply: "UIWindow" in reply, "window")
         assert e2e.ctl_ok(port, "tap-text Increment").startswith("tapped ")
 
         # The tap reached the button, and SmokeKit saved the count and the response.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""How the coresim runner installs an app, without a simulator or a Mac.
+"""How the coresim runner installs an app and asks it questions, without a simulator or a Mac.
 
   - sim_install_test.c: the retries and the wait for a booted simulator, with a scripted simctl and clock;
   - the functions of sim_pool.m between that logic and simctl, cut out of the file and built with the real ios_archive.m,
     against a stand-in simctl that hangs, dies, refuses or works: which of those is an answer, and what --fresh removes;
+  - sim_app_test.c: what it makes of an app that is busy, hangs, ends or has no window yet, with a stand-in shim;
   - every limit of the runner is in sim_limits.h and in the sum that the macOS E2E scripts wait for (ios_limits.py).
 Needs clang.
 """
@@ -176,6 +177,10 @@ def main() -> int:
                         "-fno-sanitize-recover=all", str(CORESIM / "sim_install.c"), str(CORESIM / "sim_install_test.c"),
                         "-o", str(tmp / "logic")], check=True)
         c.check(subprocess.run([str(tmp / "logic")]).returncode == 0, "sim_install_test.c")
+        subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-DSIM_APP_REPLY_MS=800",
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(CORESIM / "sim_app.c"),
+                        str(CORESIM / "sim_app_test.c"), "-o", str(tmp / "app")], check=True)
+        c.check(subprocess.run([str(tmp / "app")]).returncode == 0, "sim_app_test.c")
         check_limits(c)
         check_installs(c, tmp)
     print(f"ios-install-check: {'PASS' if not c.failed else f'{c.failed} FAILED'}")
