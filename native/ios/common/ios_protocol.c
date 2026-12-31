@@ -421,6 +421,7 @@ typedef struct StreamSub {
   EncodedFrame *queue[APKSIM_MAX_QUEUED + 2];
   int q_head;
   int q_count;
+  EncodedFrame *waiting_still;  // a still frame, sent once the queue is empty
   bool wait_key;
   bool closed;
   bool moved;  // its connection goes on in the process that replaces this one
@@ -438,6 +439,7 @@ static void sub_release(StreamSub *s) {
       int idx = (s->q_head + i) % (APKSIM_MAX_QUEUED + 2);
       frame_release(s->queue[idx]);
     }
+    frame_release(s->waiting_still);
     pthread_cond_destroy(&s->cond);
     pthread_mutex_destroy(&s->lock);
     if (!s->moved) close(s->fd);
@@ -467,6 +469,21 @@ static EncodedFrame *sub_pop_locked(StreamSub *s) {
   s->queue[s->q_head] = NULL;
   s->q_head = (s->q_head + 1) % (APKSIM_MAX_QUEUED + 2);
   s->q_count--;
+  return f;
+}
+
+// The still that waits for the queue to empty becomes `f` (NULL: none).
+static void sub_set_still_locked(StreamSub *s, EncodedFrame *f) {
+  EncodedFrame *old = s->waiting_still;
+  s->waiting_still = f ? frame_retain(f) : NULL;
+  frame_release(old);
+}
+
+// What the writer sends next: the queued frames in order, then the waiting still. The caller releases it.
+static EncodedFrame *sub_next_locked(StreamSub *s) {
+  if (s->q_count > 0) return sub_pop_locked(s);
+  EncodedFrame *f = s->waiting_still;
+  s->waiting_still = NULL;
   return f;
 }
 
@@ -716,6 +733,7 @@ static bool sub_offer(StreamSub *s, EncodedFrame *f) {
   bool ask_key = false;
   bool accepted = false;
   pthread_mutex_lock(&s->lock);
+  sub_set_still_locked(s, NULL);  // older pixels than this frame's
   if (!s->closed) {
     if (!s->is_video) {
       sub_clear_queue_locked(s);
@@ -748,10 +766,12 @@ static bool sub_offer(StreamSub *s, EncodedFrame *f) {
   return ask_key;
 }
 
+// As FrameStream.Subscriber.offerStill: a still of the newest video frame's pixels waits until the frames before it have
+// gone. Dropped while the last refinement was still queued, none followed it on a still screen.
 static void sub_offer_still(StreamSub *s, EncodedFrame *f, uint64_t seq) {
   pthread_mutex_lock(&s->lock);
-  if (!s->closed && !s->wait_key && s->q_count == 0 && seq == atomic_load(&s->srv->video_seq)) {
-    sub_push_locked(s, f);
+  if (!s->closed && !s->wait_key && seq == atomic_load(&s->srv->video_seq)) {
+    sub_set_still_locked(s, f);
     pthread_cond_signal(&s->cond);
   }
   pthread_mutex_unlock(&s->lock);
@@ -1490,7 +1510,7 @@ static void serve_stream(ApksimServer *srv,
   // Writer loop: send exact FrameStream big-endian packets.
   while (setup_ok) {
     pthread_mutex_lock(&s->lock);
-    while (s->q_count == 0 && !s->closed && !atomic_load(&srv->handing_over)) {
+    while (s->q_count == 0 && !s->waiting_still && !s->closed && !atomic_load(&srv->handing_over)) {
       pthread_cond_wait(&s->cond, &s->lock);
     }
     if (!s->closed && atomic_load(&srv->handing_over)) {
@@ -1506,7 +1526,7 @@ static void serve_stream(ApksimServer *srv,
       pthread_mutex_unlock(&s->lock);
       break;
     }
-    EncodedFrame *f = sub_pop_locked(s);
+    EncodedFrame *f = sub_next_locked(s);
     pthread_mutex_unlock(&s->lock);
     if (!f) continue;
 
