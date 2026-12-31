@@ -47,16 +47,16 @@ def check(app):
     app.launch()
 
     # It is time that passed, whatever the date does: an hour more on the calendar is no hour on the screen (more than the 600 s it may have).
+    kept, since = feeder(), time.monotonic()  # The tip is already on screen while tap_text waits for the app to settle.
     app.tap_text("Feeder")
     app.wait_text("Keep the feeder full")
-    kept, since = feeder(), time.time()
     app.cmd("clock freeze")
     app.cmd("clock advance 1h")
     time.sleep(1)
     expect(app.find("Keep the feeder full"), "an hour more on the calendar has taken the tip away")
     app.cmd("home")
-    spent, most = feeder() - kept, time.time() - since
-    expect(1 <= spent <= most + 1, f"with the clock frozen and an hour ahead {spent} s were added in {most} s")
+    spent, most = feeder() - kept, time.monotonic() - since
+    expect(1 <= spent <= most, f"with the clock frozen and an hour ahead {spent} s were added in {most} s")
     app.cmd("clock real")
     app.cmd("resume")
     app.tap_text("Garden")
