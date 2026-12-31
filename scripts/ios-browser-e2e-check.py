@@ -36,7 +36,7 @@ import json
 import os
 import plistlib
 import shutil
-import socket
+import re
 import struct
 import subprocess
 import sys
@@ -77,12 +77,6 @@ def find_chrome():
         if os.path.isfile(p):
             return p
     return None
-
-
-def find_free_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def make_macho_64(cpu_type=0x0100000C, platform=7, encrypted=False):
@@ -143,8 +137,7 @@ def create_apps_dir(tmp):
 
 class ServeProcess:
     def __init__(self, apps_dir, state_dir, with_runner=True, extra_args=None):
-        self.port = find_free_port()
-        self.url = f"http://127.0.0.1:{self.port}"
+        self.url = None
         self.stderr_lines = []
         env = dict(os.environ, APKSIM_HOME=state_dir, APKSIM_STANDBY="0")
         if with_runner:
@@ -155,7 +148,7 @@ class ServeProcess:
         if not env.get("APKSIM_JAVA") and os.path.isfile(jdk25_java):
             env["APKSIM_JAVA"] = jdk25_java
             env["JAVA_HOME"] = "/usr/lib/jvm/java-25-openjdk-amd64"
-        cmd = [LAUNCHER, "serve", "--port", str(self.port), "--apps", apps_dir, "--warm-standby", "0"]
+        cmd = [LAUNCHER, "serve", "--port", "0", "--apps", apps_dir, "--warm-standby", "0"]
         if extra_args:
             cmd.extend(extra_args)
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
@@ -165,10 +158,15 @@ class ServeProcess:
     def _drain(self):
         for ln in self.proc.stderr:
             self.stderr_lines.append(ln.rstrip("\n"))
+            if m := re.match(r"\[serve\] http://localhost:(\d+)/", ln):
+                self.url = f"http://127.0.0.1:{m[1]}"
 
     def wait_ready(self, timeout=20.0):
         deadline = time.time() + timeout
         while time.time() < deadline and self.proc.poll() is None:
+            if not self.url:
+                time.sleep(0.2)
+                continue
             try:
                 with urllib.request.urlopen(self.url + "/api/apps", timeout=2) as r:
                     return json.loads(r.read().decode("utf-8"))

@@ -184,12 +184,6 @@ def run_ctl(state_dir, *args):
     return r.returncode, r.stdout, r.stderr
 
 
-def find_free_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 # ------------------------------------------------------------------ test 1: direct mock runner
 
 def test_direct_runner(tmp, sim_zip):
@@ -618,7 +612,6 @@ def test_serve_e2e(tmp, sim_zip, dev_ipa):
     shutil.copy2(dev_ipa, os.path.join(apps_dir, "DeviceDemo.ipa"))
     state = os.path.join(tmp, "state-serve")
     os.makedirs(state, exist_ok=True)
-    port = find_free_port()
 
     env = dict(os.environ, APKSIM_IOS_RUNNER=MOCK_RUNNER, APKSIM_HOME=state, APKSIM_STANDBY="0")
     jdk25_java = "/usr/lib/jvm/java-25-openjdk-amd64/bin/java"
@@ -627,19 +620,26 @@ def test_serve_e2e(tmp, sim_zip, dev_ipa):
         env["JAVA_HOME"] = "/usr/lib/jvm/java-25-openjdk-amd64"
 
     proc = subprocess.Popen(
-        [LAUNCHER, "serve", "--port", str(port), "--apps", apps_dir, "--warm-standby", "0"],
+        [LAUNCHER, "serve", "--port", "0", "--apps", apps_dir, "--warm-standby", "0"],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env,
     )
     serve_err = []
+    port = None
     def _drain_serve():
+        nonlocal port
         for ln in proc.stderr:
             serve_err.append(ln.rstrip("\n"))
+            if m := re.match(r"\[serve\] http://localhost:(\d+)/", ln):
+                port = int(m[1])
     threading.Thread(target=_drain_serve, daemon=True).start()
     try:
         # Wait for HTTP server ready
         apps = None
         deadline = time.time() + 20
         while time.time() < deadline and proc.poll() is None:
+            if port is None:
+                time.sleep(0.2)
+                continue
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/apps", timeout=2) as r:
                     apps = json.loads(r.read().decode("utf-8"))
