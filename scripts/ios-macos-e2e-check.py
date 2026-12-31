@@ -14,6 +14,7 @@ import json
 import os
 import plistlib
 import re
+import signal
 import socket
 import struct
 import subprocess
@@ -309,7 +310,7 @@ def ctl_send(port: int, cmd: str, timeout: float = 15.0) -> str:
 
 def ctl_ok(port: int, cmd: str) -> str:
     """Sends a command that must succeed: neither unknown, nor an `error: ...` or `not found: ...` reply."""
-    ans = ctl_send(port, cmd, timeout=60.0)
+    ans = ctl_send(port, cmd, timeout=160.0 if cmd.startswith(("restart", "import-data")) else 60.0)
     print(f"  {cmd} -> {ans[:200]}", flush=True)
     assert not ans.startswith(("unknown command:", "error", "not found:")), f"{cmd}: {ans}"
     return ans
@@ -341,6 +342,23 @@ def check_viewtree(port: int, path: Path):
     wait_for_reply(port, "viewtree", lambda reply: "Increment" in reply and ";   " in reply, "indented view 'Increment'")
     wait_for_reply(port, f"viewtree {path}", lambda reply: reply.startswith("ok, "), "file")
     assert "\n  " in path.read_text(encoding="utf-8"), path
+
+
+def check_silent_app(port: int, state_dir: Path):
+    """An app that is stopped gets an error in the runner's own time: not the empty tree of the Mac's accessibility bridge."""
+    lines = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout.splitlines()
+    pids = [int(line.split()[0]) for line in lines if state_dir.parent.name in line and line.rstrip().endswith("/SimSmoke.app/SimSmoke")]
+    assert len(pids) == 1, f"the app's process: {pids}"
+    os.kill(pids[0], signal.SIGSTOP)
+    try:
+        for cmd in ("viewtree", "nodes", "tap-text Increment"):
+            reply = ctl_send(port, cmd, timeout=60.0)
+            print(f"  {cmd} of a stopped app -> {reply}", flush=True)
+            assert reply.startswith("error: the app did not answer"), reply
+            assert ("may still make this tap" in reply) == cmd.startswith("tap-text"), reply
+    finally:
+        os.kill(pids[0], signal.SIGCONT)
+    wait_for_node(port, "Increment")
 
 
 def check_buttons(port: int):
@@ -550,6 +568,9 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
             assert ctl_ok(port, "clipboard").strip() == "apksim-e2e"
             check_viewtree(port, tmp / "coresim_views.txt")
             check_buttons(port)
+            check_silent_app(port, state_dir)
+            log = "".join(runner.lines)
+            assert "app has a window in" in log or "the app shows no window" in log, "the runner did not wait for the app's window"
 
             check_data_round_trip(port, tmp / "coresim_export.zip")
             runner.quit()

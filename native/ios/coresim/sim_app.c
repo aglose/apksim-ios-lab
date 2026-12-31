@@ -4,7 +4,9 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -28,6 +30,27 @@ static bool limit_socket(int fd, int option, int64_t ms) {
   tv.tv_sec = ms / 1000;
   tv.tv_usec = (ms % 1000) * 1000;
   return ms > 0 && setsockopt(fd, SOL_SOCKET, option, &tv, sizeof(tv)) == 0;
+}
+
+// Connects within the time left. A shim that is stuck in an earlier question accepts no more, and once its queue is full
+// the kernel leaves a connect without an answer: that is silence, and SO_SNDTIMEO does not end it on macOS.
+static bool connect_until(int fd, const struct sockaddr_in *addr, int64_t end, bool *silent) {
+  int flags = fcntl(fd, F_GETFL, 0);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) return false;
+  int error = connect(fd, (const struct sockaddr *)addr, sizeof(*addr)) == 0 ? 0 : errno;
+  if (error == EINPROGRESS || error == EINTR) {
+    struct pollfd p = {.fd = fd, .events = POLLOUT};
+    int ready;
+    do {
+      int64_t left = end - now_ms();
+      ready = poll(&p, 1, left > 0 ? (int)left : 0);
+    } while (ready < 0 && errno == EINTR);
+    socklen_t len = sizeof(error);
+    if (ready == 0) error = ETIMEDOUT;
+    else if (ready < 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) != 0) error = errno;
+  }
+  *silent = error == ETIMEDOUT;
+  return error == 0 && fcntl(fd, F_SETFL, flags) == 0;
 }
 
 static bool send_line(int fd, const char *cmd) {
@@ -63,8 +86,7 @@ static char *ask(const ApksimSimPool *pool, const char *cmd, int64_t limit_ms, b
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   addr.sin_port = htons((uint16_t)port);
-  if (!limit_socket(fd, SO_SNDTIMEO, limit_ms) || connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-      !send_line(fd, cmd)) {
+  if (!connect_until(fd, &addr, end, silent) || !limit_socket(fd, SO_SNDTIMEO, limit_ms) || !send_line(fd, cmd)) {
     close(fd);
     return NULL;
   }

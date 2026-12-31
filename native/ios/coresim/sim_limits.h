@@ -36,6 +36,10 @@
 // Of a control command, over all its simctl calls: ctl.py, mcp.py and the E2E scripts wait 60 s for a reply, and have to get
 // the one that says what hung. On a hosted Mac `simctl spawn notifyutil` took up to 6 s, and more than 10 once.
 #define SIM_CONTROL_MS 50000
+#define SIM_QUEUE_MS 25000  // of that, waiting for an earlier command to end
+// A command that has stopped the app starts it again with time of its own, however long its first part took: a client can ask
+// again, but an app that stays stopped is worse. ctl.py, drive.py and the E2E scripts wait longer for these commands.
+#define SIM_RELAUNCH_MS 90000  // one launch on a hosted Mac took 79 s and worked
 #define SIM_SHOT_MS 30000      // `simctl io screenshot`, also for a stream
 #define SIM_LOCKSTATE_MS 10000  // also while the runner ends
 

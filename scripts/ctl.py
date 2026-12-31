@@ -21,6 +21,8 @@ import fcntl, glob, os, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
+STARTS_APP = ("restart", "import-data", "resume", "unlock")
+
 
 def installed_state():
     """An installed release's state folder, as the launcher chooses it: ~/Library/Application Support/apksim on a Mac,
@@ -183,7 +185,8 @@ def main(argv):
             time.sleep(int(cmd.split()[1]) / 1000)
             continue
         # Allow the full 60 s condition wait plus time for the reply.
-        s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 60)
+        # An iOS simulator command that starts the app again takes up to 50 s, and 100 for the launch on a slow Mac.
+        s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 160 if cmd.startswith(STARTS_APP) else 60)
         f.write(cmd + "\n")
         f.flush()
         reply = f.readline().strip()

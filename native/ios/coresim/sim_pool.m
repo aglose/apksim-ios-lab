@@ -851,7 +851,8 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
             SIM_LAUNCH_ATTEMPTS, why, sim_pool_shim_port(pool) > 0 ? "had started" : "had not started");
     fflush(stderr);
     if (sim_pool_time_left(SIM_LAUNCH_LIMIT_MS) <= 1) break;  // of a control command
-    (void)unlink(pool->shim_port_file);
+    // The port file stays. The next app replaces it, and until then the port of a killed one refuses. Were the first app only
+    // brought to the front, a file removed here would never come back.
   }
   for (size_t i = 0; i < idx; i++) free(env_list[i]);
   free(env_list);

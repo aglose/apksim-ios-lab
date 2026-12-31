@@ -98,6 +98,68 @@ int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | cal
 }
 """
 
+# What sim_controls.m does around a command, with commands that only take time.
+QUEUE = r"""
+#include "ios_protocol.h"
+#include "sim_limits.h"
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+typedef struct { const char *bundle_id; } Info;
+typedef struct { pthread_mutex_t cmd_lock; void *pool, *capture; Info app_info; char network_mode[16]; } ApksimSimControls;
+static _Thread_local int64_t t_deadline_ms;
+int64_t apksim_mono_nanos(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+static bool sim_pool_launch_app(void *pool, const char *id, const char *url, char *err, size_t cap);
+static bool sim_controls_wait_window(void *pool, int ms) { return pool || ms; }
+static bool sim_pool_offline(void *pool) { return pool; }
+static void sim_capture_request_redraw(void *capture) { (void)capture; }
+@CUT@
+static int launch_ms;
+static bool sim_pool_launch_app(void *pool, const char *id, const char *url, char *err, size_t cap) {
+  (void)pool, (void)id, (void)url, (void)err, (void)cap;
+  launch_ms = sim_pool_time_left(99999);
+  return true;
+}
+static int handle_command_locked(ApksimSimControls *c, const char *line, int argc, char **argv, char *reply, size_t cap, char **heap) {
+  (void)argc, (void)heap;
+  if (!strcmp(argv[0], "quit")) { snprintf(reply, cap, "ok"); return 1; }
+  usleep((useconds_t)atoi(line) * 1000);
+  int left = sim_pool_time_left(99999);
+  if (!strcmp(argv[0], "relaunch")) { char err[8]; (void)launch_app(c, NULL, err, sizeof(err)); left = launch_ms; }
+  snprintf(reply, cap, "left %d", left);
+  return 0;
+}
+@HANDLE@
+static ApksimSimControls ctrl;
+static void send(const char *ms, const char *verb) {
+  char reply[128] = "", *heap = NULL, *argv[] = {(char *)verb};
+  int64_t began = apksim_mono_nanos();
+  int rc = sim_controls_handle_command(&ctrl, ms, 1, argv, reply, sizeof(reply), &heap);
+  printf("%d %lld %s\n", rc, (long long)((apksim_mono_nanos() - began) / 1000000), reply);
+}
+static void *first(void *ms) { send(ms, "slow"); return NULL; }
+int main(int argc, char **argv) {  // MS_OF_THE_FIRST SECOND_VERB
+  pthread_mutex_init(&ctrl.cmd_lock, NULL);
+  pthread_t th;
+  if (argc < 3) { send(argv[1], "relaunch"); return 0; }
+  pthread_create(&th, NULL, first, argv[1]);
+  usleep(100000);
+  send("0", argv[2]);
+  pthread_join(th, NULL);
+  return 0;
+}
+"""
+
 # Stands in for `/usr/bin/xcrun simctl --set POOL VERB ...`. Line N of the file for VERB says what its call N does, and the
 # last line holds for all later ones.
 SIMCTL = r"""#!/bin/sh
@@ -139,6 +201,10 @@ def check_limits(c: Checks):
     c.check(not silent, "every reply about a failed simctl call says how it ended", str(silent))
     replies = [int(s) for s in re.findall(r"settimeout\([^\n]*?(\d+)\)", (ROOT / "scripts/ctl.py").read_text(encoding="utf-8"))]
     c.check(replies and known["SIM_CONTROL_MS"] / 1000 < min(replies), "a control command gives up before ctl.py does", str(replies))
+    for name in ("ctl.py", "drive.py"):
+        waits = re.search(r"else (\d+) if cmd.startswith\(STARTS_APP\)", (ROOT / "scripts" / name).read_text(encoding="utf-8"))
+        c.check(waits and int(waits[1]) * 1000 > known["SIM_CONTROL_MS"] + known["SIM_RELAUNCH_MS"] + known["SIM_APP_REPLY_MS"],
+                f"{name} waits for a command that starts the app again", str(waits))
     for name in ("sim_pool.m", "sim_diet.m", "sim_controls.m", "sim_capture.m", "sim_input.m"):
         text = (CORESIM / name).read_text(encoding="utf-8")
         bare = re.findall(r"(?:simctl(?:_why|_ok)?|apksim_spawn_(?:run|exec))\([^;{]*?\b\d{4,}\b[^;{]*?\)", text)
@@ -161,7 +227,7 @@ def build(tmp: Path) -> Path:
     (tmp / "harness.c").write_text(HARNESS.replace("@CUT@", code), encoding="utf-8")
     # The same limits, short. In front of the real header, whose include guard then leaves that one out.
     short = (CORESIM / "sim_limits.h").read_text(encoding="utf-8")
-    short = re.sub(r"^(#define SIM_\w+_MS) (\d+)", lambda m: f"{m[1]} {2000 if 'LIMIT' in m[1] else 1000}", short, flags=re.M)
+    short = re.sub(r"^(#define SIM_\w+_MS) (\d+)", lambda m: f"{m[1]} {2000 if 'LIMIT' in m[1] or 'CONTROL' in m[1] else 1000}", short, flags=re.M)
     (tmp / "short_limits.h").write_text(short, encoding="utf-8")
     source, flags = archive_check.portable_source(tmp)
     binary = tmp / "harness"
@@ -171,6 +237,30 @@ def build(tmp: Path) -> Path:
     (tmp / "simctl").write_text(SIMCTL.replace("@DIR@", str(tmp)))
     (tmp / "simctl").chmod(0o755)
     return binary
+
+
+def check_queue(c: Checks, tmp: Path):
+    """After build(), which writes the short limits: 2 s for a command, 1 s of it in the queue, 1 s for a relaunch."""
+    pool, controls = ((CORESIM / name).read_text(encoding="utf-8") for name in ("sim_pool.m", "sim_controls.m"))
+    code = "\n".join([cut(pool, "sim_pool_limit_calls"), cut(pool, "sim_pool_time_left"), cut(controls, "launch_app")])
+    (tmp / "queue.c").write_text(QUEUE.replace("@CUT@", code).replace("@HANDLE@", cut(controls, "sim_controls_handle_command")))
+    subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-pthread", "-include", str(tmp / "short_limits.h"), "-I", str(COMMON),
+                    "-I", str(CORESIM), str(tmp / "queue.c"), "-o", str(tmp / "queue")], check=True)
+
+    def send(*args):
+        out = subprocess.run([str(tmp / "queue"), *args], capture_output=True, text=True, timeout=30).stdout
+        rc, ms, reply = out.splitlines()[0 if len(args) == 1 or int(args[0]) > 1500 else 1].split(" ", 2)
+        return rc, int(ms), reply
+
+    rc, ms, reply = send("600", "next")
+    c.check(rc == "0" and 400 <= ms < 900 and reply.startswith("left 1") and int(reply.split()[1]) < 1600,
+            "a command's wait for an earlier one is part of its time", f"{rc} {ms} {reply}")
+    rc, ms, reply = send("2500", "next")
+    c.check(ms < 1500 and reply == "error: busy: an earlier control command is still running", "and it does not wait for ever", f"{rc} {ms} {reply}")
+    rc, ms, reply = send("2500", "quit")
+    c.check(rc == "1" and ms < 1500 and reply == "ok", "quit does without its turn then", f"{rc} {ms} {reply}")
+    rc, ms, reply = send("2300")
+    c.check(900 < int(reply.split()[1]) <= 1000, "a command that stopped the app has time of its own to start it again", reply)
 
 
 def check_installs_and_launches(c: Checks, tmp: Path):
@@ -256,6 +346,7 @@ def main() -> int:
         c.check(subprocess.run([str(tmp / "app")]).returncode == 0, "sim_app_test.c")
         check_limits(c)
         check_installs_and_launches(c, tmp)
+        check_queue(c, tmp)
     print(f"ios-install-check: {'PASS' if not c.failed else f'{c.failed} FAILED'}")
     return 1 if c.failed else 0
 

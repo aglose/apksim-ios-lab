@@ -72,7 +72,8 @@ interpolation).
 - **Launches and controls:** `simctl launch` took under 10 s on most hosted Macs, 79 s on one, and on one it never ended:
   it has two attempts of 120 s, again only when the first had no verdict (`--terminate-running-process` ends what that
   one may have started), and the log says whether the app had started. A control command has 50 s for all its
-  `simctl` calls (`sim_pool_limit_calls`), because its clients wait 60 s, and its reply says how a failed call
+  `simctl` calls (`sim_pool_limit_calls`), because its clients wait 60 s, counted from its arrival: after 25 s behind another command the reply is `error: busy`. A command that
+  starts the app again has 90 s more for that, and `ctl.py` waits 160 s for it. Its reply says how a failed call
   ended. The app's data folder is asked for once and kept, for `export-data` and `import-data`. Controls are not tried again: a `biometrics match` that hung may have arrived, and a second one would answer
   the next prompt. `biometrics` posts what belongs together with one `notifyutil`, which works in the order of its arguments.
 - **Failures say how:** `apksim_spawn_run` tells an exit status, a signal, our time limit and a program that never

@@ -102,6 +102,11 @@ def main():
 
     check(Busy(2).read_ui() == ("MainController", []), "a busy iOS app is asked again")
     try:
+        got = Busy(99).password_shown()
+    except crawl.Gone:
+        got = "gone"
+    check(got == "gone", "nor one without a password field", str(got))
+    try:
         got = Busy(99).read_ui()
     except crawl.Gone:
         got = "gone"

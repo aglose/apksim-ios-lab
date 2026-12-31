@@ -495,9 +495,11 @@ bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms) {
   return false;
 }
 
+// For an app that has ended or was stopped.
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
+  sim_pool_limit_calls(SIM_RELAUNCH_MS);
   if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
-  (void)sim_controls_wait_window(c->pool, sim_pool_time_left(SIM_APP_REPLY_MS));
+  (void)sim_controls_wait_window(c->pool, SIM_APP_REPLY_MS);
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   sim_capture_request_redraw(c->capture);
   return true;
@@ -771,9 +773,8 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "error: %s", unlock_err);
       return 0;
     }
-    // An app that ended has to start again with the environment (shim, proxy) of a launch.
-    pid_t app_pid = sim_pool_app_pid(c->pool);
-    if (app_pid > 0 && kill(app_pid, 0) != 0) {
+    // An app that ended, or that a failed `restart` left stopped, has to start with the environment (shim, proxy) of a launch.
+    if (!app_running(c)) {
       char err[640] = {0};
       if (launch_app(c, NULL, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "ok");
@@ -818,8 +819,7 @@ static int handle_command_locked(ApksimSimControls *c,
     bool silent = false;
     *heap_reply = sim_app_ask(c->pool, "activity", &silent);
     if (!*heap_reply) {
-      pid_t app_pid = sim_pool_app_pid(c->pool);
-      bool ended = app_pid > 0 && kill(app_pid, 0) != 0;
+      bool ended = !app_running(c);
       // Without the shim there is no such command, and crawl.py has a name for screens that lack one.
       snprintf(reply_buf, reply_cap, "%s", ended ? "none" : silent ? SIM_A11Y_SILENT : "unknown command: activity");
     }
@@ -1293,8 +1293,17 @@ int sim_controls_handle_command(void *ctx,
     snprintf(reply_buf, reply_cap, "pong");
     return 0;
   }
-  pthread_mutex_lock(&c->cmd_lock);
-  sim_pool_limit_calls(SIM_CONTROL_MS);
+  // The client's wait began when its command arrived, so the wait for an earlier one is part of the command's time.
+  int64_t arrived = apksim_mono_nanos() / 1000000LL;
+  while (pthread_mutex_trylock(&c->cmd_lock) != 0) {
+    if (apksim_mono_nanos() / 1000000LL - arrived >= SIM_QUEUE_MS) {
+      if (strcmp(argv[0], "quit") == 0) return handle_command_locked(c, raw_line, argc, argv, reply_buf, reply_cap, heap_reply);
+      snprintf(reply_buf, reply_cap, "error: busy: an earlier control command is still running");
+      return 0;
+    }
+    usleep(2000);
+  }
+  sim_pool_limit_calls(SIM_CONTROL_MS - (int)(apksim_mono_nanos() / 1000000LL - arrived));
   int rc = handle_command_locked(c, raw_line, argc, argv, reply_buf, reply_cap, heap_reply);
   sim_pool_limit_calls(0);
   pthread_mutex_unlock(&c->cmd_lock);

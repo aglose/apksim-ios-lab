@@ -2,6 +2,7 @@
 """Drives a running instance over its --control port. Usage: drive.py PORT 'cmd' ['cmd' ...] ; 'wait MS' sleeps.
 APKSIM_CONTROL_TOKEN_FILE names the token file of an instance started with --control-token-file."""
 import os, socket, sys, time
+STARTS_APP = ("restart", "import-data", "resume", "unlock")
 port = int(sys.argv[1])
 tries = max(1, int(os.environ.get("APKSIM_DRIVE_TRIES", "400")))
 for i in range(tries):
@@ -49,6 +50,7 @@ for cmd in sys.argv[2:]:
     if cmd.startswith("wait ") and cmd.split()[1].isdigit():  # not `wait until`, an instance command
         time.sleep(int(cmd.split()[1]) / 1000); continue
     # Allow the full 60 s condition wait plus time for the reply.
-    s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 60)  # an iOS control can take 50 s to say what hung
+    # An iOS simulator command that starts the app again takes up to 50 s, and 100 for the launch on a slow Mac.
+    s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 160 if cmd.startswith(STARTS_APP) else 60)
     f.write(cmd + "\n"); f.flush()
     print(shown_command(cmd), "->", f.readline().strip())
