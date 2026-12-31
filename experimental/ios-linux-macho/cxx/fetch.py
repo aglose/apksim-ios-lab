@@ -18,9 +18,12 @@ import urllib.request
 VERSION = "18.1.3"
 NAME = f"llvm-toolchain-18_{VERSION}.orig.tar.xz"
 SHA256 = "ddf2448d682adbfb4a57aa7ac45219cc00aef6ae9ce2fabd8598fa1cc97d26c4"
-# The first may refuse Python's client (403, Cloudflare's error 1010, since 2026-12-31). Launchpad is where Ubuntu keeps every source package; https only.
-MIRRORS = ["http://archive.ubuntu.com/ubuntu/pool/main/l/llvm-toolchain-18/", "https://launchpad.net/ubuntu/+archive/primary/+files/",
-           "http://old-releases.ubuntu.com/ubuntu/pool/main/l/llvm-toolchain-18/"]
+# The main archive can refuse Python's client and Launchpad can be unavailable at the same time.
+# Try independent copies of the same source package. All must match the digest above.
+POOL = "/ubuntu/pool/main/l/llvm-toolchain-18/"
+MIRRORS = ["https://azure.archive.ubuntu.com" + POOL, "https://mirrors.edge.kernel.org" + POOL,
+           "https://archive.ubuntu.com" + POOL, "https://launchpad.net/ubuntu/+archive/primary/+files/",
+           "https://old-releases.ubuntu.com" + POOL]
 WANTED = ("libcxx/include/", "libcxx/src/", "libcxx/lib/abi/arm64-apple", "libcxx/LICENSE.TXT", "libcxxabi/include/", "libcxxabi/src/",
           "libunwind/include/")
 
