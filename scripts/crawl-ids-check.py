@@ -178,6 +178,74 @@ def check_reads():
             app.parked = (target, {"id": target, "activity": "MainController", "recs": crawl.parse_tree(tree)}, None)
             result = ex.explore_level([screen])[0]
             check(exception in result["unstable"] and not app.ends, "an unreadable stability check marks the screen unstable")
+
+            # A waypoint read fails twice. A third read would see the intermediate page, with steps still to go.
+            app.replies = {"activity": [exception] * 6 + ["Middle"] * 2, "nodes tree": tree}
+            app.from_launch_data = lambda: False
+            app.parked = None
+            app.reach = lambda *a, **kw: app.read_ui()
+            route = dict(screen, path={"start": None, "steps": ["tap-text Middle", "tap-text Destination"]})
+            result = ex.observe_at(app, route)
+            check(exception in result.get("failed", "") and app.parked is None and len(app.replies["activity"]) == 2,
+                  "an unreadable waypoint cannot replace the destination with an intermediate screen", str(result))
+            app.replies["activity"] = "Middle"
+            app.reach = failed_step
+            result = ex.observe_at(app, route)
+            check(result.get("note") == "step failed" and result["obs"]["activity"] == "Middle",
+                  "a failed navigation step still reports the page it reached", str(result))
+
+            # A stale screen has a coordinate tap. A failed stability read must stop work before any input.
+            button = "0\tButton\t\tvc\t0,0,80,30\t" + "a" * 42
+            recs = crawl.parse_tree(button)
+            page = crawl.structure("MainController", recs)[0]
+            inputs = []
+            def record(cmd):
+                inputs.append(cmd)
+                if cmd.startswith("tap"):
+                    raise crawl.ReplayFailed("stale tap")
+            app.expect_ok = record
+            app.settle = lambda *a: True
+            app.replies = {"activity": exception}
+            app.parked = (page, {"id": page, "activity": "MainController", "recs": recs}, None)
+            result = ex.explore_level([dict(screen, id=page)])[0]
+            check(not inputs and result["truncated"] and result["unstable"],
+                  "no control is tapped after a failed stability read", str(inputs))
+
+            # The form can change after typing. A failed read must not scroll using its old layout.
+            inputs.clear()
+            app.expect_ok = inputs.append
+            ex.args.no_stability_check = True
+            ex.args.fill = "sample"
+            recs = crawl.parse_tree("0\tScrollView\t\tvs\t0,0,300,700\x1e1\tField\t\tve\t0,0,80,30")
+            page = crawl.structure("MainController", recs)[0]
+            app.parked = (page, {"id": page, "activity": "MainController", "recs": recs}, None)
+            result = ex.explore_level([dict(screen, id=page)])[0]
+            check(inputs == ["tap 40 15", "type sample"] and result["truncated"],
+                  "an unreadable form is not scrolled at stale coordinates", str(inputs))
+            ex.args.fill = None
+
+            inputs.clear()
+            # A read failure after a successful drag does not prove that a destination below the fold vanished.
+            recs = crawl.parse_tree("0\tScrollView\t\tvs\t0,0,300,700")
+            page = crawl.structure("MainController", recs)[0]
+            parent = dict(screen, id=page, activity="MainController", origin="walked")
+            ex.screens = {page: parent, "child": {"id": "child", "origin": "carried", "parent": page}}
+            ex.order = [page, "child"]
+            app.parked = (page, {"id": page, "activity": "MainController", "recs": recs}, None)
+            ex.walk([parent])
+            seed = {"edges": [{"from": page, "to": "child", "action": "below"}]}
+            check(inputs == [crawl.scroll_cmd(recs)] and page in ex.partial and page in ex.unexplored()
+                  and crawl.lost_carried(ex, seed) == {"child": "unknown"} and not crawl.compare_edges(ex, seed)["removed"],
+                  "an interrupted scroll leaves the source partial and its missing transition unknown", str(inputs))
+
+            # Refusing the drag leaves the controls already seen, including their skip decisions.
+            recs = crawl.parse_tree("0\tScrollView\t\tvs\t0,0,300,700\x1e1\tButton\t\tvc\t0,0,80,30\tDelete")
+            page = crawl.structure("MainController", recs)[0]
+            app.parked = (page, {"id": page, "activity": "MainController", "recs": recs}, None)
+            app.expect_ok = failed_step
+            result = ex.explore_level([dict(screen, id=page)])[0]
+            check(result["truncated"] and result["actions"] and result["actions"][0]["skipped"],
+                  "a refused drag keeps known controls and marks the screen partial")
         finally:
             ex.close()
 
