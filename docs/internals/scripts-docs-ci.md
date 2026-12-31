@@ -16,7 +16,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   two independent fleet instances, and golden capture, comparison, mismatch reporting and tolerance. `serve` needs the built jar and a JDK.
   See [iOS automation](../ios.md#headless-testing-on-linux) for a matrix and command examples.
 - `experimental/ios-linux-macho/tests/run.py --junit FILE` writes one XML case per app build with elapsed time and failure details.
-  The arm64 CI job saves the report as `ios-linux-results` even when app checks fail. A failure before the app suite starts leaves no XML.
+  The shares of the arm64 CI job save theirs as `ios-linux-results-1` and `-2` even when app checks fail. A failure before the app suite starts leaves no XML.
 - `CheckFoundation/Coordination.m` services main-queue file presenters until the reader takes its turn, then competes for the same file.
   Blocking the queue before the reader could start occasionally deadlocked the test on a busy host.
 
