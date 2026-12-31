@@ -76,7 +76,10 @@ interpolation).
   `simctl` calls (`sim_pool_limit_calls`), because its clients wait 60 s, counted from its arrival: after 25 s behind another command the reply is `error: busy`. A command that
   starts the app again has 90 s more for that, and `ctl.py` waits 160 s for it. Its reply says how a failed call
   ended. The app's data folder is asked for once and kept, for `export-data` and `import-data`. Controls are not tried again: a `biometrics match` that hung may have arrived, and a second one would answer
-  the next prompt. `biometrics` posts what belongs together with one `notifyutil`, which works in the order of its arguments.
+  the next prompt. If an app does not confirm a network change, `network status` reports `unknown` for that mode or
+  proxy. The change may still take effect, so restoring the old setting needs a reply too. A relaunch applies the
+  settings requested for the next launch.
+  `biometrics` posts what belongs together with one `notifyutil`, which works in the order of its arguments.
 - **Failures say how:** `apksim_spawn_run` tells an exit status, a signal, our time limit and a program that never
   started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and
   the end. Use

@@ -34,6 +34,7 @@ struct ApksimSimControls {
 
   char state_dir[PATH_MAX];
   char data_dir[PATH_MAX];
+  char launch_proxy[256];
   char net_proxy[256];
   char ca_cert_path[PATH_MAX];
   char appearance[32];
@@ -356,6 +357,13 @@ static const char *map_privacy_service(const char *name) {
 
 // ---- Lifecycle ----
 
+// The pool keeps what the next launch will use. Until then the running app can have different settings.
+static void network_at_launch(ApksimSimControls *c) {
+  bool offline = sim_pool_has_shim(c->pool) && sim_pool_offline(c->pool);
+  snprintf(c->network_mode, sizeof(c->network_mode), "%s", offline ? "offline" : "online");
+  snprintf(c->net_proxy, sizeof(c->net_proxy), "%s", c->launch_proxy);
+}
+
 ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   if (!cfg || !cfg->pool || !cfg->app_info) return NULL;
   ApksimSimControls *c = (ApksimSimControls *)calloc(1, sizeof(ApksimSimControls));
@@ -366,7 +374,7 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   c->a11y = cfg->a11y;
   c->app_info = *cfg->app_info;
   if (cfg->state_dir) snprintf(c->state_dir, sizeof(c->state_dir), "%s", cfg->state_dir);
-  if (cfg->net_proxy) snprintf(c->net_proxy, sizeof(c->net_proxy), "%s", cfg->net_proxy);
+  if (cfg->net_proxy) snprintf(c->launch_proxy, sizeof(c->launch_proxy), "%s", cfg->net_proxy);
   if (cfg->ca_cert_path) snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", cfg->ca_cert_path);
 
   if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, c->data_dir, sizeof(c->data_dir))) {
@@ -376,7 +384,6 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   snprintf(c->appearance, sizeof(c->appearance), "light");
   snprintf(c->locale, sizeof(c->locale), "en_US");
   snprintf(c->timezone_name, sizeof(c->timezone_name), "%s", [NSTimeZone systemTimeZone].name.UTF8String ?: "UTC");
-  snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   snprintf(c->exit_reason, sizeof(c->exit_reason), "quit command");
 
   pthread_mutex_init(&c->cmd_lock, NULL);
@@ -498,9 +505,14 @@ bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms) {
 // For an app that has ended or was stopped.
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
   sim_pool_limit_calls(SIM_RELAUNCH_MS);
-  if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
+  if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) {
+    // A launch can fail after the new app started (for instance, opening its URL failed).
+    snprintf(c->network_mode, sizeof(c->network_mode), "unknown");
+    snprintf(c->net_proxy, sizeof(c->net_proxy), "unknown");
+    return false;
+  }
   (void)sim_controls_wait_window(c->pool, SIM_APP_REPLY_MS);
-  snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
+  network_at_launch(c);
   sim_capture_request_redraw(c->capture);
   return true;
 }
@@ -517,18 +529,83 @@ static bool app_running(const ApksimSimControls *c) {
   return pid > 0 && kill(pid, 0) == 0;
 }
 
-// Has the running app's shim apply a `network` command. The hooks it needs go in only when the app
-// starts, so a run launched without any network option can only get it with a restart.
-static bool network_live(ApksimSimControls *c, const char *line, char *reply_buf, size_t reply_cap) {
+// The shim serves commands in order. A lost reply can mean a change is still queued, so even undoing
+// it needs an acknowledgement. A missing shim or an explicit refusal leaves the old value intact.
+static void network_live(ApksimSimControls *c, const char *line, const char *value, char *current, size_t current_cap,
+                         char *reply_buf, size_t reply_cap) {
+  if (!sim_pool_has_shim(c->pool)) {
+    snprintf(reply_buf, reply_cap, "error: the running app has no network hooks: the simulator shim is unavailable");
+    return;
+  }
   bool silent = false;
   char *live = sim_app_ask(c->pool, line, &silent);
-  bool ok = live && strncmp(live, "ok", 2) == 0;
+  if (live && strcmp(live, "ok") == 0) {
+    snprintf(current, current_cap, "%s", value);
+    snprintf(reply_buf, reply_cap, "ok");
+  } else if (live && strcmp(live, "error: no network hooks") == 0) {
+    snprintf(reply_buf, reply_cap, "error: the running app has no network hooks: `restart` applies it");
+  } else if (live && strncmp(live, "error:", 6) == 0) {
+    snprintf(reply_buf, reply_cap, "%s", live);
+  } else {
+    snprintf(current, current_cap, "unknown");
+    snprintf(reply_buf, reply_cap, "%s", silent ? SIM_A11Y_SILENT : "error: the app did not confirm the network change");
+  }
   free(live);
-  snprintf(reply_buf, reply_cap, "%s",
-           ok       ? "ok"
-           : silent ? SIM_A11Y_SILENT
-                    : "error: the running app has no network hooks: `restart` applies it");
-  return ok;
+}
+
+static int network_command(ApksimSimControls *c, const char *raw_line, int argc, char **argv,
+                           char *reply_buf, size_t reply_cap) {
+  // Controls are created before the first launch, when we don't yet know whether it has a shim.
+  if (!c->network_mode[0]) network_at_launch(c);
+  if (argc < 2 || strcmp(argv[1], "status") == 0) {
+    snprintf(reply_buf, reply_cap, "mode=%s proxy=%s ca=%s",
+             c->network_mode,
+             c->net_proxy[0] ? c->net_proxy : "none",
+             c->ca_cert_path[0] ? c->ca_cert_path : "none");
+    return 0;
+  }
+  char err[640] = {0};
+  if (strcmp(argv[1], "proxy") == 0 && argc >= 3) {
+    bool off = strcmp(argv[2], "off") == 0 || strcmp(argv[2], "none") == 0;
+    const char *proxy = off ? "" : argv[2];
+    if (!sim_pool_configure_network(c->pool, proxy, NULL, err, sizeof(err))) {
+      c->launch_proxy[0] = '\0';  // the pool clears an invalid proxy
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+      return 0;
+    }
+    snprintf(c->launch_proxy, sizeof(c->launch_proxy), "%s", proxy);
+    if (off && !c->net_proxy[0]) {
+      snprintf(reply_buf, reply_cap, "ok");
+      return 0;
+    }
+    char line[320];
+    snprintf(line, sizeof(line), "network proxy %s", argv[2]);
+    network_live(c, line, proxy, c->net_proxy, sizeof(c->net_proxy), reply_buf, reply_cap);
+    return 0;
+  }
+  if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
+    const char *path = rest_after_two(raw_line, "network", "ca");
+    if (!sim_pool_configure_network(c->pool, NULL, path, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", path);
+      snprintf(reply_buf, reply_cap, "ok");
+    }
+    return 0;
+  }
+  bool offline = strcmp(argv[1], "offline") == 0;
+  if (!offline && strcmp(argv[1], "online") != 0) {
+    snprintf(reply_buf, reply_cap, "error: network %s needs apksim's proxy: `apksim serve` applies it", argv[1]);
+    return 0;
+  }
+  sim_pool_set_offline(c->pool, offline);
+  if (!offline && strcmp(c->network_mode, "online") == 0) {
+    snprintf(reply_buf, reply_cap, "ok");
+  } else {
+    network_live(c, offline ? "network offline" : "network online", argv[1], c->network_mode,
+                 sizeof(c->network_mode), reply_buf, reply_cap);
+  }
+  return 0;
 }
 
 static int handle_command_locked(ApksimSimControls *c,
@@ -1176,54 +1253,7 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
-  if (strcmp(cmd, "network") == 0) {
-    if (argc < 2 || strcmp(argv[1], "status") == 0) {
-      snprintf(reply_buf, reply_cap, "mode=%s proxy=%s ca=%s",
-               c->network_mode,
-               c->net_proxy[0] ? c->net_proxy : "none",
-               c->ca_cert_path[0] ? c->ca_cert_path : "none");
-      return 0;
-    }
-    if (strcmp(argv[1], "proxy") == 0 && argc >= 3) {
-      char err[640] = {0};
-      bool off = strcmp(argv[2], "off") == 0 || strcmp(argv[2], "none") == 0;
-      if (!sim_pool_configure_network(c->pool, off ? "" : argv[2], NULL, err, sizeof(err))) {
-        snprintf(reply_buf, reply_cap, "error: %s", err);
-        return 0;
-      }
-      if (off && !c->net_proxy[0]) {
-        snprintf(reply_buf, reply_cap, "ok");
-        return 0;
-      }
-      snprintf(c->net_proxy, sizeof(c->net_proxy), "%s", off ? "" : argv[2]);
-      char line[320];
-      snprintf(line, sizeof(line), "network proxy %s", argv[2]);
-      (void)network_live(c, line, reply_buf, reply_cap);
-      return 0;
-    }
-    if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
-      char err[640] = {0};
-      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", rest_after_two(raw_line, "network", "ca"));
-      if (!sim_pool_configure_network(c->pool, NULL, c->ca_cert_path, err, sizeof(err))) {
-        snprintf(reply_buf, reply_cap, "error: %s", err);
-      } else {
-        snprintf(reply_buf, reply_cap, "ok");
-      }
-      return 0;
-    }
-    bool offline = strcmp(argv[1], "offline") == 0;
-    if (!offline && strcmp(argv[1], "online") != 0) {
-      snprintf(reply_buf, reply_cap, "error: network %s needs apksim's proxy: `apksim serve` applies it", argv[1]);
-      return 0;
-    }
-    sim_pool_set_offline(c->pool, offline);
-    if (!offline && strcmp(c->network_mode, "online") == 0) {
-      snprintf(reply_buf, reply_cap, "ok");
-    } else if (network_live(c, offline ? "network offline" : "network online", reply_buf, reply_cap)) {
-      snprintf(c->network_mode, sizeof(c->network_mode), "%s", argv[1]);
-    }
-    return 0;
-  }
+  if (strcmp(cmd, "network") == 0) return network_command(c, raw_line, argc, argv, reply_buf, reply_cap);
 
   // ---- Beam Container Data Handoff ----
   if (strcmp(cmd, "export-data") == 0) {

@@ -5,6 +5,7 @@
   - the functions of sim_pool.m between that logic and simctl, cut out of the file and built with the real ios_archive.m,
     against a stand-in simctl that hangs, dies, refuses or works: which of those is an answer, and what --fresh removes;
   - sim_app_test.c: what it makes of an app that is busy, hangs, ends or has no window yet, with a stand-in shim;
+  - sim_controls.m: the network commands with delayed, missing or refused replies, and time spent in the command queue;
   - every limit of the runner is in sim_limits.h and in the sum that the macOS E2E scripts wait for (ios_limits.py).
 Needs clang.
 """
@@ -59,9 +60,11 @@ static int own_path(char *buf, uint32_t *size) {  // no library for the app besi
   return 0;
 }
 #define _NSGetExecutablePath own_path
+static int64_t clock_ms;  // the actual clock sample the pool used to set or read its deadline
 static int64_t apksim_mono_nanos(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
+  clock_ms = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
   return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 @CUT@
@@ -85,10 +88,12 @@ int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | cal
   if (!strcmp(argv[1], "calls")) {  // two calls of a command that has 1500 ms, then one without that limit
     const char *args[] = {"spawn", "UDID", NULL};
     sim_pool_limit_calls(1500);
+    int64_t start_ms = clock_ms;
     for (int i = 0; i < 3; i++) {
       if (i == 2) sim_pool_limit_calls(0);
       int rc = sim_pool_simctl(&pool, args, 1000, NULL);
       printf("%d %s;", rc, sim_pool_last_why());
+      if (i == 1) printf("%lld;", (long long)(clock_ms - start_ms));
     }
     return 0;
   }
@@ -98,10 +103,13 @@ int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | cal
 }
 """
 
-# What sim_controls.m does around a command, with commands that only take time.
-QUEUE = r"""
-#include "ios_protocol.h"
+# The command queue and network handler from sim_controls.m, with a scripted answer from the app.
+CONTROLS = r"""
+#include "sim_controls.h"
+#include "sim_app.h"
 #include "sim_limits.h"
+#include <ctype.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -111,27 +119,39 @@ QUEUE = r"""
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-typedef struct { const char *bundle_id; } Info;
-typedef struct { pthread_mutex_t cmd_lock; void *pool, *capture; Info app_info; char network_mode[16]; } ApksimSimControls;
+@STRUCT@
+struct ApksimSimPool { bool offline; char shim_port_file[2]; };
 static _Thread_local int64_t t_deadline_ms;
 int64_t apksim_mono_nanos(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
-static bool sim_pool_launch_app(void *pool, const char *id, const char *url, char *err, size_t cap);
-static bool sim_controls_wait_window(void *pool, int ms) { return pool || ms; }
-static bool sim_pool_offline(void *pool) { return pool; }
-static void sim_capture_request_redraw(void *capture) { (void)capture; }
+static const char *answer;
+char *sim_app_ask(const ApksimSimPool *pool, const char *line, bool *silent) {
+  printf("%s -> ", line);  // only when the command actually reached the transport
+  *silent = !strcmp(answer, "timeout");
+  if (*silent || !sim_pool_has_shim(pool) || !strcmp(answer, "lost")) return NULL;
+  return strdup(answer);
+}
+bool sim_pool_configure_network(ApksimSimPool *pool, const char *proxy, const char *ca, char *err, size_t cap) {
+  (void)pool, (void)proxy, (void)ca;
+  if (strcmp(answer, "failed")) return true;
+  snprintf(err, cap, "configuration failed");
+  return false;
+}
+bool sim_controls_wait_window(const ApksimSimPool *pool, int ms) { return pool || ms; }
+void sim_capture_request_redraw(ApksimSimCapture *capture) { (void)capture; }
 @CUT@
 static int launch_ms;
-static bool sim_pool_launch_app(void *pool, const char *id, const char *url, char *err, size_t cap) {
+bool sim_pool_launch_app(ApksimSimPool *pool, const char *id, const char *url, char *err, size_t cap) {
   (void)pool, (void)id, (void)url, (void)err, (void)cap;
   launch_ms = sim_pool_time_left(99999);
-  return true;
+  return !answer || strcmp(answer, "failed");
 }
 static int handle_command_locked(ApksimSimControls *c, const char *line, int argc, char **argv, char *reply, size_t cap, char **heap) {
-  (void)argc, (void)heap;
+  (void)heap;
+  if (!strcmp(argv[0], "network")) return network_command(c, line, argc, argv, reply, cap);
   if (!strcmp(argv[0], "quit")) { snprintf(reply, cap, "ok"); return 1; }
   usleep((useconds_t)atoi(line) * 1000);
   int left = sim_pool_time_left(99999);
@@ -150,6 +170,25 @@ static void send(const char *ms, const char *verb) {
 static void *first(void *ms) { send(ms, "slow"); return NULL; }
 int main(int argc, char **argv) {  // MS_OF_THE_FIRST SECOND_VERB
   pthread_mutex_init(&ctrl.cmd_lock, NULL);
+  ApksimSimPool pool = {.shim_port_file = "x"};
+  ctrl.pool = &pool;
+  if (!strcmp(argv[1], "network")) {  // ANSWER COMMAND pairs
+    if (!strcmp(argv[2], "absent")) pool.shim_port_file[0] = 0;
+    for (int i = 2; i < argc; i += 2) {
+      answer = argv[i];
+      char *line = argv[i + 1], *words = strdup(line), *args[8], *heap = NULL, reply[512] = "";
+      int n = 0;
+      for (char *w = strtok(words, " "); w && n < 8; w = strtok(NULL, " ")) args[n++] = w;
+      if (!strcmp(args[0], "restart")) {
+        if (!launch_app(&ctrl, NULL, reply, sizeof(reply))) puts("launch failed");
+      } else {
+        sim_controls_handle_command(&ctrl, line, n, args, reply, sizeof(reply), &heap);
+        puts(reply);
+      }
+      free(words);
+    }
+    return 0;
+  }
   pthread_t th;
   if (argc < 3) { send(argv[1], "relaunch"); return 0; }
   pthread_create(&th, NULL, first, argv[1]);
@@ -179,7 +218,7 @@ def cut(text: str, name: str) -> str:
     """The definition of a function whose body ends on its first line, or at the first line that is only a brace."""
     m = re.search(r"^(?:static )?[\w *]+?\b" + name + r"\([^;{]*\)(?: __attribute__[^;{]*)? \{(?:[^\n]*\}|.*?^\})\n", text, re.S | re.M)
     if not m:
-        raise SystemExit(f"ios-install-check: sim_pool.m has no function {name}")
+        raise SystemExit(f"ios-install-check: no definition of {name}")
     return m.group(0)
 
 
@@ -239,16 +278,65 @@ def build(tmp: Path) -> Path:
     return binary
 
 
-def check_queue(c: Checks, tmp: Path):
+def build_controls(tmp: Path):
     """After build(), which writes the short limits: 2 s for a command, 1 s of it in the queue, 1 s for a relaunch."""
     pool, controls = ((CORESIM / name).read_text(encoding="utf-8") for name in ("sim_pool.m", "sim_controls.m"))
-    code = "\n".join([cut(pool, "sim_pool_limit_calls"), cut(pool, "sim_pool_time_left"), cut(controls, "launch_app")])
-    (tmp / "queue.c").write_text(QUEUE.replace("@CUT@", code).replace("@HANDLE@", cut(controls, "sim_controls_handle_command")))
+    code = [cut(pool, name) for name in ("sim_pool_limit_calls", "sim_pool_time_left", "sim_pool_offline",
+                                          "sim_pool_set_offline", "sim_pool_has_shim")]
+    code.extend(cut(controls, name) for name in ("rest_after_verb", "rest_after_two", "network_at_launch", "launch_app",
+                                                "network_live", "network_command"))
+    struct = re.search(r"^struct ApksimSimControls \{.*?^\};", controls, re.M | re.S).group()
+    source = CONTROLS.replace("@STRUCT@", struct).replace("@CUT@", "\n".join(code))
+    (tmp / "controls.c").write_text(source.replace("@HANDLE@", cut(controls, "sim_controls_handle_command")))
     subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-pthread", "-include", str(tmp / "short_limits.h"), "-I", str(COMMON),
-                    "-I", str(CORESIM), str(tmp / "queue.c"), "-o", str(tmp / "queue")], check=True)
+                    "-I", str(CORESIM), str(tmp / "controls.c"), "-o", str(tmp / "controls")], check=True)
 
+
+def check_network(c: Checks, tmp: Path):
+    def run(*steps):
+        return subprocess.run([str(tmp / "controls"), "network", *steps], capture_output=True, text=True,
+                              timeout=10, check=True).stdout.splitlines()
+
+    normal = "mode=online proxy=none ca=none"
+    out = run("timeout", "network offline", "-", "network status", "lost", "network online", "-", "network",
+              "ok", "network online", "-", "network status")
+    c.check(out[0].startswith("network offline -> error: the app did not answer")
+            and out[1] == out[3] == "mode=unknown proxy=none ca=none" and out[2].startswith("network online -> error:")
+            and out[4:] == ["network online -> ok", normal],
+            "after a late offline command, online needs an answer even after another lost reply", out)
+
+    out = run("timeout", "network proxy test:80", "ok", "network offline", "-", "network status",
+              "timeout", "network proxy off", "-", "network", "ok", "network proxy none", "-", "network")
+    c.check(out[0].startswith("network proxy test:80 -> error:") and out[1] == "network offline -> ok"
+            and out[2] == out[4] == "mode=offline proxy=unknown ca=none" and out[3].startswith("network proxy off -> error:")
+            and out[5:] == ["network proxy none -> ok", "mode=offline proxy=none ca=none"],
+            "proxy off also needs an answer, independently of an acknowledged mode change", out)
+
+    for answer in ("absent", "error: no network hooks"):
+        out = run(answer, "network offline", answer, "network proxy test:80", "-", "network", answer, "network online",
+                  answer, "network proxy off", "-", "network")
+        c.check(all("no network hooks" in line for line in out[:2]) and out[2:] == [normal, "ok", "ok", normal],
+                f"without hooks the app stays online with no proxy ({answer})", out)
+
+    out = run("lost", "network offline", "timeout", "network proxy test:80", "-", "network", "-", "restart", "-", "network")
+    c.check(out[2:] == ["mode=unknown proxy=unknown ca=none", "mode=offline proxy=test:80 ca=none"],
+            "a new app starts with the requested settings even after a lost reply", out)
+
+    out = run("error: no network hooks", "network offline", "failed", "restart", "ok", "network online")
+    c.check(out[1:] == ["launch failed", "network online -> ok"],
+            "a failed launch cannot leave the previous app's online shortcut in place", out)
+    out = run("absent", "network offline", "-", "restart", "-", "network")
+    c.check(out[1:] == [normal], "without the shim a restart cannot enforce offline mode", out)
+
+    out = run("ok", "network proxy test:80", "error: refused", "network proxy off", "failed", "network ca a path", "-", "network")
+    c.check(out == ["network proxy test:80 -> ok", "network proxy off -> error: refused",
+                    "error: configuration failed", "mode=online proxy=test:80 ca=none"],
+            "a refusal does not publish the requested proxy or certificate as applied", out)
+
+
+def check_queue(c: Checks, tmp: Path):
     def send(*args):
-        out = subprocess.run([str(tmp / "queue"), *args], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([str(tmp / "controls"), *args], capture_output=True, text=True, timeout=30).stdout
         rc, ms, reply = out.splitlines()[0 if len(args) == 1 or int(args[0]) > 1500 else 1].split(" ", 2)
         return rc, int(ms), reply
 
@@ -323,9 +411,12 @@ def check_installs_and_launches(c: Checks, tmp: Path):
     out, calls, _ = harness({"get_app_container": ["echo busy; exit 5", "echo /"]}, "container", 0)
     c.check(out == "no;/;/;" and len(calls) == 4, "and again when there was no answer", f"{out} {calls}")
     out, calls, _ = harness({"spawn": [HANG]}, "calls", 0)
-    parts = out.split(";")
-    c.check(len(calls) == 3 and parts[0] == parts[2] == "-1 no answer in 1 s: Installing"
-            and re.match(r"-1 no answer in 0\.[45]\d* s", parts[1]),
+    first, second, elapsed, third, _ = out.split(";")
+    # Charge the actual first timeout, termination grace and scheduling delay. At the 1 ms floor the
+    # second child may not even reach the line that records its call before it is stopped.
+    left = max(1, 1500 - int(elapsed))
+    c.check(first == third == "-1 no answer in 1 s: Installing" and 1 <= left <= 500
+            and second.startswith(f"-1 no answer in {left / 1000:.3g} s"),
             "the calls of a control command share its time, and later ones have their own again", out)
 
 
@@ -346,6 +437,8 @@ def main() -> int:
         c.check(subprocess.run([str(tmp / "app")]).returncode == 0, "sim_app_test.c")
         check_limits(c)
         check_installs_and_launches(c, tmp)
+        build_controls(tmp)
+        check_network(c, tmp)
         check_queue(c, tmp)
     print(f"ios-install-check: {'PASS' if not c.failed else f'{c.failed} FAILED'}")
     return 1 if c.failed else 0
