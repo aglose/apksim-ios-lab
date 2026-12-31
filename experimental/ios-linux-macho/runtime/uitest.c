@@ -155,8 +155,19 @@ static pthread_mutex_t whole = PTHREAD_MUTEX_INITIALIZER;    // held while the a
 static pthread_mutex_t talking = PTHREAD_MUTEX_INITIALIZER;  // held for a command and its answer: `sock` and `answers`; taken after `whole`
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
-static char *container;  // of the first launch: the next ones get the same
-static int container_lock = -1;
+// Only one child at a time. The containers and their locks, unlike the channel, live across switches.
+typedef struct {
+  const char *identifier, *path;
+  char *container;
+  int held;
+} App;
+static App *apps, *current;
+static int napp;
+void apx_target_add(const char *identifier, const char *path) {
+  apps = realloc(apps, (napp + 1) * sizeof *apps);
+  apps[napp++] = (App){.identifier = identifier, .path = path, .held = -1};
+}
+const char *apx_target_id(int index) { return index >= 0 && index < napp ? apps[index].identifier : NULL; }
 
 // The app's log goes on in ours. Its first and last lines are about its process, and must not read as if they were about this one.
 static void *read_log(void *arg) {
@@ -234,8 +245,8 @@ static bool greeted(double seconds) {
   if (!c || c->cmsg_type != SCM_RIGHTS || text[n - 1]) return false;
   int held;
   memcpy(&held, CMSG_DATA(c), sizeof held);
-  if (container) close(held);  // the same one again
-  else container = strdup(text), container_lock = held;
+  if (current->container) close(held);  // the same one again
+  else current->container = strdup(text), current->held = held;
   return true;
 }
 
@@ -259,12 +270,15 @@ void apx_target_end(void) {
   pthread_mutex_unlock(&whole);
 }
 
-static char *launch_app(const char *const *arguments, const char *const *variables, double seconds) {
+static char *launch_app(int index, const char *const *arguments, const char *const *variables, double seconds) {
   extern char **environ;
   char exe[4096], *why = NULL;
+  if (!apx_target_id(index)) return strdup("there is no such app under test");
+  if (current != &apps[index] && apx_target_running(NULL)) return strdup("terminate the running app before launching another");
   end_app();
-  const char *app = apx_param("uiTarget");
-  if (!app) return strdup("there is no app under test (--xcuitest)");
+  current = &apps[index];
+  const char *data = current->container ?: (index == 0 ? apx_param("uiData") : NULL);
+  int container_lock = current->held;
   ssize_t len = readlink("/proc/self/exe", exe, sizeof exe - 1);
   exe[len < 0 ? 0 : len] = 0;
   size_t nargs = 0, nvars = 0, nenv = 0, n = 0;
@@ -272,7 +286,6 @@ static char *launch_app(const char *const *arguments, const char *const *variabl
   while (variables[nvars]) nvars++;
   while (environ[nenv]) nenv++;
   const char **argv = calloc((size_t)noptions + nargs + 16, sizeof *argv), **env = calloc(nenv + nvars + 1, sizeof *env);
-  static bool again;
   int out[2], pair[2];
   char ends[32];
   if (pipe2(out, O_CLOEXEC)) return strdup("no pipe for the app's log");
@@ -281,12 +294,13 @@ static char *launch_app(const char *const *arguments, const char *const *variabl
   argv[n++] = exe;
   argv[n++] = "--state";
   argv[n++] = apx_param("stateDir");
-  if (container || apx_param("uiData")) { argv[n++] = "--data"; argv[n++] = container ? container : apx_param("uiData"); }
-  if (!again && apx_param("uiFresh")) argv[n++] = "--fresh";
+  if (data) { argv[n++] = "--data"; argv[n++] = data; }
+  if (!current->container && apx_param("uiFresh")) argv[n++] = "--fresh";
   argv[n++] = "--under-test";
   argv[n++] = ends;
+  argv[n++] = current->identifier;
   for (int i = 0; i < noptions; i++) argv[n++] = options[i];
-  argv[n++] = app;
+  argv[n++] = current->path;
   argv[n++] = "--";
   for (size_t i = 0; i < nargs; i++) argv[n++] = arguments[i];
   n = 0;
@@ -320,7 +334,6 @@ static char *launch_app(const char *const *arguments, const char *const *variabl
   free(argv);
   free(env);
   if (pid < 0) { close(out[0]); close(pair[0]); return strdup(strerror(failed)); }
-  again = true;
   pthread_mutex_lock(&talking);  // until the app has said its first line: no command goes before
   pthread_mutex_lock(&lock);
   target = (Target){.pid = pid, .sock = pair[0], .log = out[0], .answers = {.fd = pair[0]}};
@@ -339,14 +352,17 @@ static char *launch_app(const char *const *arguments, const char *const *variabl
   if (!there) hang_up();
   pthread_mutex_unlock(&talking);
   if (there) return NULL;
-  if (!wait_until(has_ended, 5)) return strdup("it did not say that it is there");
+  if (!wait_until(has_ended, 5)) {
+    end_app();
+    return strdup("it did not say that it is there");
+  }
   if (asprintf(&why, "it ended with status %d while it launched", target.status) < 0) why = NULL;
   return why;
 }
 // Starts it with these arguments and, over this process's own, these variables ("NAME=VALUE"). Returns NULL, or what went wrong, to be freed.
-char *apx_target_launch(const char *const *arguments, const char *const *variables, double seconds) {
+char *apx_target_launch(int index, const char *const *arguments, const char *const *variables, double seconds) {
   pthread_mutex_lock(&whole);
-  char *why = launch_app(arguments, variables, seconds);
+  char *why = launch_app(index, arguments, variables, seconds);
   pthread_mutex_unlock(&whole);
   return why;
 }

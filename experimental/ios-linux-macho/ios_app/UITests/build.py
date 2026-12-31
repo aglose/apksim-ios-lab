@@ -56,7 +56,9 @@ def project(folder):
         return key, product, add("PBXGroup", name, children=files, name=name, sourceTree="<group>")
 
     app, app_product, app_files = target(APP, SOURCES / "App", "com.apple.product-type.application", "wrapper.application", ".app", {
-        "INFOPLIST_KEY_UILaunchScreen_Generation": "YES", "INFOPLIST_KEY_NSCameraUsageDescription": "To see", "INFOPLIST_KEY_UISupportedInterfaceOrientations":
+        "INFOPLIST_KEY_UILaunchScreen_Generation": "YES", "INFOPLIST_KEY_NSCameraUsageDescription": "To see",
+        "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "To show the coordinates supplied by the test",
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations":
         "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"})
     root = fixtures.hashlib.sha256(f"PBXProject {TESTS}".encode()).hexdigest()[:24].upper()
     proxy = add("PBXContainerItemProxy", APP, containerPortal=root, proxyType="1", remoteGlobalIDString=app, remoteInfo=APP)
@@ -173,7 +175,8 @@ def main():
         subprocess.run(["xcrun", "simctl", "bootstatus", a.record, "-b"], capture_output=True, check=True)
         subprocess.run(["xcrun", "simctl", "uninstall", a.record, f"dev.apksim.fixtures.{APP}"], capture_output=True)  # it was asked for its permission before
         status = xcodebuild(out / "test.log", "test-without-building", "-xctestrun", plan(products), "-destination", f"id={a.record}", "-resultBundlePath", result,
-                            "-parallel-testing-enabled", "NO", f"-skip-testing:{TESTS}/CrashingTests", *(f"-only-testing:{TESTS}/{x}" for x in a.only),
+                            "-parallel-testing-enabled", "NO", f"-skip-testing:{TESTS}/CrashingTests", f"-skip-testing:{TESTS}/LinuxOnlyTests",
+                            *(f"-only-testing:{TESTS}/{x}" for x in a.only),
                             experiment=a.experiment)
         found = outcomes(result)
         print("\n".join(f"{v:8}{k}" for k, v in found.items()))

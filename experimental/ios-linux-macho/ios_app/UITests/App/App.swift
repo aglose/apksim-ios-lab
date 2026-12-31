@@ -20,7 +20,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             return shown
         }
         window = UIWindow(frame: UIScreen.main.bounds)
-        window?.rootViewController = tabs
+        window?.rootViewController = ProcessInfo.processInfo.arguments.contains("--watch-location") ? LocationController() : tabs
         window?.makeKeyAndVisible()
         return true
     }
@@ -77,6 +77,20 @@ final class HomeController: ColumnController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if ProcessInfo.processInfo.arguments.contains("--check-clipping") {
+            for clips in [true, false] {
+                let group = UIView()
+                group.clipsToBounds = clips
+                group.widthAnchor.constraint(equalToConstant: 60).isActive = true
+                group.heightAnchor.constraint(equalToConstant: 44).isActive = true
+                let child = UIButton(frame: CGRect(x: 80, y: 0, width: 12, height: 12))
+                child.accessibilityIdentifier = clips ? "clipped" : "outside"
+                child.setTitle("Go", for: .normal)
+                group.addSubview(child)
+                column.addArrangedSubview(group)
+            }
+            return
+        }
         status = label("Ready", "status")
         let given = ProcessInfo.processInfo
         label("Arguments: " + given.arguments.dropFirst().filter { $0.hasPrefix("--") }.joined(separator: " "), "arguments")
@@ -238,6 +252,9 @@ final class FormController: ColumnController, UITextFieldDelegate {
             column.addArrangedSubview(field)
         }
         name.accessibilityIdentifier = "name"
+        if ProcessInfo.processInfo.arguments.contains("--disable-after-edit") {
+            name.addAction(UIAction { [unowned self] _ in name.isEnabled = false }, for: .editingChanged)
+        }
         secret.isSecureTextEntry = true
         secret.textContentType = .oneTimeCode  // no offer to keep a password
         let greeting = label("Nobody", "greeting")

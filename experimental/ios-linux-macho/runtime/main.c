@@ -996,6 +996,7 @@ static const char usage[] =
     "  --xctest [--only F] [--skip F] [--junit FILE.xml]  run XCTest cases in the loaded bundle\n"
     "  --xcuitest TESTS [--only F] [--skip F] [--junit FILE.xml] [--attachments DIR] APP\n"
     "                                 run a UI test bundle that Xcode built (NAME-Runner.app, NAME.xctest or a .zip of one) against the app\n"
+    "  --xcui-app APP                 additional --xcuitest app by bundle ID (repeatable). Terminate before switching apps.\n"
     "  --shot FILE.png  --exit-after-first-frame\n";
 
 static void die(const char *fmt, ...) {
@@ -1046,6 +1047,22 @@ static char *unpack(const char *archive, const char *state, char *(*find)(const 
   return app;
 }
 
+// Resolve even the primary ID before the tests run: a named proxy must never launch a different app to discover its ID.
+static void register_ui_app(const char *input, const char *state) {
+  struct stat st;
+  if (stat(input, &st)) die("cannot open %s: %s", input, strerror(errno));
+  char *bundle = S_ISDIR(st.st_mode) ? realpath(input, NULL) : unpack(input, state, apx_find_app, "app (Payload/NAME.app with an Info.plist)");
+  if (!bundle) die("cannot resolve %s: %s", input, strerror(errno));
+  char *path = say("%s/Info.plist", bundle);
+  char *id = apx_plist_string(path, "CFBundleIdentifier");
+  free(path);
+  if (!id || !*id || id[0] == '.' || strpbrk(id, "/ \t\r\n")) die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
+  if (!strcmp(id, "com.apple.springboard")) die("--xcuitest: %s is reserved for system alerts", id);
+  for (int i = 0; apx_target_id(i); i++)
+    if (!strcmp(apx_target_id(i), id)) die("--xcuitest: duplicate bundle identifier %s", id);
+  apx_target_add(id, bundle);
+}
+
 int main(int argc, char **argv) {
   setvbuf(stderr, NULL, _IOLBF, 0);
   started = apx_now();
@@ -1055,6 +1072,8 @@ int main(int argc, char **argv) {
   read_resume();
   first_environ = memcpy(calloc(nenv + 1, sizeof *environ), environ, nenv * sizeof *environ);
   const char *state = getenv("APKSIM_STATE"), *data = NULL, *slots = NULL, *control = NULL, *target = NULL, *device = NULL, *tests = NULL;
+  const char **companions = NULL, *under_id = NULL;
+  int ncompanions = 0;
   static double timeout;
   bool fresh = false, xctest = false;
   ApksimControlConfig cfg = {.announce_port = true, .backend_name = "linux"};
@@ -1078,7 +1097,7 @@ int main(int argc, char **argv) {
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
         {"--clock", NULL}, {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"},
-        {"--xcuitest", NULL}, {"--attachments", "uiAttachments"},
+        {"--xcuitest", NULL}, {"--xcui-app", NULL}, {"--attachments", "uiAttachments"},
         {"--under-test", NULL}, {"--orientation", "orientation"}};  // uitest.c's, for the app
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
@@ -1102,7 +1121,15 @@ int main(int argc, char **argv) {
     else if (!strcmp(name, "--data")) data = v;
     else if (!strcmp(name, "--data-slots")) slots = v;
     else if (!strcmp(name, "--xcuitest")) tests = v;
-    else if (!strcmp(name, "--under-test")) { if (sscanf(v, "%d,%d", &channel, &data_lock) != 2 || channel < 0 || (data_lock >= 0 && !data)) die("--under-test is the runner's own"); }
+    else if (!strcmp(name, "--xcui-app")) {
+      companions = realloc(companions, (ncompanions + 1) * sizeof *companions);
+      companions[ncompanions++] = v;
+    }
+    else if (!strcmp(name, "--under-test")) {
+      if (sscanf(v, "%d,%d", &channel, &data_lock) != 2 || channel < 0 || (data_lock >= 0 && !data) || i + 1 >= argc)
+        die("--under-test is the runner's own");
+      under_id = argv[++i];
+    }
     else if (!strcmp(name, "--orientation") && (v[0] < '1' || v[0] > '4' || v[1])) die("--orientation wants 1 to 4, not %s", v);
     else if (!strcmp(name, "--control")) control = v;
     else if (!strcmp(name, "--control-bind")) cfg.bind_addr = v;
@@ -1117,6 +1144,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(name, "--max-fps")) { max_fps = atof(v); if (max_fps < 1 || max_fps > 120) die("--max-fps wants 1..120, not %s", v); }
     else if (strstr(name, "device")) device = v;
   }
+  if (ncompanions && !tests) die("--xcui-app requires --xcuitest");
   if (!target) { fputs(usage, stderr); return 2; }
   if (resumed) {
     for (int i = 0; i < 64 && params[i].key; i++) params[i].value = NULL;
@@ -1200,6 +1228,11 @@ int main(int argc, char **argv) {
   }
   if (apx_mkdirs(state)) die("cannot create %s: %s", state, strerror(errno));
   state = state_dir = realpath(state, NULL);
+  if (tests) {
+    register_ui_app(apx_param("uiTarget"), state);
+    for (int i = 0; i < ncompanions; i++) register_ui_app(companions[i], state);
+    free(companions);
+  }
   struct stat st;
   if (stat(target, &st)) die("cannot open %s: %s", target, strerror(errno));
   char *found = S_ISDIR(st.st_mode) ? tests ? apx_find_tests(target) : strdup(target)
@@ -1212,6 +1245,8 @@ int main(int argc, char **argv) {
   char *exec = apx_plist_string(path, "CFBundleExecutable"), *id = apx_plist_string(path, "CFBundleIdentifier");
   if (!exec || strchr(exec, '/')) die("%s: no usable CFBundleExecutable in Info.plist", bundle);
   if (!id || strchr(id, '/') || id[0] == '.') die("%s: no usable CFBundleIdentifier in Info.plist", bundle);
+  // Refuse a bundle replaced since registration before touching its data or executing its code.
+  if (under_id && strcmp(under_id, id)) die("expected bundle identifier %s, found %s in %s", under_id, id, bundle);
   char *minimum = apx_plist_string(path, "MinimumOSVersion");
   // iOS would not install it. It starts here, and what it uses of the newer system is a gap when it does. It is told that this is the
   // oldest system that it knows: its compiler took out every question for a version that all of them have, but not in the descriptors of

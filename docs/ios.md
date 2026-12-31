@@ -261,31 +261,35 @@ apksim-ios-linux --xcuitest MyAppUITests-Runner.app --only LoginTests --junit re
 - `--only` and `--skip` take `Class` or `Class/test`, several with commas. A successful run needs at least one passing test and no failures. Empty selections and runs where every test skipped exit with status 1.
 - A run that crashes or reaches `--timeout` still writes the `--junit` report, with the test that it ended in as an error. One that is killed (SIGKILL) leaves no report, but `results.xml.part`.
 - `--attachments DIR` keeps what the tests attach, by test, and `failure.png`, the screen at the end of a test that failed.
-- The app runs as a process of its own, as on a phone, and each `launch()` starts a new one. All launches share one set of data; `--fresh` empties
+- The app runs as a process of its own, as on a phone, and each `launch()` starts a new one. Each app keeps its own data across launches. `--fresh` empties
   it first. Options such as `--device`, `--locale`, `--permissions` or `--no-network` are the app's.
   Each launch applies `--clock` to the app. The test bundle keeps real time, so its waits still expire.
+- Add `--xcui-app Helper.app` for each companion app the test runs. Use `XCUIApplication(bundleIdentifier:)` to select one.
+  Call `terminate()` before switching apps. Only one app runs at a time. A query made for the first app cannot act on a control in the second.
 - Nothing but the tests reaches the app while they run. `--control auto` opens a control port for each launch too, to look at it from outside.
 
 What works:
 
 | | |
 |---|---|
-| `XCUIApplication` | `launch`, `terminate`, `activate`, `open(_:)`, `state`, `wait(for:timeout:)`, `launchArguments`, `launchEnvironment`; `init(bundleIdentifier:)` for the app under test and for `com.apple.springboard`, which has the system's alerts and nothing else; `resetAuthorizationStatus(for:)` |
+| `XCUIApplication` | `launch`, `terminate`, `activate`, `open(_:)`, `state`, `wait(for:timeout:)`, `launchArguments`, `launchEnvironment`; `init(bundleIdentifier:)` for the primary app, registered companions and `com.apple.springboard`, which has the system's alerts and nothing else; `resetAuthorizationStatus(for:)` |
 | `XCUIElementQuery` | the query of every type, `descendants`, `children`, `matching` and `containing` by predicate, type and identifier, subscripts, `count`, `element`, `element(boundBy:)`, `element(matching:)`, `firstMatch`, `allElementsBoundByIndex`, `allElementsBoundByAccessibilityElement`, `debugDescription` |
 | `XCUIElement` | `exists`, `waitForExistence`, `waitForNonExistence`, `isHittable`, `isEnabled`, `isSelected`, `label`, `value`, `identifier`, `placeholderValue`, `title`, `frame`, `elementType`, `snapshot()`, `normalizedSliderPosition` |
 | Events | `tap`, `doubleTap`, `twoFingerTap`, `tap(withNumberOfTaps:numberOfTouches:)`, `press(forDuration:)` with and without a drag, the four swipes with their velocities, `pinch`, `rotate`, `typeText`, `typeKey` for letters, digits and the editing keys, `adjust(toNormalizedSliderPosition:)`, `adjust(toPickerWheelValue:)`. An element that is scrolled away is scrolled to first |
 | `XCUICoordinate` | offsets, `screenPoint`, `tap`, `doubleTap`, `press(forDuration:)` with and without a drag |
-| `XCUIDevice` | `press(.home)`, `orientation`, `appearance`, also before `launch()` |
+| `XCUIDevice` | `hasHardwareButton`, `press(.home)`, `orientation`, `appearance` and `location`. Set a location before launch or during a test. Clearing it restores the command-line location. The app still needs permission. |
+| Keyboard | Tap English letters, Shift, Space, Delete and Return. The keys appear in queries while an editor has focus. |
+| Accessibility | `performAccessibilityAudit` for `.hitRegion` and `.sufficientElementDescription`, including an issue handler. The checks use visible frames and accessible descriptions, so findings can differ from Apple's. |
 | Pictures | `screenshot()` of the screen, the app and an element, `XCTAttachment` |
 | Alerts in the way | `addUIInterruptionMonitor`, for an alert of the system and for one of the app over the element that is touched. An alert that no monitor handles is answered as Apple's does: Cancel, or else what it asks for |
 | XCTest | Swift and Objective-C, `async` tests and `setUp`, predicate expectations, `XCTContext.runActivity`, teardown blocks |
 
 What does not:
 
-- **The keys of the keyboard.** The runner draws none: `app.keyboards` has a keyboard as large as the layout makes room for with the return key alone. `app.keys["a"]`
-  finds nothing. `typeText` needs none.
-- **Not implemented:** `performAccessibilityAudit`, `XCUIDevice.location`, `siriService` and `system`, the volume, action and camera buttons, `perform(withKeyModifiers:block:)`, everything of a pointer (`hover`,
-  `click`, `scroll(byDeltaX:deltaY:)`), other apps than the one under test, `XCTExpectFailure`, `XCTIssue` made in Swift, metrics (`measure(metrics:)`), and an override of
+- The keyboard is absent from screenshots. Alternate layouts, caps lock and long presses on keys are unsupported.
+- Asking for other audits, including `.all`, fails the test. Select just the checks you want.
+- **Not implemented** are `siriService` and `system`, pressing the volume, action or camera buttons, `perform(withKeyModifiers:block:)`, pointer events (`hover`,
+  `click`, `scroll(byDeltaX:deltaY:)`), simultaneous apps, `XCTExpectFailure`, `XCTIssue` made in Swift, metrics (`measure(metrics:)`), and an override of
   `record(_:)`, which is not called.
 - **Sooner than there:** a predicate expectation looks at once and ten times a second. Apple's looks once a second, the first time after one, so a timeout below that always fails there.
 - **Scroll bars and the words of symbols:** Apple's tree has an element for each scroll bar, and spoken names for SF Symbols ("Favorite" for `star`). Here a scroll view

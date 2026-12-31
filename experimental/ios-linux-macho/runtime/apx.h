@@ -56,7 +56,8 @@ const char *apx_param(const char *key);
 void apx_set_param(const char *key, const char *value);
 
 // ---- The app under test (uitest.c), of the process that runs UI tests ----
-char *apx_target_launch(const char *const *arguments, const char *const *variables, double seconds);
+const char *apx_target_id(int index);  // primary at 0, then each --xcui-app, NULL past the last
+char *apx_target_launch(int index, const char *const *arguments, const char *const *variables, double seconds);
 char *apx_target_command(const char *command, double seconds);
 int apx_target_running(int *status);
 void apx_target_end(void);

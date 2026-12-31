@@ -3,14 +3,15 @@
 #include <stdlib.h>
 
 static NSString *const springboard = @"com.apple.springboard";
-static NSString *name;      // the app's bundle identifier, from when it first runs
+static NSUInteger generation;
+NSUInteger ApxUILaunchGeneration(void) { return generation; }
+static int current;         // index of the last launch, 0 is the primary app
 static BOOL expected;       // it was launched, and nobody asked for its end
 static long gapsAtStart, gapsTold;
-static NSMutableArray<NSString *> *toAnswer;  // what the next launch does to the authorizations, as --permissions has it: the first one what was given
 
 BOOL ApxUITesting(void) { return apx_param("uiTarget") != NULL; }
 BOOL ApxUIRunning(void) { return apx_target_running(NULL) == 1; }
-NSString *ApxUITargetName(void) { return [NSString stringWithFormat:@"'%@'", name ?: @(apx_param("uiTarget") ?: "").lastPathComponent]; }
+NSString *ApxUITargetName(void) { return [NSString stringWithFormat:@"'%@'", @(apx_target_id(current) ?: "")]; }
 void ApxUIPass(NSTimeInterval seconds) {
   NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
   while (end.timeIntervalSinceNow > 0) @autoreleasepool {
@@ -62,11 +63,16 @@ void ApxUISettle(void) { if (ApxUIRunning()) ApxUIAsk(@"settle 3000 80"); }
 @end
 static NSMutableArray<_ApxMonitor *> *monitors;
 
-static NSMutableArray<NSString *> *answers(void) {
-  const char *given = toAnswer ? NULL : apx_param("permissions");
-  if (!toAnswer) toAnswer = [NSMutableArray array];
-  if (given) [toAnswer addObject:@(given)];
-  return toAnswer;
+// Each app takes the initial grants once and keeps its own resets, including those made while another app runs.
+static NSMutableArray<NSString *> *answers(int slot) {
+  static NSMutableDictionary<NSNumber *, NSMutableArray<NSString *> *> *pending;
+  if (!pending) pending = [NSMutableDictionary dictionary];
+  if (!pending[@(slot)]) {
+    pending[@(slot)] = [NSMutableArray array];
+    const char *given = apx_param("permissions");
+    if (given) [pending[@(slot)] addObject:@(given)];
+  }
+  return pending[@(slot)];
 }
 void ApxUITestBegins(XCTestCase *test) {
   gapsAtStart = apx_gap_uses(NULL, 0);
@@ -132,21 +138,28 @@ static ApxUINode *defaultButton(ApxUINode *alert) {
 // Cancel where there is one, and else with the button that the alert is for ("Allow").
 void ApxUIInterruptions(XCUIElement *target) {
   static BOOL handling;
-  if (handling || !ApxUIRunning() || [target _apxApplication]._apxIsSystem) return;  // observed: a test that answers the alert itself is let to
+  XCUIApplication *app = target._apxApplication;
+  if (!app._apxIsCurrent) return;
+  ApxUISettle();
+  if (handling || !ApxUIRunning() || app._apxIsSystem) return;  // observed: a test that answers the alert itself is let to
   handling = YES;
   @try {
     for (int i = 0; i < 5; i++) {
       ApxUINode *alert = systemAlert();
       BOOL own = !alert && (alert = ownAlert(target)) != nil;
+      if (!app._apxIsCurrent) return;
       if (!alert) break;
       BOOL handled = NO;
-      XCUIElement *shown = (own ? [XCUIApplication new] : [[XCUIApplication alloc] initWithBundleIdentifier:springboard]).alerts.firstMatch;
+      XCUIElement *shown = (own ? app : [[XCUIApplication alloc] initWithBundleIdentifier:springboard]).alerts.firstMatch;
       for (_ApxMonitor *m in monitors.reverseObjectEnumerator.allObjects) {
         if ([monitors indexOfObjectIdenticalTo:m] == NSNotFound) continue;
-        if ((handled = m.handler(shown))) break;
+        handled = m.handler(shown);
+        if (!app._apxIsCurrent || !ApxUIRunning()) return;
+        if (handled) break;
       }
       if (!handled) {
         alert = own ? ownAlert(target) : systemAlert();  // whose numbers are the last
+        if (!app._apxIsCurrent) return;
         ApxUINode *button = defaultButton(alert);
         if (!button) return;
         apx_log([NSString stringWithFormat:@"UI test: no monitor handled the alert '%@', answered with '%@'", alert.label, button.label].UTF8String);
@@ -163,6 +176,91 @@ void ApxUIInterruptions(XCUIElement *target) {
   } @finally { handling = NO; }
 }
 
+// ---- Accessibility audits ----
+@implementation XCUIAccessibilityAuditIssue
+- (instancetype)_apxInitWithType:(XCUIAccessibilityAuditType)type element:(XCUIElement *)element
+                         summary:(NSString *)summary detail:(NSString *)detail APX_INIT {
+  if ((self = [super init])) {
+    _auditType = type;
+    _element = element;
+    _compactDescription = [summary copy];
+    _detailedDescription = [detail copy];
+  }
+  return self;
+}
+@end
+
+static NSString *unsupportedAudits(XCUIAccessibilityAuditType types) {
+  if (!types) return @"an empty selection";
+  uint64_t missing = types & ~(XCUIAccessibilityAuditTypeHitRegion | XCUIAccessibilityAuditTypeSufficientElementDescription);
+  if (!missing) return nil;
+  NSMutableArray *names = [NSMutableArray array];
+  if (types == XCUIAccessibilityAuditTypeAll) [names addObject:@"all"];
+  static const struct { uint64_t bit; NSString *name; } checks[] = {
+      {XCUIAccessibilityAuditTypeContrast, @"contrast"}, {XCUIAccessibilityAuditTypeDynamicType, @"dynamicType"},
+      {XCUIAccessibilityAuditTypeElementDetection, @"elementDetection"}, {XCUIAccessibilityAuditTypeTextClipped, @"textClipped"},
+      {XCUIAccessibilityAuditTypeTrait, @"trait"}};
+  for (size_t i = 0; i < sizeof checks / sizeof *checks; i++) {
+    if (missing & checks[i].bit) [names addObject:checks[i].name];
+    missing &= ~checks[i].bit;
+  }
+  if (missing && types != XCUIAccessibilityAuditTypeAll) [names addObject:[NSString stringWithFormat:@"0x%llx", (unsigned long long)missing]];
+  return [names componentsJoinedByString:@", "];
+}
+
+// UNDOCUMENTED approximation. The tree has frames in points, not extended touch areas. Use the iOS HIG minimum
+// (28 x 28), not the default size. A placeholder can name a field, but a test identifier is never spoken.
+static BOOL auditControl(XCUIElementType type) {
+  switch (type) {
+    case XCUIElementTypeButton: case XCUIElementTypeLink: case XCUIElementTypeSwitch: case XCUIElementTypeSlider:
+    case XCUIElementTypeTextField: case XCUIElementTypeSecureTextField: case XCUIElementTypeSearchField:
+    case XCUIElementTypeTextView: case XCUIElementTypePageIndicator: return YES;
+    default: return NO;
+  }
+}
+static BOOL hasWords(NSString *s) { return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length != 0; }
+
+// Keep the original child indices, even across hidden subtrees. A handler can query an element (taking another
+// snapshot) without changing which nodes are being audited or relying on their transient control-channel numbers.
+static void auditChildren(ApxUINode *parent, XCUIElement *base, CGRect screen, XCUIAccessibilityAuditType types,
+                          void (NS_NOESCAPE ^report)(XCUIAccessibilityAuditIssue *)) {
+  XCUIElementQuery *children = [base childrenMatchingType:XCUIElementTypeAny];
+  NSUInteger index = 0;
+  for (ApxUINode *n in parent.children) {
+    NSUInteger i = index++;
+    XCUIElementType kind = n.elementType;
+    if (n->behind || kind == XCUIElementTypeKeyboard) continue;
+    CGRect part = CGRectIntersection(n.frame, screen);
+    BOOL visible = n->accessibilityElement && !CGRectIsEmpty(part), control = auditControl(kind);
+    BOOL clips = n->clipsChildren || kind == XCUIElementTypeWindow;
+    if (clips && CGRectIsEmpty(part)) continue;
+    BOOL small = visible && (types & XCUIAccessibilityAuditTypeHitRegion) && (control || kind == XCUIElementTypeOther) && n.enabled &&
+                 (n.frame.size.width < 28 || n.frame.size.height < 28);
+    BOOL missing = visible && (types & XCUIAccessibilityAuditTypeSufficientElementDescription) &&
+                   (control || kind == XCUIElementTypeOther || kind == XCUIElementTypeImage || kind == XCUIElementTypeStaticText) &&
+                   !hasWords(n.label) && !hasWords(n.placeholderValue) &&
+                   !(kind == XCUIElementTypeTextView && [n.value isKindOfClass:NSString.class] && hasWords(n.value));
+    // A button's title and icon are parts of the same control.
+    BOOL descend = n.children.count && kind != XCUIElementTypeButton && kind != XCUIElementTypeLink;
+    if (!small && !missing && !descend) continue;
+    XCUIElement *element = [children elementBoundByIndex:i];
+    element._apxBound = n;
+    if (small || missing) {
+      NSString *what = [NSString stringWithFormat:@"%@ '%@' at (%.1f, %.1f)", ApxUITypeName(kind), n.identifier.length ? n.identifier : n.label, n.frame.origin.x, n.frame.origin.y];
+      if (small) {
+        NSString *detail = [NSString stringWithFormat:@"%@ measures %.1f by %.1f points. Provide at least 28 by 28 points.", what, n.frame.size.width, n.frame.size.height];
+        report([[XCUIAccessibilityAuditIssue alloc] _apxInitWithType:XCUIAccessibilityAuditTypeHitRegion element:element summary:@"Small hit region" detail:detail]);
+      }
+      if (missing) {
+        NSString *detail = [NSString stringWithFormat:@"%@ has no descriptive accessibility label.", what];
+        report([[XCUIAccessibilityAuditIssue alloc] _apxInitWithType:XCUIAccessibilityAuditTypeSufficientElementDescription element:element
+                                                             summary:@"Missing accessibility description" detail:detail]);
+      }
+    }
+    if (descend) auditChildren(n, element, clips ? part : screen, types, report);
+  }
+}
+
 // ---- The app ----
 // The child greets us before it loads the app. Only a reply from its main thread shows that it started.
 static BOOL launchReply(NSString *command, NSString *reply, BOOL valid) {
@@ -170,6 +268,8 @@ static BOOL launchReply(NSString *command, NSString *reply, BOOL valid) {
     expected = NO;  // report this exit once, with its status
     ApxUIFail(@"Failed to launch: %@", ApxUIWhyNot());
   } else if (!valid) {
+    expected = NO;
+    apx_target_end();
     ApxUIFail(@"Failed to launch %@: %@ returned '%@'", ApxUITargetName(), command, reply);
   } else return YES;
   return NO;
@@ -186,7 +286,8 @@ static BOOL settledOrBusy(NSString *reply) {
 }
 
 @implementation XCUIApplication {
-  NSString *_identifier;  // that was asked for, or nil: the one under test
+  NSString *_identifier;  // nil means the primary app, even after a companion launches
+  int _slot;
 }
 + (instancetype)new { return [[self alloc] init]; }
 - (instancetype)init {
@@ -194,24 +295,39 @@ static BOOL settledOrBusy(NSString *reply) {
   return self;
 }
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier {
-  if ((self = [super _apxInitWithQuery:nil index:-1])) { _launchArguments = @[]; _launchEnvironment = @{}; _identifier = [identifier copy]; }
+  if ((self = [super _apxInitWithQuery:nil index:-1])) {
+    _launchArguments = @[];
+    _launchEnvironment = @{};
+    _identifier = [identifier copy];
+    _slot = -1;
+    for (int i = 0; apx_target_id(i); i++) if ([_identifier isEqual:@(apx_target_id(i))]) { _slot = i; break; }
+  }
   return self;
 }
 - (instancetype)_apxInitWithQuery:(XCUIElementQuery *)query index:(NSInteger)index { return [self init]; }
 - (XCUIApplication *)_apxApplication { return self; }
 - (BOOL)_apxIsSystem { return [_identifier isEqual:springboard]; }
 - (XCUIElement *)firstMatch { return self; }
-- (NSString *)_apxName { return [NSString stringWithFormat:@"Target Application '%@'", _identifier ?: name ?: @(apx_param("uiTarget") ?: "").lastPathComponent]; }
-// There is one app here. The system's own is there to look at, and any other is a gap.
-- (BOOL)_apxIsTarget:(NSString *)method {
+- (NSString *)_apxTargetName { return [NSString stringWithFormat:@"'%@'", _identifier ?: @(apx_target_id(0) ?: "")]; }
+- (NSString *)_apxName { return [@"Target Application " stringByAppendingString:self._apxTargetName]; }
+- (BOOL)_apxRegistered:(NSString *)method {
   if (!ApxUITesting()) { ApxUIFail(@"XCUIApplication.%@: there is no app under test: UI tests run with --xcuitest", method); return NO; }
-  if (!_identifier || !name || [_identifier isEqual:name]) return !self._apxIsSystem || (ApxUIUnsupported([NSString stringWithFormat:@"XCUIApplication.%@ of %@", method, springboard]), NO);
-  ApxUIUnsupported([NSString stringWithFormat:@"XCUIApplication.%@ of another app than the one under test (%@)", method, _identifier]);
+  // A snapshot and its event share a channel. No second thread may switch children between them.
+  if (apx_target_id(1) && !apx_is_main_thread()) {
+    ApxUIFail(@"XCUIApplication.%@: --xcui-app requires UI operations on the main thread", method);
+    return NO;
+  }
+  if (_slot >= 0 || (self._apxIsSystem && [method isEqual:@"elements"])) return YES;
+  if (self._apxIsSystem) ApxUIUnsupported([NSString stringWithFormat:@"XCUIApplication.%@ of %@", method, springboard]);
+  else ApxUIFail(@"XCUIApplication.%@: no app registered for %@. Supply it with --xcui-app", method, self._apxTargetName);
   return NO;
 }
-- (NSArray<ApxUINode *> *)_apxIn:(ApxUINode *)tree {
-  if (_identifier && name && !self._apxIsSystem && ![_identifier isEqual:name]) { [self _apxIsTarget:@"elements"]; return @[]; }
-  return [super _apxIn:tree];
+- (BOOL)_apxIsCurrent { return [self _apxRegistered:@"elements"] && (self._apxIsSystem || _slot == current); }
+- (BOOL)_apxIsTarget:(NSString *)method {
+  if (![self _apxRegistered:method]) return NO;
+  if (_slot == current || !ApxUIRunning()) return YES;
+  ApxUIFail(@"XCUIApplication.%@: terminate %@ before using %@", method, ApxUITargetName(), self._apxTargetName);
+  return NO;
 }
 - (BOOL)_apxLaunch {
   NSUInteger args = _launchArguments.count, i = 0;
@@ -224,9 +340,12 @@ static BOOL settledOrBusy(NSString *reply) {
   }
   noticeEnd(_XCTCurrentTestCase());
   expected = NO;
+  generation++;
+  current = _slot;
+  NSMutableArray *toAnswer = answers(_slot);
   // They are kept with the app's data, so each goes to one launch only: a grant that was given must not undo a reset at the launch after it.
-  apx_target_option("--permissions", answers().count ? [toAnswer componentsJoinedByString:@","].UTF8String : "ask");
-  char *why = apx_target_launch(a, e, 120);
+  apx_target_option("--permissions", toAnswer.count ? [toAnswer componentsJoinedByString:@","].UTF8String : "ask");
+  char *why = apx_target_launch(_slot, a, e, 120);
   free(a);
   free(e);
   if (why) {
@@ -246,16 +365,21 @@ static BOOL settledOrBusy(NSString *reply) {
   NSArray<NSString *> *state = [reply componentsSeparatedByString:@" "];
   BOOL valid = state.count == 2 && ([state[0] isEqual:@"foreground"] || [state[0] isEqual:@"background"]) && state[1].length;
   if (!launchReply(@"xcui state", reply, valid)) return NO;
-  name = state[1];
-  if (_identifier && ![_identifier isEqual:name]) { [self _apxIsTarget:@"launch"]; return NO; }
+  if (![state[1] isEqual:@(apx_target_id(_slot))]) {
+    expected = NO;
+    apx_target_end();
+    ApxUIFail(@"Failed to launch %@: the app reported bundle identifier '%@'", self._apxTargetName, state[1]);
+    return NO;
+  }
   reply = ApxUIAsk(@"settle 10000 80");
   return launchReply(@"settle", reply, settledOrBusy(reply));
 }
 - (void)launch { if ([self _apxIsTarget:@"launch"]) [self _apxLaunch]; }
 - (void)terminate {
-  if (![self _apxIsTarget:@"terminate"]) return;
+  if (![self _apxRegistered:@"terminate"] || _slot != current) return;
   noticeEnd(_XCTCurrentTestCase());
   expected = NO;
+  generation++;
   apx_target_end();
 }
 - (void)activate {
@@ -271,8 +395,8 @@ static BOOL settledOrBusy(NSString *reply) {
   if (ApxUIDo([NSString stringWithFormat:@"open %@", url], [@"open " stringByAppendingString:url.absoluteString ?: @""])) ApxUISettle();
 }
 - (XCUIApplicationState)state {
-  if (!ApxUIRunning()) return self._apxIsSystem && [self _apxIsTarget:@"state"] ? XCUIApplicationStateUnknown : XCUIApplicationStateNotRunning;
-  if (![self _apxIsTarget:@"state"]) return XCUIApplicationStateUnknown;
+  if (![self _apxRegistered:@"state"]) return XCUIApplicationStateUnknown;
+  if (_slot != current || !ApxUIRunning()) return XCUIApplicationStateNotRunning;
   NSString *state = ApxUIAsk(@"xcui state");
   return [state hasPrefix:@"foreground"] ? XCUIApplicationStateRunningForeground : [state hasPrefix:@"background"] ? XCUIApplicationStateRunningBackground
          : ApxUIRunning() ? XCUIApplicationStateUnknown : XCUIApplicationStateNotRunning;
@@ -287,18 +411,37 @@ static BOOL settledOrBusy(NSString *reply) {
   }
 }
 - (void)resetAuthorizationStatusForResource:(XCUIProtectedResource)resource {
-  if (![self _apxIsTarget:@"resetAuthorizationStatus"]) return;
+  if (![self _apxRegistered:@"resetAuthorizationStatus"]) return;
   NSString *what = resource == XCUIProtectedResourceContacts ? @"contacts" : resource == XCUIProtectedResourceCalendar ? @"calendar" : resource == XCUIProtectedResourceReminders ? @"reminders"
                    : resource == XCUIProtectedResourcePhotos ? @"photos" : resource == XCUIProtectedResourceMicrophone ? @"microphone" : resource == XCUIProtectedResourceCamera ? @"camera"
                    : resource == XCUIProtectedResourceHomeKit ? @"home" : resource == XCUIProtectedResourceBluetooth ? @"bluetooth" : resource == XCUIProtectedResourceLocation ? @"location"
                    : resource == XCUIProtectedResourceHealth ? @"health" : nil;
   if (!what) ApxUIUnsupported([NSString stringWithFormat:@"XCUIApplication.resetAuthorizationStatus for the resource %ld", (long)resource]);
-  else if (!ApxUIRunning()) [answers() addObject:[@"reset " stringByAppendingString:what]];
+  else if (_slot != current || !ApxUIRunning()) [answers(_slot) addObject:[@"reset " stringByAppendingString:what]];
   else ApxUIDo(@"reset an authorization", [@"permission reset " stringByAppendingString:what]);
 }
 - (BOOL)performAccessibilityAuditWithAuditTypes:(XCUIAccessibilityAuditType)types issueHandler:(BOOL (NS_NOESCAPE ^)(XCUIAccessibilityAuditIssue *))handler error:(NSError **)error {
-  ApxUIUnsupported(@"XCUIApplication.performAccessibilityAudit");
-  if (error) *error = [NSError errorWithDomain:XCTestErrorDomain code:0 userInfo:@{NSLocalizedDescriptionKey : @"Accessibility audits are not implemented on Linux"}];
+  NSString *missing = unsupportedAudits(types), *why = nil;
+  if (missing) {
+    NSString *what = [@"XCUIApplication.performAccessibilityAudit for " stringByAppendingString:missing];
+    why = [what stringByAppendingString:@" is not implemented on Linux"];
+    ApxUIUnsupported(what);
+  } else if (self.state != XCUIApplicationStateRunningForeground) {
+    why = @"Accessibility audit requires a foreground application";
+  } else {
+    ApxUISettle();
+    ApxUINode *tree = ApxUITree(NO);
+    if (tree.children.count && !CGRectIsEmpty(tree.frame)) {
+      auditChildren(tree, self, tree.frame, types, ^(XCUIAccessibilityAuditIssue *issue) {
+        if (handler && handler(issue)) return;
+        NSString *text = [NSString stringWithFormat:@"Accessibility audit: %@. %@", issue.compactDescription, issue.detailedDescription];
+        ApxXCTFailureHandler(_XCTCurrentTestCase(), YES, nil, 0, text, nil);
+      });
+      return YES;  // The audit ran. The findings above are test failures, not errors starting the audit.
+    }
+    why = @"Accessibility audit could not read an application window";
+  }
+  if (error) *error = [NSError errorWithDomain:XCTestErrorDomain code:0 userInfo:@{NSLocalizedDescriptionKey : why}];
   return NO;
 }
 @end
@@ -337,8 +480,16 @@ static XCUIScreenshot *shoot(CGRect part) {
 }
 @implementation XCUIElement (ApxPictures)
 - (XCUIScreenshot *)screenshot {
-  if (self._apxApplication == self) return shoot(CGRectNull);
+  if (self._apxApplication == self) {
+    if (self._apxApplication._apxIsCurrent) return shoot(CGRectNull);
+    ApxUIFail(@"Failed to get a screenshot: Application %@ is not running", self._apxApplication._apxTargetName);
+    return [[XCUIScreenshot alloc] _apxInitWithImage:[UIImage new] data:[NSData data]];
+  }
   ApxUINode *n = [self _apxNode:[NSString stringWithFormat:@"get a screenshot of %@", self]];
+  if (n && n->syntheticKeyboard) {
+    ApxUIUnsupported(@"Screenshots of the software keyboard");
+    n = nil;
+  }
   return n ? shoot(n.frame) : [[XCUIScreenshot alloc] _apxInitWithImage:[UIImage new] data:[NSData data]];
 }
 @end
@@ -381,6 +532,14 @@ void ApxUIAttachments(XCTestCase *test, NSArray<XCTAttachment *> *kept) {
 }
 
 // ---- The device ----
+@implementation XCUILocation
+- (instancetype)initWithLocation:(CLLocation *)location {
+  if ((self = [super init])) _location = [location copy];
+  return self;
+}
+- (NSString *)debugDescription { return [NSString stringWithFormat:@"<XCUILocation: %@>", _location]; }
+@end
+
 @implementation XCUIDevice
 + (XCUIDevice *)sharedDevice {
   static XCUIDevice *device;
@@ -410,18 +569,41 @@ static BOOL dark(void) {
   apx_target_option("--appearance", to);
   if (ApxUIRunning() && ApxUIDo(@"change the appearance", [@"appearance " stringByAppendingString:@(to)])) ApxUISettle();
 }
-- (void)pressButton:(XCUIDeviceButton)button {
-  if (button != XCUIDeviceButtonHome) ApxUIUnsupported([NSString stringWithFormat:@"XCUIDevice.press of button %ld", (long)button]);
-  else if (ApxUIRunning() && ApxUIDo(@"press Home", @"home")) ApxUISettle();
+// Only Home has a device button command in UIKit/core/Control.m. Asking about an absent button is valid.
+static NSString *buttonCommand(XCUIDeviceButton button) {
+  return button == XCUIDeviceButtonHome ? @"home" : nil;
 }
 - (BOOL)hasHardwareButton:(XCUIDeviceButton)button {
-  if (button == XCUIDeviceButtonHome) return YES;
-  ApxUIUnsupported([NSString stringWithFormat:@"XCUIDevice.hasHardwareButton of button %ld", (long)button]);
-  return NO;
+  return buttonCommand(button) != nil;
+}
+- (void)pressButton:(XCUIDeviceButton)button {
+  NSString *command = buttonCommand(button);
+  if (!command) ApxUIUnsupported([NSString stringWithFormat:@"XCUIDevice.press of button %ld", (long)button]);
+  else if (ApxUIRunning() && ApxUIDo(@"press Home", command)) ApxUISettle();
 }
 - (BOOL)supportsPointerInteraction { return NO; }
 - (XCUISiriService *)siriService { ApxUIUnsupported(@"XCUIDevice.siriService"); return nil; }
 - (XCUISystem *)system { ApxUIUnsupported(@"XCUIDevice.system"); return nil; }
-- (XCUILocation *)location { ApxUIUnsupported(@"XCUIDevice.location"); return nil; }
-- (void)setLocation:(XCUILocation *)location { ApxUIUnsupported(@"XCUIDevice.location"); }
+static XCUILocation *proxyLocation;
+- (XCUILocation *)location { return proxyLocation; }
+- (void)setLocation:(XCUILocation *)location {
+  // The runner keeps the original --location as the device's own fix. Clearing the proxy restores it.
+  NSString *value = @(apx_param("location") ?: "none");
+  if (location) {
+    CLLocation *fix = location.location;
+    if (!fix || !CLLocationCoordinate2DIsValid(fix.coordinate)) {
+      ApxUIFail(@"Cannot simulate an invalid location: %@", location.debugDescription);
+      return;
+    }
+    // CLLocationManager's place() reads the same value on launch and on a move.
+    value = [NSString stringWithFormat:@"%.17g %.17g %.17g xcui %.17g %.17g %.17g %.17g %.17g %.17g",
+             fix.coordinate.latitude, fix.coordinate.longitude, fix.altitude, fix.course, fix.speed,
+             fix.horizontalAccuracy, fix.verticalAccuracy, fix.courseAccuracy, fix.speedAccuracy];
+  }
+  BOOL running = ApxUIRunning();
+  if (running && !ApxUIDo(@"set the device location", [@"location " stringByAppendingString:value])) return;
+  proxyLocation = location;
+  apx_target_option("--location", value.UTF8String);
+  if (running) ApxUISettle();
+}
 @end

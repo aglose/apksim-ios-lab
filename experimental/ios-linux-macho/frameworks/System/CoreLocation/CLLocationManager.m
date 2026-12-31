@@ -20,9 +20,19 @@ static CLLocation *place(void) {
   double latitude, longitude, altitude = 0;
   if (!p) return nil;
   NSString *text = [@(p) stringByReplacingOccurrencesOfString:@"," withString:@" "];
-  if (sscanf(text.UTF8String, "%lf %lf %lf", &latitude, &longitude, &altitude) < 2) return nil;
+  // XCUIDevice.location adds course, speed and accuracies to the ordinary simulated fix.
+  double course, speed, horizontal, vertical, courseAccuracy, speedAccuracy;
+  int fields = sscanf(text.UTF8String, "%lf %lf %lf xcui %lf %lf %lf %lf %lf %lf", &latitude, &longitude, &altitude,
+                      &course, &speed, &horizontal, &vertical, &courseAccuracy, &speedAccuracy);
+  if (fields < 2) return nil;
   CLLocationCoordinate2D c = {latitude, longitude};
   if (!CLLocationCoordinate2DIsValid(c)) return nil;
+  if (fields == 9) {
+    CLLocationSourceInformation *source = [[CLLocationSourceInformation alloc] initWithSoftwareSimulationState:YES andExternalAccessoryState:NO];
+    return [[CLLocation alloc] initWithCoordinate:c altitude:altitude horizontalAccuracy:horizontal verticalAccuracy:vertical
+                                          course:course courseAccuracy:courseAccuracy speed:speed speedAccuracy:speedAccuracy
+                                       timestamp:[NSDate date] sourceInfo:source];
+  }
   return [[CLLocation alloc] initWithCoordinate:c altitude:altitude horizontalAccuracy:5 verticalAccuracy:-1
                                       timestamp:[NSDate date]];
 }

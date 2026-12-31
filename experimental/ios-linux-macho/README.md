@@ -608,7 +608,8 @@ The Objective-C checks need no Swift libraries.
   `XCTestExpectation`/`XCTWaiter`, `XCTSkip`, `XCTestObservationCenter`, `@rpath/XCTest.framework/XCTest` normalization,
   and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
 - **XCUITest on Linux** (`frameworks/System/XCTest`, `runtime/uitest.c`, `frameworks/UIKit/core/UITestTree.m`): `--xcuitest TESTS [--only FILTER] [--skip FILTER] [--junit FILE.xml]
-  [--attachments DIR] APP` runs a UI test bundle that Xcode built, unmodified. The tests run in this process, and the app in one of its own, which they start, end and drive with the
+  [--attachments DIR] [--xcui-app HELPER] APP` runs a UI test bundle that Xcode built, unmodified. Repeat `--xcui-app` to register
+  more bundle identifiers. End one app before launching another. The tests run in this process, and the app in one of its own, which they start, end and drive with the
   commands of the control channel, over sockets that nobody else has. [docs/ios.md](../../docs/ios.md#ui-tests-xcuitest-on-linux) lists what works and what does not, and the [design](frameworks/System/XCTest/DESIGN.md) says why. What is missing fails
   the test that uses it, by name. `ios_app/UITests` is the fixture: `build.py --install --record DEVICE` builds it with Xcode, runs it on Apple's simulator and keeps what became of every
   test, and `tests/fixtures/UITestApp.py` asks for the same here, with the tests that have to fail.
@@ -684,7 +685,7 @@ python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py r
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/stage.py                # layers of OpenUSD, whole and damaged, with the sanitizers
-./run-dev.sh --exec python3 tests/xcui_launch.py   # a hang or crash during launch of the app under test
+./run-dev.sh --exec python3 tests/xcui_launch.py   # launch failures, companion app switching and data isolation
 python3 tests/results.py              # the JUnit report of a run that ends while its tests go on
 CHECK_PART=3 CHECK_ROUNDS=20000 CHECK_SEED=1 tests/sanitized.py ModelIO CheckModelIO   # in the dev image: an app's test with one of the part
                                       # libraries under the sanitizers; here damaged .obj, .mtl, .stl and .ply files

@@ -634,5 +634,8 @@ final class UnsupportedTests: FixtureTests {
         app.buttons["Crash"].tap()
         _ = app.wait(for: .notRunning, timeout: 10)
     }
-    @MainActor func testPlace() { XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 1, longitude: 2)) }
+    @MainActor func testPlace() {
+        defer { XCUIDevice.shared.location = nil }
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 1, longitude: 2))
+    }
 }
