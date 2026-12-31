@@ -87,6 +87,22 @@ static int mkdir_p_pool(const char *path, mode_t mode) {
   return 0;
 }
 
+// A control command's time, and how the last simctl call failed: of the thread that runs the command. The capture thread
+// makes simctl calls at the same time.
+static _Thread_local int64_t t_deadline_ms;
+static _Thread_local char t_last_why[512];
+
+void sim_pool_limit_calls(int ms) { t_deadline_ms = ms > 0 ? apksim_mono_nanos() / 1000000LL + ms : 0; }
+
+int sim_pool_time_left(int limit_ms) {
+  if (t_deadline_ms == 0) return limit_ms;
+  int64_t left = t_deadline_ms - apksim_mono_nanos() / 1000000LL;
+  if (left < 1) left = 1;  // 0 would be no limit
+  return left < limit_ms ? (int)left : limit_ms;
+}
+
+const char *sim_pool_last_why(void) { return t_last_why; }
+
 // As sim_pool_simctl. When the result is not 0, why says how simctl ended and what it said, also before a timeout.
 static int simctl_why(const ApksimSimPool *pool, const char *const *args, int timeout_ms, char **out_text,
                       ApksimSpawnEnd *end, char *why, size_t why_cap) {
@@ -105,8 +121,10 @@ static int simctl_why(const ApksimSimPool *pool, const char *const *args, int ti
   argv[4 + extra] = NULL;
 
   char *out = NULL;
-  int rc = apksim_spawn_run(argv, NULL, NULL, timeout_ms, true, &out, NULL, end);
+  int rc = apksim_spawn_run(argv, NULL, NULL, sim_pool_time_left(timeout_ms), true, &out, NULL, end);
   free(argv);
+  if (rc != 0) apksim_spawn_describe(end, out, t_last_why, sizeof(t_last_why));
+  else snprintf(t_last_why, sizeof(t_last_why), "simctl reported success");
   if (rc != 0 && why) apksim_spawn_describe(end, out, why, why_cap);
   if (out_text) {
     *out_text = out;
@@ -816,14 +834,27 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   const char *argv[] = {"/usr/bin/xcrun", "simctl", "--set", pool->pool_dir,
                         "launch", "--terminate-running-process", pool->udid, bundle_id, NULL};
   char *out = NULL;
-  ApksimSpawnEnd end;
-  int rc = apksim_spawn_run(argv, (const char *const *)env_list, NULL, SIM_LAUNCH_MS, true, &out, NULL, &end);
+  int rc = -1;
+  char why[384] = "";
+  // A launch without a verdict is made again: --terminate-running-process ends what the first may have started.
+  for (int attempt = 1; attempt <= SIM_LAUNCH_ATTEMPTS; attempt++) {
+    ApksimSpawnEnd end;
+    free(out);
+    out = NULL;
+    rc = apksim_spawn_run(argv, (const char *const *)env_list, NULL, sim_pool_time_left(SIM_LAUNCH_LIMIT_MS), true, &out, NULL, &end);
+    if (rc == 0) break;
+    apksim_spawn_describe(&end, out, why, sizeof(why));
+    if (end.timeout_ms == 0 && end.signal == 0) break;
+    fprintf(stderr, "[apksim] coresim: warning: launch attempt %d of %d got no verdict: %s; the app %s\n", attempt,
+            SIM_LAUNCH_ATTEMPTS, why, sim_pool_shim_port(pool) > 0 ? "had started" : "had not started");
+    fflush(stderr);
+    if (sim_pool_time_left(SIM_LAUNCH_LIMIT_MS) <= 1) break;  // of a control command
+    (void)unlink(pool->shim_port_file);
+  }
   for (size_t i = 0; i < idx; i++) free(env_list[i]);
   free(env_list);
 
   if (rc != 0) {
-    char why[384];
-    apksim_spawn_describe(&end, out, why, sizeof(why));
     pool_err(err_buf, err_cap, "simctl launch %s failed: %s", bundle_id, why);
     free(out);
     return false;
@@ -842,9 +873,10 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
 
   if (initial_url && initial_url[0]) {
     const char *url_args[] = {"openurl", pool->udid, initial_url, NULL};
-    char *uout = NULL;
-    (void)sim_pool_simctl(pool, url_args, SIM_OPENURL_MS, &uout);
-    free(uout);
+    if (sim_pool_simctl(pool, url_args, SIM_CONTROL_MS, NULL) != 0) {
+      pool_err(err_buf, err_cap, "the app was launched, but simctl openurl failed: %s", sim_pool_last_why());
+      return false;
+    }
   }
   return true;
 }

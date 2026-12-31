@@ -49,6 +49,6 @@ for cmd in sys.argv[2:]:
     if cmd.startswith("wait ") and cmd.split()[1].isdigit():  # not `wait until`, an instance command
         time.sleep(int(cmd.split()[1]) / 1000); continue
     # Allow the full 60 s condition wait plus time for the reply.
-    s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 30)
+    s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 60)  # an iOS control can take 50 s to say what hung
     f.write(cmd + "\n"); f.flush()
     print(shown_command(cmd), "->", f.readline().strip())

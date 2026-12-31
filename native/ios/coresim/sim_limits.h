@@ -15,9 +15,10 @@
 #define SIM_INSTALL_ATTEMPTS 3
 #define SIM_INSTALL_LIMIT_MS 120000  // each attempt: the slowest one seen to work took 93 s, on a hosted Mac
 #define SIM_INSTALL_PAUSE_MS 2000    // between two of them
-#define SIM_LAUNCH_MS 120000
+#define SIM_LAUNCH_ATTEMPTS 2
+#define SIM_LAUNCH_LIMIT_MS 120000  // each attempt, on a hosted Mac: most took under 10 s, one that worked 79, one never ended
 #define SIM_APP_WINDOW_MS 30000  // from the launch until the app has a window: then the control port opens anyway
-#define SIM_CONTAINER_MS 15000
+#define SIM_CONTAINER_MS 30000
 
 // Only a launch that creates and boots its simulator.
 #define SIM_CREATE_MS 60000
@@ -31,7 +32,12 @@
 #define SIM_SHUTDOWN_MS 60000
 #define SIM_TERMINATE_MS 15000
 #define SIM_UNINSTALL_MS 30000
-#define SIM_OPENURL_MS 20000
+
+// Of a control command, over all its simctl calls: ctl.py, mcp.py and the E2E scripts wait 60 s for a reply, and have to get
+// the one that says what hung. On a hosted Mac `simctl spawn notifyutil` took up to 6 s, and more than 10 once.
+#define SIM_CONTROL_MS 50000
+#define SIM_SHOT_MS 30000      // `simctl io screenshot`, also for a stream
+#define SIM_LOCKSTATE_MS 10000  // also while the runner ends
 
 // Of a running app, for `nodes`, `viewtree`, `tap-text`, ...: clients give the runner 15 s or more to reply.
 #ifndef SIM_APP_REPLY_MS  // sim_app_test.c has a short one

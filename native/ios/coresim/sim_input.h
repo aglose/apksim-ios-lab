@@ -45,7 +45,7 @@ bool sim_input_lock(ApksimSimInput *in, char *err_buf, size_t err_cap);
 bool sim_input_back_swipe(ApksimSimInput *in, char *err_buf, size_t err_cap);
 
 // Writes UTF-8 text to simulator pasteboard via `simctl pbcopy` (stdin pipe, no shell).
-bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text);
+bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text, char *why, size_t why_cap);
 
 void sim_input_destroy(ApksimSimInput *in);
 

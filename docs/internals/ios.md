@@ -58,8 +58,8 @@ interpolation).
   `run-<udid>.lock` there for as long as it uses the simulator, so two runs never share one.
   The two macOS E2E scripts each create a separate temporary pool. They wait for the control port for as long as the
   runner can take with every call at its limit, so that the runner gives up first and says what hung:
-  `scripts/ios_limits.py` adds that up from `sim_limits.h`, where every limit of a launch is (now 28 minutes for a first
-  launch, 18 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
+  `scripts/ios_limits.py` adds that up from `sim_limits.h`, where every limit of a launch is (now 31 minutes for a first
+  launch, 20 for one in the same pool). Passing hosted Macs took 173 to 286 seconds and 11 to 85.
 - **Ready, and installs (`sim_install.h/.c`):** `simctl bootstatus` can report a boot as finished while the simulator
   does not answer yet: on hosted Macs, with a load average of 200 to 600, the calls after it (`launchctl list`,
   `terminate`) got no answer for up to a minute. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
@@ -69,6 +69,12 @@ interpolation).
   created. `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
   functions of `sim_pool.m` around it against a stand-in `simctl` that hangs, dies or refuses. Not covered: a `simctl`
   that ends with a status because of a time limit of its own would count as a refusal; none was seen.
+- **Launches and controls:** `simctl launch` took under 10 s on most hosted Macs, 79 s on one, and on one it never ended:
+  it has two attempts of 120 s, again only when the first had no verdict (`--terminate-running-process` ends what that
+  one may have started), and the log says whether the app had started. A control command has 50 s for all its
+  `simctl` calls (`sim_pool_limit_calls`), because its clients wait 60 s, and its reply says how a failed call
+  ended. Controls are not tried again: a `biometrics match` that hung may have arrived, and a second one would answer
+  the next prompt. `biometrics` posts what belongs together with one `notifyutil`, which works in the order of its arguments.
 - **Failures say how:** `apksim_spawn_run` tells an exit status, a signal, our time limit and a program that never
   started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and
   the end. Use

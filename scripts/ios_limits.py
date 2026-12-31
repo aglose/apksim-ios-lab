@@ -4,7 +4,7 @@ from pathlib import Path
 
 HEADER = Path(__file__).resolve().parent.parent / "native/ios/coresim/sim_limits.h"
 # What the sums leave out: calls of options that the E2E scripts do not use, and parts of a sum that is in them.
-ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_TERMINATE_MS", "SIM_UNINSTALL_MS", "SIM_OPENURL_MS",
+ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_TERMINATE_MS", "SIM_UNINSTALL_MS", "SIM_CONTROL_MS", "SIM_SHOT_MS", "SIM_LOCKSTATE_MS",
              "SIM_DIET_CALL_MS", "SIM_READY_CALL_MS", "SIM_APP_REPLY_MS"}
 # Killing what hangs, unpacking and starting processes on a Mac at a load average of 600.
 MARGIN_SECONDS = 120.0
@@ -29,7 +29,7 @@ class _Reader(dict):
 def _sums() -> tuple:
     v = _Reader()
     warm = (2 * v["SIM_LIST_MS"] + v["SIM_XCODE_MS"] + 2 * v["SIM_PROXY_MS"] + v["SIM_DIET_LIST_MS"] + v["SIM_DIET_TOTAL_MS"]
-            + install_ms(v) + v["SIM_LAUNCH_MS"] + v["SIM_APP_WINDOW_MS"] + v["SIM_CONTAINER_MS"])
+            + install_ms(v) + v["SIM_LAUNCH_ATTEMPTS"] * v["SIM_LAUNCH_LIMIT_MS"] + v["SIM_APP_WINDOW_MS"] + v["SIM_CONTAINER_MS"])
     # The list of devices is read a second time only when another run takes the new simulator: not in a pool of one's own.
     cold = warm + v["SIM_CREATE_MS"] + v["SIM_BOOT_MS"] + v["SIM_BOOTSTATUS_MS"] + v["SIM_READY_LIMIT_MS"]
     return warm / 1000.0, cold / 1000.0, {k for k in v if k.endswith("_MS")} - v.used - ELSEWHERE
