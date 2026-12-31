@@ -410,10 +410,12 @@ static bool capture_from_simctl(ApksimSimCapture *cap, bool push_to_stream, cons
 
   const char *udid = sim_pool_udid(cap->pool);
   const char *args[] = {"io", udid, "screenshot", "--type=png", target_png, NULL};
-  char *out = NULL;
-  int rc = sim_pool_simctl(cap->pool, args, 15000, &out);
-  free(out);
-  if (rc != 0) {
+  char why[384] = "";
+  if (sim_pool_simctl_why(cap->pool, args, 15000, NULL, why, sizeof(why)) != 0) {
+    if (!push_to_stream) {  // a stream asks many times a second
+      fprintf(stderr, "[apksim] coresim: simctl io screenshot failed: %s\n", why);
+      fflush(stderr);
+    }
     if (is_tmp) unlink(tmp_png);
     return false;
   }

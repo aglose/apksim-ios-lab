@@ -8,6 +8,7 @@ Foundation) with the mock SDK headers of ios-native-syntax-check.py and checks, 
   - ordinary archives, links inside the bundle and names such as "App[1].ipa" extract;
   - an import or an export that cannot be completed says so, and an import then leaves the old data;
   - folders nested deep fit the 512 KB stack of a control connection's thread;
+  - a program it runs and that fails, dies or hangs is reported as just that, with its words;
   - mutated archives and Mach-O files do not trip AddressSanitizer or UBSan.
 Needs clang, unzip and zip; no network.
 """
@@ -93,6 +94,16 @@ static void *run(void *arg) {
     snprintf(err, sizeof(err), "arm64=%d x86_64=%d device=%d simulator=%d", info.has_arm64, info.has_x86_64,
              info.has_device_slice, info.has_simulator_slice);
     report(ok, err);
+  }
+  else if (!strcmp(A[1], "spawn")) {  // LIMIT_MS PROGRAM ARGS...: how it ended, and what the older call gives
+    ApksimSpawnEnd end;
+    char *out = NULL, *plain = NULL;
+    int rc = apksim_spawn_run((const char *const *)A + 3, NULL, NULL, atoi(A[2]), true, &out, NULL, &end);
+    apksim_spawn_describe(&end, out, err, sizeof(err));
+    int rc2 = apksim_spawn_exec((const char *const *)A + 3, NULL, NULL, atoi(A[2]), true, &plain, NULL);
+    report(rc == rc2 && (end.timeout_ms == 0 || !plain), err);
+    free(out);
+    free(plain);
   }
   else mutate(A[2], A[3], atoi(A[4]));
   return NULL;
@@ -249,6 +260,18 @@ def main() -> int:
         got = (tmp / "brackets" / APP / "which").read_bytes() if ok else b""
         c.check(got == b"App[1]", "App[1].ipa is not taken for App1.ipa", out + repr(got))
         c.check(not list(tmp.glob("brackets.src*")), "its alias is removed")
+
+        # A program that failed says how: a run that was cut off once left no more than `simctl install failed: `.
+        for what, limit, script, want in (
+                ("a status", 20000, "echo out; echo '  two\n lines' >&2; exit 22", "exit status 22: out two lines"),
+                ("no words", 20000, "exit 3", "exit status 3, and it said nothing"),
+                ("a signal", 20000, "echo half; kill -9 $$", "killed by signal 9: half"),
+                ("our limit", 500, "echo waiting; exec sleep 30", "no answer in 0.5 s: waiting"),
+                ("our limit, silent", 500, "exec sleep 30", "no answer in 0.5 s, and it said nothing")):
+            ok, out = drive(asan, "spawn", limit, "/bin/sh", "-c", script)
+            c.check(ok and out == f"ok {want}\n", f"how a program ended: {what}", out)
+        ok, out = drive(asan, "spawn", 1000, tmp / "not-there")
+        c.check(ok and out.startswith("ok could not run: No such file"), "how a program ended: never started", out)
 
         # Folders without rights: root ignores them, so as another user.
         locked = tmp / "locked.ipa"

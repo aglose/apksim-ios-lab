@@ -15,13 +15,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ios-macos-e2e-${{ github.ref }}
+  # Runs started by hand do not cancel each other: that is how one commit is run several times.
+  group: ios-macos-e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   ios-macos-e2e:
     runs-on: macos-15
-    timeout-minutes: 40  # two independent cold starts of up to 10 minutes each, plus builds, tests and cleanup
+    timeout-minutes: 60  # two independent cold starts of up to 15 minutes each, plus builds, tests and cleanup
     steps:
       - uses: actions/checkout@v4
       - name: Environment summary

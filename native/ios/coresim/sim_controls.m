@@ -387,11 +387,13 @@ void sim_controls_set_server(ApksimSimControls *ctrl, ApksimServer *server) {
   if (ctrl) ctrl->server = server;
 }
 
+// The replies only say that a control failed; the runner's log says how.
 static bool simctl_ok(const ApksimSimControls *c, const char *const *args, int timeout_ms) {
-  char *out = NULL;
-  int rc = sim_pool_simctl(c->pool, args, timeout_ms, &out);
-  free(out);
-  return rc == 0;
+  char why[512] = "";
+  if (sim_pool_simctl_why(c->pool, args, timeout_ms, NULL, why, sizeof(why)) == 0) return true;
+  fprintf(stderr, "[apksim] coresim: simctl %s failed: %s\n", args[0], why);
+  fflush(stderr);
+  return false;
 }
 
 static void apply_one(ApksimSimControls *c, const char *verb, const char *a1, const char *a2) {
@@ -766,10 +768,7 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"launch", udid, c->app_info.bundle_id, NULL};
-    char *out = NULL;
-    int rc = sim_pool_simctl(c->pool, args, 20000, &out);
-    free(out);
-    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: failed to resume app");
+    snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, args, 20000) ? "ok" : "error: failed to resume app");
     return 0;
   }
 
@@ -941,11 +940,9 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     if (strcmp(argv[1], "none") == 0 || strcmp(argv[1], "clear") == 0) {
       const char *args[] = {"location", udid, "clear", NULL};
-      char *out = NULL;
-      int rc = sim_pool_simctl(c->pool, args, 15000, &out);
-      free(out);
-      if (rc == 0) sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, false);
-      snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl location clear failed");
+      bool ok = simctl_ok(c, args, 15000);
+      if (ok) sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, false);
+      snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl location clear failed");
       return 0;
     }
     if (argc < 3) {
@@ -956,10 +953,7 @@ static int handle_command_locked(ApksimSimControls *c,
     snprintf(coord, sizeof(coord), "%s,%s", argv[1], argv[2]);
     const char *args[] = {"location", udid, "set", coord, NULL};
     sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, true);
-    char *out = NULL;
-    int rc = sim_pool_simctl(c->pool, args, 15000, &out);
-    free(out);
-    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl location set failed");
+    snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, args, 15000) ? "ok" : "error: simctl location set failed");
     return 0;
   }
 
@@ -970,15 +964,13 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"openurl", udid, url, NULL};
-    char *out = NULL;
-    int rc = sim_pool_simctl(c->pool, args, 20000, &out);
-    if (rc == 0) {
+    char why[512] = "";
+    if (sim_pool_simctl_why(c->pool, args, 20000, NULL, why, sizeof(why)) == 0) {
       sim_capture_request_redraw(c->capture);
       snprintf(reply_buf, reply_cap, "ok");
     } else {
-      snprintf(reply_buf, reply_cap, "error: openurl failed: %s", out ? out : "");
+      snprintf(reply_buf, reply_cap, "error: openurl failed: %s", why);
     }
-    free(out);
     return 0;
   }
 
@@ -1009,18 +1001,16 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"privacy", udid, action, service, c->app_info.bundle_id, NULL};
-    char *out = NULL;
-    int rc = sim_pool_simctl(c->pool, args, 15000, &out);
-    free(out);
+    bool ok = simctl_ok(c, args, 15000);
     // In Apple's simctl, `privacy grant all` omits `location` / `location-always`, so grant
     // both explicitly when granting/revoking `all`.
     if (strcmp(service, "all") == 0 && (strcmp(action, "grant") == 0 || strcmp(action, "revoke") == 0)) {
       const char *loc_args[] = {"privacy", udid, action, "location", c->app_info.bundle_id, NULL};
-      if (!simctl_ok(c, loc_args, 15000)) rc = -1;
+      if (!simctl_ok(c, loc_args, 15000)) ok = false;
       const char *loca_args[] = {"privacy", udid, action, "location-always", c->app_info.bundle_id, NULL};
-      if (!simctl_ok(c, loca_args, 15000)) rc = -1;
+      if (!simctl_ok(c, loca_args, 15000)) ok = false;
     }
-    snprintf(reply_buf, reply_cap, "%s", rc == 0 ? "ok" : "error: simctl privacy failed");
+    snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl privacy failed");
     return 0;
   }
 
@@ -1077,10 +1067,10 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     const char *args[] = {"pbpaste", udid, NULL};
     char *out = NULL;
-    int rc = sim_pool_simctl(c->pool, args, 10000, &out);
-    if (rc != 0) {
+    char why[512] = "";
+    if (sim_pool_simctl_why(c->pool, args, 10000, &out, why, sizeof(why)) != 0) {
       free(out);
-      snprintf(reply_buf, reply_cap, "error: simctl pbpaste failed");
+      snprintf(reply_buf, reply_cap, "error: simctl pbpaste failed: %s", why);
       return 0;
     }
     *heap_reply = out ? out : strdup("");

@@ -57,7 +57,8 @@ typedef struct {
 // If cwd is non-NULL, sets child working directory via posix_spawn_file_actions_addchdir_np.
 // If envp is NULL, inherits the current process environment via *_NSGetEnviron().
 // Captures stdout (plus stderr if merge_stderr is true) into *out_text (malloc'd, NUL-terminated).
-// timeout_ms <= 0 waits indefinitely. Returns exit status (0..255), or -1 on spawn/timeout error.
+// timeout_ms <= 0 waits indefinitely. Returns exit status (0..255), or -1 on spawn/timeout error (*out_text is then NULL
+// after a timeout).
 int apksim_spawn_exec(const char *const *argv,
                       const char *const *envp,
                       const char *cwd,
@@ -65,6 +66,27 @@ int apksim_spawn_exec(const char *const *argv,
                       bool merge_stderr,
                       char **out_text,
                       size_t *out_len);
+
+// How a program ended: why there is no exit status, when apksim_spawn_run returns -1.
+typedef struct {
+  int spawn_errno;  // it never started
+  int timeout_ms;   // it was still running after this long and was killed; 0 when it ended by itself
+  int signal;       // it died of this signal
+  int status;       // its exit status, when none of the above is set
+} ApksimSpawnEnd;
+
+// As apksim_spawn_exec, with how the program ended in *end. What it said before a timeout is in *out_text too.
+int apksim_spawn_run(const char *const *argv,
+                     const char *const *envp,
+                     const char *cwd,
+                     int timeout_ms,
+                     bool merge_stderr,
+                     char **out_text,
+                     size_t *out_len,
+                     ApksimSpawnEnd *end);
+
+// Writes how it ended and its own words on one line: `exit status 22: Invalid device`, `no answer in 120 s, and it said nothing`.
+void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *buf, size_t cap);
 
 // Inspects a Mach-O executable (thin 32/64-bit, FAT, FAT64) for architectures,
 // platform (simulator vs device), min OS version, and FairPlay encryption.

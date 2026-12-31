@@ -51,6 +51,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
     -o "$ROOT/work/runtime/apksim-ios-coresim.new" \
     "$ROOT/native/ios/coresim/main.m" \
     "$ROOT/native/ios/coresim/sim_pool.m" \
+    "$ROOT/native/ios/coresim/sim_install.c" \
     "$ROOT/native/ios/coresim/sim_diet.m" \
     "$ROOT/native/ios/coresim/sim_capture.m" \
     "$ROOT/native/ios/coresim/sim_input.m" \
