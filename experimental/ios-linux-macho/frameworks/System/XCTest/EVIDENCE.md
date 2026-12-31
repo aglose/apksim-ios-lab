@@ -26,9 +26,11 @@ strings "$tmp/client" | grep -E 'WithCompletionHandler:|AndReturnError:|^XCUI'
 * **Values** means `Experiments/OnDevice/Values.m`. The tests print the actual numbers, string contents,
   error codes, dictionary keys and caught exceptions. **Numbers** compiles an initializer for each local enumerator
   twice in a small client and compares only its integer constants. All 147 agree, including the base's waiter and error codes.
-* **Calls** means `Experiments/run.sh`. It prints the type encodings of our variables in `types.m` and imports of
-  `Imports.swift` and `asserts.m`. The latter runs with our stand-ins in `printer.m` and then in a real test
-  (`apple.m`). One intentional failure interrupts the last part of `testEach`, six tests skip. The script checks this.
+* **Calls** means `Experiments/run.sh`. For the arm64 iOS simulator it prints the type encodings of our variables in
+  `types.m`, the imports of `Imports.swift` and `selectors.m`, and the argument types at call sites in `asserts.m`
+  compiled as Objective-C and Objective-C++. On arm64 macOS the Objective-C++ client also runs with our stand-ins
+  in `printer.m` and then in a real test (`apple.m`). One intentional failure interrupts the last part of `testEach`
+  and six tests skip. The script checks this.
   There is no enumeration of runtime classes. Only the client objects and their own output are inspected.
 * **Fixture** means the imports and names of the unmodified Xcode product above and the calls in `ios_app/UITests/Tests`.
   The simulator recording and the Linux comparison are described in [DESIGN.md](DESIGN.md). No Apple runner or framework is packed.
@@ -57,8 +59,8 @@ our declarations are implementation choices where the documentation leaves them 
 
 | Declarations and changes | Evidence |
 |---|---|
-| [XCTest](https://developer.apple.com/documentation/xctest/xctest) setup and teardown completion selectors | Public methods and Fixture's async overrides. The Swift compiler supplies the completion and error suffixes in the compiled test names. |
-| [XCTestCase](https://developer.apple.com/documentation/xctest/xctestcase) interruption monitor pair, predicate expectation and teardown block | Public methods and Fixture. The local refinement keeps the Objective-C method available to the Swift overloads. |
+| [XCTest](https://developer.apple.com/documentation/xctest/xctest) setup and teardown completion selectors | Calls imports `setUpWithCompletionHandler:` and `tearDownWithCompletionHandler:` in selectors.m. Fixture overrides async setup and synchronous teardown. |
+| [XCTestCase](https://developer.apple.com/documentation/xctest/xctestcase) interruption monitor pair, predicate expectation and teardown block | Fixture exercises the interruption monitor and teardown block. Calls imports `expectationForPredicate:evaluatedWithObject:handler:` in selectors.m. The local refinement keeps the Objective-C method available to the Swift overloads. |
 | [XCTNSPredicateExpectation](https://developer.apple.com/documentation/xctest/xctnspredicateexpectation) and XCPredicateExpectationHandler | Initializer, object, predicate, handler and block type. Fixture imports the class. |
 | [XCTContext](https://developer.apple.com/documentation/xctest/xctcontext) and [XCTActivity](https://developer.apple.com/documentation/xctest/xctactivity) | Named block, activity name and attachment. Fixture imports the generic throwing runActivity and both throwing addTeardownBlock functions, including the async Sendable one. |
 | [XCTAttachment](https://developer.apple.com/documentation/xctest/xctattachment) image and screenshot factories, quality and lifetime | Values, Numbers and Calls. Original, medium and low are 0, 1, 2. Keep always is 0, delete on success is 1. JPEG compression factors are UNDOCUMENTED approximations. |
@@ -69,14 +71,18 @@ our declarations are implementation choices where the documentation leaves them 
 ## Objective-C assertion ABI
 
 The public [assertions](https://developer.apple.com/documentation/xctest) in our client compile to calls whose names
-come from its undefined symbols. The signatures below describe the observed arm64 calling convention, UNDOCUMENTED.
+come from its undefined symbols. Fixture imports the four assertion helpers. The three Objective-C skip handlers
+are observed in Calls only. For both languages, `check-calls.py` checks the fixed argument types of all seven helpers
+at the client's LLVM call sites. The two format arguments and all source lines use 64 bits. The boolean arguments
+use one bit in the IR. The corresponding choices of NSUInteger and BOOL in the implementation and printer are
+inferred, as are pointer types and ownership. These UNDOCUMENTED details describe the tested arm64 targets only.
 The selector names in the rest of the implementation come from the public types above.
 
 | Import | What established its use |
 |---|---|
 | _XCTFailureFormat | Calls cases 0–30 and 35–55 print the pair of integers. First is fail 0, nil/not-nil 1–2, object comparisons 3–4, equality 5–6, accuracy 7–8, ordering 9–12, true/false 13–14, throws 15–17, no-throw 18–20. Second is ordinarily 0, 1 for an expression that raised, 2 or 3 for the observed exception checks. The formats follow the issue descriptions from apple.m. |
 | _XCTDescriptionForValue | Calls prints the boxed value's encoding. testDescriptions records the rendering of booleans, integers, floating point and pointers. Other values fall back to the runner's description (UNDOCUMENTED). |
-| _XCTGetCurrentExceptionReasonWithFallback | The import and the thrown cases in Calls. We use the active exception in runtime/eh.c. The generic fallback for a non-object exception is UNDOCUMENTED. |
+| _XCTGetCurrentExceptionReasonWithFallback | Calls passes a single null pointer in both languages. The pointee type and non-null behavior are unknown. We ignore the argument and use the active exception in runtime/eh.c. The generic fallback for a non-object exception is UNDOCUMENTED. |
 | _XCTFailureHandler | Calls shows nil, the expected bit, C filename, source line, formatted condition and message with variadic arguments. Case 0 checks both an integer and an object. Fixture testFails checks the result. |
 | _XCTSkipHandler, _XCTSkipHandlerForExpectedValue, _XCTSkipHandlerForException | Calls cases 31–34, 42–43 and 54 show file, line and optional message, preceded for conditional skips by expression and boolean or exception. apple.m records the resulting skip text. |
 | _XCTSkipFailureException and _XCTestCaseInterruptionException | Calls imports both exception types and catches their instances. Values also catches a skip. Fixture imports the interruption type. |

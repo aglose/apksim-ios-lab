@@ -73,7 +73,8 @@ NSString *_XCTDescriptionForValue(NSValue *value) {
 }
 
 // Called in the macro's @catch, of an exception of any kind.
-NSString *_XCTGetCurrentExceptionReasonWithFallback(void) {
+NSString *_XCTGetCurrentExceptionReasonWithFallback(const void *fallback) {
+  (void)fallback;  // The client passes null. Its pointee type and non-null behavior are unknown.
   @try { objc_exception_rethrow(); }
   @catch (NSException *e) { return [NSString stringWithFormat:@"%@: %@", e.name, e.reason]; }
   @catch (id object) { return [NSString stringWithFormat:@"%@", object]; }

@@ -15,6 +15,7 @@ import importlib.util
 import json
 import pathlib
 import plistlib
+import re
 import subprocess
 import sys
 import zipfile
@@ -71,6 +72,7 @@ def project(folder):
                            "SDKROOT": "iphoneos", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator", "SWIFT_VERSION": "5.0",
                            "IPHONEOS_DEPLOYMENT_TARGET": "17.0", "TARGETED_DEVICE_FAMILY": "1", "CLANG_ENABLE_MODULES": "YES",
                            "CLANG_ENABLE_OBJC_ARC": "YES", "OTHER_CFLAGS": "-fno-caret-diagnostics",
+                           "OTHER_SWIFT_FLAGS": "-Xcc -fno-caret-diagnostics",
                            "COMPILER_INDEX_STORE_ENABLE": "NO", "MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "1",
                            "ENABLE_DEBUG_DYLIB": "NO", "GCC_GENERATE_DEBUGGING_SYMBOLS": "NO", "SWIFT_OPTIMIZATION_LEVEL": "-O"}))
     out = folder / f"{APP}.xcodeproj"
@@ -93,12 +95,18 @@ def plan(products):
     return file
 
 
-def xcodebuild(log, *arguments):
+# Only single-line diagnostics located in our staged files. Drop source excerpts, continuation lines,
+# compiler invocations and diagnostics from imported modules. Probe output is accepted only during execution.
+DIAGNOSTIC = re.compile(re.escape(str(SOURCES)) + r"/(?:App|Tests)/[^/:]+\.(?:swift|m):[0-9]+(?::[0-9]+)?: (?:fatal error|error|warning|note): ")
+
+
+def xcodebuild(log, *arguments, experiment=False):
+    values = experiment and arguments[0] == "test-without-building"
     with log.open("w") as f:
         with subprocess.Popen(["xcodebuild", *map(str, arguments)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as r:
             for line in r.stdout:
-                if line.startswith((str(SOURCES) + "/", "value ")) or not any(x in line for x in ("error:", "warning:", "note:")):
+                if DIAGNOSTIC.match(line) or (values and line.startswith("value ")):
                     f.write(line)
             return r.wait()
 
@@ -153,7 +161,7 @@ def main():
     if xcodebuild(out / "build.log", "build", "-project", project(out), "-target", TESTS, "-configuration", "Release", "-sdk", "iphonesimulator",
                   f"SYMROOT={out / 'products'}", f"OBJROOT={out / 'objects'}", "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_IDENTITY=-"):
         errors = [x for x in (out / "build.log").read_text().splitlines() if "error:" in x]
-        sys.exit("build.py: it does not build:\n  " + "\n  ".join(errors[:30] or [f"see {out / 'build.log'}"]))
+        sys.exit("build.py: it does not build:\n  " + "\n  ".join(errors[:30] or ["no diagnostic from the fixture sources"]))
     pack(products / f"{APP}.app", out / f"{APP}.ipa", "Payload/")
     pack(products / f"{TESTS}-Runner.app" / "PlugIns" / f"{TESTS}.xctest", out / f"{TESTS}.zip")
     if a.install:
@@ -165,7 +173,8 @@ def main():
         subprocess.run(["xcrun", "simctl", "bootstatus", a.record, "-b"], capture_output=True, check=True)
         subprocess.run(["xcrun", "simctl", "uninstall", a.record, f"dev.apksim.fixtures.{APP}"], capture_output=True)  # it was asked for its permission before
         status = xcodebuild(out / "test.log", "test-without-building", "-xctestrun", plan(products), "-destination", f"id={a.record}", "-resultBundlePath", result,
-                            "-parallel-testing-enabled", "NO", f"-skip-testing:{TESTS}/CrashingTests", *(f"-only-testing:{TESTS}/{x}" for x in a.only))
+                            "-parallel-testing-enabled", "NO", f"-skip-testing:{TESTS}/CrashingTests", *(f"-only-testing:{TESTS}/{x}" for x in a.only),
+                            experiment=a.experiment)
         found = outcomes(result)
         print("\n".join(f"{v:8}{k}" for k, v in found.items()))
         if a.experiment:
