@@ -11,6 +11,7 @@ WORKDIR /src/experimental/ios-linux-macho
 # LLVM's libc++ for the apps that link it. The sources (155 MB, checked by SHA-256) are a layer that only fetch.py changes;
 # the library is compiled again when these files do.
 FROM tools AS cxx
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/cxx/fetch.py cxx/
 RUN python3 cxx/fetch.py build/cxx-src
 COPY experimental/ios-linux-macho/build.py ./
