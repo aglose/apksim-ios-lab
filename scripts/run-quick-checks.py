@@ -93,6 +93,9 @@ CHECKS = [
     ("iOS control server", ["bash", "-c", "d=$(mktemp -d) && trap 'rm -rf \"$d\"' EXIT && cc -O1 -g -Wall -Wextra -Werror "
                             "-fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I native/ios/common "
                             "native/ios/common/ios_protocol.c native/ios/common/ios_protocol_test.c -lm -o \"$d/t\" && \"$d/t\""]),
+    ("iOS simulator installs", ["bash", "-c", "d=$(mktemp -d) && trap 'rm -rf \"$d\"' EXIT && cc -O1 -g -Wall -Wextra -Werror "
+                                "-fsanitize=address,undefined -fno-sanitize-recover=all native/ios/coresim/sim_install.c "
+                                "native/ios/coresim/sim_install_test.c -o \"$d/t\" && \"$d/t\""]),
 ]
 if sys.platform.startswith("linux"):  # against stand-in SDK headers; a Mac compiles them with the real ones
     CHECKS += [

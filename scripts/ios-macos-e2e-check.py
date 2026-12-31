@@ -28,7 +28,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Both E2E scripts create a new simulator pool. Boot, install and launch all
 # happen before the control port appears (over four minutes on hosted Macs).
-CORESIM_COLD_START_SECONDS = 600.0
+# The slowest boot and diet seen (176 and 61 s) and then a simulator that never answers (180 s of asking, three installs of
+# 120 s) are 780 s: the runner gives up before this does, and its message says what hung.
+CORESIM_COLD_START_SECONDS = 900.0
+# A second launch in the same pool: no boot, but the diet again (up to 61 s seen) and an install. Passing hosted Macs
+# took 29 to 85 s, so the former 90 s was no limit for a hang but a coin toss on a slow machine.
+CORESIM_WARM_START_SECONDS = 300.0
 
 UIKIT_APP_SOURCE = r'''
 #import <UIKit/UIKit.h>
@@ -133,7 +138,7 @@ def build_native_ios_targets():
         "-framework", "IOSurface", "-framework", "VideoToolbox",
         "-framework", "CoreMedia", "-framework", "CoreVideo",
         "-o", out_dir / "apksim-ios-coresim",
-        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_diet.m",
+        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_install.c", coresim / "sim_diet.m",
         coresim / "sim_capture.m", coresim / "sim_input.m", coresim / "sim_a11y.m",
         coresim / "sim_controls.m",
         common / "ios_protocol.c", common / "ios_encoder.m", common / "ios_archive.m",
@@ -463,6 +468,38 @@ def delete_sim_pool(state_dir: Path):
             print(f"  simctl {verb} all: no answer in 60 s", flush=True)
 
 
+def build_refused_app(tmp: Path, sim_zip: Path) -> Path:
+    """The smoke app, made to need an iOS that does not exist: the runner takes it and simctl refuses to install it."""
+    app = tmp / "refused" / "SimSmoke.app"
+    with zipfile.ZipFile(sim_zip) as zf:
+        zf.extractall(app.parent)
+    (app / "SimSmoke").chmod(0o755)
+    plist = plistlib.loads((app / "Info.plist").read_bytes())
+    plist.update({"CFBundleIdentifier": "dev.apksim.refused", "MinimumOSVersion": "99.0"})
+    (app / "Info.plist").write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_BINARY))
+    run(["codesign", "--force", "--sign", "-", app])
+    return app
+
+
+def check_refused_install(app: Path, launch: tuple, state_dir: Path):
+    """A bundle that simctl refuses fails with simctl's own words and status, and is not tried again."""
+    refused = Runner(*launch, app, state_dir=state_dir)
+    try:
+        try:
+            refused.wait_port(timeout=CORESIM_WARM_START_SECONDS)
+        except NoControlPort as exc:
+            said = str(exc)
+        else:
+            raise AssertionError("an app for iOS 99 was installed and launched")
+        assert refused.proc.wait(timeout=20.0) == 1, said
+        assert re.search(r"error: simctl install failed: exit status \d+: \S", said), said
+        assert "install attempt" not in said, said
+        refused.clean = True
+        print("  a refused bundle fails at once, with simctl's reason", flush=True)
+    finally:
+        refused.close()
+
+
 def test_coresim_e2e(sim_zip: Path, tmp: Path):
     print("\n=== 4. Real Apple Silicon CoreSimulator (diet mode) E2E ===", flush=True)
     runtimes_raw = run(["xcrun", "simctl", "list", "runtimes", "-j"]).stdout
@@ -473,7 +510,8 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
     print(f"Available iOS runtimes: {[r['name'] for r in ios_runtimes]}", flush=True)
 
     state_dir = tmp / "state-coresim"
-    launch = ("--ios-backend", "coresim", "--ios-profile", "diet", sim_zip)
+    options = ("--ios-backend", "coresim", "--ios-profile", "diet")
+    launch = (*options, sim_zip)
     try:
         runner = Runner("--fresh", *launch, state_dir=state_dir)
         try:
@@ -512,10 +550,12 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
         # Warm second launch on the pooled diet simulator
         warm = Runner(*launch, state_dir=state_dir)
         try:
-            assert ctl_send(warm.wait_port(timeout=90.0), "ping") == "pong"
+            assert ctl_send(warm.wait_port(timeout=CORESIM_WARM_START_SECONDS), "ping") == "pong"
             warm.quit()
         finally:
             warm.close()
+
+        check_refused_install(build_refused_app(tmp, sim_zip), options, state_dir)
     finally:
         delete_sim_pool(state_dir)
     print("CoreSimulator E2E PASSED!", flush=True)

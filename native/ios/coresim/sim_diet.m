@@ -97,9 +97,10 @@ bool sim_diet_apply(const ApksimSimPool *pool, ApksimDietReport *out_report) {
     // 1. Enumerate currently loaded launchd_sim jobs once so we skip absent labels.
     const char *list_args[] = {"spawn", udid, "launchctl", "list", NULL};
     char *list_out = NULL;
-    int rc = sim_pool_simctl(pool, list_args, 60000, &list_out);
+    char why[384] = "";
+    int rc = sim_pool_simctl_why(pool, list_args, 60000, &list_out, why, sizeof(why));
     if (rc != 0 || !list_out) {
-      fprintf(stderr, "[apksim] warning: coresim diet skipped: listing the simulator's daemons failed\n");
+      fprintf(stderr, "[apksim] warning: coresim diet skipped: listing the simulator's daemons failed: %s\n", why);
       fflush(stderr);
       free(list_out);
       return false;

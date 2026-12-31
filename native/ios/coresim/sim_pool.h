@@ -72,6 +72,15 @@ int sim_pool_simctl(const ApksimSimPool *pool,
                     int timeout_ms,
                     char **out_text);
 
+// As sim_pool_simctl. When the result is not 0, why says how simctl ended (status, signal or our time limit) and what
+// it said until then.
+int sim_pool_simctl_why(const ApksimSimPool *pool,
+                        const char *const *args,
+                        int timeout_ms,
+                        char **out_text,
+                        char *why,
+                        size_t why_cap);
+
 // Resolves the app's data container directory via `simctl get_app_container <udid> <bundleId> data`.
 bool sim_pool_app_container(const ApksimSimPool *pool,
                             const char *bundle_id,

@@ -2,6 +2,7 @@
 // Uses explicit posix_spawn argv arrays (zero shell) and dynamically loads
 // CoreSimulator.framework via dlopen when available.
 #import "sim_pool.h"
+#import "sim_install.h"
 #import "ios_archive.h"
 #import "ios_protocol.h"
 
@@ -53,6 +54,7 @@ struct ApksimSimPool {
   char shim_port_file[PATH_MAX];
   _Atomic int app_pid;
   bool offline;
+  bool created;    // by this run, so no app of an earlier run is in it
   int lock_fd;     // flock held on run-<udid>.lock for as long as this run uses the simulator
   unsigned state;  // APKSIM_SIM_* bits, mirrored in the lock file
 
@@ -85,11 +87,11 @@ static int mkdir_p_pool(const char *path, mode_t mode) {
   return 0;
 }
 
-int sim_pool_simctl(const ApksimSimPool *pool,
-                    const char *const *args,
-                    int timeout_ms,
-                    char **out_text) {
-  if (!pool || !args) return -1;
+// As sim_pool_simctl. When the result is not 0, why says how simctl ended and what it said, also before a timeout.
+static int simctl_why(const ApksimSimPool *pool, const char *const *args, int timeout_ms, char **out_text,
+                      ApksimSpawnEnd *end, char *why, size_t why_cap) {
+  memset(end, 0, sizeof(*end));
+  end->spawn_errno = ENOMEM;
   size_t extra = 0;
   while (args[extra] != NULL) extra++;
 
@@ -102,9 +104,66 @@ int sim_pool_simctl(const ApksimSimPool *pool,
   for (size_t i = 0; i < extra; i++) argv[4 + i] = args[i];
   argv[4 + extra] = NULL;
 
-  int rc = apksim_spawn_exec(argv, NULL, NULL, timeout_ms, true, out_text, NULL);
+  char *out = NULL;
+  int rc = apksim_spawn_run(argv, NULL, NULL, timeout_ms, true, &out, NULL, end);
   free(argv);
+  if (rc != 0 && why) apksim_spawn_describe(end, out, why, why_cap);
+  if (out_text) {
+    *out_text = out;
+  } else {
+    free(out);
+  }
   return rc;
+}
+
+int sim_pool_simctl(const ApksimSimPool *pool,
+                    const char *const *args,
+                    int timeout_ms,
+                    char **out_text) {
+  if (out_text) *out_text = NULL;
+  if (!pool || !args) return -1;
+  ApksimSpawnEnd end;
+  int rc = simctl_why(pool, args, timeout_ms, out_text, &end, NULL, 0);
+  if (end.timeout_ms > 0 && out_text) {  // callers take what there is for a whole answer
+    free(*out_text);
+    *out_text = NULL;
+  }
+  return rc;
+}
+
+int sim_pool_simctl_why(const ApksimSimPool *pool,
+                        const char *const *args,
+                        int timeout_ms,
+                        char **out_text,
+                        char *why,
+                        size_t why_cap) {
+  ApksimSpawnEnd end;
+  return simctl_why(pool, args, timeout_ms, out_text, &end, why, why_cap);
+}
+
+// What sim_install.c needs from outside.
+static SimAnswer install_simctl(void *ctx, const char *const *args, int timeout_ms, char *why, size_t why_cap) {
+  ApksimSpawnEnd end;
+  int rc = simctl_why((const ApksimSimPool *)ctx, args, timeout_ms, NULL, &end, why, why_cap);
+  if (rc == 0) return SIM_ANSWER_OK;
+  return (end.timeout_ms > 0 || end.signal != 0) ? SIM_ANSWER_NONE : SIM_ANSWER_REFUSED;
+}
+static void install_pause_ms(void *ctx, int ms) {
+  (void)ctx;
+  usleep((useconds_t)ms * 1000u);
+}
+static int64_t install_now_ms(void *ctx) {
+  (void)ctx;
+  return apksim_mono_nanos() / 1000000LL;
+}
+static void install_log(void *ctx, const char *line) {
+  (void)ctx;
+  fprintf(stderr, "[apksim] coresim: %s\n", line);
+  fflush(stderr);
+}
+static SimInstallHost install_host(ApksimSimPool *pool) {
+  SimInstallHost host = {install_simctl, install_pause_ms, install_now_ms, install_log, pool};
+  return host;
 }
 
 // The last non-blank line of a simctl reply, trimmed in place: stderr is merged into the output, so
@@ -204,11 +263,13 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
     // 1. Query available iOS runtimes.
     const char *rt_args[] = {"list", "-j", "runtimes", NULL};
     char *rt_out = NULL;
-    int rc = sim_pool_simctl(pool, rt_args, 30000, &rt_out);
+    ApksimSpawnEnd end;
+    char why[384] = "its answer has no list";
+    int rc = simctl_why(pool, rt_args, 60000, &rt_out, &end, why, sizeof(why));
     NSDictionary *rt_json = (rc == 0) ? parse_json_dict(rt_out) : nil;
     free(rt_out);
     if (!rt_json) {
-      pool_err(err_buf, err_cap, "xcrun simctl list runtimes failed (is Xcode installed?)");
+      pool_err(err_buf, err_cap, "xcrun simctl list runtimes failed (is Xcode installed?): %s", why);
       return false;
     }
 
@@ -249,11 +310,12 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
     if (!dts || [dts count] == 0) {
       const char *dt_args[] = {"list", "-j", "devicetypes", NULL};
       char *dt_out = NULL;
-      rc = sim_pool_simctl(pool, dt_args, 30000, &dt_out);
+      snprintf(why, sizeof(why), "its answer has no list");
+      rc = simctl_why(pool, dt_args, 60000, &dt_out, &end, why, sizeof(why));
       NSDictionary *dt_json = (rc == 0) ? parse_json_dict(dt_out) : nil;
       free(dt_out);
       if (!dt_json) {
-        pool_err(err_buf, err_cap, "xcrun simctl list devicetypes failed");
+        pool_err(err_buf, err_cap, "xcrun simctl list devicetypes failed: %s", why);
         return false;
       }
       dts = dt_json[@"devicetypes"];
@@ -376,7 +438,9 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, cha
     for (int tries = 0;; tries++) {
       const char *boot_args[] = {"boot", pool->udid, NULL};
       char *boot_out = NULL;
-      int rc = sim_pool_simctl(pool, boot_args, 90000, &boot_out);
+      ApksimSpawnEnd end;
+      char why[384] = "";
+      int rc = simctl_why(pool, boot_args, 90000, &boot_out, &end, why, sizeof(why));
       const char *state = boot_out ? strstr(boot_out, "current state: ") : NULL;
       state = state ? state + strlen("current state: ") : "";
       if (rc == 0 || strncmp(state, "Boot", 4) == 0) {  // Booted, Booting
@@ -385,7 +449,7 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, cha
       }
       bool going_down = strncmp(state, "Shutting Down", 13) == 0;
       if (!going_down || tries >= 30) {
-        pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, boot_out ? boot_out : "timed out");
+        pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, why);
         free(boot_out);
         return false;
       }
@@ -396,13 +460,14 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, cha
 
   // Wait for simulator services to finish booting: the first boot of a new simulator takes minutes on a slow machine.
   const char *status_args[] = {"bootstatus", pool->udid, "-b", NULL};
-  char *status_out = NULL;
-  int rc = sim_pool_simctl(pool, status_args, 300000, &status_out);
-  free(status_out);
-  if (rc != 0) {
-    pool_err(err_buf, err_cap, "simulator %s failed to reach booted state", pool->udid);
+  ApksimSpawnEnd end;
+  char why[384] = "";
+  if (simctl_why(pool, status_args, 300000, NULL, &end, why, sizeof(why)) != 0) {
+    pool_err(err_buf, err_cap, "simulator %s failed to reach booted state: %s", pool->udid, why);
     return false;
   }
+  SimInstallHost host = install_host(pool);
+  if (!sim_install_wait_ready(&host, pool->udid)) return true;  // the install tells; the next run asks again
   sim_pool_set_state(pool, APKSIM_SIM_READY, true);
   return true;
 }
@@ -414,11 +479,13 @@ static bool lock_pooled_device(ApksimSimPool *pool, bool *booted, bool *any_busy
     *any_busy = false;
     const char *list_args[] = {"list", "-j", "devices", NULL};
     char *out = NULL;
-    int rc = sim_pool_simctl(pool, list_args, 30000, &out);
+    ApksimSpawnEnd end;
+    char why[384] = "its answer has no list";
+    int rc = simctl_why(pool, list_args, 60000, &out, &end, why, sizeof(why));
     NSDictionary *json = (rc == 0) ? parse_json_dict(out) : nil;
     free(out);
     if (![json[@"devices"] isKindOfClass:[NSDictionary class]]) {
-      pool_err(err_buf, err_cap, "xcrun simctl list devices failed");
+      pool_err(err_buf, err_cap, "xcrun simctl list devices failed: %s", why);
       return false;
     }
 
@@ -474,10 +541,12 @@ static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile,
       const char *create_args[] = {
           "create", [name UTF8String], pool->device_type_id, pool->runtime_id, NULL};
       char *create_out = NULL;
-      int rc = sim_pool_simctl(pool, create_args, 60000, &create_out);
+      ApksimSpawnEnd end;
+      char why[384] = "its answer has no device id";
+      int rc = simctl_why(pool, create_args, 60000, &create_out, &end, why, sizeof(why));
       char *udid = create_out ? last_line(create_out) : NULL;
       if (rc != 0 || !udid || ![[NSUUID alloc] initWithUUIDString:[NSString stringWithUTF8String:udid] ?: @""]) {
-        pool_err(err_buf, err_cap, "simctl create failed: %s", create_out ? create_out : "unknown error");
+        pool_err(err_buf, err_cap, "simctl create failed: %s", why);
         free(create_out);
         return false;
       }
@@ -486,6 +555,7 @@ static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile,
       bool locked = lock_device(pool, udid, &busy, err_buf, err_cap);
       free(create_out);
       if (!locked && !busy) return false;
+      pool->created = locked;
     }
     return boot_device(pool, booted, full_profile, err_buf, err_cap);
   }
@@ -588,14 +658,12 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
   if (ca_cert_path && ca_cert_path[0]) {
     snprintf(pool->ca_cert_path, sizeof(pool->ca_cert_path), "%s", ca_cert_path);
     const char *kc_args[] = {"keychain", pool->udid, "add-root-cert", ca_cert_path, NULL};
-    char *kc_out = NULL;
-    int rc = sim_pool_simctl(pool, kc_args, 30000, &kc_out);
-    if (rc != 0) {
-      pool_err(err_buf, err_cap, "simctl keychain add-root-cert failed: %s", kc_out ? kc_out : "");
-      free(kc_out);
+    ApksimSpawnEnd end;
+    char why[384] = "";
+    if (simctl_why(pool, kc_args, 30000, NULL, &end, why, sizeof(why)) != 0) {
+      pool_err(err_buf, err_cap, "simctl keychain add-root-cert failed: %s", why);
       return false;
     }
-    free(kc_out);
   }
 
   if (net_proxy && !net_proxy[0] && sim_pool_state(pool, APKSIM_SIM_PROXY)) {
@@ -651,30 +719,21 @@ bool sim_pool_install_app(ApksimSimPool *pool,
                           char *err_buf,
                           size_t err_cap) {
   if (!pool || !app_bundle_path || !bundle_id) return false;
-  if (fresh) {
+  if (fresh && !pool->created) {
     (void)sim_pool_terminate_app(pool, bundle_id);
     const char *un_args[] = {"uninstall", pool->udid, bundle_id, NULL};
-    char *un_out = NULL;
-    int un_rc = sim_pool_simctl(pool, un_args, 30000, &un_out);
+    ApksimSpawnEnd end;
+    char why[384] = "";
+    int un_rc = simctl_why(pool, un_args, 30000, NULL, &end, why, sizeof(why));
     char container[PATH_MAX];
     if (un_rc != 0 && sim_pool_app_container(pool, bundle_id, container, sizeof(container))) {
-      pool_err(err_buf, err_cap, "--fresh could not remove the installed app: %s", un_out ? un_out : "timed out");
-      free(un_out);
+      pool_err(err_buf, err_cap, "--fresh could not remove the installed app: %s", why);
       return false;
     }
-    free(un_out);
   }
 
-  const char *in_args[] = {"install", pool->udid, app_bundle_path, NULL};
-  char *in_out = NULL;
-  int rc = sim_pool_simctl(pool, in_args, 120000, &in_out);
-  if (rc != 0) {
-    pool_err(err_buf, err_cap, "simctl install failed: %s", in_out ? in_out : "");
-    free(in_out);
-    return false;
-  }
-  free(in_out);
-  return true;
+  SimInstallHost host = install_host(pool);
+  return sim_install_bundle(&host, pool->udid, app_bundle_path, err_buf, err_cap);
 }
 
 void sim_pool_set_timezone(ApksimSimPool *pool, const char *zone) {
@@ -757,12 +816,15 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   const char *argv[] = {"/usr/bin/xcrun", "simctl", "--set", pool->pool_dir,
                         "launch", "--terminate-running-process", pool->udid, bundle_id, NULL};
   char *out = NULL;
-  int rc = apksim_spawn_exec(argv, (const char *const *)env_list, NULL, 60000, true, &out, NULL);
+  ApksimSpawnEnd end;
+  int rc = apksim_spawn_run(argv, (const char *const *)env_list, NULL, 120000, true, &out, NULL, &end);
   for (size_t i = 0; i < idx; i++) free(env_list[i]);
   free(env_list);
 
   if (rc != 0) {
-    pool_err(err_buf, err_cap, "simctl launch %s failed: %s", bundle_id, out ? out : "");
+    char why[384];
+    apksim_spawn_describe(&end, out, why, sizeof(why));
+    pool_err(err_buf, err_cap, "simctl launch %s failed: %s", bundle_id, why);
     free(out);
     return false;
   }

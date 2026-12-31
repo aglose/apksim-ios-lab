@@ -80,21 +80,31 @@ static int mkdir_p_local(const char *path, mode_t mode) {
 
 // ---- Safe posix_spawn runner (no shell!) ----
 
-int apksim_spawn_exec(const char *const *argv,
-                      const char *const *envp,
-                      const char *cwd,
-                      int timeout_ms,
-                      bool merge_stderr,
-                      char **out_text,
-                      size_t *out_len) {
+int apksim_spawn_run(const char *const *argv,
+                     const char *const *envp,
+                     const char *cwd,
+                     int timeout_ms,
+                     bool merge_stderr,
+                     char **out_text,
+                     size_t *out_len,
+                     ApksimSpawnEnd *end) {
+  ApksimSpawnEnd unused;
+  if (!end) end = &unused;
+  memset(end, 0, sizeof(*end));
   if (out_text) *out_text = NULL;
   if (out_len) *out_len = 0;
-  if (!argv || !argv[0]) return -1;
+  if (!argv || !argv[0]) {
+    end->spawn_errno = EINVAL;
+    return -1;
+  }
 
   int pipefd[2] = {-1, -1};
   bool capture = (out_text != NULL);
   if (capture) {
-    if (pipe(pipefd) != 0) return -1;
+    if (pipe(pipefd) != 0) {
+      end->spawn_errno = errno;
+      return -1;
+    }
     fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
     fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
     fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
@@ -138,6 +148,7 @@ int apksim_spawn_exec(const char *const *argv,
   if (capture) close(pipefd[1]);
 
   if (rc != 0 || pid <= 0) {
+    end->spawn_errno = rc != 0 ? rc : EAGAIN;
     if (capture) close(pipefd[0]);
     return -1;
   }
@@ -146,6 +157,7 @@ int apksim_spawn_exec(const char *const *argv,
   size_t len = 0;
   char *buf = capture ? (char *)malloc(cap) : NULL;
   if (capture && !buf) {
+    end->spawn_errno = ENOMEM;
     close(pipefd[0]);
     kill(pid, SIGKILL);
     int st = 0;
@@ -241,14 +253,70 @@ int apksim_spawn_exec(const char *const *argv,
       kill(pid, SIGKILL);
       while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
-    free(buf);
-    return -1;
+    end->timeout_ms = timeout_ms;
   }
 
   if (out_text) *out_text = buf;
   if (out_len) *out_len = len;
-  if (WIFEXITED(status)) return WEXITSTATUS(status);
+  if (end->timeout_ms > 0) return -1;
+  if (WIFEXITED(status)) {
+    end->status = WEXITSTATUS(status);
+    return end->status;
+  }
+  end->signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+  end->spawn_errno = end->signal ? 0 : ECHILD;
   return -1;
+}
+
+int apksim_spawn_exec(const char *const *argv,
+                      const char *const *envp,
+                      const char *cwd,
+                      int timeout_ms,
+                      bool merge_stderr,
+                      char **out_text,
+                      size_t *out_len) {
+  ApksimSpawnEnd end;
+  int rc = apksim_spawn_run(argv, envp, cwd, timeout_ms, merge_stderr, out_text, out_len, &end);
+  if (end.timeout_ms > 0) {
+    if (out_text) {
+      free(*out_text);
+      *out_text = NULL;
+    }
+    if (out_len) *out_len = 0;
+  }
+  return rc;
+}
+
+void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *buf, size_t cap) {
+  if (!end || !buf || cap == 0) return;
+  if (end->spawn_errno != 0) {
+    set_err(buf, cap, "could not run: %s", strerror(end->spawn_errno));
+  } else if (end->timeout_ms > 0) {
+    set_err(buf, cap, "no answer in %g s", (double)end->timeout_ms / 1000.0);
+  } else if (end->signal != 0) {
+    set_err(buf, cap, "killed by signal %d", end->signal);
+  } else {
+    set_err(buf, cap, "exit status %d", end->status);
+  }
+  const char *p = said ? said : "";
+  while (*p && strchr(" \t\r\n", *p)) p++;
+  size_t at = strlen(buf);
+  if (!*p) {
+    set_err(buf + at, cap - at, ", and it said nothing");
+    return;
+  }
+  set_err(buf + at, cap - at, ": ");
+  at = strlen(buf);
+  for (bool gap = false; *p && at + 2 < cap; p++) {
+    if (strchr(" \t\r\n", *p)) {
+      gap = true;
+      continue;
+    }
+    if (gap) buf[at++] = ' ';
+    gap = false;
+    buf[at++] = *p;
+  }
+  buf[at] = '\0';
 }
 
 // ---- Recursive Removal (Never Follows Symlinks) ----
@@ -1067,10 +1135,13 @@ bool apksim_safe_unzip(const char *zip_path,
 
   const char *argv[] = {"/usr/bin/unzip", "-q", "-o", zip_arg, "-d", dest_arg, NULL};
   char *out = NULL;
-  int rc = apksim_spawn_exec(argv, NULL, NULL, 120000, true, &out, NULL);
+  ApksimSpawnEnd end;
+  int rc = apksim_spawn_run(argv, NULL, NULL, 120000, true, &out, NULL, &end);
   if (alias[0]) (void)unlink(alias);
   if (rc != 0) {
-    set_err(err_buf, err_cap, "unzip failed (exit %d): %s", rc, out ? out : "");
+    char why[384];
+    apksim_spawn_describe(&end, out, why, sizeof(why));
+    set_err(err_buf, err_cap, "unzip failed: %s", why);
     free(out);
     apksim_remove_tree(dest_dir);
     return false;
@@ -1363,10 +1434,13 @@ bool apksim_pack_container(const char *container_dir,
 
   const char *argv[] = {"/usr/bin/zip", "-r", "-y", "-q", tmp_zip, "Documents", "Library", "tmp", NULL};
   char *out = NULL;
-  int rc = apksim_spawn_exec(argv, NULL, stage, 120000, true, &out, NULL);
+  ApksimSpawnEnd end;
+  int rc = apksim_spawn_run(argv, NULL, stage, 120000, true, &out, NULL, &end);
   apksim_remove_tree(stage);
   if (rc != 0) {
-    set_err(err_buf, err_cap, "zip pack failed (exit %d): %s", rc, out ? out : "");
+    char why[384];
+    apksim_spawn_describe(&end, out, why, sizeof(why));
+    set_err(err_buf, err_cap, "zip pack failed: %s", why);
     free(out);
     unlink(tmp_zip);
     return false;

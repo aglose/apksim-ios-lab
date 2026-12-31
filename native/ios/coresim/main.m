@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
     pool_cfg.no_network = opt.no_network;
     pool_cfg.full_profile = opt.ios_profile && strcmp(opt.ios_profile, "full") == 0;
 
-    char err[512] = {0};
+    char err[1536] = {0};  // simctl's own words can be long
     int64_t stage = apksim_mono_nanos();
     ApksimSimPool *pool = sim_pool_acquire(&pool_cfg, err, sizeof(err));
     if (!pool) {
