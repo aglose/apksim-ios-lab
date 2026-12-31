@@ -115,6 +115,14 @@ def is_ios(path):
     return path.rstrip("/").lower().endswith((".ipa", ".app", ".app.zip"))
 
 
+def clock_words(ctx):
+    """What `--clock` and the `clock` command are given for a spec's clock. In a snapshot of an iOS app it stands still, so
+    that a screen with seconds is the same too; on Android, and while crawl.py walks, it runs on from there."""
+    clock = str(ctx["spec"]["clock"]).strip()
+    freeze = is_ios(ctx["apk"]) and ctx.get("snapshot", True) and re.match(r"\d", clock)
+    return f"freeze {clock}" if freeze else clock
+
+
 def load_spec(opts):
     path = os.path.abspath(opts["spec"])
     try:
@@ -130,8 +138,6 @@ def load_spec(opts):
     goldens = opts["goldens"] or (spec.get("goldens") and os.path.join(here, spec["goldens"]))
     if not apk or not (os.path.isfile(apk) or (apk.rstrip("/").lower().endswith(".app") and os.path.isdir(apk))):
         fail(f"no app: {apk!r} (spec 'apk' or 'ipa', --apk or --ipa)")
-    if is_ios(apk) and spec.get("clock"):
-        fail("an iOS snapshot cannot freeze the system clock")
     if not goldens:
         fail("no golden folder (spec 'goldens' or --goldens)")
     combos = expand_matrix(spec.get("matrix", {}), spec.get("exclude", []))
@@ -197,8 +203,8 @@ class Worker:
                *(["--fresh"] if self.ctx.get("fresh", True) else []), "--control", "auto",
                *(["--anim-scale", "0"] if anim_zero else []),
                "--timezone", spec.get("timezone", "UTC")]
-        if not ios and spec.get("clock"):
-            cmd += ["--clock", spec["clock"]]
+        if spec.get("clock"):
+            cmd += ["--clock", clock_words(self.ctx)]
         # own_options: an instance's own (crawl.py's --keep-data gives each its own copy of the prepared data slot).
         cmd += ["--device", self.combos[0]["device"], *self.ctx["apksim"], *getattr(self, "own_options", ()), self.ctx["apk"]]
         # ctx "spawn": crawl.py's lock and stop flag, so a stop's kill never misses an instance being started.
@@ -322,7 +328,7 @@ class Worker:
         t0 = time.time()
         try:
             if ctx["spec"].get("clock"):
-                self.expect(f"clock {ctx['spec']['clock']}")
+                self.expect(f"clock {clock_words(ctx)}")
             self.expect("restart" + (f" {screen['open']}" if screen.get("open") else ""))
             # A settle after the restart and after each step, unless the screen's next step is its own settle (with a
             # longer limit, say), which then replaces it.

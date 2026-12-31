@@ -22,6 +22,10 @@ const CFRunLoopMode kCFRunLoopDefaultMode = (CFStringRef)@"kCFRunLoopDefaultMode
   CFRunLoopTimerContext _context;
   NSTimeInterval _interval;  // 0: once
   double _at;                // on apx_now()'s clock
+  CFAbsoluteTime _date;      // the same as a date, which a clock that is set may reach sooner; INFINITY: none
+  unsigned _changes;         // how many changes of the clock it knows of
+  double _back;              // and how far it has been set back in all
+  BOOL _jumped;              // its date came before its time
   ApxTimer *_host;
   NSRunLoop *_loop;          // that has it; not retained
   NSTimeInterval _tolerance;
@@ -97,7 +101,7 @@ static uint32_t mode_bits(NSArray *modes) {
   pthread_mutex_t _lock;
   pthread_cond_t _cond;
   NSMutableArray *_timers, *_blocks, *_sources, *_observers;
-  unsigned _stops, _wakes, _ports;
+  unsigned _stops, _wakes, _ports, _changes;
   unsigned long _performed;  // how many blocks it was given
   uint32_t _common, _running;  // the common modes; the mode of the innermost run, 0 outside any
   BOOL _over;  // its thread has ended
@@ -109,6 +113,44 @@ static BOOL in_mode(NSRunLoop *l, uint32_t modes, uint32_t mode) {
 }
 static BOOL active(NSRunLoop *l, uint32_t modes) { return in_mode(l, modes, l->_running ?: DEFAULT); }
 static void drop_performs(NSRunLoop *l);
+// ---- A clock that is set ----
+// A timer counts on uptime, so that it fires on a phone whose date nobody touches, and also while the date is frozen. It has a date too, and is due
+// when the clock is set to that or past it. UNDOCUMENTED: Apple says of neither what it does to a timer. When the clock is set back it goes on as it
+// was, and its date goes back with the clock.
+static pthread_mutex_t all_lock = PTHREAD_MUTEX_INITIALIZER;
+static CFMutableArrayRef all;                // the loops, not retained
+static _Atomic unsigned changes;
+static _Atomic double back;                  // 0 or less
+static BOOL retime(NSTimer *t) {  // YES: it is due sooner now. On the thread that fires it
+  unsigned now = atomic_load(&changes);
+  if (t->_changes == now) return NO;
+  t->_changes = now;
+  double total = atomic_load(&back);
+  t->_date += total - t->_back;
+  t->_back = total;
+  double left = t->_date - CFAbsoluteTimeGetCurrent(), at = apx_now() + MAX(left, 0);
+  if (left > 0 && (apx_clock_stands() || at >= t->_at)) return NO;
+  if (left <= 0 && t->_at > at) t->_jumped = YES;
+  t->_at = MIN(t->_at, at);
+  return YES;
+}
+void APXTimerCountsOnly(NSTimer *t) { t->_date = INFINITY; }
+void APXRunLoopsClockChanged(double by) {
+  if (by < 0) atomic_store(&back, atomic_load(&back) + by);
+  atomic_fetch_add(&changes, 1);
+  NSRunLoop *main = [NSRunLoop mainRunLoop];
+  pthread_mutex_lock(&main->_lock);
+  NSArray *timers = [main->_timers copy];
+  pthread_mutex_unlock(&main->_lock);
+  for (NSTimer *t in timers) if (t->_loop == main && !t->_held && retime(t)) [main _apxMoved:t];
+  [timers release];
+  pthread_mutex_lock(&all_lock);
+  for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
+    NSRunLoop *l = (NSRunLoop *)CFArrayGetValueAtIndex(all, i);
+    if (l != main) [l _apxWake];  // it looks at its own timers
+  }
+  pthread_mutex_unlock(&all_lock);
+}
 - (id)init {
   if ((self = [super init])) {
     pthread_mutex_init(&_lock, NULL);
@@ -118,10 +160,18 @@ static void drop_performs(NSRunLoop *l);
     _sources = [[NSMutableArray alloc] init];
     _observers = [[NSMutableArray alloc] init];
     _common = DEFAULT;
+    pthread_mutex_lock(&all_lock);
+    if (!all) all = CFArrayCreateMutable(NULL, 0, NULL);
+    CFArrayAppendValue(all, self);
+    pthread_mutex_unlock(&all_lock);
   }
   return self;
 }
 - (void)dealloc {
+  pthread_mutex_lock(&all_lock);
+  CFIndex at = CFArrayGetFirstIndexOfValue(all, CFRangeMake(0, CFArrayGetCount(all)), self);
+  if (at >= 0) CFArrayRemoveValueAtIndex(all, at);
+  pthread_mutex_unlock(&all_lock);
   drop_performs(self);
   for (NSTimer *t in _timers) t->_loop = nil;
   for (__CFRunLoopSource *s in _sources) s->_loop = nil;
@@ -178,6 +228,7 @@ static void release_later(void *t) { [(id)t release]; }
   if (!t || t->_invalid || (t->_loop && t->_loop != self)) return;
   t->_modes |= mode_bit(mode);
   if (t->_loop) return;
+  retime(t);  // the clock may have been set since it was made
   t->_loop = self;
   pthread_mutex_lock(&_lock);
   [_timers addObject:t];
@@ -370,6 +421,11 @@ static BOOL fire_due(NSRunLoop *l, double *next) {  // next: when the next timer
   NSTimer *due = nil;
   double now = apx_now();
   pthread_mutex_lock(&l->_lock);
+  if (l->_changes != atomic_load(&changes)) {
+    l->_changes = atomic_load(&changes);
+    for (NSTimer *t in l->_timers) retime(t);
+    now = apx_now();
+  }
   for (NSTimer *t in l->_timers) {
     if (!active(l, t->_modes)) continue;
     if (t->_at <= now) { if (!due || t->_at < due->_at) due = t; }
@@ -499,6 +555,9 @@ static CFRunLoopRunResult run(NSRunLoop *l, NSString *mode, double limit, BOOL o
   if ((self = [super init])) {
     _uses = 1;
     _at = apx_now() + [date timeIntervalSinceNow];
+    _date = [date timeIntervalSinceReferenceDate];
+    _changes = atomic_load(&changes);
+    _back = atomic_load(&back);
     _interval = rep ? MAX(ti, 0.0001) : 0;
     _target = [t retain];
     _selector = s;
@@ -568,8 +627,14 @@ static void timer_used(NSTimer **t) { if (unuse(&(*t)->_uses)) timer_let_go(*t);
 }
 - (void)apxFire {
   if (_interval) {  // missed firings are dropped, and the rhythm stays
-    double now = apx_now(), late = MAX(now - _at, 0);
+    double now = apx_now(), late = MAX(now - _at, 0), wall = CFAbsoluteTimeGetCurrent();
+    if (_date <= wall) _date += _interval * (floor((wall - _date) / _interval) + 1);
     _at += _interval * (floor(late / _interval) + 1);
+    if (_jumped) {
+      _jumped = NO;
+      _at = now + (_date - wall);
+      if (_loop->_main) [_loop _apxMoved:self];
+    } else if (!apx_clock_stands() && _date != INFINITY) _date = wall + (_at - now);
   }
   [self fire];
 }
@@ -584,9 +649,16 @@ static void timer_used(NSTimer **t) { if (unuse(&(*t)->_uses)) timer_let_go(*t);
 - (NSTimeInterval)timeInterval { return _interval; }
 - (NSTimeInterval)tolerance { return _tolerance; }
 - (void)setTolerance:(NSTimeInterval)t { _tolerance = t; }
-- (NSDate *)fireDate { return [NSDate dateWithTimeIntervalSinceNow:_at - apx_now()]; }
+- (NSDate *)fireDate {
+  if (apx_clock_stands() && _date != INFINITY) return [NSDate dateWithTimeIntervalSinceReferenceDate:_date];
+  return [NSDate dateWithTimeIntervalSinceNow:_at - apx_now()];
+}
 - (void)setFireDate:(NSDate *)date {
   _at = apx_now() + MIN([date timeIntervalSinceNow], 1e10);
+  _date = [date timeIntervalSinceReferenceDate];
+  _changes = atomic_load(&changes);
+  _back = atomic_load(&back);
+  _jumped = NO;
   if (!_invalid) [_loop _apxMoved:self];
 }
 @end

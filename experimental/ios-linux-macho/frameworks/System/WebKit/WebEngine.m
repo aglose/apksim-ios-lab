@@ -332,8 +332,8 @@ static BOOL engine_scheme(NSString *s) {
 }
 - (void)waitUntil:(BOOL (^)(void))done { [self waitUntil:done seconds:30]; }
 - (void)waitUntil:(BOOL (^)(void))done seconds:(NSTimeInterval)seconds {
-  NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:seconds];
-  while (!done() && limit.timeIntervalSinceNow > 0) {
+  double limit = apx_now() + seconds;
+  while (!done() && apx_now() < limit) {
     APXWebSaid *next = nil;
     BOOL stop = NO;
     pthread_mutex_lock(&_lock);
@@ -341,7 +341,7 @@ static BOOL engine_scheme(NSString *s) {
     if (next) [_said removeObjectIdenticalTo:next];
     else if (!self.runs) stop = YES;
     else {
-      double end = limit.timeIntervalSince1970;
+      double end = [NSDate dateWithTimeIntervalSinceNow:limit - apx_now()].timeIntervalSince1970;
       time_t sec = (time_t)end;
       long nsec = (long)((end - (double)sec) * 1e9);
       struct timespec t = {sec, nsec < 0 ? 0 : nsec > 999999999 ? 999999999 : nsec};

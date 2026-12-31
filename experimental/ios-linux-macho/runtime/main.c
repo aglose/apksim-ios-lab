@@ -644,6 +644,7 @@ static char *first_shot(char *raw, int argc, char **argv) {  // --shot: all of r
   (void)argc; (void)argv;
   return shoot(raw);
 }
+static char *cmd_clock(char *raw, int argc, char **argv) { (void)raw; return apx_clock_command(argc, argv); }
 static double probe_horizon, probe_drawing;  // probe_drawing: until when graphics work counts
 static const char probe_queued[] = "work is queued on the main thread";
 static const char probe_repeat[] = "identical frames with work queued on the main thread";
@@ -882,7 +883,7 @@ static int handle_command(void *ctx, const char *raw, int argc, char **argv, cha
     return 0;
   }
   static const struct { const char *verb; char *(*fn)(char *, int, char **); } own[] = {
-      {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}};
+      {"display", cmd_display}, {"stats", cmd_stats}, {"shot", cmd_shot}, {"export-data", cmd_export}, {"import-data", cmd_import}, {"clock", cmd_clock}};
   char *(*fn)(char *, int, char **) = cmd_ui;
   for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(verb, own[i].verb)) fn = own[i].fn;
   *heap = on_main(fn, raw, argc, argv, fn == cmd_export || fn == cmd_import ? 60 : until - apx_now());
@@ -923,6 +924,7 @@ static const char usage[] =
     "  --data-slots NAME              app data of its own: the first free DIR/cache/data/BUNDLE-ID/NAME-0, NAME-1, ...\n"
     "  --fresh                        start with empty app data\n"
     "  --device NAME|WxH[@SCALE]  --appearance light|dark  --locale L  --timezone Z  --location LAT,LNG\n"
+    "  --clock WORDS                  the app's date, as the control command `clock` takes it: INSTANT, or `freeze INSTANT`\n"
     "  --map JSON                  the places and routes that MapKit finds, as the control command `map` takes them (without: its requests fail)\n"
     "  --motion COMMAND[;COMMAND...]  what the sensors tell, as the control command `motion` takes it (without: there are none)\n"
     "  --health COMMAND[;COMMAND...]  what the Health store has, as the control command `health` takes it\n"
@@ -1014,7 +1016,7 @@ int main(int argc, char **argv) {
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
         {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
-        {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"}};
+        {"--clock", NULL}, {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"}};
     size_t k = 0, count = sizeof options / sizeof *options;
     while (k < count && strcmp(options[k].opt, name)) k++;
     if (k == count) die("unknown option %s (see --help)", a);
@@ -1029,6 +1031,8 @@ int main(int argc, char **argv) {
                                              (sscanf(v, "%2d.%2d.%2d%n", &major, &minor, &patch, &end) == 3 && !v[end]))))
       die("--ios-version wants a version such as 26.0, not %s", v);
     if (options[k].param) apx_set_param(options[k].param, v);
+    char *wrong = !strcmp(name, "--clock") && !resumed ? apx_clock_option(v) : NULL;
+    if (wrong) die("--clock: %s", wrong + 7);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
     else if (!strcmp(name, "--data-slots")) slots = v;
@@ -1050,6 +1054,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 64 && params[i].key; i++) params[i].value = NULL;
     resume_each("param", resume_param);
     resume_each("gap", resume_gap);
+    apx_clock_resume();
     atomic_store(&log_on, !(apx_param("logcat") && !strcmp(apx_param("logcat"), "off")));
     state = resume_each("state", NULL);
     target = resume_each("bundle", NULL);

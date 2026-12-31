@@ -122,7 +122,9 @@ static OSStatus check(__APXTrust *t) {
     ApxTrust in = {.certificates = given.bytes, .lengths = lengths, .count = (int)t->_given.count};
     in.anchors = anchors.bytes, in.anchor_lengths = more, in.anchor_count = (int)t->_anchors.count;
     in.system = !t->_anchorsOnly, in.purpose = p->_purpose, in.host = host_name(p->_host);
-    in.when = (t->_date ?: [NSDate date]).timeIntervalSince1970;
+    // Unless the app says when: on the machine's own clock. A connection is checked by that too (runtime/net.c), so that a test whose date is far
+    // from today can still talk to a server.
+    in.when = t->_date ? t->_date.timeIntervalSince1970 : apx_real_time();
     ApxTrustPath out;
     if (!apx_trust_check(&in, &out)) {
       apx_gap("SecTrust: without libcrypto.so.3 no chain is checked: only a connection's own certificate is trusted");
@@ -228,7 +230,7 @@ OSStatus SecTrustSetAnchorCertificatesOnly(SecTrustRef trust, Boolean only) { CH
 OSStatus SecTrustSetVerifyDate(SecTrustRef trust, CFDateRef date) { CHANGE(_date, (__bridge NSDate *)date); }
 CFAbsoluteTime SecTrustGetVerifyTime(SecTrustRef trust) {
   if (!trust) return 0;
-  @synchronized(T(trust)) { return (T(trust)->_date ?: [NSDate date]).timeIntervalSinceReferenceDate; }
+  @synchronized(T(trust)) { return T(trust)->_date ? T(trust)->_date.timeIntervalSinceReferenceDate : apx_real_time() - NSTimeIntervalSince1970; }
 }
 // Nothing is ever fetched.
 OSStatus SecTrustSetNetworkFetchAllowed(SecTrustRef trust, Boolean allowed) {

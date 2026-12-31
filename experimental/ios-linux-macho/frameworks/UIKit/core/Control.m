@@ -3,6 +3,7 @@
 #import "UIKitCore_Private.h"
 #import "ApxSystem_Private.h"
 #import "Biometrics_Private.h"
+#import "ApxLoop.h"
 #include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
@@ -401,12 +402,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     apx_set_param("timezone", argv[1]);
     [NSTimeZone resetSystemTimeZone];
     [[NSNotificationCenter defaultCenter] postNotificationName:NSSystemTimeZoneDidChangeNotification object:nil];
-    UIApplication *app = [UIApplication sharedApplication];
-    if ([app.delegate respondsToSelector:@selector(applicationSignificantTimeChange:)]) {
-      [app.delegate applicationSignificantTimeChange:app];
-    }
-    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationSignificantTimeChangeNotification
-                                                        object:app];
+    APXTimeZoneChanged();
     return ok();
   }
   // Read by the frameworks that need them.

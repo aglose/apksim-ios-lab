@@ -259,7 +259,7 @@ The Linux image omits the Mac script.
   optional synthetic Annex B H.264 + flag-2 PNG still mode via `APKSIM_IOS_MOCK_CODEC=h264`, HTTP/CSRF guard,
   `--control-token-file` auth, `netprobe` proxy verification, container `export-data`/`import-data` with
   zip-slip validation). `APKSIM_IOS_MOCK_NATIVE=1` makes it answer as the native runners do: `unknown command: X` for
-  the Android-only verbs they lack (`config`, `clock`, `a11y`, `rec` and others), and a view controller's class for
+  the verbs they lack (`config`, `clock`, which only the Linux runner has, `a11y`, `rec` and others), and a view controller's class for
   `activity`.
 - `scripts/ios_archive.py`: the launcher's and `apksim compat`'s parser. A password, an unknown ZIP version or method,
   a bad stream, or an entry over its limit (4 MiB for a plist, 4 KiB for a symlink, 1 GiB for the executable) is one

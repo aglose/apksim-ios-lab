@@ -40,7 +40,7 @@ static void cond_init(pthread_cond_t *c) {
 }
 
 // ---- What is due when ----
-typedef struct { double at; uint64_t order; void *what; } Due;  // equal times go by order
+typedef struct { double at; uint64_t order; void *what; int64_t wall; } Due;  // equal times go by order. wall: `at` is made of this date
 typedef struct { Due *v; size_t n, cap; } Heap;  // v[1] to v[n], each due no later than the two at twice its index
 static bool sooner(const Due *a, const Due *b) { return a->at < b->at || (a->at == b->at && a->order < b->order); }
 static void heap_place(Heap *h, size_t i, Due d) {  // puts it at i, or where the order wants it instead
@@ -62,6 +62,19 @@ static void *heap_take(Heap *h, size_t i) {
   Due last = h->v[h->n--];
   if (i <= h->n) heap_place(h, i, last);
   return what;
+}
+
+// When a date comes, on apx_now()'s clock, as far as the wall clock says now: never while it stands still.
+static double wall_at(int64_t wall) {
+  int64_t left = wall - apx_wall_ns();
+  return left > 0 && apx_clock_stands() ? INFINITY : apx_now() + (double)left / 1e9;
+}
+static void heap_clock_changed(Heap *h) {
+  size_t n = h->n;
+  bool any = false;
+  for (size_t i = 1; i <= n; i++) if (h->v[i].wall) { h->v[i].at = wall_at(h->v[i].wall); any = true; }
+  if (!any) return;
+  for (h->n = 0; h->n < n;) { h->n++; heap_place(h, h->n, h->v[h->n]); }
 }
 
 // ---- Main loop ----
@@ -89,16 +102,18 @@ static void main_push(apx_fn fn, void *ctx, bool gcd) {
 }
 void apx_main_async(apx_fn fn, void *ctx) { main_push(fn, ctx, false); }
 // The handle is a number that is never used twice, so stopping a timer that already fired or was stopped does nothing.
-ApxTimer *apx_timer_start(double fire_at, double interval, apx_fn fn, void *ctx) {
+static ApxTimer *timer_start(double fire_at, int64_t wall, double interval, apx_fn fn, void *ctx) {
   Timer *t = malloc(sizeof *t);
   pthread_mutex_lock(&main_lock);
+  if (wall) fire_at = wall_at(wall);  // with the lock: a change of the clock comes before it, or finds it in the heap
   uintptr_t handle = next_timer++;
   *t = (Timer){handle, interval, fn, ctx};
-  heap_add(&timers, (Due){fire_at, handle, t});
+  heap_add(&timers, (Due){fire_at, handle, t, wall});
   pthread_cond_signal(&main_cond);
   pthread_mutex_unlock(&main_lock);
   return (ApxTimer *)handle;
 }
+ApxTimer *apx_timer_start(double fire_at, double interval, apx_fn fn, void *ctx) { return timer_start(fire_at, 0, interval, fn, ctx); }
 void apx_timer_stop(ApxTimer *handle) {
   pthread_mutex_lock(&main_lock);
   for (size_t i = 1; i <= timers.n; i++)
@@ -616,7 +631,7 @@ static pthread_cond_t alarm_cond;
 static Heap alarms;
 static uint64_t alarm_order;  // equal times run first come, first served
 static bool alarm_thread;
-static void source_fire(struct Source *s, double at);
+static void source_fire(struct Source *s, double at, int64_t wall);
 
 static void *alarm_main(void *arg) {
   (void)arg;
@@ -630,9 +645,10 @@ static void *alarm_main(void *arg) {
       pthread_cond_timedwait(&alarm_cond, &alarm_lock, &ts);
       continue;
     }
+    int64_t wall = alarms.v[1].wall;
     Alarm *a = heap_take(&alarms, 1);
     pthread_mutex_unlock(&alarm_lock);
-    if (a->source) source_fire(a->source, at);
+    if (a->source) source_fire(a->source, at, wall);
     else { enqueue(a->queue, a->work); drop(a->queue); }
     drop(a->source);
     free(a);
@@ -640,11 +656,11 @@ static void *alarm_main(void *arg) {
   }
   return NULL;
 }
-static void alarm_add(double at, Alarm a) {
+static void alarm_add(double at, int64_t wall, Alarm a) {
   Alarm *kept = malloc(sizeof *kept);
   *kept = a;
   pthread_mutex_lock(&alarm_lock);
-  heap_add(&alarms, (Due){at, alarm_order++, kept});
+  heap_add(&alarms, (Due){wall ? wall_at(wall) : at, alarm_order++, kept, wall});
   if (!alarm_thread) {
     pthread_t t;
     if (pthread_create(&t, NULL, alarm_main, NULL)) apx_fail(134, "cannot start the timer thread");
@@ -652,6 +668,16 @@ static void alarm_add(double at, Alarm a) {
     alarm_thread = true;
   }
   if (alarms.v[1].what == kept) pthread_cond_signal(&alarm_cond);
+  pthread_mutex_unlock(&alarm_lock);
+}
+void apx_dispatch_clock_changed(void) {
+  pthread_mutex_lock(&main_lock);
+  heap_clock_changed(&timers);
+  pthread_cond_signal(&main_cond);
+  pthread_mutex_unlock(&main_lock);
+  pthread_mutex_lock(&alarm_lock);
+  heap_clock_changed(&alarms);
+  if (alarm_thread) pthread_cond_signal(&alarm_cond);
   pthread_mutex_unlock(&alarm_lock);
 }
 static void alarm_remove(struct Source *s) {
@@ -666,10 +692,9 @@ static void alarm_remove(struct Source *s) {
 // A dispatch_time_t is nanoseconds of uptime, or minus the nanoseconds since 1970 for a wall time, whose two top bits are set
 // then. With the first alone it is a time that also passes while the phone sleeps (Swift's ContinuousClock): here the same.
 static uint64_t uptime_of(uint64_t t) { return t >> 62 == 2 ? t & ~(1ull << 63) : t; }
-static int64_t wall_ns(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
 static uint64_t dispatch_time(uint64_t base, int64_t delta) {
   if (base == ~0ull) return base;
-  if (base == ~1ull) base = (uint64_t)-wall_ns();  // DISPATCH_WALLTIME_NOW
+  if (base == ~1ull) base = (uint64_t)-apx_wall_ns();  // DISPATCH_WALLTIME_NOW
   base = uptime_of(base);
   if ((int64_t)base < 0) { int64_t w = -(int64_t)base + delta; return w > 1 ? (uint64_t)-w : ~0ull; }
   int64_t t = base ? (int64_t)base : (int64_t)(apx_now() * 1e9);
@@ -678,24 +703,32 @@ static uint64_t dispatch_time(uint64_t base, int64_t delta) {
   return t > 0 ? (uint64_t)t : 1;
 }
 static uint64_t dispatch_walltime(const struct timespec *t, int64_t delta) {
-  int64_t w = (t ? (int64_t)t->tv_sec * 1000000000 + t->tv_nsec : wall_ns()) + delta;
+  int64_t w = (t ? (int64_t)t->tv_sec * 1000000000 + t->tv_nsec : apx_wall_ns()) + delta;
   return w > 1 ? (uint64_t)-w : ~0ull;
 }
-static double when(uint64_t t) {  // on apx_now()'s clock
+// The date that it is, or 0: a time of uptime, or never.
+static int64_t date_of(uint64_t t) {
+  if (t == ~1ull) return apx_wall_ns();
+  t = uptime_of(t);
+  return t != ~0ull && (int64_t)t < 0 ? -(int64_t)t : 0;
+}
+// On apx_now()'s clock, for a wait. One for a date lasts as long as that is away when it begins, also when the clock stands still.
+static double when(uint64_t t) {
   if (t == ~0ull) return INFINITY;
   if (!t || t == ~1ull) return apx_now();
   t = uptime_of(t);
-  if ((int64_t)t < 0) return apx_now() + (double)(-(int64_t)t - wall_ns()) / 1e9;
+  if ((int64_t)t < 0) return apx_now() + (double)(-(int64_t)t - apx_wall_ns()) / 1e9;
   return (double)t / 1e9;
 }
 static void main_due(void *w) { enqueue(main_impl(), w); }
 static void after(uint64_t t, Object *o, Work *w) {
   Queue *q = checked(o);
   double at = when(t);
+  int64_t wall = date_of(t);
   if (at == INFINITY) { w->queue = hold(q); work_free(w); return; }
   if (at <= apx_now()) { enqueue(q, w); return; }
-  if (q->main) { apx_timer_start(at, 0, main_due, w); return; }  // a main-loop timer, which `settle` sees
-  alarm_add(at, (Alarm){.queue = hold(q), .work = w});
+  if (q->main) { timer_start(at, wall, 0, main_due, w); return; }  // a main-loop timer, which `settle` sees
+  alarm_add(at, wall, (Alarm){.queue = hold(q), .work = w});
 }
 static void dispatch_after(uint64_t t, Object *q, void *block) { after(t, q, work_block(block)); }
 static void dispatch_after_f(uint64_t t, Object *q, void *ctx, apx_fn fn) { after(t, q, work_fn(fn, ctx)); }
@@ -714,6 +747,7 @@ typedef struct Source {
   bool inactive;  // not yet activated or resumed: suspended once
   bool cancelled, cancel_sent, busy, armed;  // busy: one of its handlers is queued or running, and they never overlap
   double interval, next_at;
+  int64_t next_wall;  // instead of next_at, for a timer that goes by the date: a frozen clock holds it, and a jump forward makes it due
   uint64_t pending, data;
   uintptr_t handle, mask;
   struct Source *next_watched;  // READ, WRITE, VNODE while armed
@@ -980,9 +1014,9 @@ static void source_arm(Source *s) {  // lock held
     s->armed = true;
     watch_add(s);
   }
-  if (s->kind != TIMER || s->next_at == INFINITY) return;
+  if (s->kind != TIMER || (s->next_at == INFINITY && !s->next_wall)) return;
   s->armed = true;
-  alarm_add(s->next_at, (Alarm){.source = hold(s)});
+  alarm_add(s->next_at, s->next_wall, (Alarm){.source = hold(s)});
 }
 static void source_ready(Source *s) {  // its descriptor is
   pthread_mutex_lock(&s->lock);
@@ -994,12 +1028,17 @@ static void source_ready(Source *s) {  // its descriptor is
   }
   pthread_mutex_unlock(&s->lock);
 }
-static void source_fire(Source *s, double at) {
+static void source_fire(Source *s, double at, int64_t wall) {
   pthread_mutex_lock(&s->lock);
-  if (at != s->next_at) { pthread_mutex_unlock(&s->lock); return; }  // rescheduled meanwhile, which armed it anew
+  if (wall != s->next_wall || (!wall && at != s->next_at)) { pthread_mutex_unlock(&s->lock); return; }  // rescheduled meanwhile, which armed it anew
   s->armed = false;
   double now = apx_now();
-  if (!s->cancelled && s->next_at <= now) {
+  if (!s->cancelled && wall) {
+    int64_t each = (int64_t)(s->interval * 1e9), late = apx_wall_ns() - wall, missed = each && late > 0 ? late / each : 0;
+    s->pending += 1 + (uint64_t)missed;
+    s->next_wall = each ? wall + (missed + 1) * each : 0;
+    source_next(s);
+  } else if (!s->cancelled && s->next_at <= now) {
     s->pending++;
     if (s->interval > 0) {
       double missed = floor((now - s->next_at) / s->interval);
@@ -1018,7 +1057,8 @@ static void dispatch_source_set_timer(Object *o, uint64_t start_at, uint64_t int
   pthread_mutex_lock(&s->lock);
   s->armed = false;
   s->pending = 0;
-  s->next_at = when(start_at);
+  s->next_wall = date_of(start_at);
+  s->next_at = s->next_wall ? INFINITY : when(start_at);
   // An interval of 0 is one of a nanosecond on iOS; FOREVER is for one event.
   s->interval = (int64_t)interval < 0 ? 0 : (double)(interval < 1000 ? 1000 : interval) / 1e9;
   source_arm(s);

@@ -447,6 +447,15 @@ void ApxAppBackground(void) {
   }
   post(UIApplicationDidEnterBackgroundNotification);
 }
+// Documented: the notification comes before the delegate, and an app that is not in the foreground hears of the last change when it is again.
+static BOOL gTimeChanged;
+void ApxSignificantTimeChange(void) {
+  gTimeChanged = gLaunched && gState == UIApplicationStateBackground;
+  if (!gLaunched || gTimeChanged) return;
+  post(UIApplicationSignificantTimeChangeNotification);
+  id<UIApplicationDelegate> d = gApp.delegate;
+  if ([d respondsToSelector:@selector(applicationSignificantTimeChange:)]) [d applicationSignificantTimeChange:gApp];
+}
 static void foreground(void) {
   if (gState != UIApplicationStateBackground) return;
   id<UIApplicationDelegate> d = gApp.delegate;
@@ -456,6 +465,7 @@ static void foreground(void) {
   }
   post(UIApplicationWillEnterForegroundNotification);
   gState = UIApplicationStateInactive;
+  if (gTimeChanged) ApxSignificantTimeChange();
 }
 void ApxAppForeground(void) {
   if (!gLaunched) return;

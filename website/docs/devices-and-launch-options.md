@@ -381,7 +381,7 @@ Any other value is used as given.
 
 | Option | Effect |
 |---|---|
-| `--clock ISO\|epoch-ms\|real` | The wall clock the app sees starts there and runs on (screenshot tests) |
+| `--clock ISO\|epoch-ms\|real` | The wall clock the app sees starts there and runs on (screenshot tests); the Linux runner for iOS can also freeze it: `--clock "freeze ISO"` |
 | `--snapshot` | Deterministic drawing for [screenshot tests](screenshot-tests.md): CPU only, carets that don't blink |
 
 ### Debugging options

@@ -27,6 +27,7 @@ if len(sys.argv) < 2 or not os.access(sys.argv[1], os.X_OK):
 full.MOCK_RUNNER = os.path.abspath(sys.argv[1])
 FIXTURES = os.path.join(ROOT, "experimental", "ios-linux-macho", "fixtures")
 TASKS, COUNTER = os.path.join(FIXTURES, "MultiScreenApp.ipa"), os.path.join(FIXTURES, "DemoApp.ipa")
+DATED = os.path.join(os.path.dirname(full.MOCK_RUNNER), "apps", "CheckClock.ipa")  # built beside the runner: it shows the time to the millisecond
 
 
 def run(*cmd, state, timeout=60):
@@ -136,6 +137,15 @@ def tools(tmp):
     spec["tolerance"] = {"delta": 255}
     rc, text = capture()
     check(rc == 0 and "within tolerance" in text, f"per-channel tolerance ({text[-350:]})")
+    spec.update(ipa=DATED, clock="2026-03-14T09:26:53Z", timezone="America/New_York", screens=[{"name": "date"}])
+    del spec["tolerance"], spec["matrix"]
+    rc, text = capture("--update")
+    check(rc == 0 and "1 new" in text, f"a screen with the time, at the spec's clock ({text[-350:]})")
+    rc, text = capture()
+    check(rc == 0 and "1 match" in text, f"the same time in the next run ({text[-350:]})")
+    spec["clock"] = "2026-03-14T09:26:54Z"
+    rc, text = capture()
+    check(rc == 1 and "1 mismatch" in text, f"a second later is another picture ({text[-350:]})")
 
 
 def serve(tmp):

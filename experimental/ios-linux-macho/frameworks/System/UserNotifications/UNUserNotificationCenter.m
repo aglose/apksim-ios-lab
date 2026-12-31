@@ -3,6 +3,7 @@
 #import "UN_Private.h"
 #import <CoreLocation/CoreLocation.h>
 #include "UIKitCore_Private.h"
+#import "ApxLoop.h"
 #include <os/lock.h>
 
 @interface UNNotificationSettings () {
@@ -89,7 +90,7 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   NSMutableArray<UNNotification *> *_delivered;
   UNAuthorizationOptions _asked;
   NSSet<UNNotificationCategory *> *_categories;
-  NSTimer *_timer;  // main thread
+  unsigned _armed;  // main thread: which of the calls for a date counts
   UIUserNotificationSettings *_settings;
 }
 + (UNUserNotificationCenter *)currentNotificationCenter {
@@ -113,6 +114,8 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   [[NSNotificationCenter defaultCenter] addObserverForName:@"_ApxLocationChanged" object:nil queue:nil
                                                 usingBlock:^(NSNotification *n) { [self _apxPlaces]; }];
   ApxOnMain(^{ [self _apxPlaces]; });
+  [[NSNotificationCenter defaultCenter] addObserverForName:APXClockDidChange object:nil queue:nil
+                                                usingBlock:^(NSNotification *n) { [self _apxClockSet:[n.userInfo[@"by"] doubleValue]]; }];
   return self;
 }
 - (void)_apxLoad {  // with the lock held
@@ -362,16 +365,32 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
 
 // ---- Firing (main thread) ----
 - (void)_apxArm {
-  [_timer invalidate];
-  _timer = nil;
+  unsigned mine = ++_armed;
   NSDate *next = nil;
   os_unfair_lock_lock(&gLock);
   for (ApxPending *p in _pending)
     if (p->_fires && (!next || [p->_fires compare:next] == NSOrderedAscending)) next = p->_fires;
   os_unfair_lock_unlock(&gLock);
   if (!next) return;
-  _timer = [[NSTimer alloc] initWithFireDate:next interval:0 repeats:NO block:^(NSTimer *t) { [self _apxDue]; }];
-  [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+  // A date and no length of time: it does not come while the clock stands, and at once when that is set past it. Whoever is early arms it again.
+  double at = MIN(MAX(next.timeIntervalSince1970, 1), 4e9);
+  struct timespec date = {(time_t)at, (long)((at - floor(at)) * 1e9)};
+  dispatch_after(dispatch_walltime(&date, 0), dispatch_get_main_queue(), ^{ if (mine == self->_armed) [self _apxDue]; });
+}
+// UNDOCUMENTED: a trigger with an interval keeps its length when the clock is set back, and one with a calendar looks for its next date anew.
+- (void)_apxClockSet:(double)by {
+  if (by >= 0) return;
+  NSDate *now = [NSDate date];
+  os_unfair_lock_lock(&gLock);
+  for (ApxPending *p in _pending) {
+    if (!p->_fires) continue;
+    p->_added = [p->_added dateByAddingTimeInterval:by];
+    if ([p->_request.trigger isKindOfClass:[UNCalendarNotificationTrigger class]]) p->_fires = [p->_request.trigger _apxNextFor:p->_added after:now] ?: p->_fires;
+    else p->_fires = [p->_fires dateByAddingTimeInterval:by];
+  }
+  [self _apxSave];
+  os_unfair_lock_unlock(&gLock);
+  [self _apxArm];
 }
 - (void)_apxDue {
   NSDate *now = [NSDate date];

@@ -140,7 +140,7 @@ NSFileProviderItemFields ApxFPChanges(ApxFPItem *a, ApxFPItem *b) {
                      [ApxFPChildrenEnumeration class], [ApxFPCollisionResolution class]};
   ApxFPOperation *o = [classes[type & 7] new];
   o.type = type, o.side = side, o.itemIdentifier = identifier ?: item.itemIdentifier, o.item = item;
-  o->_since = [NSDate date];
+  o->_since = apx_now();
   return o;
 }
 - (id)copyWithZone:(NSZone *)zone { return self; }  // the key of what became of it

@@ -40,6 +40,6 @@ typedef NS_ENUM(NSInteger, NSTimeZoneNameStyle) {
 + (nullable instancetype)timeZoneWithName:(NSString *)tzName data:(nullable NSData *)aData;
 @property(class, readonly, copy) NSString *timeZoneDataVersion;
 @end
-FOUNDATION_EXPORT NSString *const NSSystemTimeZoneDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const NSSystemTimeZoneDidChangeNotification;
 NS_ASSUME_NONNULL_END
 #endif

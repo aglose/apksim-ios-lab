@@ -22,5 +22,12 @@ FOUNDATION_EXPORT void APXRunLoopEnd(NSThread *t);
 // For UIKit, on the main thread: a scroll view starts or stops following a finger or slowing down. Meanwhile the main
 // loop is in UITrackingRunLoopMode, where timers of the default mode wait, as on iOS.
 FOUNDATION_EXPORT void APXRunLoopTracking(BOOL on);
+// For ApxClock.m, on the main thread: the date was set, by so many seconds, or stands or goes on. Timers whose date has come are due.
+FOUNDATION_EXPORT void APXRunLoopsClockChanged(double by);
+FOUNDATION_EXPORT void APXTimeZoneChanged(void);  // main thread: a new day, a significant change
+// Posted on the main thread after every change of the clock, before what Apple documents. userInfo: `by`, the seconds that it was set by.
+FOUNDATION_EXPORT NSNotificationName const APXClockDidChange;
+// A timer that is for a length of time and has no date, wherever its fire date is said to be: no change of the clock makes it due.
+FOUNDATION_EXPORT void APXTimerCountsOnly(NSTimer *t);
 #endif
 #endif

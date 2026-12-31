@@ -33,6 +33,27 @@ of Xcode: `MyApp.ipa -- -AppleLanguages '(fr)' -Skip YES`.
 `--ios-version 26.0` tells the app another one, so that it takes what it has behind `if #available(iOS 26.0, *)`; what the runner lacks of
 that system is a gap then. It refuses a version that the app is not made for.
 
+**The date.** `--clock` and the command `clock` choose the date that the app sees: `clock 2026-01-01T09:41:00Z` sets it and it runs on, `clock freeze`
+(with an instant or without) stops it, `clock advance 1h30m` moves it, `clock run` lets it go on, `clock real` gives it back. An instant needs its `Z`
+or offset, or is in milliseconds since 1970. `restart` keeps the setting. As apksim's own `clock` for Android, which can only set it.
+- *What moves*: `time`, `gettimeofday`, `CLOCK_REALTIME`, `CFAbsoluteTimeGetCurrent`, `NSDate`, `Date`, SQLite's `'now'`, `kern.boottime`, SwiftUI's
+  texts and `TimelineView`, date pickers, cookies, `URLCache`, and "now" of `kSecMatchValidOnDate`.
+- *What does not*: uptime. `mach_absolute_time`, `CLOCK_MONOTONIC`, `CACurrentMediaTime`, `systemUptime`, `ContinuousClock`, `asyncAfter(deadline:)`,
+  `Task.sleep`, animations, display links, films, the timeouts of `URLSession`, `settle` and `--timeout` go on while the date stands. A user who sets the date of a phone
+  does not touch them either, and an app whose uptime stood would never end its first animation.
+- *What comes due*: `dispatch_after` and sources with a wall time, absolute kqueue timers and local notifications wait for the date, so not while it stands, and at once
+  when it jumps past theirs. A blocking wait with a date for its end (`pthread_cond_timedwait`, `-waitUntilDate:`, `runUntilDate:`, a semaphore with a wall
+  time) takes as long as that date was away when it began, also while the clock stands. UNDOCUMENTED. A `Timer` fires when its interval has passed, or when the clock is set
+  to its `fireDate` or past it, once however many times it repeats. UNDOCUMENTED: Apple says only that a repeating one fires once for the times it missed.
+- *What is told*: a jump posts `NSSystemClockDidChangeNotification`; `NSCalendarDayChangedNotification` once if the day is another, however many went by; and the
+  significant time change, to the notification and the delegate, also at midnight and when daylight saving time begins or ends. An app in the background hears the last of those when it
+  is back. All has been told when the command answers. Freezing and letting go move nothing and tell nothing. UNDOCUMENTED: that every jump is
+  a significant change, the order of the three, and that the notification comes before the delegate's method.
+- *TLS*: connections and `SecTrust` compare certificates with the machine's real date, so a server is reached from any date; a date that an app gives
+  `SecTrustSetVerifyDate` counts as given. A phone with a wrong date would refuse them.
+- *Limits*: files keep the times of the machine, and pages with the plugin `web` its `Date`; an app that asks for the date in a loop until some
+  time has passed never ends while it stands; durations that an app takes from two dates, `URLSessionTaskMetrics` among them, are 0 then. No status bar with a time is drawn.
+
 | Exit status | Meaning |
 |---|---|
 | 0 | `quit`, `--exit-after-first-frame`, or the app's `main` returned 0 |

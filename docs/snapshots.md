@@ -6,7 +6,8 @@ localization regressions (a colour token, a clipped German label, a layout that 
 that lost its icons) in the release build, without a screenshot test per screen in the app's own code.
 
 For [iOS on Linux](ios.md#headless-testing-on-linux), use `"ipa"` in the spec or `--ipa PATH` on the command line.
-The runner takes its own reference images, rounds font scales to Dynamic Type sizes, and has no fixed clock.
+The runner takes its own reference images, rounds font scales to Dynamic Type sizes, and stops the clock at the
+spec's `clock`.
 The Android rendering and determinism settings below apply to APKs.
 
 Android status: built and checked on the test app (2026-11-05), on the Mac and in the Linux image; "Measured" has the numbers.
@@ -90,7 +91,7 @@ scripts/snapshot.py SPEC.json [--apk APK | --ipa IPA] [--update] [-j N] [--out D
 2. **The combination** is applied once per combination, before its screens, in the running instance: `device`,
    `appearance`, `locale`, `fontscale` (configuration changes; cheaper than a relaunch, and `restart` follows anyway).
 3. **The clock** is set to `clock` (`clock ISO`) before each screen's restart, so a screen that shows the time or
-   date shows the same one in every run.
+   date shows the same one in every run. An iOS app's stands still there (`clock freeze ISO`): seconds are the same too.
 4. **Steps**, each followed by **`settle`**, then `shot`. `restart` also drops pending activity results and closes a
    file picker a previous screen left open.
 
@@ -103,7 +104,7 @@ what removes it:
 |---|---|
 | Animations mid-flight | `animscale 0` once per instance: ValueAnimator's scale and the global setting Compose reads, so both snap to their end. |
 | When to take the shot | `settle [MAX_MS] [QUIET_MS]`, below; no fixed sleeps. |
-| Wall clock | `clock ISO\|epoch-ms\|real`: the app's wall clock starts at that instant and runs on from it. `--clock ISO` sets it before the Application and its startup providers run (and at each test's setup in `--instrument` runs). A `Clock` the app keeps reads the current setting at every read. The translator routes app and library calls to `System.currentTimeMillis()`, `java.time` `X.now()`, `Clock.systemUTC/systemDefaultZone()`, `new Date()` and `Calendar.getInstance(...)` through `SimClock`; framework code reads it through the WallClock interceptor. A screen showing seconds still changes; minutes do not unless a screen's steps take a minute. |
+| Wall clock | `clock ISO\|epoch-ms\|real`: the app's wall clock starts at that instant and runs on from it. `--clock ISO` sets it before the Application and its startup providers run (and at each test's setup in `--instrument` runs). A `Clock` the app keeps reads the current setting at every read. The translator routes app and library calls to `System.currentTimeMillis()`, `java.time` `X.now()`, `Clock.systemUTC/systemDefaultZone()`, `new Date()` and `Calendar.getInstance(...)` through `SimClock`; framework code reads it through the WallClock interceptor. A screen showing seconds still changes; minutes do not unless a screen's steps take a minute. iOS on Linux: `clock freeze ISO`, and nothing changes; a step can move it on (`clock advance 1h`). The Mac's iOS runners have no `clock`: a spec that names one fails there. |
 | Time zone | `--timezone` at launch (the JDK's, android.icu's and `user.timezone`, which Joda-Time reads). |
 | Caret blink | `--snapshot`: windows have focus as on a device (as in every instance; Compose and Views draw a caret only in a focused window), Compose's `CursorAnimationState` is made with blinking off (the caret stays drawn, as Compose's own tests have it; matched by class name, so debug builds only: R8 renames it) and View `Editor`s render the caret whenever it is visible, not in the blink's "on" half only, with no blink timer (whose invalidations every 500 ms would keep `settle` from answering). Headless running instances have steady carets too, including `apksim serve` tabs, `apksim os` and every Linux instance; `--jvm -Dapksim.caretBlink=true` on a launch makes its carets blink as on a device, `false` keeps a windowed one's steady (serve tabs and `apksim os` apps are launched by apksim, with no way to pass it). |
 | GPU paths | `--snapshot` sets `apksim.cpuLayerEffects`, `apksim.gpuBitmaps=false` and `apksim.noGpu` (AGSL paint shaders on CPU Skia): Metal's float math and sampling differ from Skia's in the last bits, and Linux has no Metal. Screens with endless shader animation never settle; leave them out. |

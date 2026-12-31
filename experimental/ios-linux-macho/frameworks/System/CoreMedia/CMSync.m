@@ -2,6 +2,7 @@
 #include <CoreMedia/CMSync.h>
 #include <mach/mach_time.h>
 #include "Buffer_Private.h"
+#import "ApxLoop.h"
 
 // GUESS: the text of these. The numbers of the errors are not documented either: they are those that lists of error codes give.
 const CFStringRef kCMTimebaseNotification_EffectiveRateChanged = CFSTR("kCMTimebaseNotification_EffectiveRateChanged"),
@@ -112,6 +113,7 @@ static void aim(ApxTimebase *t, ApxTimebaseTimer *one) {
   if (!(wait < kCMTimebaseVeryLongCFTimeInterval)) wait = INFINITY;
   if (one->_loop) {
     CFRunLoopTimerSetNextFireDate((__bridge CFRunLoopTimerRef)one->_timer, isinf(wait) ? kCMTimebaseFarFutureCFAbsoluteTime : CFAbsoluteTimeGetCurrent() + MAX(0, wait));
+    APXTimerCountsOnly((NSTimer *)one->_timer);
     CFRunLoopWakeUp((__bridge CFRunLoopRef)one->_loop);
   } else {
     dispatch_source_set_timer(one->_timer, isinf(wait) ? DISPATCH_TIME_FOREVER : dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MIN(MAX(0, wait), 9e9) * NANO)), DISPATCH_TIME_FOREVER, 0);
@@ -255,6 +257,7 @@ static OSStatus next(CMTimebaseRef base, id timer, CMTime at, BOOL immediately, 
     one->_now = NO;
     if (immediately && one->_loop) {
       CFRunLoopTimerSetNextFireDate((__bridge CFRunLoopTimerRef)timer, CFAbsoluteTimeGetCurrent());
+      APXTimerCountsOnly((NSTimer *)timer);
       CFRunLoopWakeUp((__bridge CFRunLoopRef)one->_loop);
     } else if (immediately) {
       dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, DISPATCH_TIME_FOREVER, 0);
