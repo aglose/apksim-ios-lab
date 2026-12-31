@@ -665,7 +665,7 @@ class Instance(snapshot.Worker):
         m = re.fullmatch(r"tap (-?\d+) (-?\d+)", cmd)
         if m:
             x, y = int(m[1]), int(m[2])
-            here = [a for a in candidates(parse_tree(self.say("nodes tree")), self.ctx["skip_re"], True)
+            here = [a for a in candidates(parse_tree(self.ask_app("nodes tree")), self.ctx["skip_re"], True)
                     if a["kind"] == "control" and a["box"][0] <= x < a["box"][2] and a["box"][1] <= y < a["box"][3]]
             if not here:
                 raise ReplayFailed(f"{cmd!r}: no control there now")
@@ -1163,7 +1163,7 @@ class Instance(snapshot.Worker):
     def password_shown(self):
         """A password field in any shown window, those under a dialog too (`nodes tree all`): a refused sign-in's dialog
         covers its form, which accessibility then does not report."""
-        return any("p" in r.flags for r in parse_tree(self.say("nodes tree all")))
+        return any("p" in r.flags for r in parse_tree(self.ask_app("nodes tree all")))
 
     def await_form(self, seconds):
         """The sign-in's state once a password field is on screen (`waiting`) or it has moved on by itself; with neither

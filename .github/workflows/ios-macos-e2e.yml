@@ -23,7 +23,7 @@ concurrency:
 jobs:
   ios-macos-e2e:
     runs-on: macos-15
-    # The first launch that reaches its limit ends the job, so one of them (28 minutes for a cold start, ios_limits.py)
+    # The first launch that reaches its limit ends the job, so one of them (31 minutes for a cold start, ios_limits.py)
     # has to fit beside the rest of a run, which takes about 20.
     timeout-minutes: 60
     steps:

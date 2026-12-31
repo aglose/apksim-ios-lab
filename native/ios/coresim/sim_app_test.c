@@ -138,6 +138,45 @@ static void check_ask(void) {
   free(got);
 }
 
+static void *ask_one(void *arg) {
+  bool *silent = (bool *)arg;
+  char *got = sim_app_ask(&pool, "viewtree", silent);
+  if (got) *silent = false;
+  free(got);
+  return NULL;
+}
+
+// The queue of a shim that hangs fills up: the questions that find no place in it are as silent as those in it.
+static void check_full_queue(void) {
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+  socklen_t len = sizeof(addr);
+  if (bind(fd, (struct sockaddr *)&addr, len) || listen(fd, 8) || getsockname(fd, (struct sockaddr *)&addr, &len)) exit(9);
+  pool = (struct ApksimSimPool){.shim = true, .app = getpid(), .port = ntohs(addr.sin_port)};
+  enum { MANY = 14 };
+  pthread_t th[MANY];
+  bool silent[MANY] = {false};
+  asked = 0;
+  started = clock_ms();
+  for (int i = 0; i < MANY; i++) pthread_create(&th[i], NULL, ask_one, &silent[i]);
+  int count = 0;
+  for (int i = 0; i < MANY; i++) {
+    pthread_join(th[i], NULL);
+    count += silent[i];
+  }
+  int64_t took = clock_ms() - started;
+  char got[64];
+  snprintf(got, sizeof(got), "%d of %d silent", count, MANY);
+  check(count == MANY && took < SIM_APP_REPLY_MS * 2, "all questions to a shim that never accepts are silent, in time", got);
+  close(fd);
+
+  bool one = true;
+  started = clock_ms();
+  char *reply = sim_app_ask(&pool, "viewtree", &one);
+  check(!reply && !one && clock_ms() - started < SIM_APP_REPLY_MS, "a refused connection is not silence", reply);
+  free(reply);
+}
+
 static void check_wait(void) {
   char why[64] = "";
   start((App){.reply = "MainController", .early = "none", .ready_ms = 300, .port_after_ms = 150});
@@ -177,6 +216,7 @@ static void check_wait(void) {
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   check_ask();
+  check_full_queue();
   check_wait();
   printf("sim_app_test: %s\n", failures ? "FAILED" : "PASS");
   return failures ? 1 : 0;

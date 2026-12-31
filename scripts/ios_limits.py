@@ -4,7 +4,7 @@ from pathlib import Path
 
 HEADER = Path(__file__).resolve().parent.parent / "native/ios/coresim/sim_limits.h"
 # What the sums leave out: calls of options that the E2E scripts do not use, and parts of a sum that is in them.
-ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_TERMINATE_MS", "SIM_UNINSTALL_MS", "SIM_CONTROL_MS", "SIM_SHOT_MS", "SIM_LOCKSTATE_MS",
+ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_TERMINATE_MS", "SIM_UNINSTALL_MS", "SIM_CONTROL_MS", "SIM_QUEUE_MS", "SIM_RELAUNCH_MS", "SIM_SHOT_MS", "SIM_LOCKSTATE_MS",
              "SIM_DIET_CALL_MS", "SIM_READY_CALL_MS", "SIM_APP_REPLY_MS"}
 # Killing what hangs, unpacking and starting processes on a Mac at a load average of 600.
 MARGIN_SECONDS = 120.0
