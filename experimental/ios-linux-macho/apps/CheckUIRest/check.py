@@ -58,8 +58,11 @@ def snippets(app):
     app.wait_text("Dune has 40 likes")
     app.tap_text("Twice")
     app.wait_text("Dune has 41 likes")
-    time.sleep(1)  # the slow one before it is ready by now
-    app.wait_text("Dune has 41 likes")
+    start = len(app.log)
+    app.tap_text("Finish older reload")
+    app.wait_for("the older reload to finish", lambda: "Older reload finished" in app.log[start:])
+    app.settle()
+    app.expect(app.find("Dune has 41 likes"), "the older reload replaced the newer card")
     app.tap_text("Done")
     ends("ok dialog: Its likes. view of LikesView")
     app.cmd("intent LikesView of=Dune")  # by itself

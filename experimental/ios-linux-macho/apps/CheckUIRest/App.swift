@@ -37,7 +37,24 @@ struct Pages: App {
 
 // MARK: What intents show
 
-@MainActor final class Likes { static let shared = Likes(); var count = 0, slow = false }
+@MainActor final class Likes {
+  static let shared = Likes()
+  var count = 0, slow = false
+  var older: CheckedContinuation<Void, Never>?
+
+  func snapshot() async -> Int {
+    let n = count
+    if slow {
+      slow = false
+      await withCheckedContinuation { done in
+        older = done
+        count = 41
+        LikesView.reload()
+      }
+    }
+    return n
+  }
+}
 struct ShowText: AppIntent {
   static let title: LocalizedStringResource = "Show Text"
   func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog & ShowsSnippetView {
@@ -63,10 +80,20 @@ struct LikesCard: View {
       Button("Like it", intent: Like())
       Button("Tell", intent: ShowText())
       Button("Later") { Likes.shared.count = 40; LikesView.reload() }
-      Button("Twice") {
-        Likes.shared.slow = true
-        LikesView.reload()
-        Task { try await Task.sleep(nanoseconds: 200_000_000); Likes.shared.count = 41; LikesView.reload() }
+      if Likes.shared.older != nil {
+        Button("Finish older reload") {
+          Likes.shared.older?.resume()
+          Likes.shared.older = nil
+        }
+      } else {
+        Button("Twice") {
+          Likes.shared.slow = true
+          Task {
+            // Await the work reload() dispatches, including the decision whether to replace the card.
+            await _ApxIntents.again(String(reflecting: LikesView.self))
+            print("Older reload finished")
+          }
+        }
       }
     }
   }
@@ -77,8 +104,7 @@ struct LikesView: SnippetIntent {
   init() {}
   init(of: String) { self.of = of }
   func perform() async throws -> some IntentResult & ShowsSnippetView {
-    let (n, slow) = await MainActor.run { defer { Likes.shared.slow = false }; return (Likes.shared.count, Likes.shared.slow) }
-    if slow { try await Task.sleep(nanoseconds: 700_000_000) }
+    let n = await Likes.shared.snapshot()
     return .result(view: LikesCard(of: of, count: n))
   }
 }
