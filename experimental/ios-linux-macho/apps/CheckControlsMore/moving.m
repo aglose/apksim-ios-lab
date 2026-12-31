@@ -34,6 +34,26 @@
 - (id<UIViewControllerInteractiveTransitioning>)interactionControllerForPresentation:(id)animator { return _hand; }
 @end
 
+// Give the next frame a chance to present both layers. On a missed update report their positions and carry on.
+static void whenShown(UIView *card, UIView *side, double progress, NSDate *end, void (^then)(void)) {
+  double x = shownX(card), alongside = shownX(side);
+  BOOL moved = fabs(x - 300 * (1 - progress)) < 10, together = fabs(alongside - 200 * progress) < 40;
+  if ((!moved || !together) && end.timeIntervalSinceNow > 0)
+    return after(0.01, ^{ whenShown(card, side, progress, end, then); });
+  CHECK(moved, "at %.2f: card is moved to %.0f", progress, x);
+  CHECK(together, "at %.2f: with what goes alongside: %.0f", progress, alongside);
+  then();
+}
+
+// The original pause can already be halfway. Move away first so a stale frame cannot pass for an update.
+static void moveHalfway(UIPercentDrivenInteractiveTransition *hand, UIView *card, UIView *side, void (^then)(void)) {
+  [hand updateInteractiveTransition:0.25];
+  whenShown(card, side, 0.25, [NSDate dateWithTimeIntervalSinceNow:1], ^{
+    [hand updateInteractiveTransition:0.5];
+    whenShown(card, side, 0.5, [NSDate dateWithTimeIntervalSinceNow:1], then);
+  });
+}
+
 @interface TakePage : Page
 @end
 @implementation TakePage {
@@ -114,10 +134,7 @@
     CHECK(fabs(x - 300 * (1 - part)) < 15, "%s: at %.0f", name, x);
     after(0.2, ^{
       CHECK(fabs(shownX(v) - x) < 1, "%s: and stays there: %.0f %.0f", name, x, shownX(v));
-      [hand updateInteractiveTransition:0.5];
-      after(0.05, ^{
-        CHECK(fabs(shownX(v) - 150) < 10, "%s: is moved to %.0f", name, shownX(v));  // it began with a frame, and one may take long
-        CHECK(fabs(shownX(side) - 100) < 40, "%s: with what goes alongside: %.0f", name, shownX(side));
+      moveHalfway(hand, v, side, ^{
         [hand cancelInteractiveTransition];
         CHECK(!c.interactive && c.isCancelled, "%s: is let go", name);
         after(0.1, ^{
