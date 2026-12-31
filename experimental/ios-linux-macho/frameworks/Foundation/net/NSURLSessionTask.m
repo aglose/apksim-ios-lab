@@ -764,7 +764,8 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
 - (NSError *)load {
   if (_earliestBeginDate && [self _apxIsBackground]) {
     [_cond lock];
-    while (!_cancelled && _earliestBeginDate.timeIntervalSinceNow > 0) [_cond waitUntilDate:_earliestBeginDate];
+    // By the app's date, which may stand still or be set meanwhile.
+    for (double left; !_cancelled && (left = _earliestBeginDate.timeIntervalSinceNow) > 0;) [_cond waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:MIN(left, 0.5)]];
     [_cond unlock];
   }
   for (int redirects = 0;; redirects++) {
@@ -871,9 +872,9 @@ LOCKED(int64_t, countOfBytesExpectedToReceive, _expectReceive)
   NSError *error = nil;
   double timeout = [self _apxTimeoutFor:_current];
   for (BOOL ended = NO; !ended;) {
-    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:timeout > 0 ? timeout : 60];
+    double limit = apx_now() + (timeout > 0 ? timeout : 60), left;
     [_cond lock];
-    while (!client->_events.count && !_cancelled && limit.timeIntervalSinceNow > 0) [_cond waitUntilDate:limit];
+    while (!client->_events.count && !_cancelled && (left = limit - apx_now()) > 0) [_cond waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:left]];
     __APXProtocolEvent *e = client->_events.firstObject;
     if (e) [client->_events removeObjectAtIndex:0];
     [_cond unlock];

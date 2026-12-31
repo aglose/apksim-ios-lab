@@ -1,11 +1,12 @@
 #ifndef APX_NSDATE_H
 #define APX_NSDATE_H
 #include <Foundation/NSObject.h>
+#include <Foundation/NSNotification.h>
 @class NSString;
 NS_ASSUME_NONNULL_BEGIN
 typedef double NSTimeInterval;
 #define NSTimeIntervalSince1970 978307200.0
-FOUNDATION_EXPORT NSString *const NSSystemClockDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const NSSystemClockDidChangeNotification;
 @interface NSDate : NSObject <NSCopying, NSSecureCoding>
 @property(readonly) NSTimeInterval timeIntervalSinceReferenceDate;
 - (instancetype)init NS_DESIGNATED_INITIALIZER;

@@ -66,9 +66,9 @@
 }
 - (MTLSharedEventHandle *)newSharedEventHandle { MTLSharedEventHandle *h = [MTLSharedEventHandle new]; h._apxEvent = self; return h; }
 - (BOOL)waitUntilSignaledValue:(uint64_t)value timeoutMS:(uint64_t)ms {
-  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:ms / 1000.0];
+  double end = apx_now() + ms / 1000.0;
   [_changed lock];
-  while (_value < value && [_changed waitUntilDate:end]) {}
+  while (_value < value && [_changed waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:end - apx_now()]]) {}
   BOOL ok = _value >= value;
   [_changed unlock];
   return ok;

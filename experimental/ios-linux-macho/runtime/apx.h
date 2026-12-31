@@ -56,6 +56,11 @@ void apx_set_param(const char *key, const char *value);
 
 // ---- Clock, main run loop ----
 double apx_now(void);  // monotonic seconds
+// The date, which clock_gettime(CLOCK_REALTIME) and all that is made of it tell, may be one that a test chose (runtime/clock.c). A wait in a
+// framework counts on apx_now(), never on the date: that may stand still.
+int apx_clock_stands(void);     // 1: the date is frozen
+double apx_real_time(void);     // seconds since 1970 on the machine's own clock, for what has to do with the world outside
+void apx_clock_observe(void (*fn)(double by));  // fn on the main thread after every change, with the seconds that the date jumped. One
 int apx_is_main_thread(void);
 typedef void (*apx_fn)(void *ctx);
 void apx_main_async(apx_fn fn, void *ctx);  // any thread; same FIFO as dispatch_async(dispatch_get_main_queue())

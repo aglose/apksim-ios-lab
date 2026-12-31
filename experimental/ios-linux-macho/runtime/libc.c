@@ -364,11 +364,26 @@ static long sh_sysconf(int name) {
 static clockid_t clock_of(int darwin) {
   return darwin == 0 ? CLOCK_REALTIME : darwin == 12 ? CLOCK_PROCESS_CPUTIME_ID : darwin == 16 ? CLOCK_THREAD_CPUTIME_ID : CLOCK_MONOTONIC;
 }
-static int sh_clock_gettime(int c, struct timespec *t) { return clock_gettime(clock_of(c), t); }
+static int sh_clock_gettime(int c, struct timespec *t) {
+  if (c) return clock_gettime(clock_of(c), t);
+  *t = apx_wall();
+  return 0;
+}
 static uint64_t sh_clock_gettime_nsec_np(int c) {
   struct timespec t;
-  clock_gettime(clock_of(c), &t);
+  sh_clock_gettime(c, &t);
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+static time_t sh_time(time_t *out) {
+  time_t t = apx_wall().tv_sec;
+  if (out) *out = t;
+  return t;
+}
+static int sh_gettimeofday(struct { int64_t sec; int32_t usec; } *t, void *zone) {
+  struct timespec now = apx_wall();
+  if (t) { t->sec = now.tv_sec; t->usec = (int32_t)(now.tv_nsec / 1000); }
+  if (zone) memset(zone, 0, 8);
+  return 0;
 }
 static int sh_clock_getres(int c, struct timespec *t) { (void)c; if (t) *t = (struct timespec){0, 1}; return 0; }
 static uint64_t mach_absolute_time(void) { return sh_clock_gettime_nsec_np(8); }
@@ -421,9 +436,8 @@ static int sysctlbyname(const char *name, void *old, size_t *oldlen, void *new, 
   for (size_t i = 0; i < sizeof numbers / sizeof *numbers; i++)
     if (!strcmp(name, numbers[i].name)) return sysctl_out(&numbers[i].value, oldlen && *oldlen == 4 ? 4 : numbers[i].size, old, oldlen);
   if (!strcmp(name, "kern.boottime")) {
-    struct timespec up, now;
+    struct timespec up, now = apx_wall();
     clock_gettime(CLOCK_BOOTTIME, &up);
-    clock_gettime(CLOCK_REALTIME, &now);
     int64_t tv[2] = {now.tv_sec - up.tv_sec, 0};
     return sysctl_out(tv, sizeof tv, old, oldlen);
   }
@@ -551,14 +565,24 @@ static int sh_mutex_unlock(DarwinSync *m) { return to_darwin(pthread_mutex_unloc
 static int sh_cond_init(DarwinSync *c, void *attr) { (void)attr; c->sig = SIG_INIT; atomic_store(&c->host, make_cond(c)); return 0; }
 static int sh_cond_destroy(DarwinSync *c) { return sync_destroy(c, (int (*)(void *))pthread_cond_destroy); }
 static int sh_cond_wait(DarwinSync *c, DarwinSync *m) { return to_darwin(pthread_cond_wait(COND(c), MUTEX(m))); }
-static int sh_cond_timedwait(DarwinSync *c, DarwinSync *m, const struct timespec *t) { return to_darwin(pthread_cond_timedwait(COND(c), MUTEX(m), t)); }
+static int cond_timedwait(DarwinSync *c, DarwinSync *m, const struct timespec *t) { return to_darwin(pthread_cond_timedwait(COND(c), MUTEX(m), t)); }
+// Until a date: for as long as it is away when the wait begins, also when the clock stands still, so that every wait ends.
+static int sh_cond_timedwait(DarwinSync *c, DarwinSync *m, const struct timespec *t) {
+  if (!apx_clock_moved() || t->tv_nsec < 0 || t->tv_nsec > 999999999) return cond_timedwait(c, m, t);
+  struct timespec wall = apx_wall(), at;
+  clock_gettime(CLOCK_REALTIME, &at);
+  int64_t away = t->tv_sec > wall.tv_sec + 4000000000 ? 4000000000 : t->tv_sec < wall.tv_sec - 1 ? -1 : t->tv_sec - wall.tv_sec;
+  int64_t ns = at.tv_nsec + t->tv_nsec - wall.tv_nsec + 1000000000;
+  at = (struct timespec){at.tv_sec + away - 1 + ns / 1000000000, ns % 1000000000};
+  return cond_timedwait(c, m, &at);
+}
 static int sh_cond_timedwait_relative(DarwinSync *c, DarwinSync *m, const struct timespec *d) {
   struct timespec t;
   clock_gettime(CLOCK_REALTIME, &t);
   t.tv_sec += d->tv_sec;
   t.tv_nsec += d->tv_nsec;
   if (t.tv_nsec >= 1000000000) { t.tv_sec++; t.tv_nsec -= 1000000000; }
-  return sh_cond_timedwait(c, m, &t);
+  return cond_timedwait(c, m, &t);
 }
 static int sh_cond_signal(DarwinSync *c) { return pthread_cond_signal(COND(c)); }
 static int sh_cond_broadcast(DarwinSync *c) { return pthread_cond_broadcast(COND(c)); }
@@ -1093,8 +1117,8 @@ const ApxSym apx_syms_libc[] = {
     AS("_setjmp", apx_setjmp), AS("__setjmp", apx_setjmp), AS("_longjmp", apx_longjmp), AS("__longjmp", apx_longjmp),
     AS("_sigsetjmp", apx_setjmp), AS("_siglongjmp", apx_longjmp),
     // time, device
-    X(time) X(mktime) X(timegm) X(clock) X(difftime) X(gmtime) X(localtime) X(gmtime_r) X(localtime_r) X(strftime) X(strptime)
-    X(nanosleep) X(tzset) X(gettimeofday) X(asctime) X(ctime) AS("_clock_gettime", sh_clock_gettime), AS("_clock_getres", sh_clock_getres),
+    AS("_time", sh_time), X(mktime) X(timegm) X(clock) X(difftime) X(gmtime) X(localtime) X(gmtime_r) X(localtime_r) X(strftime) X(strptime)
+    X(nanosleep) X(tzset) AS("_gettimeofday", sh_gettimeofday), X(asctime) X(ctime) AS("_clock_gettime", sh_clock_gettime), AS("_clock_getres", sh_clock_getres),
     {"_timezone", &timezone}, {"_daylight", &daylight}, {"_tzname", tzname},
     AS("_clock_gettime_nsec_np", sh_clock_gettime_nsec_np), X(mach_absolute_time) AS("_mach_continuous_time", mach_absolute_time),
     X(mach_timebase_info) X(mach_wait_until) {"_mach_task_self_", &mach_task_self_}, X(sysctl) X(sysctlbyname) X(sysctlnametomib)
@@ -1159,6 +1183,9 @@ const ApxSym apx_syms_libc[] = {
     // SYMBOLS-END
     {NULL, NULL}};
 void apx_libc_init(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_REALTIME, &now);
+  if (apx_clock_moved()) launched.tv_sec += apx_wall().tv_sec - now.tv_sec;  // it began on the app's clock too
   extern ObjcClass *apx_os_log_class(void);
   extern void apx_system_init(void);
   os_log_default.isa = os_log_disabled.isa = apx_os_log_class();

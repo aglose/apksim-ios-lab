@@ -58,7 +58,7 @@
 // X(sqlite3_last_insert_rowid) X(sqlite3_libversion) X(sqlite3_libversion_number) X(sqlite3_limit) X(sqlite3_load_extension)
 // X(sqlite3_malloc) X(sqlite3_malloc64) X(sqlite3_memory_alarm) X(sqlite3_memory_highwater) X(sqlite3_memory_used) X(sqlite3_msize)
 // X(sqlite3_mutex_alloc) X(sqlite3_mutex_enter) X(sqlite3_mutex_free) X(sqlite3_mutex_leave) X(sqlite3_mutex_try)
-// X(sqlite3_next_stmt) X(sqlite3_open) X(sqlite3_open16) X(sqlite3_open_v2) X(sqlite3_os_end) X(sqlite3_os_init)
+// X(sqlite3_next_stmt) X(sqlite3_os_end) X(sqlite3_os_init)
 // X(sqlite3_overload_function) X(sqlite3_prepare) X(sqlite3_prepare16) X(sqlite3_prepare16_v2) X(sqlite3_prepare16_v3)
 // X(sqlite3_prepare_v2) X(sqlite3_prepare_v3) X(sqlite3_preupdate_blobwrite) X(sqlite3_preupdate_count) X(sqlite3_preupdate_depth)
 // X(sqlite3_preupdate_hook) X(sqlite3_preupdate_new) X(sqlite3_preupdate_old) X(sqlite3_profile) X(sqlite3_progress_handler)
@@ -114,6 +114,37 @@ int sh_sqlite3_db_config(void *db, int op, long *a) { return SQL(int, sqlite3_db
 int sh_sqlite3_vtab_config(void *db, int op, long *a) { return SQL(int, sqlite3_vtab_config, void *, int, ...)(db, op, a[0], a[1], a[2]); }
 extern void apx_va_sqlite3_mprintf(), apx_va_sqlite3_snprintf(), apx_va_sqlite3_str_appendf(), apx_va_sqlite3_log(), apx_va_sqlite3_config(),
     apx_va_sqlite3_db_config(), apx_va_sqlite3_vtab_config();
+
+// 'now' in a statement asks the file system layer for the date. What is set here is the default layer's own table, which an app that brings its own
+// calls through; the library has it only from when it was initialised, before which an app may configure it.
+typedef struct Vfs {  // sqlite3_vfs
+  int version, file_size, longest;
+  struct Vfs *next;
+  const char *name;
+  void *data, *open, *delete, *access, *full, *dl_open, *dl_error, *dl_sym, *dl_close, *randomness, *sleep;
+  int (*days)(struct Vfs *, double *);
+  void *last_error;
+  int (*ms)(struct Vfs *, int64_t *);
+} Vfs;
+static int julian_ms(Vfs *v, int64_t *out) { (void)v; *out = apx_wall_ns() / 1000000 + 210866760000000; return 0; }
+static int julian_days(Vfs *v, double *out) { int64_t ms; julian_ms(v, &ms); *out = (double)ms / 86400000; return 0; }
+static void use_clock(void) {
+  for (Vfs *v = SQL(Vfs *, sqlite3_vfs_find, const char *)(NULL); v; v = v->next) {
+    if (strncmp(v->name, "unix", 4)) continue;
+    v->days = julian_days;
+    if (v->version >= 2) v->ms = julian_ms;
+  }
+}
+static int opened(int r) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  if (!r) pthread_once(&once, use_clock);
+  return r;
+}
+int sh_sqlite3_open(const char *file, void **db) { return opened(SQL(int, sqlite3_open, const char *, void **)(file, db)); }
+int sh_sqlite3_open16(const void *file, void **db) { return opened(SQL(int, sqlite3_open16, const void *, void **)(file, db)); }
+int sh_sqlite3_open_v2(const char *file, void **db, int flags, const char *vfs) {
+  return opened(SQL(int, sqlite3_open_v2, const char *, void **, int, const char *)(file, db, flags, vfs));
+}
 
 // ---- The floating-point environment: the same bits, kept in 8 bytes for each register instead of 4 ----
 typedef struct { uint64_t fpsr, fpcr; } DarwinFenv;
@@ -225,6 +256,7 @@ const ApxSym apx_syms_libs[] = {
     AS("_sqlite3_vsnprintf", sh_sqlite3_snprintf), AS("_sqlite3_str_appendf", apx_va_sqlite3_str_appendf), AS("_sqlite3_str_vappendf", sh_sqlite3_str_appendf),
     AS("_sqlite3_log", apx_va_sqlite3_log), AS("_sqlite3_config", apx_va_sqlite3_config), AS("_sqlite3_db_config", apx_va_sqlite3_db_config),
     AS("_sqlite3_vtab_config", apx_va_sqlite3_vtab_config),
+    AS("_sqlite3_open", sh_sqlite3_open), AS("_sqlite3_open16", sh_sqlite3_open16), AS("_sqlite3_open_v2", sh_sqlite3_open_v2),
     // A long double is a double on iOS.
     AS("_acosl", acos), AS("_asinl", asin), AS("_atanl", atan), AS("_atan2l", atan2), AS("_cosl", cos), AS("_coshl", cosh),
     AS("_exp2l", exp2), AS("_expm1l", expm1), AS("_frexpl", frexp), AS("_hypotl", hypot), AS("_ldexpl", ldexp),

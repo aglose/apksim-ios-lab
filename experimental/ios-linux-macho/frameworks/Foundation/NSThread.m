@@ -279,8 +279,9 @@ static struct timespec deadline(NSDate *date) {  // what pthread_cond_timedwait_
 }
 extern int pthread_cond_timedwait_relative_np(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 static BOOL lock_before(pthread_mutex_t *m, NSDate *limit) {
+  double end = apx_now() + [limit timeIntervalSinceNow];  // the date may stand still
   while (pthread_mutex_trylock(m)) {
-    if ([limit timeIntervalSinceNow] <= 0) return NO;
+    if (apx_now() >= end) return NO;
     usleep(1000);
   }
   return YES;
@@ -359,7 +360,8 @@ NAMED
 - (BOOL)_apxTake:(BOOL)any condition:(NSInteger)c until:(NSDate *)limit {
   [_cond lock];
   BOOL ok;
-  while (!(ok = !_held && (any || _value == c)) && [_cond waitUntilDate:limit]) {}
+  double end = apx_now() + [limit timeIntervalSinceNow];  // the date may stand still
+  while (!(ok = !_held && (any || _value == c)) && apx_now() < end && [_cond waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:end - apx_now()]]) {}
   if (!ok) ok = !_held && (any || _value == c);
   if (ok) _held = YES;
   [_cond unlock];

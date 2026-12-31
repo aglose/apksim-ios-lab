@@ -552,8 +552,8 @@ static const double AGAIN_SECONDS = 1;  // after a read that failed
       dispatch_async(_queue, ^{ [self work]; });
     }
     if (seconds > 0) {
-      NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
-      while (![self covers:place] && [_change waitUntilDate:until]) {}
+      double until = apx_now() + seconds;
+      while (![self covers:place] && [_change waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:until - apx_now()]]) {}
       if (![self covers:place]) apx_log([NSString stringWithFormat:@"a film's picture was not ready after %g s: the nearest one is shown", seconds].UTF8String);
     }
   }

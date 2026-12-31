@@ -142,13 +142,13 @@ static bool is_linear(CGColorSpaceRef space) {
   }
   ApxTexture *t = nil;
   [_change lock];
-  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:1];
+  double end = apx_now() + 1;
   for (;;) {
     // Without a size of its own the layer's follows its bounds and scale, which nobody tells: textures of the old one go here.
     for (NSUInteger k = _free.count; k--;) if (_free[k]->_gx.width != (uint32_t)size.width || _free[k]->_gx.height != (uint32_t)size.height) { [_free removeObjectAtIndex:k]; _made--; }
     if (_free.count || _made < _most) break;
     if (!_impatient) [_change wait];
-    else if (![_change waitUntilDate:end]) { [_change unlock]; return nil; }
+    else if (![_change waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:end - apx_now()]]) { [_change unlock]; return nil; }
   }
   if (_free.count) { t = _free[0]; [_free removeObjectAtIndex:0]; }
   else _made++;

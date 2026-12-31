@@ -345,7 +345,7 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
   ApxRequest *note = task ? [self begins:_url at:from length:MAX(0, to - from + 1)] : nil;
   [task resume];
   [_change lock];
-  NSDate *began = nil;
+  double began = 0;
   while (!_over && task) {
     Range part;  // who says where it ends has an end
     BOOL endless = _answer && _answer.expectedContentLength < 0 && [_answer.MIMEType hasPrefix:@"audio/"] && !rangeOf(_answer, &part);
@@ -353,9 +353,9 @@ static BOOL rangeOf(NSHTTPURLResponse *answer, Range *r) {
       [_change wait];
       continue;
     }
-    if (!began) began = [NSDate date];
+    if (!began) began = apx_now();
     // UNDOCUMENTED: how iOS tells a radio station from a slow file. It goes on for longer than a file would.
-    if (![_change waitUntilDate:[began dateByAddingTimeInterval:LIVE_SECONDS]] && !_over) {
+    if (![_change waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:began + LIVE_SECONDS - apx_now()]] && !_over) {
       _live = YES;
       break;
     }

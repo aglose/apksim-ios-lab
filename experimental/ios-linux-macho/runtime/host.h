@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "apx.h"
 
@@ -130,6 +131,17 @@ int apx_wide_lower(int c), apx_wide_upper(int c);
 void apx_signals_init(void);  // on the main thread, which gets a stack for handlers here
 // pthread_create for the app's threads, which get their maker's signal mask and may be sent signals from the start.
 int apx_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+
+// ---- The app's wall clock (clock.c) ----
+int64_t apx_wall_ns(void);      // since 1970; may stand still, and may go back
+struct timespec apx_wall(void);  // the same
+bool apx_clock_moved(void);     // it is not the machine's
+char *apx_clock_option(const char *words);
+char *apx_clock_command(int argc, char **argv);
+void apx_clock_resume(void);
+// After a change: what waits for a date looks at the clock again.
+void apx_dispatch_clock_changed(void);  // dispatch.c
+void apx_queues_clock_changed(void);    // kqueue.c
 
 // ---- Main loop and GCD (dispatch.c) ----
 enum ApxPending { APX_IDLE, APX_QUEUED, APX_TIMER_DUE };

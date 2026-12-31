@@ -166,7 +166,7 @@ extension Text: View {
     return n
   }
 }
-final class _ApxTextNode: _ApxNode {
+final class _ApxTextNode: _ApxNode, _ApxTellsTime {
   var text: Text?
   let label: _ApxLabel
   private var timer: Timer?
@@ -177,10 +177,12 @@ final class _ApxTextNode: _ApxNode {
     label.setUp(context.environment)
     label.show(text.shown(context.environment))
     timer?.invalidate(); timer = nil
+    if case .other = text.storage { _ApxClock.watch(self) }   // one whose time is over may have it again
     guard let d = text.next else { return }
     timer = Timer.scheduledTimer(withTimeInterval: max(0.01, d.timeIntervalSinceNow), repeats: false) { [weak self] _ in if let self, self.isAlive { self.show() } }
   }
-  override func end() { timer?.invalidate(); timer = nil; super.end() }
+  func clockWasSet() { show() }
+  override func end() { _ApxClock.forget(self); timer?.invalidate(); timer = nil; super.end() }
 #if canImport(UIKit)
   override func preference<K: PreferenceKey>(_ k: K.Type) -> K.Value? {
     guard k == Text.LayoutKey.self else { return super.preference(k) }

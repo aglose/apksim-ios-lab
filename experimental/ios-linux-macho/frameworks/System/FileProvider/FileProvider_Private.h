@@ -30,7 +30,7 @@ NSFileProviderItemFields ApxFPChanges(ApxFPItem *from, ApxFPItem *to);
 @interface ApxFPOperation : NSObject <NSCopying> {
  @package
   NSError *_error;
-  NSDate *_since;
+  double _since;  // on apx_now()'s clock
   int _tries;
   NSFileProviderCreateItemOptions _create;
   NSFileProviderModifyItemOptions _modify;

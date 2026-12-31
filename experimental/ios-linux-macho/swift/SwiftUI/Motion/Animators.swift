@@ -353,14 +353,20 @@ extension TimelineView: View where Content: View {
 }
 public typealias TimelineViewDefaultContext = TimelineView<EveryMinuteTimelineSchedule, Never>.Context
 /// `settle` waits for no entry of it: a clock is never done.
-final class _ApxTimelineNode<S: TimelineSchedule, C: View>: _ApxNode {
+final class _ApxTimelineNode<S: TimelineSchedule, C: View>: _ApxNode, _ApxTellsTime {
   private var value: TimelineView<S, C>, dates: S.Entries.Iterator, date: Date, coming: Date?, timer: AnyObject?, watch: Int?
-  init(_ v: TimelineView<S, C>, _ cx: _ApxContext) { value = v; date = Date(); dates = v.schedule.entries(from: date, mode: .normal).makeIterator(); super.init(cx) }
+  init(_ v: TimelineView<S, C>, _ cx: _ApxContext) { value = v; date = Date(); dates = v.schedule.entries(from: date, mode: .normal).makeIterator(); super.init(cx); _ApxClock.watch(self) }
   func take(_ v: TimelineView<S, C>, _ cx: _ApxContext, _ again: Bool) {
     let same = again && _apxSame(value.schedule, v.schedule)
     value = v; context = cx; isWaiting = false
-    if !same { dates = v.schedule.entries(from: Date(), mode: .normal).makeIterator(); if let d = dates.next() { date = d }; coming = dates.next(); look() }
+    if !same { begin(); look() }
     update()
+  }
+  private func begin() { dates = value.schedule.entries(from: Date(), mode: .normal).makeIterator(); if let d = dates.next() { date = d }; coming = dates.next() }
+  /// The schedule from the new time on: one that was made before may have millions of entries until then, and none when the clock went back.
+  func clockWasSet() {
+    begin(); look()
+    if !children.isEmpty { invalidate(Transaction()) }
   }
   override func update() {
     let seconds = coming.map { $0.timeIntervalSince(date) } ?? 0
@@ -378,5 +384,5 @@ final class _ApxTimelineNode<S: TimelineSchedule, C: View>: _ApxNode {
       if let wait { timer = _apxTimer(wait) { [weak self] in if let self, self.isAlive { self.look() } } }
     }
   }
-  override func end() { if let watch { _ApxAnimator.shared.unwatch(watch); self.watch = nil }; timer = nil; super.end() }
+  override func end() { _ApxClock.forget(self); if let watch { _ApxAnimator.shared.unwatch(watch); self.watch = nil }; timer = nil; super.end() }
 }

@@ -94,7 +94,7 @@ exact reason).
 
 Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--control-token-file`, `--device`,
 `--appearance`, `--locale`, `--timezone`, `--location`, `--max-fps`, `--permissions`, `--biometrics`,
-`--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags.
+`--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags, and `--clock` and `--audio` with the Linux runner.
 Other launch options belong to the Android runtime: the launcher names the ones it left out on standard error, and
 refuses `--instrument` and `--network record|replay`.
 
@@ -149,7 +149,7 @@ runtime. Each backend supports a different set of commands.
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
   `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
-  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc`, `call` and `gamecenter`. A runner answers
+  (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`, `clock` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc`, `call` and `gamecenter`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
   an app without a launch screen (no `UILaunchScreen`, `UILaunchStoryboardName` or `UILaunchImages` in its `Info.plist`), which iOS may show scaled up from 320x480: a
@@ -229,8 +229,23 @@ For screenshot comparisons, place `screens.json` beside the IPA. This example ca
 
 Use `--ipa PATH` to test another build. Review the reference images before keeping them. A mismatch exits with status 1 and
 produces an HTML report and pixel differences. The [snapshot guide](snapshots.md) describes steps and tolerances.
-The Linux runner maps `fontscale` to the nearest Dynamic Type size. It cannot freeze the system clock.
+The Linux runner maps `fontscale` to the nearest Dynamic Type size. With `"clock": "2026-01-01T09:41:00Z"` in the
+spec it stops the date that the app sees at that instant, so a screen with a date or a running clock is the same in every run.
 Keep goldens separate for different rendering backends. The macOS runners lack the Linux runner's `diff` command.
+
+### The date an app sees
+
+On the Linux runner, `--clock` and the command `clock` choose it. The words are those of apksim for Android, with a few more:
+
+```bash
+apksim --clock "freeze 2026-01-01T09:41:00Z" MyApp.ipa   # stands still; without `freeze` it runs on from there
+scripts/ctl.py @com.example.app "clock advance 1h30m"      # and what was due in that time comes at once
+scripts/ctl.py @com.example.app "clock run"                # `clock` tells the date, `clock real` goes back to the machine's
+```
+
+Only the wall clock moves. Animations, network calls, timeouts and `settle` count on the uptime, which never stops, so a frozen date
+hangs none of them. Timers and local notifications that are due when you move the clock fire. `restart` keeps the setting.
+[The runner's README](../experimental/ios-linux-macho/README.md#use) has the details and the limits. The Mac's runners have no `clock`.
 
 ### What the Linux runner supports
 

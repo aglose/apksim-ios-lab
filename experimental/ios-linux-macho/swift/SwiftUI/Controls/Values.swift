@@ -265,10 +265,11 @@ struct _ApxEverySecond<C: View>: View {
     n.context = cx; n.value = v; n.update(); return n
   }
 }
-final class _ApxSecondNode<C: View>: _ApxNode {
+final class _ApxSecondNode<C: View>: _ApxNode, _ApxTellsTime {
   var value: _ApxEverySecond<C>
   private var timer: Timer?
-  init(_ v: _ApxEverySecond<C>, _ cx: _ApxContext) { value = v; super.init(cx) }
+  init(_ v: _ApxEverySecond<C>, _ cx: _ApxContext) { value = v; super.init(cx); _ApxClock.watch(self) }
+  func clockWasSet() { invalidate(Transaction()) }
   override func update() {
     only(_apxTracking(self) { value.content(Date()) }, context)
     if timer == nil && Date() < value.until {
@@ -280,7 +281,7 @@ final class _ApxSecondNode<C: View>: _ApxNode {
       timer = t; RunLoop.main.add(t, forMode: .common)
     }
   }
-  override func end() { timer?.invalidate(); timer = nil; super.end() }
+  override func end() { _ApxClock.forget(self); timer?.invalidate(); timer = nil; super.end() }
 }
 struct _ApxProgressWatch<C: View>: View {
   let progress: Progress, content: (Double?) -> C

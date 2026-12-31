@@ -124,15 +124,24 @@ static int set_timer(Note *n) {
   int64_t count = n->e.data;
   int64_t ns = n->e.fflags & SECONDS ? count * 1000000000 : n->e.fflags & USECONDS ? count * 1000 : n->e.fflags & (NSECONDS | MACHTIME) ? count : count * 1000000;
   if (ns < 0) return EINVAL;
-  struct timespec now;
-  if (n->e.fflags & ABSOLUTE) {  // a time of day
-    clock_gettime(CLOCK_REALTIME, &now);
-    ns -= now.tv_sec * 1000000000ll + now.tv_nsec;
+  if (n->e.fflags & ABSOLUTE) {  // a time of day, which does not come while the clock stands
+    ns -= apx_wall_ns();
+    if (ns > 0 && apx_clock_stands()) ns = 100ll * 366 * 86400 * 1000000000;
   }
   if (ns < 1) ns = 1;
   struct itimerspec t = {.it_value = {ns / 1000000000, ns % 1000000000}};
   if (!(n->e.flags & ONESHOT) && !(n->e.fflags & ABSOLUTE)) t.it_interval = t.it_value;
   return timerfd_settime(n->fd, 0, &t, NULL) ? errno : 0;
+}
+void apx_queues_clock_changed(void) {
+  pthread_mutex_lock(&lock);
+  for (Number *m = numbers; m; m = m->next)
+    for (Note *n = m->q ? m->q->notes : NULL; n; n = n->next) {
+      struct itimerspec left;
+      if (n->e.filter != TIMER || !(n->e.fflags & ABSOLUTE)) continue;
+      if (!timerfd_gettime(n->fd, &left) && (left.it_value.tv_sec || left.it_value.tv_nsec)) set_timer(n);  // it has not fired
+    }
+  pthread_mutex_unlock(&lock);
 }
 static int change(Queue *q, const Kevent *c) {
   Note **at = find(q, c->ident, c->filter), *n = *at;

@@ -296,7 +296,7 @@ id ApxExtensionPrincipal(NSString *key, BOOL (^fits)(Class)) {
 BOOL ApxExtensionAnswered(void (^ask)(dispatch_block_t done)) {
   __block _Atomic BOOL over = NO;
   ask(^{ over = YES; });
-  for (NSDate *until = [NSDate dateWithTimeIntervalSinceNow:20]; !over && until.timeIntervalSinceNow > 0;)
+  for (double until = apx_now() + 20; !over && apx_now() < until;)
     [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
   return over;
 }

@@ -1102,7 +1102,7 @@ static BOOL is(NSError *e, NSInteger code) { return [e.domain isEqual:NSFileProv
   for (NSArray<ApxFPOperation *> *some in @[ _waiting, _failed ])
     for (ApxFPOperation *o in some) {
       ApxFPRecord *r = _known[o.itemIdentifier];
-      if (!r || r->_new || (!o->_error && -o->_since.timeIntervalSinceNow < 1)) continue;  // as documented: known to the provider, and for more than a second
+      if (!r || r->_new || (!o->_error && apx_now() - o->_since < 1)) continue;  // as documented: known to the provider, and for more than a second
       ApxFPItem *i = [r->_item copy];
       if (o.type == NSFileProviderTestingOperationTypeContentFetch || o.side == DISK) i.downloadingError = o->_error;
       else i.uploadingError = o->_error;
