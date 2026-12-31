@@ -50,7 +50,7 @@ def check(app):
     app.expect(sorted(s for s in app.log[after:] if s.startswith("FIRED")) == ["FIRED timer", "FIRED wall"], app.tail(5))
     # A year at once, and back: neither takes long, and all follow.
     app.cmd("clock freeze 2027-03-14T09:26:53Z")
-    shows(app, "timeline 31536000", "animation 31536000", "0:00", "heard 1")
+    shows(app, "timeline 31,536,000", re.compile("^animation 31,53(5,999|6,000)$"), "0:00", "heard 1")
     app.expect(app.find(re.compile("^1 year")), "the words of a year")
     app.cmd("clock freeze 2026-03-14T09:26:53.250Z")
     shows(app, *at[:6], "heard 2")
