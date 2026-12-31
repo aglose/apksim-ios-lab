@@ -7,6 +7,7 @@ The archive is 155 MB; $APKSIM_LLVM_TARBALL names a copy of it to use instead. E
 one below (that of llvm-toolchain-18_18.1.3-1.dsc). Needs only Python.
 """
 import hashlib
+import http.client
 import os
 import pathlib
 import shutil
@@ -52,7 +53,7 @@ def fetch(dest):
             try:
                 with (open(url, "rb") if local else urllib.request.urlopen(url + NAME, timeout=60)) as r, tarball.open("wb") as f:
                     got = checked(r, f)
-            except OSError as e:
+            except (OSError, http.client.HTTPException) as e:
                 why.append(f"{url}: {e}")
                 continue
             if got == SHA256:
