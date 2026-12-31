@@ -28,8 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Both E2E scripts create a new simulator pool. Boot, install and launch all
 # happen before the control port appears (over four minutes on hosted Macs).
-# The slowest boot and diet seen (176 and 61 s) and then a simulator that never answers (180 s of asking, three installs of
-# 120 s) are 780 s: the runner gives up before this does, and its message says what hung.
+# The slowest boot and diet seen (224 and 61 s) and then a simulator that never answers (180 s of asking, three installs of
+# 120 s) are 825 s: the runner gives up before this does, and its message says what hung.
 CORESIM_COLD_START_SECONDS = 900.0
 # A second launch in the same pool: no boot, but the diet again (up to 61 s seen) and an install. Passing hosted Macs
 # took 29 to 85 s, so the former 90 s was no limit for a hang but a coin toss on a slow machine.

@@ -61,7 +61,8 @@ interpolation).
   boots and then never answers, because only the runner's message says what hung. Passing hosted Macs took 173 to 281
   seconds. The second launch in the same pool has 300 seconds; passing ones took 29 to 85.
 - **Ready, and installs (`sim_install.h/.c`):** `simctl bootstatus` can report a boot as finished while the simulator
-  does not answer yet. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
+  does not answer yet: on hosted Macs, with a load average of 200 to 600, the calls after it (`launchctl list`,
+  `terminate`) got no answer for up to a minute. After each boot the runner asks for `simctl listapps` until it gets an answer (60 s a question,
   180 s in all), and only then starts the diet and the install. An install has three attempts of 120 s. Only one that
   ended without a verdict (our time limit, or a signal) is made again, with a line in the log each time; when `simctl`
   itself refuses, its status and words are the error at once. `--fresh` removes no app from a simulator that this run

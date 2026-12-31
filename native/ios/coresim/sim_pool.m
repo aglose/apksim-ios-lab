@@ -265,7 +265,7 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
     char *rt_out = NULL;
     ApksimSpawnEnd end;
     char why[384] = "its answer has no list";
-    int rc = simctl_why(pool, rt_args, 60000, &rt_out, &end, why, sizeof(why));
+    int rc = simctl_why(pool, rt_args, 120000, &rt_out, &end, why, sizeof(why));
     NSDictionary *rt_json = (rc == 0) ? parse_json_dict(rt_out) : nil;
     free(rt_out);
     if (!rt_json) {
@@ -311,7 +311,7 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
       const char *dt_args[] = {"list", "-j", "devicetypes", NULL};
       char *dt_out = NULL;
       snprintf(why, sizeof(why), "its answer has no list");
-      rc = simctl_why(pool, dt_args, 60000, &dt_out, &end, why, sizeof(why));
+      rc = simctl_why(pool, dt_args, 120000, &dt_out, &end, why, sizeof(why));
       NSDictionary *dt_json = (rc == 0) ? parse_json_dict(dt_out) : nil;
       free(dt_out);
       if (!dt_json) {
@@ -481,7 +481,7 @@ static bool lock_pooled_device(ApksimSimPool *pool, bool *booted, bool *any_busy
     char *out = NULL;
     ApksimSpawnEnd end;
     char why[384] = "its answer has no list";
-    int rc = simctl_why(pool, list_args, 60000, &out, &end, why, sizeof(why));
+    int rc = simctl_why(pool, list_args, 120000, &out, &end, why, sizeof(why));
     NSDictionary *json = (rc == 0) ? parse_json_dict(out) : nil;
     free(out);
     if (![json[@"devices"] isKindOfClass:[NSDictionary class]]) {
