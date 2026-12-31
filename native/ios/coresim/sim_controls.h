@@ -26,7 +26,6 @@ typedef struct {
   const ApksimIosAppInfo *app_info;
   const char *state_dir;
   const char *net_proxy;
-  const char *ca_cert_path;
 } ApksimSimControlsConfig;
 
 ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg);

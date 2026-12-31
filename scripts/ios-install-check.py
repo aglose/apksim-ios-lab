@@ -25,7 +25,7 @@ import ios_limits  # noqa: E402
 
 CUT = ("pool_err", "sim_pool_limit_calls", "sim_pool_time_left", "sim_pool_last_why", "simctl_why", "sim_pool_simctl", "install_simctl", "install_pause_ms", "install_now_ms", "install_log",
        "install_host", "last_line", "sim_pool_install_app", "sim_pool_terminate_app", "sim_pool_app_container",
-       "sim_pool_shim_port", "sim_pool_launch_app")
+       "sim_pool_shim_port", "sim_pool_launch_app", "sim_pool_configure_network")
 
 HARNESS = r"""
 #include "ios_archive.h"
@@ -53,6 +53,8 @@ struct ApksimSimPool {
   _Atomic int app_pid;
   bool created, offline;
 };
+bool sim_pool_state(const ApksimSimPool *pool, unsigned flag) { return false; }
+void sim_pool_set_state(ApksimSimPool *pool, unsigned flag, bool on) {}
 static _Thread_local int64_t t_deadline_ms;
 static _Thread_local char t_last_why[512];
 static int own_path(char *buf, uint32_t *size) {  // no library for the app beside this program
@@ -71,6 +73,13 @@ static int64_t apksim_mono_nanos(void) {
 int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | calls
   struct ApksimSimPool pool = {.pool_dir = "/pool", .udid = "UDID", .created = atoi(argv[2])};
   char err[1536] = "";
+  if (!strcmp(argv[1], "ca")) {
+    if (argv[2][0] && !sim_pool_configure_network(&pool, NULL, argv[2], err, sizeof(err))) return 2;
+    bool ok = sim_pool_configure_network(&pool, NULL, "new.pem", err, sizeof(err));
+    printf("%s %s", ok ? "ok" : "no", err);
+    if (!sim_pool_launch_app(&pool, "an.app", NULL, err, sizeof(err))) return 3;
+    return 0;
+  }
   if (!strcmp(argv[1], "launch")) {
     sim_pool_limit_calls(atoi(argv[3]));
     bool launched = sim_pool_launch_app(&pool, "an.app", argv[2], err, sizeof(err));
@@ -120,7 +129,7 @@ CONTROLS = r"""
 #include <time.h>
 #include <unistd.h>
 @STRUCT@
-struct ApksimSimPool { bool offline; char shim_port_file[2]; };
+struct ApksimSimPool { bool offline; char shim_port_file[2], ca_cert_path[PATH_MAX]; };
 static _Thread_local int64_t t_deadline_ms;
 int64_t apksim_mono_nanos(void) {
   struct timespec ts;
@@ -135,8 +144,11 @@ char *sim_app_ask(const ApksimSimPool *pool, const char *line, bool *silent) {
   return strdup(answer);
 }
 bool sim_pool_configure_network(ApksimSimPool *pool, const char *proxy, const char *ca, char *err, size_t cap) {
-  (void)pool, (void)proxy, (void)ca;
-  if (strcmp(answer, "failed")) return true;
+  (void)proxy;
+  if (strcmp(answer, "failed")) {
+    if (ca) snprintf(pool->ca_cert_path, sizeof(pool->ca_cert_path), "%s", ca);
+    return true;
+  }
   snprintf(err, cap, "configuration failed");
   return false;
 }
@@ -282,7 +294,7 @@ def build_controls(tmp: Path):
     """After build(), which writes the short limits: 2 s for a command, 1 s of it in the queue, 1 s for a relaunch."""
     pool, controls = ((CORESIM / name).read_text(encoding="utf-8") for name in ("sim_pool.m", "sim_controls.m"))
     code = [cut(pool, name) for name in ("sim_pool_limit_calls", "sim_pool_time_left", "sim_pool_offline",
-                                          "sim_pool_set_offline", "sim_pool_has_shim")]
+                                          "sim_pool_set_offline", "sim_pool_has_shim", "sim_pool_ca_cert_path")]
     code.extend(cut(controls, name) for name in ("rest_after_verb", "rest_after_two", "network_at_launch", "launch_app",
                                                 "network_live", "network_command"))
     struct = re.search(r"^struct ApksimSimControls \{.*?^\};", controls, re.M | re.S).group()
@@ -328,6 +340,10 @@ def check_network(c: Checks, tmp: Path):
     out = run("absent", "network offline", "-", "restart", "-", "network")
     c.check(out[1:] == [normal], "without the shim a restart cannot enforce offline mode", out)
 
+    out = run("ok", "network ca old.pem", "failed", "network ca new.pem", "-", "restart", "-", "network status")
+    c.check(out == ["ok", "error: configuration failed", "mode=online proxy=none ca=old.pem"],
+            "network status keeps the confirmed certificate across a restart", out)
+
     out = run("ok", "network proxy test:80", "error: refused", "network proxy off", "failed", "network ca a path", "-", "network")
     c.check(out == ["network proxy test:80 -> ok", "network proxy off -> error: refused",
                     "error: configuration failed", "mode=online proxy=test:80 ca=none"],
@@ -358,12 +374,22 @@ def check_installs_and_launches(c: Checks, tmp: Path):
         return harness(steps, fresh, created)
 
     def harness(steps: dict, *args):
-        for name in ("calls", "install", "uninstall", "get_app_container", "terminate", "launch", "openurl", "spawn"):
+        for name in ("calls", "install", "uninstall", "get_app_container", "terminate", "launch", "openurl", "spawn", "keychain", "launched-ca"):
             (tmp / name).unlink(missing_ok=True)
         for verb, lines in steps.items():
             (tmp / verb).write_text("\n".join(lines) + "\n")
         r = subprocess.run([str(binary), *map(str, args)], capture_output=True, text=True, timeout=60)
         return r.stdout.strip(), (tmp / "calls").read_text().split(), r.stderr
+
+    # Use the real pool and inspect the environment passed to the next launch, independent of the status reply.
+    launch = 'echo "${SIMCTL_CHILD_APKSIM_IOS_CA_CERT:-none}" > launched-ca; echo an.app: 4711'
+    for previous, step, expected in (("", "exit 5", "none"), ("old.pem", HANG, "old.pem"), ("old.pem", "exit 0", "new.pem")):
+        steps = (["exit 0"] if previous else []) + [step]
+        out, calls, _ = harness({"keychain": steps, "launch": [launch]}, "ca", previous)
+        actual = (tmp / "launched-ca").read_text().strip()
+        c.check(actual == expected and calls == ["keychain"] * len(steps) + ["launch"]
+                and (out == "ok" if expected == "new.pem" else out.startswith("no simctl keychain add-root-cert failed:")),
+                f"after keychain {'timeout' if step == HANG else step} the next launch gets {expected}", f"{out} {calls} {actual}")
 
     out, calls, log = install({"install": [HANG, "exit 0"]})
     c.check(out == "ok" and calls == ["install"] * 2, "an install that hangs is made again", f"{out} {calls} {log}")

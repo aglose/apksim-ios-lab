@@ -36,7 +36,6 @@ struct ApksimSimControls {
   char data_dir[PATH_MAX];
   char launch_proxy[256];
   char net_proxy[256];
-  char ca_cert_path[PATH_MAX];
   char appearance[32];
   char locale[64];
   char timezone_name[64];
@@ -375,7 +374,6 @@ ApksimSimControls *sim_controls_create(const ApksimSimControlsConfig *cfg) {
   c->app_info = *cfg->app_info;
   if (cfg->state_dir) snprintf(c->state_dir, sizeof(c->state_dir), "%s", cfg->state_dir);
   if (cfg->net_proxy) snprintf(c->launch_proxy, sizeof(c->launch_proxy), "%s", cfg->net_proxy);
-  if (cfg->ca_cert_path) snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", cfg->ca_cert_path);
 
   if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, c->data_dir, sizeof(c->data_dir))) {
     snprintf(c->data_dir, sizeof(c->data_dir), "%s", sim_pool_dir(c->pool));
@@ -558,10 +556,11 @@ static int network_command(ApksimSimControls *c, const char *raw_line, int argc,
   // Controls are created before the first launch, when we don't yet know whether it has a shim.
   if (!c->network_mode[0]) network_at_launch(c);
   if (argc < 2 || strcmp(argv[1], "status") == 0) {
+    const char *ca = sim_pool_ca_cert_path(c->pool);
     snprintf(reply_buf, reply_cap, "mode=%s proxy=%s ca=%s",
              c->network_mode,
              c->net_proxy[0] ? c->net_proxy : "none",
-             c->ca_cert_path[0] ? c->ca_cert_path : "none");
+             ca[0] ? ca : "none");
     return 0;
   }
   char err[640] = {0};
@@ -588,7 +587,6 @@ static int network_command(ApksimSimControls *c, const char *raw_line, int argc,
     if (!sim_pool_configure_network(c->pool, NULL, path, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
-      snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", path);
       snprintf(reply_buf, reply_cap, "ok");
     }
     return 0;
