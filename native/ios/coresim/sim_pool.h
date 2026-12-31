@@ -89,7 +89,8 @@ int sim_pool_time_left(int limit_ms);
 const char *sim_pool_last_why(void);
 
 // Resolves the app's data container directory via `simctl get_app_container <udid> <bundleId> data`.
-bool sim_pool_app_container(const ApksimSimPool *pool,
+// Asks once: the app has one bundle id and stays installed.
+bool sim_pool_app_container(ApksimSimPool *pool,
                             const char *bundle_id,
                             char *out_path,
                             size_t out_cap);

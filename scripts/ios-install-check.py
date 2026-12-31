@@ -47,7 +47,8 @@ char ***_NSGetEnviron(void) { return &environ; }
 #include <crt_externs.h>
 #endif
 struct ApksimSimPool {
-  char pool_dir[PATH_MAX], udid[128], net_proxy[256], ca_cert_path[PATH_MAX], timezone[64], shim_port_file[PATH_MAX];
+  char pool_dir[PATH_MAX], udid[128], net_proxy[256], ca_cert_path[PATH_MAX], timezone[64], shim_port_file[PATH_MAX],
+      container[PATH_MAX];
   _Atomic int app_pid;
   bool created, offline;
 };
@@ -72,6 +73,14 @@ int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | cal
     bool launched = sim_pool_launch_app(&pool, "an.app", argv[2], err, sizeof(err));
     printf("%s %d %s\n", launched ? "ok" : "no", (int)pool.app_pid, err);
     return argc < 4;
+  }
+  if (!strcmp(argv[1], "container")) {  // twice, then once more after an install
+    for (int i = 0; i < 3; i++) {
+      char path[PATH_MAX];
+      if (i == 2) sim_pool_install_app(&pool, "/a.app", "an.app", false, err, sizeof(err));
+      printf("%s;", sim_pool_app_container(&pool, "an.app", path, sizeof(path)) ? path : "no");
+    }
+    return 0;
   }
   if (!strcmp(argv[1], "calls")) {  // two calls of a command that has 1500 ms, then one without that limit
     const char *args[] = {"spawn", "UDID", NULL};
@@ -218,6 +227,11 @@ def check_installs_and_launches(c: Checks, tmp: Path):
     out, calls, _ = harness({"launch": [works], "openurl": ["echo no handler; exit 5"]}, "launch", "x://y", 0)
     c.check(out == "no 4711 the app was launched, but simctl openurl failed: exit status 5: no handler",
             "a URL that does not open is an error", f"{out} {calls}")
+    out, calls, _ = harness({"get_app_container": [f"echo {tmp}", "echo /", HANG]}, "container", 0)
+    c.check(out == f"{tmp};{tmp};/;" and calls == ["get_app_container", "install", "get_app_container"],
+            "the app's folder is asked for once per install", f"{out} {calls}")
+    out, calls, _ = harness({"get_app_container": ["echo busy; exit 5", "echo /"]}, "container", 0)
+    c.check(out == "no;/;/;" and len(calls) == 4, "and again when there was no answer", f"{out} {calls}")
     out, calls, _ = harness({"spawn": [HANG]}, "calls", 0)
     parts = out.split(";")
     c.check(len(calls) == 3 and parts[0] == parts[2] == "-1 no answer in 1 s: Installing"

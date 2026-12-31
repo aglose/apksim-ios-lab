@@ -52,6 +52,7 @@ struct ApksimSimPool {
   char ca_cert_path[PATH_MAX];
   char timezone[64];
   char shim_port_file[PATH_MAX];
+  char container[PATH_MAX];  // of the installed app, once simctl has said it
   _Atomic int app_pid;
   bool offline;
   bool created;    // by this run, so no app of an earlier run is in it
@@ -750,6 +751,7 @@ bool sim_pool_install_app(ApksimSimPool *pool,
     }
   }
 
+  pool->container[0] = '\0';
   SimInstallHost host = install_host(pool);
   return sim_install_bundle(&host, pool->udid, app_bundle_path, err_buf, err_cap);
 }
@@ -891,12 +893,17 @@ bool sim_pool_terminate_app(ApksimSimPool *pool, const char *bundle_id) {
   return rc == 0;
 }
 
-bool sim_pool_app_container(const ApksimSimPool *pool,
+bool sim_pool_app_container(ApksimSimPool *pool,
                             const char *bundle_id,
                             char *out_path,
                             size_t out_cap) {
   if (!pool || !bundle_id || !out_path || out_cap == 0) return false;
   out_path[0] = '\0';
+  // It stays where it is until the next install: a busy simulator need not be asked for each export.
+  if (pool->container[0] && strlen(pool->container) < out_cap && access(pool->container, R_OK) == 0) {
+    snprintf(out_path, out_cap, "%s", pool->container);
+    return true;
+  }
   const char *args[] = {"get_app_container", pool->udid, bundle_id, "data", NULL};
   char *out = NULL;
   int rc = sim_pool_simctl(pool, args, SIM_CONTAINER_MS, &out);
@@ -906,6 +913,7 @@ bool sim_pool_app_container(const ApksimSimPool *pool,
   }
   const char *p = last_line(out);
   if (p[0] == '/' && strlen(p) < out_cap) snprintf(out_path, out_cap, "%s", p);
+  snprintf(pool->container, sizeof(pool->container), "%s", out_path);
   free(out);
   return out_path[0] != '\0';
 }
