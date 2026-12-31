@@ -1,0 +1,35 @@
+// How long the runner waits for each simctl call between its start and the control port, in ms. The macOS E2E scripts add
+// these up (scripts/ios_limits.py) for how long they wait for the runner, so that it gives up first and says what hung.
+// ios-install-check.py fails on a limit written into sim_pool.m or sim_diet.m as a number, and on one missing in that sum.
+#ifndef APKSIM_SIM_LIMITS_H
+#define APKSIM_SIM_LIMITS_H
+
+// Every launch.
+#define SIM_LIST_MS 120000   // each of `list runtimes` and `list devices`: the first took 28 s on a hosted Mac
+#define SIM_XCODE_MS 10000   // xcode-select -p
+#define SIM_PROXY_MS 15000   // each of the two writes or deletes of --ios-net-proxy
+#define SIM_DIET_LIST_MS 60000
+#define SIM_DIET_CALL_MS 5000   // each of up to two calls for a daemon
+#define SIM_DIET_WORKERS 8      // daemons at a time
+#define SIM_DIET_TOTAL_MS 80000  // all daemons (sim_diet.m asserts it)
+#define SIM_INSTALL_ATTEMPTS 3
+#define SIM_INSTALL_LIMIT_MS 120000  // each attempt: the slowest one seen to work took 93 s, on a hosted Mac
+#define SIM_INSTALL_PAUSE_MS 2000    // between two of them
+#define SIM_LAUNCH_MS 120000
+#define SIM_CONTAINER_MS 15000
+
+// Only a launch that creates and boots its simulator.
+#define SIM_CREATE_MS 60000
+#define SIM_BOOT_MS 90000
+#define SIM_BOOTSTATUS_MS 300000
+#define SIM_READY_LIMIT_MS 180000  // until a booted simulator answers its first question about apps
+#define SIM_READY_CALL_MS 60000    // each such question
+
+// Only with options that the E2E scripts do not use for a first launch in a pool.
+#define SIM_KEYCHAIN_MS 30000
+#define SIM_SHUTDOWN_MS 60000
+#define SIM_TERMINATE_MS 15000
+#define SIM_UNINSTALL_MS 30000
+#define SIM_OPENURL_MS 20000
+
+#endif  // APKSIM_SIM_LIMITS_H

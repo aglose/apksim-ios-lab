@@ -26,14 +26,14 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Both E2E scripts create a new simulator pool. Boot, install and launch all
-# happen before the control port appears (over four minutes on hosted Macs).
-# The slowest boot and diet seen (224 and 61 s) and then a simulator that never answers (180 s of asking, three installs of
-# 120 s) are 825 s: the runner gives up before this does, and its message says what hung.
-CORESIM_COLD_START_SECONDS = 900.0
-# A second launch in the same pool: no boot, but the diet again (up to 61 s seen) and an install. Passing hosted Macs
-# took 29 to 85 s, so the former 90 s was no limit for a hang but a coin toss on a slow machine.
-CORESIM_WARM_START_SECONDS = 300.0
+sys.path.insert(0, str(ROOT / "scripts"))
+import ios_limits  # noqa: E402
+
+# Both E2E scripts create a new simulator pool. Boot, install and launch all happen before the control port appears. The
+# script waits longer than the runner can take with every call at its limit: whatever hangs, the runner gives up first, and
+# its message says what it was. Passing hosted Macs took 173 to 286 s for a first launch, and 11 to 85 s for one after it.
+CORESIM_COLD_START_SECONDS = ios_limits.cold_start_seconds()
+CORESIM_WARM_START_SECONDS = ios_limits.warm_start_seconds()
 
 UIKIT_APP_SOURCE = r'''
 #import <UIKit/UIKit.h>
@@ -482,7 +482,7 @@ def build_refused_app(tmp: Path, sim_zip: Path) -> Path:
 
 
 def check_refused_install(app: Path, launch: tuple, state_dir: Path):
-    """A bundle that simctl refuses fails with simctl's own words and status, and is not tried again."""
+    """A bundle that simctl refuses fails with simctl's own words and status, and the refusal is not tried again."""
     refused = Runner(*launch, app, state_dir=state_dir)
     try:
         try:
@@ -493,7 +493,8 @@ def check_refused_install(app: Path, launch: tuple, state_dir: Path):
             raise AssertionError("an app for iOS 99 was installed and launched")
         assert refused.proc.wait(timeout=20.0) == 1, said
         assert re.search(r"error: simctl install failed: exit status \d+: \S", said), said
-        assert "install attempt" not in said, said
+        # On a slow Mac an attempt may get no verdict before simctl refuses. A refusal may not be followed by another.
+        assert not re.search(r"install attempt \d+ of \d+ .*exit status", said), said
         refused.clean = True
         print("  a refused bundle fails at once, with simctl's reason", flush=True)
     finally:

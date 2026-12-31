@@ -53,7 +53,7 @@ bool sim_install_bundle(const SimInstallHost *host, const char *udid, const char
     }
     say(host, "warning: install attempt %d of %d got no verdict after %.1f s: %s", attempt, SIM_INSTALL_ATTEMPTS,
         (double)(host->now_ms(host->ctx) - began) / 1000.0, why);
-    if (attempt < SIM_INSTALL_ATTEMPTS) host->pause_ms(host->ctx, 2000);
+    if (attempt < SIM_INSTALL_ATTEMPTS) host->pause_ms(host->ctx, SIM_INSTALL_PAUSE_MS);
   }
   snprintf(err_buf, err_cap, "simctl install failed: no verdict in %d attempts; last: %s", SIM_INSTALL_ATTEMPTS, why);
   return false;

@@ -3,6 +3,8 @@
 #ifndef APKSIM_SIM_INSTALL_H
 #define APKSIM_SIM_INSTALL_H
 
+#include "sim_limits.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,13 +24,6 @@ typedef struct {
   void (*log)(void *ctx, const char *line);
   void *ctx;
 } SimInstallHost;
-
-// An install gets this many attempts of this length. The slowest one seen to work took 93 s, on a hosted Mac.
-#define SIM_INSTALL_ATTEMPTS 3
-#define SIM_INSTALL_LIMIT_MS 120000
-// How long a simulator that has just booted gets to answer its first question about apps, and each question.
-#define SIM_READY_LIMIT_MS 180000
-#define SIM_READY_CALL_MS 60000
 
 // `bootstatus` can report a boot as finished minutes before the simulator answers. Waits until it lists its apps.
 // False (after a line in the log) when it did not within the limit.
