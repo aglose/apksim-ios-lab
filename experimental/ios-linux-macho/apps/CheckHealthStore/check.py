@@ -94,7 +94,10 @@ def check(app):
         app.launch()
     else:
         warning = re.compile(r"HealthKit: record \d+ of the store cannot be read and is left out:")
-        app.wait_for("the damaged record warning", lambda: any(warning.search(line) for line in app.log[start:]))
+        try:
+            app.wait_for("the damaged record warning", lambda: any(warning.search(line) for line in app.log[start:]))
+        except AssertionError as e:
+            wrong.append(str(e)[:400])
 
     # Nobody is asked about a correlation itself.
     app.cmd("permission reset health")
