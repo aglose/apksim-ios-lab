@@ -725,7 +725,12 @@ def endings():
     p.kill(); p.wait(); gone(all_, tmp)
 def gone(pids, folders):
     end = time.monotonic() + 10
-    alive = lambda p: os.path.exists(f'/proc/{p}') and open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z'
+    def alive(p):
+        try:
+            with open(f'/proc/{p}/stat') as f:
+                return f.read().rsplit(')', 1)[1].split()[0] != 'Z'
+        except (FileNotFoundError, ProcessLookupError):
+            return False
     while any(map(alive, pids)) and time.monotonic() < end: time.sleep(0.05)
     same([p for p in pids if alive(p)] + [f for f in folders if os.path.exists('/tmp/' + f)], [], 'left behind')
 

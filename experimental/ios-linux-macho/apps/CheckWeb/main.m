@@ -97,7 +97,7 @@ static NSURL *at(NSString *server, NSString *path) { return [NSURL URLWithString
 - (void)webView:(WKWebView *)v didFinishNavigation:(WKNavigation *)n { [_told addObjectsFromArray:@[@"finish", [@"title " stringByAppendingString:v.title ?: @"nil"]]]; [_navigations addObject:n]; }
 - (void)webView:(WKWebView *)v didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { [_told addObject:@"fail early"]; _error = e; }
 - (void)webView:(WKWebView *)v didFailNavigation:(WKNavigation *)n withError:(NSError *)e { [_told addObject:@"fail"]; _error = e; }
-- (void)webViewWebContentProcessDidTerminate:(WKWebView *)v { _ended++; }
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)v { _ended++; NSLog(@"Web content terminated"); }
 - (void)webView:(WKWebView *)v didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   CHECK(NSThread.isMainThread);
   _challenges++;

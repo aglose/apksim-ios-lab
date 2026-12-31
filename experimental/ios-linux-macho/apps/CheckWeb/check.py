@@ -7,7 +7,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import server  # noqa: E402
@@ -16,9 +15,10 @@ from apptest import App  # noqa: E402
 folder = tempfile.TemporaryDirectory(prefix="checkweb-")
 ca, contexts = server.certificates(folder.name)
 plugin = os.environ.get("APKSIM_WEB_PLUGIN")
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    closed = s.getsockname()[1]
+# Keep this port bound without listening while the app checks the connection refusal.
+refused = socket.socket()
+refused.bind(("127.0.0.1", 0))
+closed = refused.getsockname()[1]
 ENV = {"CHECKWEB_CLOSED": f"http://127.0.0.1:{closed}", "CHECKWEB_HTTP": f"http://127.0.0.1:{server.serve()}", **{f"CHECKWEB_{name.upper()}": f"https://localhost:{server.serve(c)}" for name, c in contexts.items()}}
 ARGS = ["--ios-ca-cert", str(ca)] + (["--plugin", plugin] if plugin else [])
 GAPS = set() if plugin else {'web pages (the plugin "web" is not there: PLUGINS.md)'}
@@ -87,9 +87,10 @@ def check_interactive(app):
             for pid in helper_pids:
                 os.kill(pid, signal.SIGCONT)
         # Crash test: SIGKILL helper and verify webViewWebContentProcessDidTerminate + reload recovery
+        start = len(live.log)
         for pid in helper_pids:
             os.kill(pid, signal.SIGKILL)
-        time.sleep(0.5)
+        live.wait_for("web content termination callback", lambda: any("Web content terminated" in line for line in live.log[start:]))
         live.tap_text("Recover")
         live.wait_text("recovered:1", 30)
         live.expect(not live.gaps(), f"interactive gaps: {live.gaps()}")
@@ -98,6 +99,7 @@ def check_interactive(app):
 
 
 def check(app):
+    refused.close()  # the app has exited
     done(app, "with the network")
     if not plugin:
         app.expect(not os.environ.get("APKSIM_TEST_WEB"), "the plugin web is not there")
