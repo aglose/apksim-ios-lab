@@ -41,10 +41,12 @@ static NSError *senseless(NSURL *url) { return networkError(NSURLErrorCannotPars
   r->_at = at;
   r->_length = n;
   r->_begun = [NSDate date];
+  r->_from = apx_now();
   return r;
 }
 - (void)ends:(ApxRequest *)r bytes:(int64_t)bytes status:(int)status error:(NSError *)error {
   r->_over = [NSDate date];
+  r->_took = apx_now() - r->_from;
   r->_bytes = bytes;
   r->_status = status;
   r->_error = error;

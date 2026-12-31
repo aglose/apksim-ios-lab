@@ -142,7 +142,8 @@ void APXRunLoopsClockChanged(double by) {
   pthread_mutex_lock(&main->_lock);
   NSArray *timers = [main->_timers copy];
   pthread_mutex_unlock(&main->_lock);
-  for (NSTimer *t in timers) if (t->_loop == main && !t->_held && retime(t)) [main _apxMoved:t];
+  // One that is due already and waits for its mode only learns its new date: otherwise the next change would take it for one that is long over.
+  for (NSTimer *t in timers) if (t->_loop == main && retime(t) && !t->_held) [main _apxMoved:t];
   [timers release];
   pthread_mutex_lock(&all_lock);
   for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {

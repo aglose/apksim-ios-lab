@@ -67,6 +67,8 @@ void apx_main_async(apx_fn fn, void *ctx);  // any thread; same FIFO as dispatch
 // Main-loop timer. fire_at is on apx_now()'s clock; interval 0 fires once. Runs on the main thread.
 typedef struct ApxTimer ApxTimer;
 ApxTimer *apx_timer_start(double fire_at, double interval, apx_fn fn, void *ctx);
+// One that comes once, when the app's date is `ns` since 1970: not while that stands still, and at once when it is set past it.
+ApxTimer *apx_timer_start_at_date(int64_t ns, apx_fn fn, void *ctx);
 void apx_timer_stop(ApxTimer *t);  // main thread; safe inside its own callback
 // Runs main-loop work until apx_now() >= until (or, with once != 0, until one source was handled). Re-entrant.
 // Returns the number of sources handled.

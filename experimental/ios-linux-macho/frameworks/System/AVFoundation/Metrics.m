@@ -414,7 +414,7 @@ enum { MOST_PARTS = 200, MOST_ERRORS = 200, MOST_FIRST = 200 };
     failing = _failing;
     AVPlayerItemAccessLogEvent *e = _parts.lastObject;
     for (ApxRequest *r in new) {
-      double took = MAX(1e-4, [r->_over timeIntervalSinceDate:r->_begun]), bits = (double)r->_bytes * 8;
+      double took = MAX(1e-4, r->_took), bits = (double)r->_bytes * 8;
       e->_numberOfMediaRequests++;
       e->_numberOfBytesTransferred += r->_bytes;
       e->_transferDuration += took;

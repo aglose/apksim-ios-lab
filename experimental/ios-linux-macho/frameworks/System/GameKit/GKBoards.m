@@ -643,6 +643,7 @@ NSString *ApxGKChallenge(NSString *from, NSString *what, NSString *value, NSStri
   NSMutableDictionary<NSString *, GKAchievement *> *_awards;
   NSMutableDictionary<NSString *, GKLeaderboardScore *> *_scores;
   NSTimeInterval _before;  // in the active state, until the last pause
+  double _since;           // the last start or resume, in seconds of uptime: the date may stand still or be set
 }
 @synthesize identifier = _identifier, activityDefinition = _activityDefinition, state = _state, partyCode = _partyCode, creationDate = _creationDate, startDate = _startDate,
             lastResumeDate = _lastResumeDate, endDate = _endDate;
@@ -706,6 +707,7 @@ NSString *ApxGKChallenge(NSString *from, NSString *what, NSString *value, NSStri
   if (_state != GKGameActivityStateInitialized) return;
   _state = GKGameActivityStateActive;
   _startDate = _lastResumeDate = NSDate.date;
+  _since = apx_now();
 }
 - (void)pause {
   if (_state != GKGameActivityStateActive) return;
@@ -716,8 +718,9 @@ NSString *ApxGKChallenge(NSString *from, NSString *what, NSString *value, NSStri
   if (_state != GKGameActivityStatePaused) return;
   _state = GKGameActivityStateActive;
   _lastResumeDate = NSDate.date;
+  _since = apx_now();
 }
-- (NSTimeInterval)duration { return _state == GKGameActivityStateActive ? _before - _lastResumeDate.timeIntervalSinceNow : _before; }
+- (NSTimeInterval)duration { return _state == GKGameActivityStateActive ? _before + apx_now() - _since : _before; }
 - (void)end {
   if (_state == GKGameActivityStateEnded) return;
   _before = self.duration;

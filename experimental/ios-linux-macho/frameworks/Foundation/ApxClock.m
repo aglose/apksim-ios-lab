@@ -7,7 +7,7 @@ NSNotificationName const APXClockDidChange = @"_ApxClockDidChange";
 extern void ApxSignificantTimeChange(void);  // UIKit's UIApplication.m
 
 static long gDay = LONG_MIN;  // the calendar day that the app was told of last, or that was when it started
-static unsigned gWatch;       // which of the calls for a day's end counts
+static ApxTimer *gWatch;      // for the end of the day
 static long day_at(CFAbsoluteTime t) { return APXFieldsAt(t, NSTimeZone.defaultTimeZone).days; }
 static void watch(void);
 // Main thread. Documented: one notification for all the days that went by meanwhile.
@@ -19,6 +19,11 @@ static void day_may_have_changed(BOOL significant) {
   if (changed || significant) ApxSignificantTimeChange();
   watch();
 }
+static void in_common_modes(void (^block)(void)) { APXRunLoopPerform([NSRunLoop mainRunLoop], @[ NSRunLoopCommonModes ], NO, block); }
+static void day_ends(void *unused) {
+  gWatch = NULL;
+  in_common_modes(^{ day_may_have_changed(YES); });
+}
 // For the end of the day, or the change to or from daylight saving time when that is before.
 static void watch(void) {
   NSTimeZone *zone = NSTimeZone.defaultTimeZone;
@@ -26,9 +31,9 @@ static void watch(void) {
   NSDate *shift = [zone nextDaylightSavingTimeTransitionAfterDate:[NSDate dateWithTimeIntervalSinceReferenceDate:now]];
   if (shift && shift.timeIntervalSinceReferenceDate > now) next = MIN(next, shift.timeIntervalSinceReferenceDate);
   if (!(next > now)) next = now + 3600;
-  struct timespec at = {(time_t)ceil(next) + UNIX_TO_REFERENCE, 0};
-  unsigned mine = ++gWatch;
-  dispatch_after(dispatch_walltime(&at, 0), dispatch_get_main_queue(), ^{ if (mine == gWatch) day_may_have_changed(YES); });
+  // A timer of the loop and no block of the main queue, which another block that runs the loop would hold back.
+  if (gWatch) apx_timer_stop(gWatch);
+  gWatch = apx_timer_start_at_date(((int64_t)ceil(next) + UNIX_TO_REFERENCE) * 1000000000, day_ends, NULL);
 }
 void APXTimeZoneChanged(void) {  // the command `timezone`: it may be another day there
   if (gDay == LONG_MIN) gDay = day_at(CFAbsoluteTimeGetCurrent());
@@ -43,11 +48,11 @@ static void clock_changed(double by) {
   // UNDOCUMENTED: what else than a new day, a carrier's time and daylight saving time is significant. Here every date that is set.
   day_may_have_changed(YES);
 }
+static void begin(void *unused) {
+  if (gDay == LONG_MIN) gDay = day_at(CFAbsoluteTimeGetCurrent());
+  if (!gWatch) watch();
+}
 __attribute__((constructor)) static void start(void) {
   apx_clock_observe(clock_changed);
-  // Not while the app starts.
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    if (gDay == LONG_MIN) gDay = day_at(CFAbsoluteTimeGetCurrent());
-    watch();
-  });
+  apx_timer_start(apx_now() + 1, 0, begin, NULL);  // not while the app starts
 }

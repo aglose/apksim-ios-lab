@@ -16,6 +16,7 @@
   NSURL *_url;
   int64_t _at, _length, _bytes;  // _length 0: all of it
   NSDate *_begun, *_answered, *_over;
+  double _from, _took;  // seconds of uptime, as the dates may stand still or be set
   int _status;
   NSError *_error;
   NSDictionary *_headers;

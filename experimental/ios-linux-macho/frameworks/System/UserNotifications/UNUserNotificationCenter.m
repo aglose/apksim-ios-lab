@@ -90,7 +90,7 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   NSMutableArray<UNNotification *> *_delivered;
   UNAuthorizationOptions _asked;
   NSSet<UNNotificationCategory *> *_categories;
-  unsigned _armed;  // main thread: which of the calls for a date counts
+  ApxTimer *_timer;  // main thread
   UIUserNotificationSettings *_settings;
 }
 + (UNUserNotificationCenter *)currentNotificationCenter {
@@ -364,18 +364,26 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
 }
 
 // ---- Firing (main thread) ----
-- (void)_apxArm {
-  unsigned mine = ++_armed;
+static void due(void *unused) {
+  UNUserNotificationCenter *c = gCenter;
+  c->_timer = NULL;
+  APXRunLoopPerform(NSRunLoop.mainRunLoop, @[ NSRunLoopCommonModes ], NO, ^{ [c _apxDue]; });
+}
+- (void)_apxArm { [self _apxArm:0]; }
+// No sooner than in so many seconds.
+- (void)_apxArm:(double)rest {
+  if (_timer) apx_timer_stop(_timer);
+  _timer = NULL;
   NSDate *next = nil;
   os_unfair_lock_lock(&gLock);
   for (ApxPending *p in _pending)
     if (p->_fires && (!next || [p->_fires compare:next] == NSOrderedAscending)) next = p->_fires;
   os_unfair_lock_unlock(&gLock);
   if (!next) return;
-  // A date and no length of time: it does not come while the clock stands, and at once when that is set past it. Whoever is early arms it again.
-  double at = MIN(MAX(next.timeIntervalSince1970, 1), 4e9);
-  struct timespec date = {(time_t)at, (long)((at - floor(at)) * 1e9)};
-  dispatch_after(dispatch_walltime(&date, 0), dispatch_get_main_queue(), ^{ if (mine == self->_armed) [self _apxDue]; });
+  // A date and no length of time: it does not come while the clock stands, and at once when that is set past it. And a timer of the loop, as a block of
+  // the main queue would wait for one that runs the loop until the notification has come.
+  double at = MAX(next.timeIntervalSince1970, rest ? NSDate.date.timeIntervalSince1970 + rest : 1);
+  _timer = apx_timer_start_at_date((int64_t)(MIN(at, 9e9) * 1e9), due, NULL);
 }
 // UNDOCUMENTED: a trigger with an interval keeps its length when the clock is set back, and one with a calendar looks for its next date anew.
 - (void)_apxClockSet:(double)by {
@@ -393,7 +401,7 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   [self _apxArm];
 }
 - (void)_apxDue {
-  NSDate *now = [NSDate date];
+  NSDate *now = [NSDate dateWithTimeIntervalSinceNow:1e-5];  // a double is rounded, and the timer came for one of these
   NSMutableArray<UNNotificationRequest *> *due = [NSMutableArray array];
   os_unfair_lock_lock(&gLock);
   for (ApxPending *p in [_pending copy]) {
@@ -405,7 +413,7 @@ __attribute__((constructor)) static void keep(void) { ApxStoreKeep(&gLock, load)
   if (due.count) [self _apxSave];
   os_unfair_lock_unlock(&gLock);
   for (UNNotificationRequest *r in due) [self _apxDeliver:r];
-  [self _apxArm];
+  [self _apxArm:due.count ? 0 : 0.1];  // nothing was due: whatever the reason, it does not ask again and again
 }
 // The phone moved, or a request for a place came: what waits for the way in or out there is due. Documented: the app needs to be allowed to use
 // the place, and a phone that is there already has not come in.
