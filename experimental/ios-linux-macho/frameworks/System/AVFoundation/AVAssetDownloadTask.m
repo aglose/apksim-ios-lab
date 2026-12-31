@@ -490,7 +490,7 @@ static void quote(NSMutableString *line, const char *name, NSString *value) { if
 // ---- The tasks ----
 // As the documentation of an event says of it, a download that has no error has none that it did not recover from.
 static NSError *runs(ApxDownload *d) {
-  NSDate *begun = [NSDate date];
+  double begun = apx_now();
   NSError *error = [d run];
   ApxTeller *t = d->_teller;
   NSMutableDictionary *says = [NSMutableDictionary dictionary];
@@ -500,7 +500,7 @@ static NSError *runs(ApxDownload *d) {
     says[@"mediaResourceRequestCount"] = @(t->_requests);
     says[@"bytesDownloadedCount"] = @((NSInteger)t->_bytes);
   }
-  says[@"downloadDuration"] = @(-begun.timeIntervalSinceNow);
+  says[@"downloadDuration"] = @(apx_now() - begun);
   says[@"variants"] = d->_taken ?: @[];
   [t tell:AVMetricDownloadSummaryEvent.class at:nil says:says];
   return error;

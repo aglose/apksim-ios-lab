@@ -163,7 +163,7 @@ static id refused(NSError **error, NSString *why) {
 }
 - (CIRenderTask *)startTaskToRender:(CIImage *)image fromRect:(CGRect)from toDestination:(CIRenderDestination *)d atPoint:(CGPoint)at error:(NSError **)error {
   if (!image || !d) return refused(error, @"There is nothing to render.");
-  NSDate *start = NSDate.date;
+  double start = apx_now();
   long w = (long)d.width, h = (long)d.height;
   // The place of the image that goes to the lower left corner, and the part of the destination that is touched
   CGRect all = CGRectMake(0, 0, w, h), to = CGRectIntersection(CGRectIntegral((CGRect){at, from.size}), all);
@@ -220,7 +220,7 @@ static id refused(NSError **error, NSString *why) {
     } else if (d.alphaMode == CIRenderDestinationAlphaUnpremultiplied) apx_gap("CIRenderDestination: colors that are not premultiplied, in formats other than 8 bits of RGBA");
   }
   if (texture) [texture replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)w, (NSUInteger)h) mipmapLevel:0 withBytes:bytes bytesPerRow:row];
-  task->_info.kernelExecutionTime = -start.timeIntervalSinceNow;
+  task->_info.kernelExecutionTime = apx_now() - start;
   task->_info.pixelsProcessed = (NSInteger)(to.size.width * to.size.height);
   return task;
 }
