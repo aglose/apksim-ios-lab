@@ -103,18 +103,21 @@ class Rec:
 
 def parse_tree(reply):
     """The records of `nodes tree` (Nodes.tree): depth, class, id, flags, bounds, text, description, hint."""
+    # A partial tree can hide a password field or a control the skip list would have rejected.
     recs = []
-    for part in reply.split("\x1e"):
+    for part in reply.rstrip("\x1e\n").split("\x1e"):
         f = part.strip("\n").split("\t")
-        if len(f) < 5 or not f[0].strip().isdigit():
-            continue
+        if len(f) < 5 or not f[0].strip().isdecimal() or not f[1].strip():
+            return []
         f += [""] * (8 - len(f))
         try:
+            depth = int(f[0])
             box = tuple(int(x) for x in f[4].split(","))
         except ValueError:
-            continue
-        if len(box) == 4:
-            recs.append(Rec(int(f[0]), f[1], f[2], f[3], box, f[5], f[6], f[7]))
+            return []
+        if len(box) != 4:
+            return []
+        recs.append(Rec(depth, f[1], f[2], f[3], box, f[5], f[6], f[7]))
     return recs
 
 
@@ -665,7 +668,7 @@ class Instance(snapshot.Worker):
         m = re.fullmatch(r"tap (-?\d+) (-?\d+)", cmd)
         if m:
             x, y = int(m[1]), int(m[2])
-            here = [a for a in candidates(parse_tree(self.ask_app("nodes tree")), self.ctx["skip_re"], True)
+            here = [a for a in candidates(self.read_nodes("nodes tree"), self.ctx["skip_re"], True)
                     if a["kind"] == "control" and a["box"][0] <= x < a["box"][2] and a["box"][1] <= y < a["box"][3]]
             if not here:
                 raise ReplayFailed(f"{cmd!r}: no control there now")
@@ -687,35 +690,66 @@ class Instance(snapshot.Worker):
             return None
         return int(m[1]), (m[2] or "")
 
+    def ask_app(self, cmd, *, optional=False, deadline=None):
+        """Retry reads only. Host can throw while walking a changing tree and still answer the next command."""
+        request = cmd
+        for attempt in range(3):
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if attempt and left <= 0:
+                    break
+                request = f"{cmd} {max(1, int(left * 1000))}"
+            reply = self.say(request)
+            if reply.startswith("error: app crashed"):
+                raise Gone(self.ended(request))
+            if not reply.startswith("error:"):
+                return reply
+        # A silent app or a full queue has already cost up to three timeouts. Don't start another
+        # series of reads. Other failures of an optional command can use the older protocol.
+        if optional and not reply.startswith(("error: the app did not answer", "error: busy:")):
+            return None
+        raise ReplayFailed(f"{request!r}: {reply}")
+
+    def read_nodes(self, cmd):
+        recs = parse_tree(self.ask_app(cmd))
+        if not recs:
+            raise ReplayFailed(f"{cmd!r}: empty or invalid node tree")
+        return recs
+
+    def combined_tree(self, cmd, deadline=None):
+        """An optional combined read. Only an unknown command rules it out on subsequent screens."""
+        reply = self.ask_app(cmd, optional=True, deadline=deadline)
+        if reply is None:
+            return None
+        if reply.startswith("unknown command"):
+            if cmd == "wait-tree":
+                self._has_wait_tree = False
+            else:
+                self._has_ui_tree = False
+            return None
+        if reply == "none":
+            return "none", []
+        act, sep, body = reply.partition("\x1d")
+        if sep and act.strip() and act != "none" and not act.startswith(snapshot.FAILED_REPLIES):
+            recs = parse_tree(body)
+            if recs:
+                return act, recs
+        return None
+
     def read_ui(self):
         """Reads (activity, recs) in one round-trip via `ui-tree`, falling back to `activity` + `nodes tree`."""
         if getattr(self, "_has_ui_tree", True):
-            reply = self.ask_app("ui-tree fast" if self.ctx.get("explore_fast") else "ui-tree")
-            if reply == "none":
-                return "none", []
-            if "\x1d" in reply:
-                act, tree = reply.split("\x1d", 1)
-                return act, parse_tree(tree)
-            if reply.startswith("unknown"):
-                self._has_ui_tree = False
+            result = self.combined_tree("ui-tree fast" if self.ctx.get("explore_fast") else "ui-tree")
+            if result is not None:
+                return result
         act = self.ask_app("activity")
         if act == "none":
             return "none", []
         if act.startswith("unknown command"):  # an iOS runner has no activities; the name is part of ids and file names
             act = "app"
-        return act, parse_tree(self.ask_app("nodes tree"))
-
-    def ask_app(self, cmd):
-        """Only repeat reads. Either the runner's command queue or the app itself may be busy."""
-        for _ in range(3):
-            reply = self.say(cmd)
-            if not reply.startswith("error:"):
-                return reply
-            if not reply.startswith(("error: the app did not answer", "error: busy:")):
-                break
-        crash = self.ended(cmd)
-        crash["detail"] = f"{cmd}: {reply} ({crash['detail']})"
-        raise Gone(crash)
+        elif not act.strip() or act.startswith(snapshot.FAILED_REPLIES) or any(c in act for c in "\t\x1d\x1e"):
+            raise ReplayFailed("'activity': invalid activity reply")
+        return act, self.read_nodes("nodes tree")
 
     def observe(self, expected_id=None):
         """The screen as it is: read until two reads in a row agree (a list still composing, a transition ending).
@@ -741,39 +775,32 @@ class Instance(snapshot.Worker):
 
     def wait_waypoint(self, want_id, prev_id=None, timeout=1.5, exact=False):
         """Waits for [want_id] or a stabilized screen change using Host's in-process `wait-tree` (1 round-trip),
-        falling back to `ui-tree` polling on older hosts. With [exact], only returns early when [want_id] arrives
+        falling back to `ui-tree` polling if unavailable or unreadable. With [exact], only returns early when [want_id] arrives
         (used when waiting through async startup/splash/biometric transitions to reach the root screen)."""
+        deadline = time.monotonic() + timeout
         if getattr(self, "_has_wait_tree", True):
-            deadline = time.monotonic() + timeout
-            last = None
             for _ in range(10 if exact else 3):
-                rem_ms = max(50, int((deadline - time.monotonic()) * 1000))
-                reply = self.ask_app(f"wait-tree {rem_ms}")
-                if reply.startswith("unknown"):
-                    self._has_wait_tree = False
+                result = self.combined_tree("wait-tree", deadline)
+                if result is None:
                     break
-                if reply == "none":
+                act, recs = result
+                if act == "none":
                     return {"id": "EXIT", "activity": "none", "nodes": 0, "recs": []}
-                if "\x1d" in reply:
-                    act, body = reply.split("\x1d", 1)
-                    recs = parse_tree(body)
-                    sid, n = structure(act, recs)
-                    last = {"id": sid, "activity": act, "nodes": n, "recs": recs}
-                    if sid == want_id or (not exact and sid != prev_id) or time.monotonic() >= deadline:
-                        return last
-                    continue
-                break
-            if getattr(self, "_has_wait_tree", True) and last is not None:
+                sid, n = structure(act, recs)
+                last = {"id": sid, "activity": act, "nodes": n, "recs": recs}
+                if sid == want_id or (not exact and sid != prev_id) or time.monotonic() >= deadline:
+                    return last
+            else:
                 return last
         delays = (0.02, 0.025, 0.035, 0.05, 0.08, 0.12, 0.18, 0.25)
-        deadline = time.monotonic() + timeout
         last = None
         seen_other = None
         for d in delays:
             rem = deadline - time.monotonic()
-            if rem <= 0:
+            if rem <= 0 and last is not None:
                 break
-            time.sleep(min(d, rem))
+            if rem > 0:
+                time.sleep(min(d, rem))
             act, recs = self.read_ui()
             if act == "none":
                 return {"id": "EXIT", "activity": "none", "nodes": 0, "recs": []}
@@ -785,7 +812,7 @@ class Instance(snapshot.Worker):
                 if sid == seen_other:
                     return last
                 seen_other = sid
-        return last or self.observe(expected_id=want_id)
+        return last
 
     # --- moving
     def configure(self, combo):
@@ -1144,7 +1171,10 @@ class Instance(snapshot.Worker):
             return
         form_seen = False
         if state == "waiting":
-            state = self.await_form(AUTOFILL_FORM_S if launched else AUTOFILL_FORM_RESTART_S)
+            try:
+                state = self.await_form(AUTOFILL_FORM_S if launched else AUTOFILL_FORM_RESTART_S)
+            except ReplayFailed as e:
+                self.signin_failed(str(e), state)
             form_seen = state == "waiting"
         deadline = time.time() + AUTOFILL_WAIT_S
         while state in ("waiting", "filling") and time.time() < deadline:
@@ -1162,12 +1192,15 @@ class Instance(snapshot.Worker):
                                  "the form's labels match the saved names?); the walk no longer waits for it")
             return
         self.note_signin(state)  # something was typed: `done: ...` or `gave up: ...`
-        self.await_signed_in(state)
+        try:
+            self.await_signed_in(state)
+        except ReplayFailed as e:
+            self.signin_failed(str(e), state)
 
     def password_shown(self):
         """A password field in any shown window, those under a dialog too (`nodes tree all`): a refused sign-in's dialog
         covers its form, which accessibility then does not report."""
-        return any("p" in r.flags for r in parse_tree(self.ask_app("nodes tree all")))
+        return any("p" in r.flags for r in self.read_nodes("nodes tree all"))
 
     def await_form(self, seconds):
         """The sign-in's state once a password field is on screen (`waiting`) or it has moved on by itself; with neither
@@ -2190,9 +2223,14 @@ class Explorer:
             for k in ("captures", "settled", "unsettled", "flaky", "actions", "deps", "unstable"):
                 screen.pop(k, None)
             screen["captures"], screen["actions"] = {}, []
-            if r.get("crash"):
-                self.findings.append(self.crash_finding(r["crash"], screen["path"]))
-                screen["flaky"] = "ended on arrival"
+            if r.get("crash") or r.get("failed"):
+                if r.get("crash"):
+                    self.findings.append(self.crash_finding(r["crash"], screen["path"]))
+                    screen["flaky"] = "ended on arrival"
+                else:
+                    self.finding("replay", f"{old}: {r['failed']}", screen["path"])
+                    screen["flaky"] = r["failed"]
+                    self.partial.add(old)  # its missing edges say nothing about what is still reachable
                 self.explored.add(old)
                 self.screen_event(screen)
                 continue
@@ -2252,34 +2290,32 @@ class Explorer:
         self.t_explore = time.time() - t0
 
     def observe_at(self, inst, screen):
-        """An --only screen's stored path replayed: what it reaches now ({obs}, a {note} when a step failed) or a {crash}.
+        """An --only screen's stored path replayed: what it reaches now ({obs}, a {note} when a step failed),
+        a screen we could not read ({failed}) or a {crash}.
         Leaves [inst] parked on the reached screen so discover_screen reuses it without a redundant replay or relaunch."""
-        note = None
         wp = self.waypoints.get(screen["id"])
         for attempt in range(2):
             try:
-                last_obs = inst.reach(screen["path"], waypoints=wp, explore_fast=self.explore_fast,
-                                      count_failures=not self.args.no_stability_check)
+                note = None
+                try:
+                    last_obs = inst.reach(screen["path"], waypoints=wp, explore_fast=self.explore_fast,
+                                          count_failures=not self.args.no_stability_check)
+                except ReplayFailed as e:
+                    if not attempt:
+                        continue
+                    # A step failed twice. Try to read where it left us, once.
+                    last_obs, note = None, str(e)
                 obs = last_obs if (last_obs is not None and last_obs["id"] == screen["id"]) else inst.observe(expected_id=screen["id"])
                 obs["at"] = time.monotonic()
                 s_state = inst.data_state() if inst.from_launch_data() else None
                 inst.parked = (obs["id"], obs, s_state)
-                return {"obs": obs}
+                return {"obs": obs, "note": note}
             except ReplayFailed as e:
-                note = str(e)
                 if attempt:
-                    try:
-                        obs = inst.observe(expected_id=screen["id"])
-                        obs["at"] = time.monotonic()
-                        s_state = inst.data_state() if inst.from_launch_data() else None
-                        inst.parked = (obs["id"], obs, s_state)
-                        return {"obs": obs, "note": note}
-                    except Gone as g:
-                        return {"crash": g.crash}
+                    return {"failed": str(e)}
             except Gone as e:
                 if attempt:
                     return {"crash": e.crash}
-        return {"crash": {"kind": "died", "detail": note or "unreachable"}}
 
     def carry_captures(self, src):
         """The carried screens' captures, linked (else copied) from the seed into OUT."""
@@ -2546,6 +2582,8 @@ class Explorer:
         if not lenient and not args.no_stability_check:
             try:
                 entry["unstable"] = self.instability(inst, here)
+            except ReplayFailed as e:
+                entry["unstable"] = f"could not read the screen again: {e}"
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, screen["path"]))
                 entry["flaky"] = "ended on arrival"
@@ -2553,6 +2591,7 @@ class Explorer:
                 return False, False, None, ()
         prep = []
         filled = None
+        at_ok = not lenient
         if args.fill is not None:
             for a in candidates(here["recs"], self.skip_re, args.tap_unlabeled):
                 if a["kind"] == "field":
@@ -2563,6 +2602,7 @@ class Explorer:
                 inst.settle(SETTLE)
                 _, filled = inst.read_ui()
             except ReplayFailed:
+                at_ok = False  # the form might have changed before the read failed
                 prep = []
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, self.full_path(screen, prep)))
@@ -2590,6 +2630,7 @@ class Explorer:
                     inst.settle(SCROLL_SETTLE if self.explore_fast else SETTLE)
                 _, scrolled = inst.read_ui()
             except ReplayFailed:
+                at_ok = False  # do not reuse the previous screen's coordinates after a failed read
                 break
             except Gone as e:
                 entry["findings"].append(self.crash_finding(e.crash, self.full_path(screen, prep + scrolls + [sc])))
@@ -2644,7 +2685,6 @@ class Explorer:
                     entry["todo"].append((idx, a))
             else:
                 entry["todo"].append((idx, a))
-        at_ok = (not lenient)
         at_prefix = tuple(scrolls)
         if parked_state is not None and not scrolls and not prep:
             s_state = parked_state
