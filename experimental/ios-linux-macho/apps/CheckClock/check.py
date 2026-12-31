@@ -65,6 +65,9 @@ def check(app):
     days(app)
     transfers(app)
     nested(app)
+    pair(app)
+    chain(app)
+    midnight(app)
     held(app)
     restart(app)
     running(app)
@@ -210,6 +213,41 @@ def nested(app):
     app.tap_text("Nested")
     came = {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", lines(app, after, "NESTED", seconds=20)[0])}
     app.expect(990 <= came["notification"] < 5000 * apptest.SLOW and 0 <= came["day"] < 5000 * apptest.SLOW, f"within a block: {came}")
+
+
+def pair(app):
+    """A notification waits for its own date, also when the one before it was taken back."""
+    says(app, "clock freeze 2026-03-20T12:00:00Z", "2026-03-20T12:00:00Z (frozen)")
+    after = len(app.log)
+    app.tap_text("Pair")
+    lines(app, after, "REMOVED")
+    app.cmd("clock advance 10s")
+    time.sleep(0.3)
+    app.expect(not [s for s in app.log[after:] if s.startswith("FIRED")], f"nothing is due: {app.tail(5)}")
+    app.cmd("clock advance 60ms")
+    app.expect(lines(app, after, "FIRED", seconds=3) == ["FIRED notification second"], app.tail(5))
+
+
+def chain(app):
+    """A delegate that runs the loop gets the next ones meanwhile, and each of them once."""
+    app.cmd("clock run")
+    after = len(app.log)
+    app.tap_text("Chain")
+    app.expect(lines(app, after, "CHAIN", seconds=20) == ["CHAIN 3"], f"{app.tail(8)}")
+    time.sleep(0.5)
+    fired = [s for s in app.log[after:] if s.startswith("FIRED")]
+    app.expect(sorted(fired) == [f"FIRED notification {n}" for n in ("after it", "chain", "with it")] and fired[0] != "FIRED notification after it", f"{fired}")
+
+
+def midnight(app):
+    """The day ends while the app is busy, and the clock is set before it can hear of that: it hears once."""
+    app.cmd("clock 2026-03-20T03:59:58Z")
+    after = len(app.log)
+    app.tap_text("Block")
+    lines(app, after, "BLOCKED")
+    time.sleep(1.2)
+    app.cmd("clock advance 10m")
+    said(app, after, SET, DAY, SIGNIFICANT, "SAID delegate")
 
 
 def held(app):
