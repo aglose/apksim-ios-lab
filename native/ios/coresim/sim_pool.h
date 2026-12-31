@@ -81,6 +81,13 @@ int sim_pool_simctl_why(const ApksimSimPool *pool,
                         char *why,
                         size_t why_cap);
 
+// Gives all simctl calls of this thread together ms from now, whatever their own limits; 0 ends that.
+void sim_pool_limit_calls(int ms);
+// What is left of that time, at least 1 and at most limit_ms.
+int sim_pool_time_left(int limit_ms);
+// How the last simctl call of this thread that failed ended, for callers of functions that only say that it did.
+const char *sim_pool_last_why(void);
+
 // Resolves the app's data container directory via `simctl get_app_container <udid> <bundleId> data`.
 bool sim_pool_app_container(const ApksimSimPool *pool,
                             const char *bundle_id,

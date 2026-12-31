@@ -318,7 +318,7 @@ def build_swiftui_bundle(tmp: Path, *, sdk_name: str, target_triple: str, bundle
 def saved_state(port: int, exp_zip: Path) -> dict:
     """The state SmokeKit saved in the app's container, or {} before the first save."""
     exp_zip.unlink(missing_ok=True)
-    exp = e2e.ctl_send(port, f"export-data {exp_zip}", timeout=30.0)
+    exp = e2e.ctl_send(port, f"export-data {exp_zip}", timeout=60.0)
     assert exp.startswith("ok ") and exp_zip.exists(), exp
     with zipfile.ZipFile(exp_zip, "r") as zf:
         matches = [n for n in zf.namelist() if n.endswith("realworld_state.json")]

@@ -322,7 +322,7 @@ void apksim_spawn_describe(const ApksimSpawnEnd *end, const char *said, char *bu
   if (end->spawn_errno != 0) {
     set_err(buf, cap, "could not run: %s", strerror(end->spawn_errno));
   } else if (end->timeout_ms > 0) {
-    set_err(buf, cap, "no answer in %g s", (double)end->timeout_ms / 1000.0);
+    set_err(buf, cap, "no answer in %.3g s", (double)end->timeout_ms / 1000.0);
   } else if (end->signal != 0) {
     set_err(buf, cap, "killed by signal %d", end->signal);
   } else {

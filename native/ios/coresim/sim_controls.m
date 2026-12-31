@@ -390,12 +390,11 @@ void sim_controls_set_server(ApksimSimControls *ctrl, ApksimServer *server) {
   if (ctrl) ctrl->server = server;
 }
 
-// The replies only say that a control failed; the runner's log says how.
-static bool simctl_ok(const ApksimSimControls *c, const char *const *args, int timeout_ms) {
-  char why[512] = "";
-  if (sim_pool_simctl_why(c->pool, args, timeout_ms, NULL, why, sizeof(why)) == 0) return true;
-  fprintf(stderr, "[apksim] coresim: simctl %s failed: %s\n", args[0], why);
-  fflush(stderr);
+// Runs a simctl call of a control. A failure is the reply: `error: simctl <what> failed: no answer in 50 s, ...`. None is
+// made again: one that hung may have arrived, and a second Face ID match would answer the next prompt.
+static bool simctl_ok(const ApksimSimControls *c, const char *const *args, const char *what, char *reply_buf, size_t reply_cap) {
+  if (sim_pool_simctl(c->pool, args, SIM_CONTROL_MS, NULL) == 0) return true;
+  snprintf(reply_buf, reply_cap, "error: simctl %s failed: %s", what, sim_pool_last_why());
   return false;
 }
 
@@ -403,7 +402,7 @@ static void apply_one(ApksimSimControls *c, const char *verb, const char *a1, co
   char line[256];
   snprintf(line, sizeof(line), "%s %s%s%s", verb, a1, a2 ? " " : "", a2 ? a2 : "");
   char *av[] = {(char *)verb, (char *)a1, (char *)a2};
-  char reply[256] = {0};
+  char reply[768] = {0};
   char *heap = NULL;
   (void)sim_controls_handle_command(c, line, a2 ? 3 : 2, av, reply, sizeof(reply), &heap);
   free(heap);
@@ -479,11 +478,12 @@ static bool unlock_device(ApksimSimControls *c, char *err, size_t err_cap) {
   }
   const char *args[] = {"spawn", sim_pool_udid(c->pool), "notifyutil", "-g", "com.apple.springboard.lockstate", NULL};
   char *out = NULL;
-  int rc = sim_pool_simctl(c->pool, args, 10000, &out);
+  int rc = sim_pool_simctl(c->pool, args, SIM_LOCKSTATE_MS, &out);
   const char *state = (rc == 0 && out) ? strstr(out, "lockstate ") : NULL;
   c->locked = !state || atoi(state + strlen("lockstate ")) != 0;
   free(out);
-  if (c->locked) snprintf(err, err_cap, "the simulator is still at its lock screen");
+  if (rc != 0) snprintf(err, err_cap, "the simulator does not say whether it is unlocked: %s", sim_pool_last_why());
+  else if (c->locked) snprintf(err, err_cap, "the simulator is still at its lock screen");
   return !c->locked;
 }
 
@@ -497,7 +497,7 @@ bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms) {
 
 static bool launch_app(ApksimSimControls *c, const char *url, char *err, size_t err_cap) {
   if (!sim_pool_launch_app(c->pool, c->app_info.bundle_id, url, err, err_cap)) return false;
-  sim_controls_wait_window(c->pool, SIM_APP_REPLY_MS);
+  (void)sim_controls_wait_window(c->pool, sim_pool_time_left(SIM_APP_REPLY_MS));
   snprintf(c->network_mode, sizeof(c->network_mode), "%s", sim_pool_offline(c->pool) ? "offline" : "online");
   sim_capture_request_redraw(c->capture);
   return true;
@@ -584,7 +584,7 @@ static int handle_command_locked(ApksimSimControls *c,
 
   if (strcmp(cmd, "restart") == 0) {
     const char *url = (argc > 1) ? argv[1] : NULL;
-    char err[256] = {0};
+    char err[640] = {0};
     (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
     if (!launch_app(c, url, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -611,7 +611,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "error: usage: tap X Y");
       return 0;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_tap(c->input, atof(argv[1]), atof(argv[2]), err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -634,7 +634,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_touch(c->input, phase, atof(argv[2]), atof(argv[3]), err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -650,7 +650,7 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     int ms = (argc > 5) ? atoi(argv[5]) : 300;
     bool hold = (strcmp(cmd, "drag") == 0);
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_swipe(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]),
                          ms, hold, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -666,7 +666,7 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     int ms = (argc > 5) ? atoi(argv[5]) : 300;
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_pinch(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), atof(argv[4]),
                          ms, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -681,7 +681,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "error: usage: wheel X Y AMOUNT");
       return 0;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_wheel(c->input, atof(argv[1]), atof(argv[2]), atof(argv[3]), err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -696,7 +696,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_type(c->input, text, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -719,7 +719,7 @@ static int handle_command_locked(ApksimSimControls *c,
       else if (strcasecmp(argv[i], "alt") == 0) alt = true;
       else if (strcasecmp(argv[i], "meta") == 0 || strcasecmp(argv[i], "cmd") == 0) meta = true;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_key(c->input, argv[1], count, ctrl, shift, alt, meta, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -729,7 +729,7 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "home") == 0) {
-    char err[256] = {0};
+    char err[640] = {0};
     if (!unlock_device(c, err, sizeof(err)) || !sim_input_home(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -739,7 +739,7 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "lock") == 0) {
-    char err[256] = {0};
+    char err[640] = {0};
     if (!c->locked && !sim_input_lock(c->input, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -750,7 +750,7 @@ static int handle_command_locked(ApksimSimControls *c,
   }
 
   if (strcmp(cmd, "back") == 0) {
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_back_swipe(c->input, err, sizeof(err))) {
       // Best-effort per ios-protocol.md
       snprintf(reply_buf, reply_cap, "ok");
@@ -766,7 +766,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
-    char unlock_err[256] = {0};
+    char unlock_err[640] = {0};
     if (!unlock_device(c, unlock_err, sizeof(unlock_err))) {
       snprintf(reply_buf, reply_cap, "error: %s", unlock_err);
       return 0;
@@ -774,7 +774,7 @@ static int handle_command_locked(ApksimSimControls *c,
     // An app that ended has to start again with the environment (shim, proxy) of a launch.
     pid_t app_pid = sim_pool_app_pid(c->pool);
     if (app_pid > 0 && kill(app_pid, 0) != 0) {
-      char err[256] = {0};
+      char err[640] = {0};
       if (launch_app(c, NULL, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "ok");
       } else {
@@ -783,7 +783,7 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"launch", udid, c->app_info.bundle_id, NULL};
-    snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, args, 20000) ? "ok" : "error: failed to resume app");
+    if (simctl_ok(c, args, "launch", reply_buf, reply_cap)) snprintf(reply_buf, reply_cap, "ok");
     return 0;
   }
 
@@ -797,7 +797,7 @@ static int handle_command_locked(ApksimSimControls *c,
     if (sim_capture_shot(c->capture, path)) {
       snprintf(reply_buf, reply_cap, "ok");
     } else {
-      snprintf(reply_buf, reply_cap, "error: screenshot capture failed");
+      snprintf(reply_buf, reply_cap, "error: screenshot capture failed: %s", sim_pool_last_why());
     }
     return 0;
   }
@@ -875,7 +875,7 @@ static int handle_command_locked(ApksimSimControls *c,
       snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
       return 0;
     }
-    char err[256] = {0};
+    char err[640] = {0};
     if (!sim_input_tap(c->input, (double)tx, (double)ty, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -901,13 +901,11 @@ static int handle_command_locked(ApksimSimControls *c,
     const char *args[] = {"ui", udid, "appearance", mode, NULL};
     bool dark = strcmp(mode, "dark") == 0;
     if (dark) sim_pool_set_state(c->pool, APKSIM_SIM_APPEARANCE, true);
-    if (simctl_ok(c, args, 15000)) {
+    if (simctl_ok(c, args, "ui appearance", reply_buf, reply_cap)) {
       if (!dark) sim_pool_set_state(c->pool, APKSIM_SIM_APPEARANCE, false);
       snprintf(c->appearance, sizeof(c->appearance), "%s", mode);
       sim_capture_request_redraw(c->capture);
       snprintf(reply_buf, reply_cap, "ok");
-    } else {
-      snprintf(reply_buf, reply_cap, "error: simctl ui appearance %s failed", mode);
     }
     return 0;
   }
@@ -927,12 +925,10 @@ static int handle_command_locked(ApksimSimControls *c,
     const char *a2[] = {"spawn", udid, "defaults", "write", "-g", "AppleLanguages", "-array", argv[1], NULL};
     bool is_default = strcmp(apple_loc, "en_US") == 0;
     if (!is_default) sim_pool_set_state(c->pool, APKSIM_SIM_LOCALE, true);
-    if (simctl_ok(c, a1, 15000) && simctl_ok(c, a2, 15000)) {
+    if (simctl_ok(c, a1, "spawn defaults", reply_buf, reply_cap) && simctl_ok(c, a2, "spawn defaults", reply_buf, reply_cap)) {
       if (is_default) sim_pool_set_state(c->pool, APKSIM_SIM_LOCALE, false);
       snprintf(c->locale, sizeof(c->locale), "%s", argv[1]);
       snprintf(reply_buf, reply_cap, "ok");
-    } else {
-      snprintf(reply_buf, reply_cap, "error: failed setting simulator locale");
     }
     return 0;
   }
@@ -960,9 +956,9 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     if (strcmp(argv[1], "none") == 0 || strcmp(argv[1], "clear") == 0) {
       const char *args[] = {"location", udid, "clear", NULL};
-      bool ok = simctl_ok(c, args, 15000);
-      if (ok) sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, false);
-      snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl location clear failed");
+      if (!simctl_ok(c, args, "location clear", reply_buf, reply_cap)) return 0;
+      sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, false);
+      snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
     if (argc < 3) {
@@ -973,7 +969,7 @@ static int handle_command_locked(ApksimSimControls *c,
     snprintf(coord, sizeof(coord), "%s,%s", argv[1], argv[2]);
     const char *args[] = {"location", udid, "set", coord, NULL};
     sim_pool_set_state(c->pool, APKSIM_SIM_LOCATION, true);
-    snprintf(reply_buf, reply_cap, "%s", simctl_ok(c, args, 15000) ? "ok" : "error: simctl location set failed");
+    if (simctl_ok(c, args, "location set", reply_buf, reply_cap)) snprintf(reply_buf, reply_cap, "ok");
     return 0;
   }
 
@@ -984,12 +980,9 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"openurl", udid, url, NULL};
-    char why[512] = "";
-    if (sim_pool_simctl_why(c->pool, args, 20000, NULL, why, sizeof(why)) == 0) {
+    if (simctl_ok(c, args, "openurl", reply_buf, reply_cap)) {
       sim_capture_request_redraw(c->capture);
       snprintf(reply_buf, reply_cap, "ok");
-    } else {
-      snprintf(reply_buf, reply_cap, "error: openurl failed: %s", why);
     }
     return 0;
   }
@@ -1021,16 +1014,15 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     const char *args[] = {"privacy", udid, action, service, c->app_info.bundle_id, NULL};
-    bool ok = simctl_ok(c, args, 15000);
+    bool ok = simctl_ok(c, args, "privacy", reply_buf, reply_cap);
     // In Apple's simctl, `privacy grant all` omits `location` / `location-always`, so grant
     // both explicitly when granting/revoking `all`.
-    if (strcmp(service, "all") == 0 && (strcmp(action, "grant") == 0 || strcmp(action, "revoke") == 0)) {
+    if (ok && strcmp(service, "all") == 0 && (strcmp(action, "grant") == 0 || strcmp(action, "revoke") == 0)) {
       const char *loc_args[] = {"privacy", udid, action, "location", c->app_info.bundle_id, NULL};
-      if (!simctl_ok(c, loc_args, 15000)) ok = false;
       const char *loca_args[] = {"privacy", udid, action, "location-always", c->app_info.bundle_id, NULL};
-      if (!simctl_ok(c, loca_args, 15000)) ok = false;
+      ok = simctl_ok(c, loc_args, "privacy location", reply_buf, reply_cap) && simctl_ok(c, loca_args, "privacy location-always", reply_buf, reply_cap);
     }
-    snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl privacy failed");
+    if (ok) snprintf(reply_buf, reply_cap, "ok");
     return 0;
   }
 
@@ -1044,12 +1036,13 @@ static int handle_command_locked(ApksimSimControls *c,
         strcmp(op, "auto") == 0 || strcmp(op, "unenroll") == 0) {
       bool enroll = strcmp(op, "unenroll") != 0;
       const char *val = enroll ? "1" : "0";
-      const char *s1[] = {"spawn", udid, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", val, NULL};
-      const char *p1[] = {"spawn", udid, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged", NULL};
+      // notifyutil does its commands in their order: one process sets the state and then says that it changed.
+      const char *key = "com.apple.BiometricKit.enrollmentChanged";
+      const char *args[] = {"spawn", udid, "notifyutil", "-s", key, val, "-p", key, NULL};
       if (enroll) sim_pool_set_state(c->pool, APKSIM_SIM_BIOMETRICS, true);
-      bool ok = simctl_ok(c, s1, 10000) && simctl_ok(c, p1, 10000);
-      if (ok && !enroll) sim_pool_set_state(c->pool, APKSIM_SIM_BIOMETRICS, false);
-      snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl spawn notifyutil failed");
+      if (!simctl_ok(c, args, "spawn notifyutil", reply_buf, reply_cap)) return 0;
+      if (!enroll) sim_pool_set_state(c->pool, APKSIM_SIM_BIOMETRICS, false);
+      snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
     if (strcmp(op, "match") == 0 || strcmp(op, "nomatch") == 0) {
@@ -1059,10 +1052,8 @@ static int handle_command_locked(ApksimSimControls *c,
                                   : "com.apple.BiometricKit_Sim.fingerTouch.nomatch";
       const char *n_face = match ? "com.apple.BiometricKit_Sim.pearl.match"
                                  : "com.apple.BiometricKit_Sim.pearl.nomatch";
-      const char *a1[] = {"spawn", udid, "notifyutil", "-p", n_touch, NULL};
-      const char *a2[] = {"spawn", udid, "notifyutil", "-p", n_face, NULL};
-      bool ok = simctl_ok(c, a1, 10000) && simctl_ok(c, a2, 10000);
-      snprintf(reply_buf, reply_cap, "%s", ok ? "ok" : "error: simctl spawn notifyutil failed");
+      const char *args[] = {"spawn", udid, "notifyutil", "-p", n_touch, "-p", n_face, NULL};
+      if (simctl_ok(c, args, "spawn notifyutil", reply_buf, reply_cap)) snprintf(reply_buf, reply_cap, "ok");
       return 0;
     }
     if (strcmp(op, "cancel") == 0) {
@@ -1078,19 +1069,19 @@ static int handle_command_locked(ApksimSimControls *c,
   if (strcmp(cmd, "clipboard") == 0) {
     if (argc >= 2 && strcmp(argv[1], "set") == 0) {
       const char *text = rest_after_two(raw_line, "clipboard", "set");
-      if (sim_input_pbcopy(c->pool, text ? text : "")) {
+      char why[512] = "";
+      if (sim_input_pbcopy(c->pool, text ? text : "", why, sizeof(why))) {
         snprintf(reply_buf, reply_cap, "ok");
       } else {
-        snprintf(reply_buf, reply_cap, "error: simctl pbcopy failed");
+        snprintf(reply_buf, reply_cap, "error: simctl pbcopy failed: %s", why);
       }
       return 0;
     }
     const char *args[] = {"pbpaste", udid, NULL};
     char *out = NULL;
-    char why[512] = "";
-    if (sim_pool_simctl_why(c->pool, args, 10000, &out, why, sizeof(why)) != 0) {
+    if (sim_pool_simctl(c->pool, args, SIM_CONTROL_MS, &out) != 0) {
       free(out);
-      snprintf(reply_buf, reply_cap, "error: simctl pbpaste failed: %s", why);
+      snprintf(reply_buf, reply_cap, "error: simctl pbpaste failed: %s", sim_pool_last_why());
       return 0;
     }
     *heap_reply = out ? out : strdup("");
@@ -1194,7 +1185,7 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (strcmp(argv[1], "proxy") == 0 && argc >= 3) {
-      char err[256] = {0};
+      char err[640] = {0};
       bool off = strcmp(argv[2], "off") == 0 || strcmp(argv[2], "none") == 0;
       if (!sim_pool_configure_network(c->pool, off ? "" : argv[2], NULL, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -1211,7 +1202,7 @@ static int handle_command_locked(ApksimSimControls *c,
       return 0;
     }
     if (strcmp(argv[1], "ca") == 0 && argc >= 3) {
-      char err[256] = {0};
+      char err[640] = {0};
       snprintf(c->ca_cert_path, sizeof(c->ca_cert_path), "%s", rest_after_two(raw_line, "network", "ca"));
       if (!sim_pool_configure_network(c->pool, NULL, c->ca_cert_path, err, sizeof(err))) {
         snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -1242,11 +1233,12 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     char container[PATH_MAX] = {0};
     if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, container, sizeof(container))) {
-      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s", c->app_info.bundle_id);
+      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s: %s", c->app_info.bundle_id,
+               sim_pool_last_why());
       return 0;
     }
     uint64_t bytes = 0;
-    char err[256] = {0};
+    char err[640] = {0};
     if (!apksim_pack_container(container, path_arg(raw_line), &bytes, err, sizeof(err))) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
     } else {
@@ -1262,13 +1254,14 @@ static int handle_command_locked(ApksimSimControls *c,
     }
     char container[PATH_MAX] = {0};
     if (!sim_pool_app_container(c->pool, c->app_info.bundle_id, container, sizeof(container))) {
-      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s", c->app_info.bundle_id);
+      snprintf(reply_buf, reply_cap, "error: cannot resolve app data container for %s: %s", c->app_info.bundle_id,
+               sim_pool_last_why());
       return 0;
     }
     (void)sim_pool_terminate_app(c->pool, c->app_info.bundle_id);
-    char err[256] = {0};
+    char err[640] = {0};
     bool unpacked = apksim_unpack_container(path_arg(raw_line), container, err, sizeof(err));
-    char launch_err[256] = {0};
+    char launch_err[640] = {0};
     bool launched = launch_app(c, NULL, launch_err, sizeof(launch_err));
     if (!unpacked) {
       snprintf(reply_buf, reply_cap, "error: %s", err);
@@ -1301,7 +1294,9 @@ int sim_controls_handle_command(void *ctx,
     return 0;
   }
   pthread_mutex_lock(&c->cmd_lock);
+  sim_pool_limit_calls(SIM_CONTROL_MS);
   int rc = handle_command_locked(c, raw_line, argc, argv, reply_buf, reply_cap, heap_reply);
+  sim_pool_limit_calls(0);
   pthread_mutex_unlock(&c->cmd_lock);
   return rc;
 }
@@ -1317,7 +1312,7 @@ void sim_controls_stop_logcat(ApksimSimControls *ctrl) {
 void sim_controls_destroy(ApksimSimControls *ctrl) {
   if (!ctrl) return;
   logcat_stop(ctrl);
-  char err[256] = {0};
+  char err[640] = {0};
   (void)unlock_device(ctrl, err, sizeof(err));  // the next run gets this simulator
   pthread_mutex_destroy(&ctrl->logcat_lock);
   pthread_mutex_destroy(&ctrl->cmd_lock);

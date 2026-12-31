@@ -3,6 +3,7 @@
 // (zero-copy seed check, up to 60-120 fps).
 // Automatic fallback: `xcrun simctl io <udid> screenshot --type=png` decoded via ImageIO.
 #import "sim_capture.h"
+#include "sim_limits.h"
 #import "ios_encoder.h"
 
 #import <CoreGraphics/CoreGraphics.h>
@@ -411,7 +412,7 @@ static bool capture_from_simctl(ApksimSimCapture *cap, bool push_to_stream, cons
   const char *udid = sim_pool_udid(cap->pool);
   const char *args[] = {"io", udid, "screenshot", "--type=png", target_png, NULL};
   char why[384] = "";
-  if (sim_pool_simctl_why(cap->pool, args, 15000, NULL, why, sizeof(why)) != 0) {
+  if (sim_pool_simctl_why(cap->pool, args, SIM_SHOT_MS, NULL, why, sizeof(why)) != 0) {
     if (!push_to_stream) {  // a stream asks many times a second
       fprintf(stderr, "[apksim] coresim: simctl io screenshot failed: %s\n", why);
       fflush(stderr);

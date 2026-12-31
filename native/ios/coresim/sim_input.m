@@ -3,6 +3,7 @@
 // Compiles cleanly against standard macOS SDKs with zero private headers.
 #import "sim_input.h"
 #import "ios_archive.h"
+#include "sim_limits.h"
 
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
@@ -22,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 // ---- Standard IndigoHID Wire Structures (CoreSimulator / SimulatorKit ABI) ----
@@ -530,7 +532,8 @@ static bool ascii_to_hid(unsigned char c, uint32_t *code, bool *shift) {
   }
 }
 
-bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text) {
+bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text, char *why, size_t why_cap) {
+  snprintf(why, why_cap, "cannot write the text to a file");
   if (!pool || !utf8_text) return false;
   // Through an unlinked file, not a pipe: a pbcopy that hangs cannot block the write.
   FILE *f = tmpfile();
@@ -552,17 +555,30 @@ bool sim_input_pbcopy(const ApksimSimPool *pool, const char *utf8_text) {
   int rc = posix_spawnp(&pid, argv[0], &actions, NULL, (char *const *)argv, *_NSGetEnviron());
   posix_spawn_file_actions_destroy(&actions);
   fclose(f);
-  if (rc != 0 || pid <= 0) return false;
-
-  int status = 0;
-  for (int i = 0; i < 1000; i++) {  // 10 s
+  // Its own words go to the runner's stderr.
+  ApksimSpawnEnd end = {.spawn_errno = rc != 0 ? rc : pid <= 0 ? ECHILD : 0};
+  int limit = sim_pool_time_left(SIM_CONTROL_MS), status = 0;
+  uint64_t deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + (uint64_t)limit * 1000000ull;
+  while (end.spawn_errno == 0) {
     pid_t w = waitpid(pid, &status, WNOHANG);
-    if (w == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    if (w < 0 && errno != EINTR) return false;
-    usleep(10000);
+    if (w == pid) break;
+    if (w < 0 && errno != EINTR) {
+      end.spawn_errno = errno;
+    } else if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= deadline) {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+      end.timeout_ms = limit;
+      break;
+    } else {
+      usleep(10000);
+    }
   }
-  kill(pid, SIGKILL);
-  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+  if (end.spawn_errno == 0 && end.timeout_ms == 0) {
+    if (WIFSIGNALED(status)) end.signal = WTERMSIG(status);
+    else end.status = WEXITSTATUS(status);
+    if (end.signal == 0 && end.status == 0) return true;
+  }
+  apksim_spawn_describe(&end, NULL, why, why_cap);
   return false;
 }
 
@@ -581,8 +597,9 @@ bool sim_input_type(ApksimSimInput *in, const char *utf8_text, char *err_buf, si
   }
 
   if (!all_ascii) {
-    if (!sim_input_pbcopy(in->pool, utf8_text)) {
-      inp_err(err_buf, err_cap, "failed copying UTF-8 text to simulator pasteboard");
+    char why[256] = "";
+    if (!sim_input_pbcopy(in->pool, utf8_text, why, sizeof(why))) {
+      inp_err(err_buf, err_cap, "simctl pbcopy of the text failed: %s", why);
       return false;
     }
     return send_hid_chord(in, 0x19u /* 'v' */, false, false, false, true, err_buf, err_cap);
