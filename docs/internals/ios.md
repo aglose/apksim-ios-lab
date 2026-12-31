@@ -78,7 +78,9 @@ interpolation).
   ended. The app's data folder is asked for once and kept, for `export-data` and `import-data`. Controls are not tried again: a `biometrics match` that hung may have arrived, and a second one would answer
   the next prompt. If an app does not confirm a network change, `network status` reports `unknown` for that mode or
   proxy. The change may still take effect, so restoring the old setting needs a reply too. A relaunch applies the
-  settings requested for the next launch.
+  settings requested for the next launch. For a certificate, the path in `network status` and the next launch
+  comes from the same pool entry. Only a successful `simctl keychain add-root-cert` updates it. A timeout
+  leaves the previous path in place and tells us nothing about the simulator keychain itself.
   `biometrics` posts what belongs together with one `notifyutil`, which works in the order of its arguments.
 - **Failures say how:** `apksim_spawn_run` tells an exit status, a signal, our time limit and a program that never
   started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and

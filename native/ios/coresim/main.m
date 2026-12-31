@@ -346,7 +346,6 @@ int main(int argc, char **argv) {
     ctrl_cfg.app_info = &app_info;
     ctrl_cfg.state_dir = opt.state_dir;
     ctrl_cfg.net_proxy = opt.net_proxy;
-    ctrl_cfg.ca_cert_path = opt.ca_cert_path;
 
     ApksimSimControls *ctrl = sim_controls_create(&ctrl_cfg);
     sim_controls_apply_initial(ctrl, opt.appearance, opt.locale, opt.timezone_name,

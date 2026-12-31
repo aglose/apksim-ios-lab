@@ -103,6 +103,9 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
                                 char *err_buf,
                                 size_t err_cap);
 
+// Last certificate confirmed by simctl and passed to the next app launch, or an empty string.
+const char *sim_pool_ca_cert_path(const ApksimSimPool *pool);
+
 // Whether launches from now on start the app offline.
 void sim_pool_set_offline(ApksimSimPool *pool, bool offline);
 bool sim_pool_offline(const ApksimSimPool *pool);

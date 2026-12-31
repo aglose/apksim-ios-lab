@@ -675,7 +675,6 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
     snprintf(pool->net_proxy, sizeof(pool->net_proxy), "%s", net_proxy);
   }
   if (ca_cert_path && ca_cert_path[0]) {
-    snprintf(pool->ca_cert_path, sizeof(pool->ca_cert_path), "%s", ca_cert_path);
     const char *kc_args[] = {"keychain", pool->udid, "add-root-cert", ca_cert_path, NULL};
     ApksimSpawnEnd end;
     char why[384] = "";
@@ -683,6 +682,8 @@ bool sim_pool_configure_network(ApksimSimPool *pool,
       pool_err(err_buf, err_cap, "simctl keychain add-root-cert failed: %s", why);
       return false;
     }
+    // Only a confirmed certificate goes into the environment of subsequent launches.
+    snprintf(pool->ca_cert_path, sizeof(pool->ca_cert_path), "%s", ca_cert_path);
   }
 
   if (net_proxy && !net_proxy[0] && sim_pool_state(pool, APKSIM_SIM_PROXY)) {
@@ -925,6 +926,7 @@ void sim_pool_set_offline(ApksimSimPool *pool, bool offline) {
 
 bool sim_pool_offline(const ApksimSimPool *pool) { return pool && pool->offline; }
 
+const char *sim_pool_ca_cert_path(const ApksimSimPool *pool) { return pool ? pool->ca_cert_path : ""; }
 const char *sim_pool_dir(const ApksimSimPool *pool) { return pool ? pool->pool_dir : ""; }
 const char *sim_pool_udid(const ApksimSimPool *pool) { return pool ? pool->udid : ""; }
 const char *sim_pool_device_name(const ApksimSimPool *pool) { return pool ? pool->device_name : "iPhone"; }
