@@ -330,6 +330,10 @@ int main(int argc, char **argv)
         set("XKB_CONFIG_ROOT", in_home("engine/share/xkb"));
         set("GST_PLUGIN_SYSTEM_PATH_1_0", ""); set("GST_REGISTRY_FORK", "no");
         set("NO_AT_BRIDGE", "1");
+        // No D-Bus, in any process. With a disk cache the network process asked it for the power profile, in a thread that registers GInetSocketAddress while
+        // the main thread sets up SoupSession: now and then each waited for the other for good, and no question about cookies, sites or pages was answered.
+        // GLib refuses an unknown transport before that thread gets to the type; with a path that is not there it would not (tests/order.c).
+        set("DBUS_SYSTEM_BUS_ADDRESS", "disabled:"); set("DBUS_SESSION_BUS_ADDRESS", "disabled:");
         set("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1");       // its own needs bwrap and namespaces; the walls above take its place
         char *none_[] = { "apksim-web-helper", NULL };
         with_loader(in_home("engine/apksim-web-helper"), none_, 1);

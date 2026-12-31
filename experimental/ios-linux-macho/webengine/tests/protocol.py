@@ -525,6 +525,26 @@ def keeping():
     finally: shutil.rmtree(folder)
 
 
+def first():
+    """questions before any page, while the network process starts, its threads in the worst order (order.c)"""
+    d = os.path.realpath(tempfile.mkdtemp())
+    try:
+        # the plugin with another paths.so, by links; what is executed has to be there itself
+        real, plugin, storage = os.path.realpath(PLUGIN), d + '/web', d + '/storage'
+        os.makedirs(plugin + '/engine/lib'); os.mkdir(storage); shutil.copytree(real + '/bin', plugin + '/bin')
+        for n in os.listdir(real + '/engine'):
+            if n not in ('lib', 'paths.so'): os.symlink(f'{real}/engine/{n}', f'{plugin}/engine/{n}')
+        for n in os.listdir(real + '/engine/lib'): (shutil.copy if n.startswith('ld-linux') else os.symlink)(f'{real}/engine/lib/{n}', f'{plugin}/engine/lib/{n}')
+        with open(d + '/engine-paths.h', 'w') as f: f.write(f'#define ENGINE_PROCESSES "/usr/lib/{os.uname().machine}-linux-gnu/wpe-webkit-2.0"\n')
+        subprocess.run([os.environ.get('CLANG', 'clang-18'), '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC', '-I' + d, '-o', plugin + '/engine/paths.so', os.path.join(wire.HERE, 'order.c')], check=True)
+        with Engine('--storage', storage, '--read', real, program=plugin + '/bin/start') as e:
+            asked = [('COOKIE_SET', 'a', 'b', 'site.test', '/', time.time() + 9999, 0), ('COOKIES',), ('SITES', C['DATA_LOCAL']), ('SITES_CLEAR', C['DATA_LOCAL'], 0.0, []), ('COOKIE_DELETE', 'a', 'site.test', '/')]
+            for i, q in enumerate(asked): e.send(*q, id=i + 1)
+            for i, q in enumerate(asked): same(e.expect('RESULT', id=i + 1)[0], 0, q[0])
+            with open(storage + '/order') as f: same(f.read(), 'alone disabled: disabled:', 'who registers types while the network process starts, and its D-Bus addresses')
+    finally: shutil.rmtree(d)
+
+
 def dialogs():
     """alert, confirm and prompt wait for the runner; what is not there is told"""
     with Engine() as e:
@@ -734,7 +754,7 @@ def filters():
         same(e.ask('PING', answer='PONG').op, 'PONG')
 
 
-ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, dialogs, filters, endings]
+ALL = [page, values, messages, forging, proxy, floods, replies, folders, sites, navigation, typing, requests, pictures, scrolling, keeping, first, dialogs, filters, endings]
 if __name__ == '__main__':
     failed = 0
     for t in [t for t in ALL if not sys.argv[1:] or t.__name__ in sys.argv[1:]]:
