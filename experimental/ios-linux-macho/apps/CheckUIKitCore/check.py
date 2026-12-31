@@ -2,6 +2,7 @@
 
 Points below are the app's; the commands take pixels, two to a point.
 """
+import json
 import re
 import time
 
@@ -67,6 +68,21 @@ def twice(app, command):
 
 def px(*points):
     return " ".join(str(int(p * 2)) for p in points)
+
+
+def check_virtual_fields(app, editing):
+    def walk(node):
+        yield node
+        for child in node[11]:
+            yield from walk(child)
+
+    tree = json.loads(app.cmd("xcui tree"))
+    fields = {n[1]: (n[0], n[9] & 20) for n in walk(tree) if n[1].startswith("virtual-")}
+    # TextView = 52, Other = 1. Flags 4 (typing target) and 16 (keyboard focus) must agree.
+    app.expect(fields == {
+        "virtual-0": (52, 20 if editing else 0), "virtual-1": (52, 0),
+        "virtual-2": (1, 0), "virtual-3": (1, 0),
+    }, f"virtual text views, editing={editing}: {fields}")
 
 
 def check(app):
@@ -314,6 +330,7 @@ def check(app):
 
     # The keyboard.
     screen(app, "keys")
+    check_virtual_fields(app, False)
     same("a key command", events(app, "key UP"), ["command up"])
     same("one with modifiers", events(app, "key n meta"), ["command new"])
     same("the same key without them", events(app, "key n"), ["press n 17 began", "press n 17 ended"])
@@ -321,6 +338,7 @@ def check(app):
     app.expect("error" in app.raw("key NOSUCHKEY"), "a key that does not exist")
     app.expect(app.raw("type x").startswith("error: no focused text input"), "typing without a text field")
     same("a tap on the text field", events(app, "tap-text Name"), ["field editing"])
+    check_virtual_fields(app, True)
     typed = events(app, "type Hello")
     same("typing", typed[-1:], ["field Hello"])
     same("backspace", events(app, "key DEL 2")[-1:], ["field Hel"])
@@ -331,6 +349,7 @@ def check(app):
     same("paste", events(app, "key v meta")[-1:], ["field pasted"])
     same("a command with priority over the text field", events(app, "key DOWN"), ["command down"])
     same("escape ends editing", events(app, "key ESCAPE")[-1:], ["field done"])
+    check_virtual_fields(app, False)
 
     # What the tools read.
     screen(app, "controls")
