@@ -5,10 +5,12 @@ import UIKit
 final class LocationController: ColumnController, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var position: UILabel!
+    private var motion: UILabel!
 
     override func viewDidLoad() {
         super.viewDidLoad()
         position = label("Waiting for a fix", "position")
+        motion = label("No motion", "motion")
         manager.delegate = self
         manager.requestWhenInUseAuthorization()
     }
@@ -22,8 +24,10 @@ final class LocationController: ColumnController, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let coordinate = locations.last?.coordinate else { return }
-        position.text = String(format: "%.6f %.6f", coordinate.latitude, coordinate.longitude)
+        guard let fix = locations.last else { return }
+        position.text = String(format: "%.6f %.6f", fix.coordinate.latitude, fix.coordinate.longitude)
+        motion.text = String(format: "%.1f %.1f %.1f %.1f %.1f %.1f %.1f", fix.altitude, fix.course, fix.speed,
+                             fix.horizontalAccuracy, fix.verticalAccuracy, fix.courseAccuracy, fix.speedAccuracy)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

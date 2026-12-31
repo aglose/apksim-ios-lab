@@ -40,15 +40,22 @@ def check_switch(folder, mode, other, expected, launches):
     state = folder / mode
     state.mkdir()
     report = state / "report.xml"
+    # Both success and an interrupted test leave the companion open. The next test must launch the primary.
+    selection = [case]
+    if mode in ("switch", "stale"):
+        selection.append("PassingTests/testEndedApp")
     options = [] if mode == "unknown" else ["--xcui-app", other]
     run = subprocess.run([RUNNER, "--headless", "--state", state, "--data", state / "primary", "--fresh", "--junit", report,
-                          "--xcuitest", tests, *options, "--only", case, app], env={**os.environ, "FIXTURE_COMPANION": mode},
+                          "--xcuitest", tests, *options, "--only", ",".join(selection), app], env={**os.environ, "FIXTURE_COMPANION": mode},
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120 * SLOW)
     assert run.returncode == int(bool(expected)) and report.exists(), f"{mode}: exit {run.returncode}\n{run.stdout}"
     cases = ET.parse(report).findall("testcase")
-    assert len(cases) == 1 and cases[0].get("name") == case.split("/")[1] and cases[0].find("skipped") is None, run.stdout
-    errors = [e.get("message") for e in cases[0] if e.tag in ("failure", "error")]
-    assert len(errors) == int(bool(expected)) and (not errors or expected in errors[0]), f"{mode}: {errors}\n{run.stdout}"
+    assert [c.get("name") for c in cases] == [s.split("/")[1] for s in selection], run.stdout
+    for i, result in enumerate(cases):
+        assert result.find("skipped") is None, run.stdout
+        errors = [e.get("message") for e in result if e.tag in ("failure", "error")]
+        reason = expected if i == 0 else None
+        assert len(errors) == int(bool(reason)) and (not errors or reason in errors[0]), f"{mode}: {errors}\n{run.stdout}"
     children = re.findall(r"app under test: data slot (.+) pid (\d+)", run.stdout)
     paths = {"A": state / "primary", "B": state / "ios-linux/data" / companion_id}
     assert [path for path, _ in children] == [str(paths[key]) for key in launches], run.stdout
@@ -56,7 +63,7 @@ def check_switch(folder, mode, other, expected, launches):
         assert not pathlib.Path(f"/proc/{pid}").exists(), f"child {pid} left behind"
         with open(path + ".lock") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    print(f"ok   {mode}: {launches or 'no child'} {errors}")
+    print(f"ok   {mode}: {launches or 'no child'}")
 
 
 with tempfile.TemporaryDirectory() as root:
@@ -70,10 +77,10 @@ with tempfile.TemporaryDirectory() as root:
     info["CFBundleIdentifier"] = companion_id
     plist.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 
-    check_switch(folder, "switch", other, None, "ABAB")
+    check_switch(folder, "switch", other, None, "ABABA")
     check_switch(folder, "unknown", other, f"no app registered for '{companion_id}'", "")
     check_switch(folder, "overlap", other, f"terminate '{primary_id}' before using '{companion_id}'", "A")
-    check_switch(folder, "stale", other, f"Application '{primary_id}' is not running", "AB")
+    check_switch(folder, "stale", other, f"Application '{primary_id}' is not running", "ABA")
 
     for flags, reason in ((["--xcui-app", other], "--xcui-app requires --xcuitest"),
                           (["--xcuitest", tests, "--xcui-app", other, "--xcui-app", app], f"duplicate bundle identifier {primary_id}")):

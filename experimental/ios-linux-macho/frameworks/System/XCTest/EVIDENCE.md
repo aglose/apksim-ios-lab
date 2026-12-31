@@ -97,7 +97,16 @@ The selector names in the rest of the implementation come from the public types 
 * **UNDOCUMENTED** — FocusTests asks only for the client-supplied KVC key `hasKeyboardFocus`. On iOS 26.1 the name and
   password fields start false, only the last tapped field is true, and Return clears both. The app stays false.
   The editable text view changes from false to true on tap. This is separate from `hasFocus` and ancestor typing.
-  No public selector is added. Focus of non-view accessibility elements remains unverified.
+  No public selector is added.
+* **UNDOCUMENTED** — For non-view editors, the source was our own cross-platform app built for the arm64
+  simulator and run on Linux. The app and test are outside this repository. To repeat the observation, use
+  a form with three Compose text fields and Next actions. Log each non-view element's accessibility traits
+  in `walkElement` in UIKit/core/UITestTree.m at each `xcui tree` request. Tap the first field, then advance
+  twice with Next, taking a tree after each step. All three carried `0x800000040000` and the extra `0x200000`
+  moved from the first field to the second and then the third. The shared responder took text. The app's
+  five UI tests passed after mapping these traits. This is evidence for that client on this runner. Apple's
+  classification of arbitrary non-view elements remains unverified. CheckUIKitCore supplies the
+  bits explicitly to test the mapping and its negative cases.
 * The fixture uses the SpringBoard bundle identifier for system alerts. Tree classifications, the BackButton identifier,
   the default alert action and gesture measurements come from the fixture observations described in DESIGN.md.
   Keyboard layout, gesture timing, synthesized failure text, retry counts, size classes and mappings for views the fixture

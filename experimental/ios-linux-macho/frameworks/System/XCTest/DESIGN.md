@@ -46,7 +46,8 @@ has its placeholder for a `value`.
 System windows (a permission alert) are not the app's. `xcui system` has them, and `XCUIApplication(bundleIdentifier:
 "com.apple.springboard")` is a view of that tree. Register other apps explicitly with `--xcui-app`.
 Each bundle has its own data container and lock. The host runs one app at a time, so a switch requires terminating
-the first app. A query keeps its owning app even after a switch. A control with the same name in the new app cannot satisfy it.
+the first app within a test. Before the next test starts, the runner ends any remaining companion after the previous
+test's failure screenshot and crash report. A query keeps its owning app even after a switch. A control with the same name in the new app cannot satisfy it.
 
 ## Queries
 
@@ -128,7 +129,8 @@ every later launch. An authorization that is reset while the app does not run is
 ## Text input outside the view hierarchy
 
 A cross-platform app can expose a separate accessibility element for each editor and use a shared input
-view to handle keystrokes. In an arm64 simulator app, three editors each carried traits `0x800000040000`.
+view to handle keystrokes. In our own simulator build running on arm64 Linux (see EVIDENCE.md),
+three editors each carried traits `0x800000040000`.
 After a tap, bit `0x200000` appeared on that editor. On each of two presses of Next it moved to the next
 editor. The responder handled text throughout. These bits are UNDOCUMENTED. Only elements with the observed
 pair of traits and no more specific role are treated as text views. Reporting focus also requires a live

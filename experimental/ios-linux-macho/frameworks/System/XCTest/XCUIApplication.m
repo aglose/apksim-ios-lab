@@ -74,7 +74,18 @@ static NSMutableArray<NSString *> *answers(int slot) {
   }
   return pending[@(slot)];
 }
+static void endTarget(void) {
+  expected = NO;
+  generation++;
+  apx_target_end();
+}
 void ApxUITestBegins(XCTestCase *test) {
+  // The previous test has reported crashes and captured its failure screenshot. A companion left
+  // open, even by a failed test, must not block the next test's primary launch.
+  if (current != 0) {
+    endTarget();
+    current = 0;
+  }
   gapsAtStart = apx_gap_uses(NULL, 0);
   gapsTold = 0;
   monitors = [NSMutableArray array];
@@ -378,9 +389,7 @@ static BOOL settledOrBusy(NSString *reply) {
 - (void)terminate {
   if (![self _apxRegistered:@"terminate"] || _slot != current) return;
   noticeEnd(_XCTCurrentTestCase());
-  expected = NO;
-  generation++;
-  apx_target_end();
+  endTarget();
 }
 - (void)activate {
   if (![self _apxIsTarget:@"activate"]) return;

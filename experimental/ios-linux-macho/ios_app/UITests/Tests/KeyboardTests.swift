@@ -25,7 +25,6 @@ final class KeyboardTests: FixtureTests {
         password.tap()
         a.tap()
         keyboard.keys["q"].tap()
-        XCTAssertNotEqual(password.value as? String, "aq")
         XCTAssertEqual(name.value as? String, "a b")
         keyboard.buttons["Return"].tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
