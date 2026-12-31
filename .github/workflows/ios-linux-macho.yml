@@ -87,7 +87,7 @@ jobs:
       - run: mkdir -p experimental/ios-linux-macho/build/plugins && cp -R plugins/video experimental/ios-linux-macho/build/plugins/
       - run: python3 experimental/ios-linux-macho/tests/video.py 500
 
-  # The image that `arm64`, `random-input`, `plugins` and `emulated-share` run, side by side.
+  # The image that `arm64-share`, `random-input`, `plugins` and `emulated-share` run, side by side.
   image:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -104,45 +104,90 @@ jobs:
           retention-days: 3  # a failed job can be run again until then
           if-no-files-found: error
 
-  arm64:
+  # All tests, each share a part of them (tests/all.py). Two are ready about when those of `emulated-share` are, so more would not end the workflow
+  # sooner. To add one, add its number.
+  arm64-share:
     needs: image
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: ios-linux-image
       - run: docker load -i image.tar.gz && rm image.tar.gz
-      - name: Run the host's tests and every test app
-        run: docker run --name tests apksim-ios-linux:test
+      - name: Run this share of the host's tests and the test apps
+        run: >
+          docker run --name tests apksim-ios-linux:test python3 tests/all.py --shard ${{ matrix.share }}/${{ strategy.job-total }}
+          --report /tmp/share-${{ matrix.share }}.json --junit /tmp/ios-tests-${{ matrix.share }}.xml
+      # What is not in tests/all.py runs once, in the first share: `arm64` fails when there is none.
       - name: The launcher, ctl.py, drive.py, mcp.py and crawl.py with this runner
+        if: matrix.share == 1
         run: >
           docker run -e HOME=/tmp -v "$PWD:/src:ro" apksim-ios-linux:test
           python3 /src/scripts/ios-linux-e2e-check.py /opt/apksim-ios-linux/apksim-ios-linux launcher mcp crawl tools
       - name: Damaged copies of the apps built here
+        if: matrix.share == 1
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
           docker cp tests:/opt/apksim-ios-linux/apps built
           python3 experimental/ios-linux-macho/tests/loader.py 20000 built
-      - name: Keep the app test report
+      - name: Keep the app test report and the screenshots
         if: always()
-        run: docker cp tests:/tmp/ios-tests.xml ios-tests.xml || true
+        run: |
+          docker cp tests:/tmp/ios-tests-${{ matrix.share }}.xml . || true
+          docker cp tests:/opt/apksim-ios-linux/shots shots || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-linux-results
-          path: ios-tests.xml
+          name: ios-linux-results-${{ matrix.share }}
+          path: ios-tests-${{ matrix.share }}.xml
           if-no-files-found: ignore
-      - name: Keep the screenshots
-        if: always()
-        run: docker cp tests:/opt/apksim-ios-linux/shots shots || true
+          overwrite: true  # when a failed share is run again
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-linux-shots
+          name: ios-linux-shots-${{ matrix.share }}
           path: shots
           if-no-files-found: ignore
+          overwrite: true
+      - name: Keep the report for `arm64`
+        if: always()
+        run: docker cp tests:/tmp/share-${{ matrix.share }}.json .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-arm64-${{ matrix.share }}
+          path: share-${{ matrix.share }}.json
+          if-no-files-found: error
+          overwrite: true
+
+  # Fails when a share did, and when a test of the source ran in no share.
+  arm64:
+    needs: arm64-share
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      REPORT: ios-linux-arm64
+      RESULT: ${{ needs.arm64-share.result }}
+    steps: &check-shares
+      - uses: actions/checkout@v4
+      - run: python3 experimental/ios-linux-macho/tests/all.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ env.REPORT }}-*
+          path: reports
+          merge-multiple: true
+      - name: Every test ran in one share, and passed
+        run: python3 experimental/ios-linux-macho/tests/all.py --check reports/*.json
+      - name: Every share passed
+        if: always()
+        run: test "$RESULT" = success
 
   random-input:
     needs: image
@@ -187,8 +232,7 @@ jobs:
           mkdir web && tar xf plugin-web.tar -C web
           docker run -v "$PWD/web:/web:ro" -e APKSIM_WEB_PLUGIN=/web/web -e APKSIM_TEST_WEB=1 apksim-ios-linux:test python3 tests/run.py CheckWeb
 
-  # The same tests as in `arm64`, with the same image, on x86_64. They take some 45 minutes there, so each share runs a part (tests/all.py):
-  # three are ready before `arm64` is, and more would only load the image more often. To add one, add its number.
+  # The same tests as in `arm64`, with the same image, on x86_64. They take some 45 minutes there, so there are three shares.
   emulated-share:
     needs: image
     runs-on: ubuntu-24.04
@@ -223,7 +267,7 @@ jobs:
           if-no-files-found: error
           overwrite: true  # when a failed share is run again
 
-  # Fails when a share did, and when a test of the source ran in no share.
+  # As `arm64` does for its shares.
   emulated:
     needs: emulated-share
     if: always()
@@ -232,19 +276,7 @@ jobs:
     env:
       REPORT: ios-linux-emulated
       RESULT: ${{ needs.emulated-share.result }}
-    steps: &check-shares
-      - uses: actions/checkout@v4
-      - run: python3 experimental/ios-linux-macho/tests/all.py --selftest
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ${{ env.REPORT }}-*
-          path: reports
-          merge-multiple: true
-      - name: Every test ran in one share, and passed
-        run: python3 experimental/ios-linux-macho/tests/all.py --check reports/*.json
-      - name: Every share passed
-        if: always()
-        run: test "$RESULT" = success
+    steps: *check-shares
 
   # The same image built on x86_64, as a user there would: the frameworks and the apps come from that machine's own compilers, and the host from
   # one under emulation. All tests run with it too, in the same shares and with the same check. That takes twice as long to build as on arm64 and

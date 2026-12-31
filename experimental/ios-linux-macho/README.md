@@ -665,7 +665,7 @@ The Objective-C checks need no Swift libraries.
 
 The [iOS guide](../../docs/ios.md#headless-testing-on-linux) covers benchmarks, parallel instances and screenshot tests.
 Pass `--junit build/results.xml` to `tests/run.py` for a CI report with one timed case per package and failure details.
-The arm64 workflow saves it as `ios-linux-results` alongside the screenshot artifact.
+The arm64 workflow saves one for each of its shares, as `ios-linux-results-1` and `-2`, alongside the screenshots (`ios-linux-shots-1` and `-2`).
 ```bash
 python3 build.py                      # host, frameworks, libc++, JavaScriptCore, Swift, apps; needs clang and lld 18, on any CPU; downloads 1.2 GB once
 ./run-dev.sh --shot build/x.png --exit-after-first-frame fixtures/DemoApp.ipa     # in the image's `dev` stage
@@ -719,9 +719,9 @@ matching pixels at every probe for five quiet intervals and still waits for one-
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
 `tests/all.py`: `tests/host.py`, `tests/control.py`, `tests/plugins.py`, `tests/results.py`, `tests/xcui_launch.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
-and under emulation, there in three shares side by side (`tests/all.py --shard 1/3`; a new test needs no entry, and `--check` fails when one ran in no share;
-after a merge also with the image as an x86_64 machine builds it),
-and on the first also `monkey.py`, `loader.py` with the apps of the image, and
+in two shares side by side and under emulation in three (`tests/all.py --shard 1/3`; a new test needs no entry). The jobs `arm64` and `emulated` come after them
+and fail when a share did not pass or, by `--check`, when a test ran in no share. After a merge the emulated tests also run with the image as an x86_64 machine builds it.
+On arm64 CI also runs `monkey.py`, `loader.py` with the apps of the image, and
 `scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py`, `crawl.py`, `bench.py`, `fleet.py` and `snapshot.py`.
 
 Run untrusted published IPAs only in separate, unprivileged offline containers. Mount the IPA, runner, libraries
