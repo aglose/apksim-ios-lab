@@ -46,7 +46,8 @@ void sim_controls_apply_initial(ApksimSimControls *ctrl,
 // Waits after a launch until the app has a window, and says in the log when it has none after limit_ms.
 bool sim_controls_wait_window(const ApksimSimPool *pool, int limit_ms);
 
-// ApksimBackend.handle_command implementation.
+// ApksimBackend.handle_command implementation. `network status` reports a mode or proxy as unknown
+// after a lost reply until the app confirms that setting or a new launch replaces it.
 int sim_controls_handle_command(void *ctx,
                                 const char *raw_line,
                                 int argc,
