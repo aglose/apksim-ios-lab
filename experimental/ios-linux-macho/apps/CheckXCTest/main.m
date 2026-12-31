@@ -1,6 +1,12 @@
 #import <XCTest/XCTest.h>
 #import <dispatch/dispatch.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+// Exiting successfully before discovery must not turn the test command green.
+__attribute__((constructor)) static void earlyExit(void) {
+  if (getenv("CHECK_XCTEST_EARLY_EXIT")) exit(0);
+}
 
 static BOOL ready;
 @interface ObjCTests : XCTestCase

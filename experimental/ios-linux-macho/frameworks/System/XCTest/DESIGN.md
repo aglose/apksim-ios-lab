@@ -88,7 +88,12 @@ An event in the system's own alert (`com.apple.springboard`) is the test's answe
   `tearDown` or teardown block goes on to its end and has failed. All of this was observed.
 - An observer that fails fails the test that it is told of, and its code goes on. A query that fails before a test ends that test before its `setUp`, as observed.
   After a test Apple's process ends with an exception; here the other tests run.
-- A run in which no test was found or selected ends with status 1, whatever left them out.
+- A run in which no test was found or selected ends with status 1. So does a run where every selected test skipped
+  at runtime. The report keeps the individual skips. Finish observers run before the verdict and attachment cleanup.
+- A launch needs a reply from the app’s main thread. A responsive app can still be animating.
+  `tests/xcui_launch.py` checks a hang and a crash before the first query.
+- The runner opens regular reports before loading the bundle. If an initializer exits early, even with status 0,
+  the command fails and the report records an error. Each case’s totals and XML use the same snapshot of its issues.
 - A run that ends in the middle of a test, by a crash, `--timeout`, a signal or `exit(0)`, is no success, and the JUnit report has the tests until then and why
   the last one did not end, with what went wrong in the classes around it (runtime/results.c). It has another name (`.part`) until it is whole. A process that hangs while it ends is ended ten seconds later (main.c, `end_within`).
 - `tests/fixtures/UITestApp.py` compares every test of the fixture with what became of it on Apple's simulator, with those that must fail, each for the reason that it is about.

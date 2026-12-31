@@ -166,7 +166,7 @@ static void read_resume(void) {
 
 // ---- Exits and crashes ----
 static ApksimServer *server;
-static atomic_bool exiting;
+static atomic_bool exiting, test_command;
 static __thread bool reporting;
 static double started;
 
@@ -187,7 +187,7 @@ static void end_within(unsigned seconds, int code) {
   pthread_sigmask(SIG_UNBLOCK, &alarms, NULL);
   alarm(seconds);
 }
-static int in_test(int code) { return !code && apx_report_running() ? 1 : code; }  // exit(0) in the middle of a test is no success
+static int in_test(int code) { return !code && (atomic_load(&test_command) || apx_report_running()) ? 1 : code; }
 // exit(): the app's own handlers get a minute, and its streams what finish() has for everything. A thread that reads from one keeps its lock.
 void apx_exit_begins(int code) {
   end_within(60, in_test(code));
@@ -1151,6 +1151,16 @@ int main(int argc, char **argv) {
     data = slots = NULL;
     xctest = true;
   }
+  // An initializer or a bundle observer can call exit(0) before the first test or after the last.
+  atomic_store(&test_command, xctest);
+  // Clear the previous report before the timeout thread, bundle initializers, observers or discovery can end the run.
+  // Leave a pipe to ApxRunXCTests: its open can wait for a reader and must be covered by --timeout.
+  const char *junit = xctest ? apx_param("xctJUnit") : NULL;
+  struct stat output;
+  if (junit && (stat(junit, &output) || !S_ISFIFO(output.st_mode))) {
+    int wrong = apx_report_to(junit, "All tests");
+    if (wrong) { fprintf(stderr, "XCTest: cannot write %s: %s\n", junit, strerror(wrong)); return 1; }
+  }
   // Before anything of the app. A process that was replaced has the folders as they were: the app may be in another one since.
   char *refused = apx_plugin_configure(resumed ? apx_param("plugins") ? apx_param("plugins") : "" : NULL);
   if (refused) die("%s", refused);
@@ -1295,9 +1305,10 @@ int main(int argc, char **argv) {
   if (xctest) {
     int (*run)(const char *, const char *, const char *) = apx_kit_part_symbol("XCTest", "_ApxRunXCTests", 1);
     if (!run) die("XCTest is unavailable");
-    int result = run(apx_param("xctOnly"), apx_param("xctSkip"), apx_param("xctJUnit"));
+    int result = run(apx_param("xctOnly"), apx_param("xctSkip"), junit);
     apx_target_end();
     apx_exit_handlers();
+    atomic_store(&test_command, false);
     finish(result, "XCTest finished");
   }
   int code = ((int (*)(int, char **, char **, char **))(app->text + app->entryoff))(apx_argc, apx_argv, environ, (char *[]){NULL});

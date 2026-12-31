@@ -684,6 +684,7 @@ python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py r
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/stage.py                # layers of OpenUSD, whole and damaged, with the sanitizers
+./run-dev.sh --exec python3 tests/xcui_launch.py   # a hang or crash during launch of the app under test
 python3 tests/results.py              # the JUnit report of a run that ends while its tests go on
 CHECK_PART=3 CHECK_ROUNDS=20000 CHECK_SEED=1 tests/sanitized.py ModelIO CheckModelIO   # in the dev image: an app's test with one of the part
                                       # libraries under the sanitizers; here damaged .obj, .mtl, .stl and .ply files
@@ -716,7 +717,7 @@ matching pixels at every probe for five quiet intervals and still waits for one-
 `CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
-`tests/all.py`: `tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+`tests/all.py`: `tests/host.py`, `tests/control.py`, `tests/plugins.py`, `tests/results.py`, `tests/xcui_launch.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
 and under emulation, there in three shares side by side (`tests/all.py --shard 1/3`; a new test needs no entry, and `--check` fails when one ran in no share;
 after a merge also with the image as an x86_64 machine builds it),
 and on the first also `monkey.py`, `loader.py` with the apps of the image, and

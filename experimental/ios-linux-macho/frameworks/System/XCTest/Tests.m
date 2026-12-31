@@ -320,13 +320,13 @@ void ApxXCTThrown(NSError *error) { thrown(activeRun(), error); }
   [_waiting removeAllObjects];
   ApxUITestEnds(self);
   [run stop];
+  tell(@selector(testCaseDidFinish:), self);
   if (run.hasSucceeded) {
     for (XCTAttachment *item in [_attachments copy]) if (item.lifetime == XCTAttachmentLifetimeDeleteOnSuccess) [_attachments removeObject:item];
   }
   ApxUIAttachments(self, _attachments);
   if (run.hasBeenSkipped) printf("skipped: %s\n", run._apxSkip.UTF8String);
   printf("Test Case '%s' %s (%.3f seconds).\n", self.name.UTF8String, !run.hasSucceeded ? "failed" : run.hasBeenSkipped ? "skipped" : "passed", run.testDuration);
-  tell(@selector(testCaseDidFinish:), self);
   [run _apxReported:YES];
   setRun(outer);
 }
@@ -420,11 +420,11 @@ static BOOL matches(NSString *filter, NSString *cls, NSString *method) {
   guarded(run, ^{ [self->_caseClass tearDown]; });
   guarded(run, ^{ [self tearDown]; });
   [run stop];
-  printf("Test Suite '%s' %s.\n", self.name.UTF8String, run.hasSucceeded ? "passed" : "failed");
+  tell(@selector(testSuiteDidFinish:), self);
+  printf("Test Suite '%s' %s.\n", self.name.UTF8String, !run.hasSucceeded ? "failed" : run.hasBeenSkipped ? "skipped" : "passed");
   printf("Executed %lu tests, with %lu tests skipped and %lu failures (%lu unexpected) in %.3f (%.3f) seconds\n",
          (unsigned long)run.executionCount, (unsigned long)run.skipCount, (unsigned long)run.totalFailureCount,
          (unsigned long)run.unexpectedExceptionCount, run.testDuration, run.totalDuration);
-  tell(@selector(testSuiteDidFinish:), self);
   [run _apxReported:run._apxIssues.count || run._apxSkip];
   setRun(outer);
 }
@@ -432,15 +432,19 @@ static BOOL matches(NSString *filter, NSString *cls, NSString *method) {
 
 int ApxRunXCTests(const char *only, const char *omit, const char *path) {
   @autoreleasepool {
+    int wrong = apx_report_to(path, "All tests");
+    if (wrong) { fprintf(stderr, "XCTest: cannot write %s: %s\n", path, strerror(wrong)); return 1; }
     tell(@selector(testBundleWillStart:), NSBundle.mainBundle);
     XCTestSuite *suite = [XCTestSuite _apxDiscover:nil only:only ? @(only) : nil skip:omit ? @(omit) : nil];
-    int wrong = apx_report_to(path, suite.name.UTF8String);
-    if (wrong) { fprintf(stderr, "XCTest: cannot write %s: %s\n", path, strerror(wrong)); return 1; }
     [suite runTest];
     tell(@selector(testBundleDidFinish:), NSBundle.mainBundle);
     if (path && !apx_report_write(NULL)) return 1;
     if (!suite.testCaseCount) {
       fprintf(stderr, "XCTest: no tests selected for %s%s%s\n", only ?: "this bundle", omit ? " without " : "", omit ?: "");
+      return 1;
+    }
+    if (suite.testRun.hasSucceeded && (!suite.testRun.executionCount || suite.testRun.hasBeenSkipped)) {
+      fprintf(stderr, "XCTest: all selected tests were skipped\n");
       return 1;
     }
     return suite.testRun.hasSucceeded && !astray ? 0 : 1;
