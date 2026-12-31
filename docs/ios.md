@@ -263,6 +263,7 @@ apksim-ios-linux --xcuitest MyAppUITests-Runner.app --only LoginTests --junit re
 - `--attachments DIR` keeps what the tests attach, by test, and `failure.png`, the screen at the end of a test that failed.
 - The app runs as a process of its own, as on a phone, and each `launch()` starts a new one. All launches share one set of data; `--fresh` empties
   it first. Options such as `--device`, `--locale`, `--permissions` or `--no-network` are the app's.
+  Each launch applies `--clock` to the app. The test bundle keeps real time, so its waits still expire.
 - Nothing but the tests reaches the app while they run. `--control auto` opens a control port for each launch too, to look at it from outside.
 
 What works:

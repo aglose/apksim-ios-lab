@@ -22,8 +22,8 @@
 static char *options[128];
 static int noptions;
 void apx_target_option(const char *name, const char *value) {
-  for (int i = 0; i + 1 < noptions; i++) {  // the last one of a name counts
-    if (!value || strcmp(options[i], name) || !strcmp(name, "--plugin")) continue;
+  for (int i = 0; i + 1 < noptions; i++) {  // the last one counts, except for repeatable options
+    if (!value || strcmp(options[i], name) || !strcmp(name, "--plugin") || !strcmp(name, "--clock")) continue;
     free(options[i + 1]);
     options[i + 1] = strdup(value);
     return;

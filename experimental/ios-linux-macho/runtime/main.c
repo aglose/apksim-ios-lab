@@ -1096,7 +1096,8 @@ int main(int argc, char **argv) {
     if (options[k].param) apx_set_param(options[k].param, v);
     char *wrong = !strcmp(name, "--clock") && !resumed ? apx_clock_option(v) : NULL;
     if (wrong) die("--clock: %s", wrong + 7);
-    if ((options[k].param && strncmp(options[k].param, "xct", 3) && strncmp(options[k].param, "ui", 2)) || !strcmp(name, "--plugin")) apx_target_option(name, v);
+    if ((options[k].param && strncmp(options[k].param, "xct", 3) && strncmp(options[k].param, "ui", 2)) ||
+        !strcmp(name, "--plugin") || !strcmp(name, "--clock")) apx_target_option(name, v);
     if (!strcmp(name, "--state")) state = v;
     else if (!strcmp(name, "--data")) data = v;
     else if (!strcmp(name, "--data-slots")) slots = v;
@@ -1134,6 +1135,8 @@ int main(int argc, char **argv) {
     shot_path = NULL;
   }
   if (tests) {  // the tests are what runs here; the app is a process of its own (uitest.c), with the data that was asked for
+    // Validate clock commands in order, then leave the driver on real time. Each launch replays them in the app.
+    if (apx_clock_moved()) apx_clock_option("real");
     // With --control auto each launch of the app has a port as well, which the log says. The tests have a channel of their own.
     if (xctest || shot_path || exit_after_first || (control && strcmp(control, "auto"))) die("--xcuitest does not go with --xctest, --shot, --exit-after-first-frame or a --control other than auto");
     if (control) apx_target_option("--control", control);

@@ -120,8 +120,11 @@ def check_runs(app, tests):
     def knock(pid, port, report):  # at the port that --control auto asks for, with and without its token
         for first in "ping", "auth not-the-token-of-this-test", f"auth {token.read_text()}":
             with socket.create_connection(("127.0.0.1", int(port)), timeout=60 * SLOW) as s:
-                s.sendall(first.encode() + b"\nping\n")
-                said.append(s.makefile().readline().strip())
+                s.sendall(first.encode() + b"\nclock\n")
+                with s.makefile() as replies:
+                    said.append(replies.readline().strip())
+                    if said[-1] == "ok":
+                        said.append(replies.readline().strip())
 
     token = pathlib.Path(app.tmp.name) / "token"
     token.write_text("a-secret-of-this-test")
@@ -129,6 +132,7 @@ def check_runs(app, tests):
         relaunch = pool.submit(alone, app, tests, "relaunch", 60, "--only", "PassingTests/testRelaunchWithArguments", during=meanwhile, ended=lambda: [t.join(5) for t in waiting])
         crash = pool.submit(alone, app, tests, "crash", 60, "--only", f"BrokenSetUpTests,{CRASHES}")
         late = pool.submit(alone, app, tests, "timeout", 60, "--timeout", str(12 * SLOW), "--only", f"BrokenSetUpTests,{HANGS}",
+                           "--clock", "freeze 2026-01-01T09:40:00Z", "--clock", "advance 1m",
                            "--control", "auto", "--control-token-file", token, at="control port", during=knock)
         granted = pool.submit(alone, app, tests, "granted", 60, "--permissions", "grant camera", "--only", RESETS)
         observed = pool.submit(alone, app, tests, "observed", 60, "--only", f"{OBSERVED},PassingTests/testActivities")
@@ -143,7 +147,8 @@ def check_runs(app, tests):
     app.expect(status == 134 and seconds < 40 * SLOW and list(cases) == ["BrokenSetUpTests/test", CRASHES] and "The tests crash" in cases[CRASHES][0], f"after a crash: {status}, {seconds} s, {cases}\n{log}")
     status, seconds, log, cases = late.result()
     app.expect(status == 124 and seconds < 30 * SLOW and list(cases) == ["BrokenSetUpTests/test", HANGS] and "The run ended in this test: --timeout" in cases[HANGS][0], f"--timeout: {status}, {seconds} s, {cases}\n{log}")
-    app.expect(len(said) == 3 and all(s.startswith("error:") for s in said[:2]) and said[2] == "ok", f"the port of an app under test asks for its token: {said}")
+    app.expect(len(said) == 4 and all(s.startswith("error:") for s in said[:2]) and said[2] == "ok", f"the port of an app under test asks for its token: {said}")
+    app.expect(said[3] == "2026-01-01T09:41:00Z (frozen)", f"app clock while the test timeout runs: {said}")
     status, _, log, cases = granted.result()
     app.expect(status == 0 and cases == {RESETS: []}, f"--permissions undid a reset: {cases}\n{log}")
     status, _, log, cases = observed.result()
