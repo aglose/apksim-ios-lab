@@ -95,17 +95,11 @@ def run(name, path, ipa):
     return name, ok, time.time() - start, launched, "\n".join(lines), app.log if app else []
 
 
-def main():
-    end_apps_with_us()
-    p = argparse.ArgumentParser()
-    p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
-    p.add_argument("-v", action="store_true", help="print each app's log")
-    p.add_argument("--junit", type=pathlib.Path, help="write JUnit XML with failure details for CI")
-    p.add_argument("names", nargs="*")
-    a = p.parse_args()
+def find(names=()):
+    """Every test there is, as name: (check.py, app). Those that are asked for by name are in it also when they were not built."""
     tests = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "apps").glob("*/check.py"))}
     third = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "thirdparty" / "apps").glob("*/check.py"))}
-    tests.update({n: t for n, t in third.items() if t[1].exists() or n in a.names})
+    tests.update({n: t for n, t in third.items() if t[1].exists() or n in names})
     tests.update({c.stem: (c, HERE / "fixtures" / (c.stem + ".ipa")) for c in sorted((HERE / "tests" / "fixtures").glob("*.py"))})
     fixtures = {c.parent.name: (c, OUT / "apps" / (c.parent.name + ".ipa")) for c in sorted((HERE / "swift" / "fixtures").glob("*/check.py"))}
     tests.update({n: t for n, t in fixtures.items() if t[1].exists()})
@@ -114,9 +108,21 @@ def main():
         if c.exists():
             tests[ipa.stem] = c, ipa
     for n, (c, ipa) in list(tests.items()):  # build.py leaves these out where Swift's libraries are not built
-        if n not in a.names and not ipa.exists() and any(c.parent.rglob("*.swift")) and c.parent.parent.name == "apps":
+        if n not in names and not ipa.exists() and any(c.parent.rglob("*.swift")) and c.parent.parent.name == "apps":
             print(f"SKIP {n}: not built, for want of Swift's libraries (swift/build.py)", flush=True)
             del tests[n]
+    return tests
+
+
+def main():
+    end_apps_with_us()
+    p = argparse.ArgumentParser()
+    p.add_argument("-j", type=int, default=int(os.environ.get("JOBS", max(1, (os.cpu_count() or 2) // 2))))
+    p.add_argument("-v", action="store_true", help="print each app's log")
+    p.add_argument("--junit", type=pathlib.Path, help="write JUnit XML with failure details for CI")
+    p.add_argument("names", nargs="*")
+    a = p.parse_args()
+    tests = find(a.names)
     unknown = [n for n in a.names if n not in tests]
     if unknown:
         sys.exit(f"no such test: {', '.join(unknown)}; there are {', '.join(tests)}")

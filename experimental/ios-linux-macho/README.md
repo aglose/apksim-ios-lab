@@ -688,8 +688,9 @@ matching pixels at every probe for five quiet intervals and still waits for one-
 `CheckEmbedder` exercises repeated IOSurface frames, and `CheckFlutter` covers typing in the actual engine.
 
 The `test` stage of the Dockerfile holds the runner, the apps (those of `thirdparty/` too) and their checks; running it runs
-`tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
-and under emulation, and on the first also `monkey.py`, `loader.py` with the apps of the image, and
+`tests/all.py`: `tests/host.py`, `tests/control.py`, `tests/plugins.py` and `tests/run.py`. `.github/workflows/ios-linux-macho.yml` does that on an arm64 machine
+and under emulation, there in three shares side by side (`tests/all.py --shard 1/3`; a new test needs no entry, and `--check` fails when one ran in no share),
+and on the first also `monkey.py`, `loader.py` with the apps of the image, and
 `scripts/ios-linux-e2e-check.py` with the launcher, `mcp.py`, `crawl.py`, `bench.py`, `fleet.py` and `snapshot.py`.
 
 Run untrusted published IPAs only in separate, unprivileged offline containers. Mount the IPA, runner, libraries

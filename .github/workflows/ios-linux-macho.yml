@@ -86,7 +86,7 @@ jobs:
       - run: mkdir -p experimental/ios-linux-macho/build/plugins && cp -R plugins/video experimental/ios-linux-macho/build/plugins/
       - run: python3 experimental/ios-linux-macho/tests/video.py 500
 
-  # The image that `arm64`, `random-input` and `plugins` run, side by side.
+  # The image that `arm64`, `random-input`, `plugins` and `emulated-share` run, side by side.
   image:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -186,9 +186,64 @@ jobs:
           mkdir web && tar xf plugin-web.tar -C web
           docker run -v "$PWD/web:/web:ro" -e APKSIM_WEB_PLUGIN=/web/web -e APKSIM_TEST_WEB=1 apksim-ios-linux:test python3 tests/run.py CheckWeb
 
-  emulated:
+  # The same tests as in `arm64`, with the same image, on x86_64. They take some 45 minutes there, so each share runs a part (tests/all.py):
+  # three are ready before `arm64` is, and more would only load the image more often. To add one, add its number.
+  emulated-share:
+    needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3]
+    steps:
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-image
+      - run: docker load -i image.tar.gz && rm image.tar.gz
+      - name: Run this share of the host's tests and the test apps
+        run: >
+          docker run --name tests --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test
+          python3 tests/all.py --shard ${{ matrix.share }}/${{ strategy.job-total }} --report /tmp/share-${{ matrix.share }}.json
+      - name: Keep the report
+        if: always()
+        run: docker cp tests:/tmp/share-${{ matrix.share }}.json .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-linux-emulated-${{ matrix.share }}
+          path: share-${{ matrix.share }}.json
+          if-no-files-found: error
+
+  # Fails when a share did, and when a test of the source ran in no share.
+  emulated:
+    needs: emulated-share
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 experimental/ios-linux-macho/tests/all.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ios-linux-emulated-*
+          path: reports
+          merge-multiple: true
+      - name: Every test ran in one share, and passed
+        run: python3 experimental/ios-linux-macho/tests/all.py --check reports/*.json
+      - name: Every share passed
+        if: always()
+        run: test "${{ needs.emulated-share.result }}" = success
+
+  # Whether the image can be built on x86_64 too, with that machine's own compilers. It takes twice as long as on arm64 and nothing waits for it,
+  # so a pull request goes without; its tests are those of `emulated`, but for the host's, as the host is what is compiled under emulation.
+  image-x86_64:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -197,5 +252,4 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Build the image
         run: docker buildx build --platform linux/arm64 --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
-      - name: Run the host's tests and every test app
-        run: docker run --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test
+      - run: docker run --platform linux/arm64 -e APKSIM_TEST_SLOW=3 apksim-ios-linux:test python3 tests/host.py run

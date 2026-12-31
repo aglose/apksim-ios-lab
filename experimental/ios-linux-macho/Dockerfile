@@ -219,6 +219,6 @@ COPY --from=macho /src/experimental/ios-linux-macho/build/plugin-check/ /opt/apk
 ENV APKSIM_IOS_BUILD=/opt/apksim-ios-linux
 WORKDIR /opt/apksim-ios-linux
 ENTRYPOINT []
-CMD ["sh", "-c", "python3 tests/host.py run && python3 tests/control.py && python3 tests/plugins.py run && python3 tests/run.py --junit /tmp/ios-tests.xml"]
+CMD ["python3", "tests/all.py", "--junit", "/tmp/ios-tests.xml"]
 
 FROM runner
