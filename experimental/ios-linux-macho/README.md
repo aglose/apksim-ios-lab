@@ -306,10 +306,11 @@ The Objective-C checks need no Swift libraries.
   the last call about every task is over.
 - **Numbers of an app's own.** A subclass of `NSNumber` need only have `objCType`, `getValue:` and the accessor of that type, as Kotlin/Native's boxed
   numbers do; every other accessor, comparisons and texts are made from that one (`read_subclass` in `NSNumber.m`).
-- **Scroll views under bars.** With `UIScrollViewContentInsetAdjustmentAutomatic` short content keeps clear of the bars in a page of a navigation
-  controller, if its scroll view is the page's view or is found from there through first subviews: one in a container is, one after a background is not,
-  nor is one under a tab bar alone. Tables and collections that go down always keep clear. UNDOCUMENTED: Apple's text says "the content view" and names tab
-  bar controllers too; this is what the simulator of iOS 26.1 did with an app of ours (`inBars` in CheckUIKitCore).
+- **Scroll views under bars.** With `UIScrollViewContentInsetAdjustmentAutomatic` short content keeps clear of the bars in the content of a page of a
+  navigation controller. The page finds it whenever its safe area changes: its view, or the first scroll view from there down through first subviews. So one in a
+  container counts, one after a background does not, nor one that the app adds when the page is already there. What was found once stays so. Tables, and collections
+  with a flow or compositional layout that goes down, always keep clear; with a layout of the app's own a collection is like any scroll view. UNDOCUMENTED: Apple's
+  text says "the content view" and names tab bar controllers too; this is what the simulator of iOS 26.1 did with an app of ours (CheckUIKitCore, `scrolling.m`).
 - **Web sockets** (`runtime/websocket.c`, RFC 6455) are `URLSessionWebSocketTask` and Network's `NWProtocolWebSocket`, as a client and as a listener.
   The task's handshake is a request like others: cookies, `--ios-ca-cert`, `--ios-net-proxy`, App Transport Security and `--no-network` count for it. A
   message over the limit, a frame against the rules or a text that is no UTF-8 closes the connection with 1009, 1002 or 1007. There is no

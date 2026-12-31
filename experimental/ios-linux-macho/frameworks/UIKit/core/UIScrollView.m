@@ -176,7 +176,7 @@ static UIScrollEdgeEffect *edge_effect(UIScrollEdgeEffect *__strong *slot, UIScr
   unsigned _bounces : 1, _bounceX : 1, _bounceY : 1, _lockable : 1, _paging : 1, _off : 1, _hideV : 1, _hideH : 1,
       _noDelay : 1, _noCancel : 1, _trackingNow : 1, _draggingNow : 1, _deceleratingNow : 1, _animatingNow : 1,
       _zoomingNow : 1, _noZoomBounce : 1, _insetting : 1, _noTop : 1, _zoomBounce : 1, _holdsLoop : 1,
-      _moving : 1, _keepsAcross : 1, _keepsDown : 1;
+      _moving : 1, _keepsAcross : 1, _keepsDown : 1, _pageContent : 1;
 }
 @synthesize indicatorStyle = _style, indexDisplayMode = _indexMode, keyboardDismissMode = _dismiss,
             automaticallyAdjustsScrollIndicatorInsets = _autoBars;
@@ -345,18 +345,12 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   return down ? _contentSize.height + i.top + i.bottom > s.height + 0.01
               : _contentSize.width + i.left + i.right > s.width + 0.01;
 }
-// Under a navigation controller even short content keeps clear of the bars, when it is the content of the page: the scroll
-// view is the page's view, or the first subview of that, or the first one of that, and so on, also through a child
-// controller. UNDOCUMENTED: Apple's text says no more than "the content view" and has tab bar controllers too, but the
-// simulator of iOS 26.1 does this, and under a tab bar alone nothing for short content.
-- (BOOL)_apxIsPageOfNavigation {
-  for (UIView *v = self; v; v = v.superview) {
-    UIResponder *r = v.nextResponder;
-    if ([r isKindOfClass:[UIViewController class]] &&
-        [((UIViewController *)r).parentViewController isKindOfClass:[UINavigationController class]]) return YES;
-    if (v.superview.subviews.firstObject != v) return NO;
-  }
-  return NO;
+// UIKitBridge_Private.h: from here on also short content keeps clear of the bars.
+- (void)_apxBecomePageContent {
+  if (_pageContent) return;
+  _pageContent = 1;
+  [self _apxAdjust];
+  for (UIView *v in self.subviews) [v _apxSafeAreaFromParent];
 }
 // Rows that go down count as content that scrolls, however few they are. UNDOCUMENTED, the simulator again.
 - (BOOL)_apxHasRows {
@@ -368,7 +362,7 @@ static void apxRound(UIScrollView *s, CGPoint *p) {
   if (b != UIScrollViewContentInsetAdjustmentAutomatic && b != UIScrollViewContentInsetAdjustmentScrollableAxes) return;
   *across = [self _apxLong:NO] || _bounceX;
   *down = [self _apxLong:YES] || _bounceY || [self _apxHasRows] ||
-          (b == UIScrollViewContentInsetAdjustmentAutomatic && [self _apxIsPageOfNavigation]);
+          (b == UIScrollViewContentInsetAdjustmentAutomatic && _pageContent);
 }
 - (BOOL)_apxSizesOwnContent {
   return NO;

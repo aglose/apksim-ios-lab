@@ -775,6 +775,7 @@ static void releaseFirstResponder(UIView *v) {
   _safeArea = now;
   [self safeAreaInsetsDidChange];
   [_controller viewSafeAreaInsetsDidChange];
+  if (_controller && !noInsets(now)) apx_vc_find_content(_controller);
   if (!_ignoreSafeAreaInMargins) [self layoutMarginsDidChange];
   apx_layout_insets_changed(self);
   [self setNeedsLayout];

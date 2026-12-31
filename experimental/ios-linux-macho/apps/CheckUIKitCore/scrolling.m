@@ -36,6 +36,11 @@ static UICollectionView *rows(UIView *up, UICollectionViewScrollDirection direct
   l.scrollDirection = direction;
   return (UICollectionView *)filling(up, [[UICollectionView alloc] initWithFrame:up.bounds collectionViewLayout:l]);
 }
+@interface OwnLayout : UICollectionViewLayout
+@end
+@implementation OwnLayout
+- (CGSize)collectionViewContentSize { return CGSizeMake(393, 100); }
+@end
 static UIView *background(UIView *page) {
   filling(page, [UIView new]);
   return page;
@@ -51,11 +56,13 @@ static void inBars(void) {
       ^(UIView *p) { return (UIScrollView *)rows(background(p), UICollectionViewScrollDirectionHorizontal); },
       ^(UIView *p) { return (UIScrollView *)rows(p, UICollectionViewScrollDirectionHorizontal); },
       ^(UIView *p) { UITableView *t = (UITableView *)filling(background(p), [UITableView new]); t.alwaysBounceVertical = NO; return (UIScrollView *)t; },
+      ^(UIView *p) { return (UIScrollView *)filling(background(p), [[UICollectionView alloc] initWithFrame:p.bounds collectionViewLayout:[OwnLayout new]]); },
       ^(UIView *p) { UIScrollView *s = shortOne(p); s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentScrollableAxes; return s; }};
   static const struct { const char *name; BOOL navigation, tabs; } want[] = {
       {"a scroll view", YES, NO}, {"one in a container", YES, NO}, {"one after a background", NO, NO}, {"an empty one after a background", NO, NO},
       {"an empty one over a page", NO, NO}, {"rows after a background", YES, YES}, {"columns after a background", NO, NO}, {"columns", YES, NO},
-      {"a table after a background", YES, YES}, {"one for its scrollable axes", NO, NO}};
+      {"a table after a background", YES, YES}, {"a layout of the app's after a background", NO, NO},
+      {"one for its scrollable axes", NO, NO}};
   for (int host = 0; host < 3; host++) for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
     UIViewController *page = [UIViewController new], *root = page;
     if (host == 2) {  // the page of a controller in the page
@@ -81,6 +88,78 @@ static void inBars(void) {
     if (i < 5) NEAR(s.adjustedContentInset.top, top, 0, "content that scrolls");
     [all.view removeFromSuperview];
   }
+}
+
+// The page looks for its content when its safe area changes, and what it found stays its content.
+@interface Page : UIViewController
+@property(copy, nonatomic) void (^appears)(UIView *);
+@end
+@implementation Page
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  if (_appears) _appears(self.view);
+  _appears = nil;
+}
+@end
+static Page *shown(void (^fill)(UIView *), void (^appears)(UIView *)) {
+  Page *page = [Page new];
+  page.appears = appears;
+  page.view.frame = stage.bounds;
+  if (fill) fill(page.view);
+  UIViewController *all = [[UINavigationController alloc] initWithRootViewController:page];
+  [stage.window.rootViewController addChildViewController:all];
+  filling(stage, all.view);
+  [stage layoutIfNeeded];
+  return page;
+}
+static void gone(UIViewController *page) {
+  UIViewController *all = page.navigationController;
+  [all.view removeFromSuperview];
+  [all removeFromParentViewController];
+}
+static void pageContent(void) {
+  __block UIScrollView *s;
+  __block UIView *back;
+  void (^alone)(UIView *) = ^(UIView *p) { s = shortOne(p); };
+  void (^after)(UIView *) = ^(UIView *p) { back = filling(p, [UIView new]); s = shortOne(p); };
+  void (^steps[])(Page *) = {^(Page *p) { s.contentSize = CGSizeMake(100, 150); }, ^(Page *p) { s.frame = CGRectMake(0, 0, 393, 500); },
+      ^(Page *p) { s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever; s.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic; },
+      ^(Page *p) { NSInteger i = [p.view.subviews indexOfObject:s]; [s removeFromSuperview]; [stage layoutIfNeeded]; [p.view insertSubview:s atIndex:i]; }};
+  static const char *names[] = {"contentSize", "bounds", "adjustment", "out and in"};
+  for (int i = 0; i < 4; i++) {
+    Page *page = shown(alone, nil);
+    double top = page.view.safeAreaInsets.top;
+    back = [UIView new];
+    back.frame = page.view.bounds;
+    [page.view insertSubview:back atIndex:0];
+    steps[i](page);
+    [stage layoutIfNeeded];
+    CHECK(s.adjustedContentInset.top == top && s.contentOffset.y == -top, "content with a background added later", "%s: %g of %g, at %g",
+          names[i], s.adjustedContentInset.top, top, s.contentOffset.y);
+    gone(page);
+    page = shown(after, nil);
+    [back removeFromSuperview];
+    steps[i](page);
+    [stage layoutIfNeeded];
+    CHECK(s.adjustedContentInset.top == 0 && s.contentOffset.y == 0, "no content though the background is gone", "%s: %g at %g", names[i],
+          s.adjustedContentInset.top, s.contentOffset.y);
+    page.additionalSafeAreaInsets = UIEdgeInsetsMake(10, 0, 0, 0);
+    [stage layoutIfNeeded];
+    if (i != 1) NEAR(s.adjustedContentInset.top, top + 10, 0, "it is once the safe area changes");
+    gone(page);
+  }
+  Page *page = shown(nil, alone);
+  NEAR(s.adjustedContentInset.top, page.view.safeAreaInsets.top, 0, "content added in viewWillAppear:");
+  UIScrollView *moved = s;
+  gone(page);
+  page = shown(^(UIView *p) { [background(p) addSubview:moved]; }, nil);
+  NEAR(moved.adjustedContentInset.top, page.view.safeAreaInsets.top, 0, "content of one page stays that on another");
+  gone(page);
+  page = shown(nil, nil);
+  alone(page.view);
+  [stage layoutIfNeeded];
+  NEAR(s.adjustedContentInset.top, 0, 0, "a scroll view added when the page is there");
+  gone(page);
 }
 
 // A control that refreshes holds the content down; however it goes away, the content comes up again.
@@ -271,6 +350,7 @@ void scrolling(void) {
   [holder removeFromSuperview];
 
   inBars();
+  pageContent();
   refreshing();
   observing();
   turning();
