@@ -181,12 +181,12 @@ static void elementNodes(id e, int depth, Walk *w, NSHashTable *seen, NSMutableS
   for (id c in ApxAccessibilityElementsOf(e)) elementNodes(c, depth + 1, w, seen, out);
 }
 // A view that is fading out is transparent already by its alpha, and still to be seen: a toast is there until it is gone.
-static BOOL shows(UIView *v) {
+BOOL ApxViewShows(UIView *v) {
   if (v.hidden) return NO;
   return v.alpha > 0.001 || (v.layer.animationKeys.count && v.layer.presentationLayer.opacity > 0.01);
 }
 static void viewNodes(UIView *v, int depth, Walk *w, NSHashTable *seen, NSMutableString *out) {
-  if (!shows(v) || depth > DEPTH || w->count >= LIMIT) return;
+  if (!ApxViewShows(v) || depth > DEPTH || w->count >= LIMIT) return;
   int number = ++w->count;
   CGRect r = screenRect(v);
   NSString *text = textOf(v), *hint = hintOf(v), *desc = labelOf(v, text),
@@ -241,7 +241,7 @@ char *ApxNodes(int tree, int all, int ids) {
 }
 // A view on the screen, half as large as that or more, with a picture that the app draws by itself.
 static BOOL drawsItself(UIView *v, CGFloat least, int depth) {
-  if (!shows(v) || depth > DEPTH) return NO;
+  if (!ApxViewShows(v) || depth > DEPTH) return NO;
   CGRect r = CGRectIntersection(screenRect(v), wholeScreen());
   if (!CGRectIsNull(r) && r.size.width * r.size.height >= least) {
     if ([v.layer.contents isKindOfClass:IOSurface.class]) return YES;

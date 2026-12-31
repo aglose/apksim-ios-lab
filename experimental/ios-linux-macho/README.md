@@ -121,7 +121,7 @@ layout looked at them, and counts as any other round.
 - `overlays/`: what `import UIKit`, `import Dispatch` and so on add to these headers for Swift ("Swift headers and overlays").
 - `apps/`: test apps, each with a `check.py` that drives it. `Check*` are assertion programs for one framework; the
   others are ordinary apps in different styles (with and without ARC, storyboards, code, C, old and new API).
-- `fixtures/`: two apps built by Xcode, so that not everything tested was compiled here.
+- `fixtures/`: apps built by Xcode, and a bundle of UI tests, so that not everything tested was compiled here.
 - `swift/fixtures/`: test apps in Swift and SwiftUI, which a workflow builds with Xcode (its README). `swift/demand.py` lists what
   `.ipa` files import from the system's libraries and what of that is not here yet; `tests/demand.py` checks it.
 
@@ -607,6 +607,11 @@ The Objective-C checks need no Swift libraries.
   runs Objective-C and Swift `XCTestCase` suites directly in `apksim-ios-linux`, supporting bundles without `LC_MAIN`,
   `XCTestExpectation`/`XCTWaiter`, `XCTSkip`, `XCTestObservationCenter`, `@rpath/XCTest.framework/XCTest` normalization,
   and XML 1.0-safe UTF-8 JUnit output. CheckXCTest covers it.
+- **XCUITest on Linux** (`frameworks/System/XCTest`, `runtime/uitest.c`, `frameworks/UIKit/core/UITestTree.m`): `--xcuitest TESTS [--only FILTER] [--skip FILTER] [--junit FILE.xml]
+  [--attachments DIR] APP` runs a UI test bundle that Xcode built, unmodified. The tests run in this process, and the app in one of its own, which they start, end and drive with the
+  commands of the control channel, over sockets that nobody else has. [docs/ios.md](../../docs/ios.md#ui-tests-xcuitest-on-linux) lists what works and what does not, and the [design](frameworks/System/XCTest/DESIGN.md) says why. What is missing fails
+  the test that uses it, by name. `ios_app/UITests` is the fixture: `build.py --install --record DEVICE` builds it with Xcode, runs it on Apple's simulator and keeps what became of every
+  test, and `tests/fixtures/UITestApp.py` asks for the same here, with the tests that have to fail.
 - **Background tasks** (`Scene.backgroundTask`): the control command `background refresh|processing|urlsession NAME [SECONDS]`
   triggers matching SwiftUI scene background tasks (those of `BGTaskScheduler` have `background launch ID`) and `background result` reports `none|running|done|expired`. CheckUIRest covers it.
 - **A reader's cursor** (`frameworks/UIKit/core/VoiceOver.m`): after `voiceover on`, the command `voiceover elements|next|previous|focus TEXT|focused`
@@ -679,6 +684,7 @@ python3 tests/plugins.py build && ./run-dev.sh --exec python3 tests/plugins.py r
 ./run-dev.sh --exec python3 tests/monkey.py -s 60 --seed 7                             # random input: nothing may end or hang
 python3 tests/loader.py 4000 && python3 tests/resources.py                        # damaged files
 python3 tests/stage.py                # layers of OpenUSD, whole and damaged, with the sanitizers
+python3 tests/results.py              # the JUnit report of a run that ends while its tests go on
 CHECK_PART=3 CHECK_ROUNDS=20000 CHECK_SEED=1 tests/sanitized.py ModelIO CheckModelIO   # in the dev image: an app's test with one of the part
                                       # libraries under the sanitizers; here damaged .obj, .mtl, .stl and .ply files
 python3 tests/websocket.py            # web socket frames, whole and damaged; natively, with the sanitizers

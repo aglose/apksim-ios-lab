@@ -97,6 +97,46 @@ static void pinch(CGPoint c, double from, double to, double seconds) {
   send2(UITouchPhaseEnded, CGPointMake(c.x - d / 2, c.y), CGPointMake(c.x + d / 2, c.y));
   finish();
 }
+// The gestures of UI tests (UITestTree.m), in points.
+void ApxGestureTap(CGPoint at, int taps, int fingers, double hold) {
+  start();
+  for (int i = 0; i < taps; i++) {
+    if (i) pass(0.1);
+    for (int end = 0; end < 2; end++) {
+      ApxFinger f[10];
+      for (int n = 0; n < fingers; n++) f[n] = (ApxFinger){100 + n, end ? UITouchPhaseEnded : UITouchPhaseBegan, CGPointMake(at.x + (n - (fingers - 1) / 2.0) * 20, at.y)};
+      ApxTouchesSend(f, fingers);
+      for (double t = 0; !end && t < hold; t += 0.1) pass(fmin(0.1, hold - t));
+    }
+  }
+  finish();
+}
+void ApxGestureDrag(CGPoint a, CGPoint b, double press, double seconds, double hold) {
+  double k = gScale();
+  start();
+  send(100, UITouchPhaseBegan, CGPointMake(a.x * k, a.y * k));
+  for (double t = 0; t < press; t += 0.1) pass(fmin(0.1, press - t));
+  int n = (int)fmax(1, round(seconds / STEP));
+  for (int i = 1; i <= n; i++) {
+    pass(seconds / n);
+    send(100, UITouchPhaseMoved, CGPointMake((a.x + (b.x - a.x) * i / n) * k, (a.y + (b.y - a.y) * i / n) * k));
+  }
+  for (double t = 0; t < hold; t += 0.1) pass(fmin(0.1, hold - t));
+  send(100, UITouchPhaseEnded, CGPointMake(b.x * k, b.y * k));
+  finish();
+}
+void ApxGestureTwist(CGPoint at, double radians, double seconds) {
+  double k = gScale(), r = 60;
+  start();
+  int n = (int)fmax(1, round(seconds / STEP));
+  for (int i = 0; i <= n + 1; i++) {
+    double a = radians * fmin(i, n) / n;
+    CGPoint d = CGPointMake(cos(a) * r, sin(a) * r);
+    send2(i > n ? UITouchPhaseEnded : i ? UITouchPhaseMoved : UITouchPhaseBegan, CGPointMake((at.x - d.x) * k, (at.y - d.y) * k), CGPointMake((at.x + d.x) * k, (at.y + d.y) * k));
+    if (i < n) pass(seconds / n);
+  }
+  finish();
+}
 static double seconds(int argc, char **argv, int at) {
   double ms = argc > at ? atof(argv[at]) : 0;
   return (ms < 16 ? 300 : fmin(ms, 10000)) / 1000;
@@ -299,6 +339,7 @@ char *ApxControlCommand(const char *raw, int argc, char **argv) {
     UIViewController *top = apx_vc_top(ApxMainWindow());
     return strdup(top ? NSStringFromClass([top class]).UTF8String : "none");
   }
+  if (IS("xcui")) return gPlaying ? errorOf(@"another gesture is running") : ApxXCUICommand(raw, argc, argv);
   BOOL gesture = IS("tap") || IS("swipe") || IS("drag") || IS("pinch") || IS("tap-text") || IS("back") || IS("touch");
   if (gesture && gPlaying) return errorOf(@"another gesture is running");
   if (IS("tap")) {

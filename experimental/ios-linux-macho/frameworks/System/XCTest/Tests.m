@@ -4,7 +4,31 @@
 #include <stdlib.h>
 #include <string.h>
 
-static NSString *const skip = @"XCTSkip", *const stop = @"ApxXCTestStop";
+// ---- Where a failure ends a test ----
+// By an exception, which must not go through what called the test's code when that is an async function of Swift, a block of GCD or a timer: the
+// process would end. All of these run from a run loop. So a failure in one of them, or on another thread, is remembered, and the test ends when the
+// loop is over that the test itself has run, by waiting for something: as observed.
+static BOOL stopping;  // the test is to end where it can
+static int loops;      // of the main thread, that run inside of this phase of the test
+static int awaited;    // an async function of the test runs, or an observer of the tests, and goes on to its end
+static int phases;     // of a test, that run now: only guarded() catches what stopHere() throws
+static void stopHere(void) {
+  if (!stopping || loops || awaited || !phases || !NSThread.isMainThread) return;
+  stopping = NO;
+  @throw [[_XCTestCaseInterruptionException alloc] initWithName:@"_XCTestCaseInterruptionException" reason:@"Interrupting test" userInfo:nil];
+}
+static void watchLoops(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    CFRunLoopObserverRef o = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopEntry | kCFRunLoopExit, true, LONG_MAX, ^(CFRunLoopObserverRef observer, CFRunLoopActivity what) {
+      if (what == kCFRunLoopEntry) loops++;
+      else if (loops && !--loops) stopHere();
+    });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), o, kCFRunLoopCommonModes);
+    CFRelease(o);
+  });
+}
+void ApxXCTAwaits(BOOL begins) { awaited += begins ? 1 : -1; }  // the overlay's, too
 static XCTestRun *current;
 static XCTestRun *activeRun(void) { @synchronized(XCTest.class) { return current; } }
 static void setRun(XCTestRun *run) { @synchronized(XCTest.class) { current = run; } }
@@ -12,6 +36,7 @@ XCTestCase *_XCTCurrentTestCase(void) {
   XCTest *test = activeRun().test;
   return [test isKindOfClass:XCTestCase.class] ? (XCTestCase *)test : nil;
 }
+static BOOL astray;  // something failed where no test runs: in an observer of the bundle
 void ApxXCTFailureHandler(XCTestCase *test, BOOL expected, NSString *file, NSUInteger line, NSString *condition, NSString *format, ...) {
   if (format.length) {
     va_list args;
@@ -21,7 +46,8 @@ void ApxXCTFailureHandler(XCTestCase *test, BOOL expected, NSString *file, NSUIn
     condition = [NSString stringWithFormat:@"%@ - %@", condition, message];
   }
   if (test) [test recordFailureWithDescription:condition inFile:file atLine:line expected:expected];
-  else [activeRun() recordFailureWithDescription:condition inFile:file atLine:line expected:expected];
+  else if (activeRun()) [activeRun() recordFailureWithDescription:condition inFile:file atLine:line expected:expected];
+  else { astray = YES; printf("error: outside of the tests: %s\n", condition.UTF8String); }
 }
 void ApxXCTFail(NSString *message, NSString *file, NSUInteger line) {
   ApxXCTFailureHandler(_XCTCurrentTestCase(), YES, file, line, message, nil);
@@ -31,20 +57,38 @@ void _XCTSkip(NSString *format, ...) {
   va_start(args, format);
   NSString *message = format ? [[NSString alloc] initWithFormat:format arguments:args] : @"skipped";
   va_end(args);
-  @throw [NSException exceptionWithName:skip reason:message userInfo:nil];
+  ApxXCTSkipHere(message);
+}
+_Noreturn void ApxXCTSkipHere(NSString *message) {
+  @throw [[_XCTSkipFailureException alloc] initWithName:@"_XCTSkipFailureException" reason:message userInfo:nil];
 }
 
 // Exceptions stop just this phase. A failed setup or teardown block cannot prevent the remaining cleanup.
 static BOOL guarded(XCTestRun *run, void (NS_NOESCAPE ^body)(void)) {
+  watchLoops();
+  stopping = NO;
+  loops = 0;
+  phases++;
   @try { body(); return YES; }
   @catch (NSException *e) {
-    if ([e.name isEqual:skip]) run._apxSkip = e.reason ?: @"skipped";
-    else if (![e.name isEqual:stop])
+    if ([e isKindOfClass:_XCTSkipFailureException.class]) run._apxSkip = e.reason ?: @"skipped";
+    else if (![e isKindOfClass:_XCTestCaseInterruptionException.class])
       [run recordFailureWithDescription:[NSString stringWithFormat:@"%@: %@", e.name, e.reason] inFile:nil atLine:0 expected:NO];
   } @catch (id object) {
     [run recordFailureWithDescription:[NSString stringWithFormat:@"Unexpected exception: %@", object] inFile:nil atLine:0 expected:NO];
-  }
+  } @finally { phases--; }
   return NO;
+}
+
+// Tells the observers. Observed: the code of one goes on after a failure, and when that ends the test, the test begins with its end: YES.
+static BOOL tell(SEL event, id value) {
+  stopping = NO;
+  ApxXCTAwaits(YES);
+  ApxTestEvent(event, value);
+  ApxXCTAwaits(NO);
+  BOOL over = stopping;
+  stopping = NO;
+  return over;
 }
 
 @implementation XCTest
@@ -64,6 +108,8 @@ static BOOL guarded(XCTestRun *run, void (NS_NOESCAPE ^body)(void)) {
 }
 - (void)setUp {}
 - (void)tearDown {}
+- (void)setUpWithCompletionHandler:(void (^)(NSError *))completion { completion(nil); }
+- (void)tearDownWithCompletionHandler:(void (^)(NSError *))completion { completion(nil); }
 - (BOOL)setUpWithError:(NSError **)error { return YES; }
 - (BOOL)tearDownWithError:(NSError **)error { return YES; }
 @end
@@ -97,6 +143,7 @@ static void thrown(XCTestRun *run, NSError *error) {
     [run recordIssue:[[XCTIssue alloc] initWithType:XCTIssueTypeThrownError compactDescription:error.localizedDescription ?: @"Test returned an error"
         detailedDescription:nil sourceCodeContext:[XCTSourceCodeContext new] associatedError:error attachments:@[]]];
 }
+void ApxXCTThrown(NSError *error) { thrown(activeRun(), error); }
 
 @implementation XCTestCase {
   NSMutableArray *_teardowns, *_attachments, *_waiting;
@@ -143,17 +190,18 @@ static void thrown(XCTestRun *run, NSError *error) {
 + (void)tearDown {}
 - (void)addTeardownBlock:(void (^)(void))block { [_teardowns addObject:[block copy]]; }
 - (void)addAttachment:(XCTAttachment *)attachment { [_attachments addObject:attachment]; }
-- (void)_apxStopIfNeeded {
-  if (!_continueAfterFailure && NSThread.isMainThread && self.testRun && activeRun() == self.testRun)
-    @throw [NSException exceptionWithName:stop reason:nil userInfo:nil];
+- (void)_apxStop {
+  if (!self.testRun || activeRun() != self.testRun) return;
+  stopping = YES;
+  stopHere();
 }
 - (void)recordIssue:(XCTIssue *)issue {
   [self.testRun recordIssue:issue];
-  [self _apxStopIfNeeded];
+  if (!_continueAfterFailure) [self _apxStop];
 }
 - (void)recordFailureWithDescription:(NSString *)text inFile:(NSString *)file atLine:(NSInteger)line expected:(BOOL)expected {
   [self.testRun recordFailureWithDescription:text inFile:file atLine:line expected:expected];
-  [self _apxStopIfNeeded];
+  if (!_continueAfterFailure) [self _apxStop];
 }
 - (void)measureBlock:(void (NS_NOESCAPE ^)(void))block {
   double start = NSProcessInfo.processInfo.systemUptime;
@@ -188,6 +236,27 @@ static void thrown(XCTestRun *run, NSError *error) {
     XCTFail(@"Asynchronous wait %@: %@", reason, [all componentsJoinedByString:@", "]);
   }
 }
+- (XCTestExpectation *)expectationForPredicate:(NSPredicate *)predicate evaluatedWithObject:(id)object handler:(BOOL (^)(void))handler {
+  XCTNSPredicateExpectation *e = [[XCTNSPredicateExpectation alloc] initWithPredicate:predicate object:object];
+  e.handler = handler;
+  [_waiting addObject:e];
+  return e;
+}
+- (id<NSObject>)addUIInterruptionMonitorWithDescription:(NSString *)description handler:(BOOL (^)(XCUIElement *))handler { return ApxUIAddMonitor(description, handler); }
+- (void)removeUIInterruptionMonitor:(id<NSObject>)monitor { ApxUIRemoveMonitor(monitor); }
+- (BOOL)_apxAwait:(void (NS_NOESCAPE ^)(void (^done)(NSError *)))body {
+  XCTestExpectation *done = [[XCTestExpectation alloc] initWithDescription:self.name];
+  __block NSError *error = nil;
+  ApxXCTAwaits(YES);
+  @try {
+    body(^(NSError *e) { error = e; [done fulfill]; });
+    // A UI test takes as long as it takes: it is the app that it waits for.
+    [self waitForExpectations:@[ done ] timeout:ApxUITesting() ? 3600 : 60];
+  } @finally { ApxXCTAwaits(NO); }
+  if (error) thrown(self.testRun, error);
+  stopHere();
+  return !error;
+}
 - (void)invokeTest {
   SEL sel = _invocation.selector;
   if (!sel) { XCTFail(@"Missing test invocation"); return; }
@@ -195,17 +264,15 @@ static void thrown(XCTestRun *run, NSError *error) {
     NSError *error = nil;
     if (!((BOOL (*)(id, SEL, NSError **))[self methodForSelector:sel])(self, sel, &error)) thrown(self.testRun, error);
   } else if ([NSStringFromSelector(sel) hasSuffix:asyncSuffix]) {
-    XCTestExpectation *done = [[XCTestExpectation alloc] initWithDescription:self.name];
     IMP imp = [self methodForSelector:sel];
     // ObjC encodes both Swift completion blocks as @?. Require a recognized Swift thunk symbol
     // so stripped binaries fail cleanly instead of silently ignoring a thrown error.
     char symbol[1024];
     apx_symbolize((const void *)imp, symbol, sizeof symbol);
-    __block NSError *error = nil;
     if (strstr(symbol, "YaKFTo + 0")) {
-      ((void (*)(id, SEL, void (^)(NSError *)))imp)(self, sel, ^(NSError *value) { error = value; [done fulfill]; });
+      [self _apxAwait:^(void (^done)(NSError *)) { ((void (*)(id, SEL, void (^)(NSError *)))imp)(self, sel, done); }];
     } else if (strstr(symbol, "YaFTo + 0")) {
-      ((void (*)(id, SEL, void (^)(void)))imp)(self, sel, ^{ [done fulfill]; });
+      [self _apxAwait:^(void (^done)(NSError *)) { ((void (*)(id, SEL, void (^)(void)))imp)(self, sel, ^{ done(nil); }); }];
     } else {
       XCTSourceCodeLocation *loc = [[XCTSourceCodeLocation alloc] initWithFilePath:@"" lineNumber:0];
       XCTSourceCodeContext *ctx = [[XCTSourceCodeContext alloc] initWithLocation:loc];
@@ -215,19 +282,23 @@ static void thrown(XCTestRun *run, NSError *error) {
       [self.testRun recordIssue:issue];
       return;
     }
-    [self waitForExpectations:@[done] timeout:60];
-    if (error) thrown(self.testRun, error);
   } else if (_invocation.methodSignature.numberOfArguments == 2) {
     ((void (*)(id, SEL))[self methodForSelector:sel])(self, sel);
   } else [_invocation invokeWithTarget:self];
 }
+- (BOOL)_apxOverrides:(SEL)selector { return [self methodForSelector:selector] != [XCTest instanceMethodForSelector:selector]; }
 - (void)performTest:(XCTestRun *)run {
   XCTestRun *outer = activeRun();
   [self _apxBegin:run];
+  [run _apxReport:NSStringFromClass(self.class) name:ApxTestMethod(_invocation.selector)];
   printf("Test Case '%s' started.\n", self.name.UTF8String);
-  ApxTestEvent(@selector(testCaseWillStart:), self);
-  guarded(run, ^{
+  ApxUITestBegins(self);
+  BOOL over = tell(@selector(testCaseWillStart:), self);
+  if (!over) guarded(run, ^{
     NSError *error = nil;
+    if ([self _apxOverrides:@selector(setUpWithCompletionHandler:)]) {
+      if (![self _apxAwait:^(void (^done)(NSError *)) { [self setUpWithCompletionHandler:done]; }]) return;
+    }
     if (![self setUpWithError:&error]) { thrown(run, error); return; }
     [self setUp];
     [self invokeTest];
@@ -242,16 +313,21 @@ static void thrown(XCTestRun *run, NSError *error) {
     NSError *error = nil;
     if (![self tearDownWithError:&error]) thrown(run, error);
   });
+  if ([self _apxOverrides:@selector(tearDownWithCompletionHandler:)])
+    guarded(run, ^{ [self _apxAwait:^(void (^done)(NSError *)) { [self tearDownWithCompletionHandler:done]; }]; });
   if (_waiting.count && !run._apxSkip && !run.totalFailureCount)
     guarded(run, ^{ XCTFail(@"Unwaited expectations: %@", [self->_waiting componentsJoinedByString:@", "]); });
   [_waiting removeAllObjects];
+  ApxUITestEnds(self);
   [run stop];
   if (run.hasSucceeded) {
     for (XCTAttachment *item in [_attachments copy]) if (item.lifetime == XCTAttachmentLifetimeDeleteOnSuccess) [_attachments removeObject:item];
   }
+  ApxUIAttachments(self, _attachments);
   if (run.hasBeenSkipped) printf("skipped: %s\n", run._apxSkip.UTF8String);
   printf("Test Case '%s' %s (%.3f seconds).\n", self.name.UTF8String, !run.hasSucceeded ? "failed" : run.hasBeenSkipped ? "skipped" : "passed", run.testDuration);
-  ApxTestEvent(@selector(testCaseDidFinish:), self);
+  tell(@selector(testCaseDidFinish:), self);
+  [run _apxReported:YES];
   setRun(outer);
 }
 @end
@@ -332,8 +408,9 @@ static BOOL matches(NSString *filter, NSString *cls, NSString *method) {
 - (void)performTest:(XCTestRun *)run {
   XCTestRun *outer = activeRun();
   [self _apxBegin:run];
+  [run _apxReport:self.name name:@"class fixtures"];
   printf("Test Suite '%s' started.\n", self.name.UTF8String);
-  ApxTestEvent(@selector(testSuiteWillStart:), self);
+  tell(@selector(testSuiteWillStart:), self);
   if (guarded(run, ^{ [self setUp]; [self->_caseClass setUp]; })) {
     for (XCTest *child in self.tests) @autoreleasepool {
       [child runTest];
@@ -347,22 +424,25 @@ static BOOL matches(NSString *filter, NSString *cls, NSString *method) {
   printf("Executed %lu tests, with %lu tests skipped and %lu failures (%lu unexpected) in %.3f (%.3f) seconds\n",
          (unsigned long)run.executionCount, (unsigned long)run.skipCount, (unsigned long)run.totalFailureCount,
          (unsigned long)run.unexpectedExceptionCount, run.testDuration, run.totalDuration);
-  ApxTestEvent(@selector(testSuiteDidFinish:), self);
+  tell(@selector(testSuiteDidFinish:), self);
+  [run _apxReported:run._apxIssues.count || run._apxSkip];
   setRun(outer);
 }
 @end
 
 int ApxRunXCTests(const char *only, const char *omit, const char *path) {
   @autoreleasepool {
-    ApxTestEvent(@selector(testBundleWillStart:), NSBundle.mainBundle);
+    tell(@selector(testBundleWillStart:), NSBundle.mainBundle);
     XCTestSuite *suite = [XCTestSuite _apxDiscover:nil only:only ? @(only) : nil skip:omit ? @(omit) : nil];
+    int wrong = apx_report_to(path, suite.name.UTF8String);
+    if (wrong) { fprintf(stderr, "XCTest: cannot write %s: %s\n", path, strerror(wrong)); return 1; }
     [suite runTest];
-    ApxTestEvent(@selector(testBundleDidFinish:), NSBundle.mainBundle);
-    if (path && !ApxWriteJUnit(suite, @(path))) return 1;
-    if (!suite.testCaseCount && (only || !omit)) {
-      fprintf(stderr, "XCTest: no tests selected for %s\n", only ?: "this bundle");
+    tell(@selector(testBundleDidFinish:), NSBundle.mainBundle);
+    if (path && !apx_report_write(NULL)) return 1;
+    if (!suite.testCaseCount) {
+      fprintf(stderr, "XCTest: no tests selected for %s%s%s\n", only ?: "this bundle", omit ? " without " : "", omit ?: "");
       return 1;
     }
-    return suite.testRun.hasSucceeded ? 0 : 1;
+    return suite.testRun.hasSucceeded && !astray ? 0 : 1;
   }
 }

@@ -466,6 +466,18 @@ static id from_nib(id nib) {
   [self _apxDress:c at:path];
   return c;
 }
+// For UI tests, which see the rows that are out of sight too: the cell that the app has for one, for as long as the block runs.
+- (void)_apxAway:(NSIndexPath *)path with:(void (NS_NOESCAPE ^)(UITableViewCell *cell))block {
+  UITableViewCell *c = _cells[path];
+  if (c) return block(c);
+  BOOL ready = _ready[path] != nil;
+  c = [self _apxMake:path];
+  c.bounds = (CGRect){CGPointZero, [self rectForRowAtIndexPath:path].size};
+  [c layoutIfNeeded];
+  block(c);
+  if (ready) _ready[path] = c;
+  else [self _apxRecycle:c from:path shown:NO];
+}
 // The height of a row, asking the delegate or measuring its cell when it is not known yet.
 - (void)_apxMeasure:(UITableViewCell *)c at:(NSIndexPath *)path {
   ApxTableSection *s = _sections[path.section];

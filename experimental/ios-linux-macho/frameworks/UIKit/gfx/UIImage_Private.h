@@ -12,6 +12,7 @@
 @interface UIImage (ApxAsset)
 - (UIImageAsset *)_apxAsset;  // one that is there already
 - (void)_apxSetAsset:(UIImageAsset *)asset;
+- (NSString *)_apxSymbolName;  // nil for a picture that is not a symbol
 - (UIImage *)_apxTwin;
 @property(nonatomic) BOOL _apxShared;  // everybody who asks for its name gets this one
 @end

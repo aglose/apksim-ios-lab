@@ -154,6 +154,10 @@ with tempfile.TemporaryDirectory(prefix="apksim-ios-") as tmp:
         second = subprocess.run([RUNNER, "--state", tmp / "state", "--data-slots", "..", IPA], capture_output=True, text=True, timeout=90)
         check(second.returncode and "--data-slots wants" in second.stderr, "a name that leads out of the folder is refused", second.stderr[:300])
         check((data / "Documents" / "kept.txt").read_text() == "kept", "--fresh in a slot leaves the app's own data alone")
+        for path in "", tmp / "no-such-file":
+            second = subprocess.run([RUNNER, "--state", tmp / "state", "--data-slots", "refused", "--control", "auto", "--control-token-file", path, "--timeout", "20", IPA],
+                                    capture_output=True, text=True, timeout=90)
+            check(second.returncode not in (0, 124) and "control port" not in second.stderr, f"no port without its token: --control-token-file {str(path)[-12:]!r}", second.stderr[-300:])
         check(late("restart demo://from/a-link") == "ok", "restart URL")
         check(late("restart " + "x" * 5000).startswith("error:"), "a URL that is too long is refused")
         check(late("quit") == "ok" and proc.wait(20) == 0, "quit after restarts", proc.poll())

@@ -641,6 +641,7 @@ CHANGE(UINavigationBarAppearance *, setCompactScrollEdgeAppearance, _compactScro
     if (_back.intrinsicContentSize.width <= room) break;
   }
   _back.accessibilityLabel = full.length ? full : apx_kit_string(@"Back");
+  _back.accessibilityIdentifier = item.accessibilityIdentifier ?: @"BackButton";  // observed in UI tests
   return _back;
 }
 

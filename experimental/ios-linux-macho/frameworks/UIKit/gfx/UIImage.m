@@ -351,6 +351,7 @@ static bool aside(UIImageOrientation o) {
   return _asset;
 }
 - (UIImageAsset *)_apxAsset { return _asset; }
+- (NSString *)_apxSymbolName { return _symbol; }
 - (void)_apxSetAsset:(UIImageAsset *)asset { _asset = asset; }
 - (BOOL)_apxShared { return _shared; }
 - (void)set_apxShared:(BOOL)shared { _shared = shared; }

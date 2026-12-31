@@ -40,6 +40,7 @@ jobs:
       - run: python3 experimental/ios-linux-macho/tests/loader.py 20000
       - run: python3 experimental/ios-linux-macho/tests/resources.py 5000
       - run: python3 experimental/ios-linux-macho/tests/stage.py
+      - run: python3 experimental/ios-linux-macho/tests/results.py
       - run: python3 experimental/ios-linux-macho/tests/websocket.py
       - run: python3 experimental/ios-linux-macho/tests/bonjour.py
       - run: python3 experimental/ios-linux-macho/tests/barcodes.py

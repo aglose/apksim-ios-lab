@@ -357,7 +357,7 @@ int main(int argc, char **argv) {
     envOverrides[@"TMPDIR"] = [wrapped.dataDir stringByAppendingPathComponent:@"tmp"];
 
     if (controlBind.length > 0) envOverrides[@"APKSIM_IOS_CONTROL_BIND"] = controlBind;
-    if (controlTokenFile.length > 0) envOverrides[@"APKSIM_IOS_CONTROL_TOKEN_FILE"] = controlTokenFile;
+    if (controlTokenFile) envOverrides[@"APKSIM_IOS_CONTROL_TOKEN_FILE"] = controlTokenFile;
     if (deviceName.length > 0) envOverrides[@"APKSIM_IOS_DEVICE"] = deviceName;
     if (netProxy.length > 0) envOverrides[@"APKSIM_IOS_NET_PROXY"] = netProxy;
     if (caCert.length > 0) envOverrides[@"APKSIM_IOS_CA_CERT"] = caCert;

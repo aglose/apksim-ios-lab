@@ -49,7 +49,7 @@ Remove `<STATE>/tmp/<PID>/` on clean exit.
 - **HTTP/CSRF guard & authentication (`Control.admit`):**
   1. Inspect the first line of every new connection.
   2. If it matches an HTTP request line (`^\s*\S+\s+\S+\s+HTTP/\d.*`), close the connection immediately without sending any bytes.
-  3. If `--control-token-file FILE` was configured (token = file contents stripped; minimum 16 bytes, no whitespace):
+  3. If `--control-token-file FILE` was configured (token = file contents stripped; minimum 16 bytes, no whitespace; without such a file, also with an empty path, the server does not start):
      - The first line MUST be `auth <TOKEN>` (constant-time byte comparison).
      - On match: reply `ok\n` and proceed to the command loop.
      - On mismatch: reply `error: this control channel wants \`auth TOKEN\` first (--control-token-file)\n` and close.
@@ -159,6 +159,7 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `gaps` | `none`, or names joined with `; ` | What the app used and the runner does not implement. `linux` only |
 | `plugins` | `none`, or for each `id=ID capability=NAME form=library\|helper api=N open=yes\|no path=PATH`, joined with `; ` | The plugins that this launch was given, and whether the app has made use of one yet. `linux` only |
 | `quit [fast \| WHY...]` | `ok` | Cleanly stops app & runner; exits 0 |
+| `kill [WHY...]` | `ok` | As `quit`, but the app is not told (no `applicationWillTerminate`), as when a UI test terminates it. Linux runner only |
 
 ### Input synthesis
 | Command | Reply | Notes |
@@ -199,6 +200,10 @@ All coordinates are in full device pixels (`deviceW x deviceH`, origin top-left)
 | `voiceover [on\|off]` | `ok` (or the state) | Says to the app that VoiceOver runs; nobody speaks. Apps that draw their own screen, as Flutter's, tell what is on it only then, and `nodes` and `tap-text` find it. Flutter's do so from the first `nodes`, `viewtree` or `tap-text` on, without this command: the first of them waits for it, 5 s at most. On the Linux runner for iOS only |
 | `voiceover elements\|focused\|next\|previous\|focus TEXT\|activate\|action NAME\|increment\|decrement\|scroll up\|down\|left\|right\|next\|previous\|zoom in\|out\|escape\|magic-tap` | the words of the element, `end`, `none`, `ok`, `unhandled` or an error; for `elements` a JSON array | Moves a reader's cursor through the screen, or acts on the element under it. Needs `voiceover on`. On the Linux runner for iOS only |
 | `voiceover drag SOURCE > PLACE` | `ok` or `not found: ...` | Drags from one place to another, by the names of their `UIAccessibilityLocationDescriptor`s, or by the words of an element that names no places. Needs `voiceover on`. On the Linux runner for iOS only |
+| `xcui tree\|system` | JSON: `[type, identifier, label, value, placeholder, x, y, width, height, flags, number, [children]]`, and of a slider its place from 0 to 1 | What a UI test sees of the app, or of the system's alerts. `type` is the number of an `XCUIElementType`, the frame is in points, `flags` adds 1 for enabled, 2 for selected, 4 for a typing target or its ancestors, 8 for content behind a modal view, and 16 for the keyboard responder itself. Rows of a table that are out of sight are there too. On the Linux runner for iOS only, as all of `xcui`, which `--xcuitest` uses |
+| `xcui hittable N`, `xcui hit N` | `yes` or `no`; `X Y`, `X Y covered`, `key NAME`, `keys`, `away` or `gone` | Of the element with that number in the last tree: whether a touch reaches it, and where, after it was scrolled to |
+| `xcui tap X Y [TAPS] [FINGERS] [MS]`, `xcui drag X1 Y1 X2 Y2 PRESS MS HOLD`, `xcui twist X Y RADIANS MS`, `xcui type TEXT`, `xcui wheel N VALUE` | `ok` or `error: ...` | Gestures in points, and text, percent-encoded, a character at a time into what has the focus. They answer when they are over |
+| `xcui state\|screen\|scale`, `xcui orientation [NAME]`, `xcui at X Y` | `foreground\|background BUNDLE-ID`, the size in points, the scale, the orientation, `ok` or `keys` | The app, its screen, and whether the keyboard is at a point |
 | `screenshot [FILE.pdf]` | `ok, ...` | Linux runner: the user takes a screenshot. The app hears of it, and a delegate of `UIScreenshotService` is asked for a PDF of everything; the log says what it gave, and it is written to FILE. For a picture of the screen use `shot` |
 | `motion on\|none\|tilt ROLL PITCH YAW\|shake X Y Z\|steps N\|altitude METRES\|activity NAME` | `ok` or `error: ...` | Linux runner: what the phone's sensors tell Core Motion. Angles in degrees, forces in g. Until one is given, and after `none`, the phone has no sensors |
 | `motion headphones on\|off` | `ok` | Linux runner: headphones that tell how the head is held (as `tilt` says) and what their wearer does (`activity`) are put on or taken away |

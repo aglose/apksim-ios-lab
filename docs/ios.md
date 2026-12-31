@@ -247,6 +247,57 @@ Only the wall clock moves. Animations, network calls, timeouts and `settle` coun
 hangs none of them. Timers and local notifications that are due when you move the clock fire. `restart` keeps the setting.
 [The runner's README](../experimental/ios-linux-macho/README.md#use) has the details and the limits. The Mac's runners have no `clock`.
 
+### UI tests (XCUITest) on Linux
+
+The Linux runner runs a UI test bundle that Xcode built for the simulator (`arm64`), as it is, against the app that was built with it:
+
+```bash
+xcodebuild build-for-testing -scheme MyApp -destination 'generic/platform=iOS Simulator'     # on a Mac, once
+apksim-ios-linux --xcuitest MyAppUITests-Runner.app --only LoginTests --junit results.xml --attachments pictures MyApp.app
+```
+
+- The tests are the `NAME-Runner.app` folder that Xcode makes, the `NAME.xctest` in it, or a `.zip` of either. Only the test bundle is used:
+  Apple's program and frameworks around it are not loaded and need not be copied.
+- `--only` and `--skip` take `Class` or `Class/test`, several with commas. The exit status is 0 when all tests passed, and 1 when none was selected.
+- A run that crashes or reaches `--timeout` still writes the `--junit` report, with the test that it ended in as an error. One that is killed (SIGKILL) leaves no report, but `results.xml.part`.
+- `--attachments DIR` keeps what the tests attach, by test, and `failure.png`, the screen at the end of a test that failed.
+- The app runs as a process of its own, as on a phone, and each `launch()` starts a new one. All launches share one set of data; `--fresh` empties
+  it first. Options such as `--device`, `--locale`, `--permissions` or `--no-network` are the app's.
+- Nothing but the tests reaches the app while they run. `--control auto` opens a control port for each launch too, to look at it from outside.
+
+What works:
+
+| | |
+|---|---|
+| `XCUIApplication` | `launch`, `terminate`, `activate`, `open(_:)`, `state`, `wait(for:timeout:)`, `launchArguments`, `launchEnvironment`; `init(bundleIdentifier:)` for the app under test and for `com.apple.springboard`, which has the system's alerts and nothing else; `resetAuthorizationStatus(for:)` |
+| `XCUIElementQuery` | the query of every type, `descendants`, `children`, `matching` and `containing` by predicate, type and identifier, subscripts, `count`, `element`, `element(boundBy:)`, `element(matching:)`, `firstMatch`, `allElementsBoundByIndex`, `allElementsBoundByAccessibilityElement`, `debugDescription` |
+| `XCUIElement` | `exists`, `waitForExistence`, `waitForNonExistence`, `isHittable`, `isEnabled`, `isSelected`, `label`, `value`, `identifier`, `placeholderValue`, `title`, `frame`, `elementType`, `snapshot()`, `normalizedSliderPosition` |
+| Events | `tap`, `doubleTap`, `twoFingerTap`, `tap(withNumberOfTaps:numberOfTouches:)`, `press(forDuration:)` with and without a drag, the four swipes with their velocities, `pinch`, `rotate`, `typeText`, `typeKey` for letters, digits and the editing keys, `adjust(toNormalizedSliderPosition:)`, `adjust(toPickerWheelValue:)`. An element that is scrolled away is scrolled to first |
+| `XCUICoordinate` | offsets, `screenPoint`, `tap`, `doubleTap`, `press(forDuration:)` with and without a drag |
+| `XCUIDevice` | `press(.home)`, `orientation`, `appearance`, also before `launch()` |
+| Pictures | `screenshot()` of the screen, the app and an element, `XCTAttachment` |
+| Alerts in the way | `addUIInterruptionMonitor`, for an alert of the system and for one of the app over the element that is touched. An alert that no monitor handles is answered as Apple's does: Cancel, or else what it asks for |
+| XCTest | Swift and Objective-C, `async` tests and `setUp`, predicate expectations, `XCTContext.runActivity`, teardown blocks |
+
+What does not:
+
+- **The keys of the keyboard.** The runner draws none: `app.keyboards` has a keyboard as large as the layout makes room for with the return key alone. `app.keys["a"]`
+  finds nothing. `typeText` needs none.
+- **Not implemented:** `performAccessibilityAudit`, `XCUIDevice.location`, `siriService` and `system`, the volume, action and camera buttons, `perform(withKeyModifiers:block:)`, everything of a pointer (`hover`,
+  `click`, `scroll(byDeltaX:deltaY:)`), other apps than the one under test, `XCTExpectFailure`, `XCTIssue` made in Swift, metrics (`measure(metrics:)`), and an override of
+  `record(_:)`, which is not called.
+- **Sooner than there:** a predicate expectation looks at once and ten times a second. Apple's looks once a second, the first time after one, so a timeout below that always fails there.
+- **Scroll bars and the words of symbols:** Apple's tree has an element for each scroll bar, and spoken names for SF Symbols ("Favorite" for `star`). Here a scroll view
+  has none, and a symbol without a label of the app's own has its name as `identifier` and an empty `label`.
+- **The same place and size** are not to be expected: rows, bars and alerts are a few points higher or lower than iOS 26 draws them, so a test with fixed coordinates may miss.
+- **Web pages and maps** are one element, without what is in them. Rows beyond the first 1000 of a table that are not on the screen are left out, and the log says so.
+- Widgets, Live Activities and extensions are not there, as the runner has none.
+
+**What is missing fails.** A test that uses one of these fails and names it, also when the test itself goes on, and so does a test whose app ended by itself (Apple's
+simulator let one pass whose app crashed where no assertion looked). What the runner
+finds follows Apple's simulator (iOS 26): a fixture in the repository runs on both, and every test has to end the same way. Where Apple documents nothing and the fixture does not look, the code says
+UNDOCUMENTED. The [design](../experimental/ios-linux-macho/frameworks/System/XCTest/DESIGN.md) says more.
+
 ### What the Linux runner supports
 
 - **Swift:** the language's own libraries (`libswiftCore`, concurrency, regular expressions and so on) are there, compiled from
@@ -276,5 +327,5 @@ Its [README](../experimental/ios-linux-macho/README.md) has the options, exit st
   provisioning profile, or hardware-only frameworks such as ARKit/CarPlay) may fail or degrade after
   entitlement sanitization; use `--ios-backend coresim` with a simulator build for fuller iOS framework
   behavior.
-- **XCTest and XCUITest** require macOS, Xcode and simulator test products. For Linux or a standalone device IPA,
-  use the control channel and the headless tools above. `apksim --instrument` runs Android test APKs.
+- **XCTest and XCUITest** through `apksim xctest` require macOS, Xcode and simulator test products. On Linux the runner takes UI test bundles itself
+  ([above](#ui-tests-xcuitest-on-linux)). For a standalone device IPA use the control channel and the headless tools above. `apksim --instrument` runs Android test APKs.

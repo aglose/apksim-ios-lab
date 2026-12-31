@@ -1,6 +1,6 @@
 #import "XCTestPrivate.h"
 
-NSErrorDomain const XCTestErrorDomain = @"XCTestErrorDomain";
+NSErrorDomain const XCTestErrorDomain = @"com.apple.XCTestErrorDomain";
 
 @implementation XCTestExpectation {
   NSUInteger _fulfilled;
@@ -25,6 +25,25 @@ NSErrorDomain const XCTestErrorDomain = @"XCTestErrorDomain";
   if (excess) XCTFail(@"Expectation fulfilled too many times: %@", self.expectationDescription);
 }
 - (unsigned long long)_apxOrder { return _order; }
+- (void)_apxLook {}
+@end
+
+@implementation XCTNSPredicateExpectation {
+  double _next;
+}
+- (instancetype)initWithPredicate:(NSPredicate *)predicate object:(id)object {
+  if ((self = [super initWithDescription:[NSString stringWithFormat:@"Expect predicate `%@` for object %@", predicate, object]])) {
+    _predicate = [predicate copy];
+    _object = object;
+  }
+  return self;
+}
+- (void)_apxLook {
+  double now = NSProcessInfo.processInfo.systemUptime;
+  if (now < _next || [self _apxOrder]) return;
+  if ([_predicate evaluateWithObject:_object] && (!_handler || _handler())) [self fulfill];
+  _next = NSProcessInfo.processInfo.systemUptime + 0.1;
+}
 @end
 
 // A nested waiter may outlive its caller's timeout. It must return first so the outer one can finish.
@@ -51,6 +70,7 @@ static __thread Wait *active;
   @try {
     for (;;) @autoreleasepool {
       BOOL pending = NO, inverted = NO;
+      for (XCTestExpectation *e in all) [e _apxLook];  // not under the lock: it can take its time, and fail the test
       unsigned long long previous = 0;
       @synchronized(XCTestExpectation.class) {
         for (XCTestExpectation *e in all) {

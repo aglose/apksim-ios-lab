@@ -95,6 +95,29 @@ public func XCTAssertEqual<T: FloatingPoint>(_ lhs: @autoclosure () throws -> T,
     return a == b || abs(a - b) <= accuracy ? nil : "\(a) and \(b) differ by more than \(accuracy)"
   }
 }
+// Of numbers without a sign the smaller cannot have the larger taken from it.
+private func distance<T: Numeric>(_ a: T, _ b: T) -> T.Magnitude { (a.magnitude > b.magnitude ? a - b : b - a).magnitude }
+public func XCTAssertEqual<T: Numeric>(_ lhs: @autoclosure () throws -> T, _ rhs: @autoclosure () throws -> T,
+    accuracy: T, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {
+  check("XCTAssertEqual", message, file, line) {
+    let a = try lhs(), b = try rhs()
+    return a == b || distance(a, b) <= accuracy.magnitude ? nil : "\(a) and \(b) differ by more than \(accuracy)"
+  }
+}
+public func XCTAssertNotEqual<T: FloatingPoint>(_ lhs: @autoclosure () throws -> T, _ rhs: @autoclosure () throws -> T,
+    accuracy: T, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {
+  check("XCTAssertNotEqual", message, file, line) {
+    let a = try lhs(), b = try rhs()
+    return a == b || abs(a - b) <= accuracy ? "\(a) and \(b) do not differ by more than \(accuracy)" : nil
+  }
+}
+public func XCTAssertNotEqual<T: Numeric>(_ lhs: @autoclosure () throws -> T, _ rhs: @autoclosure () throws -> T,
+    accuracy: T, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {
+  check("XCTAssertNotEqual", message, file, line) {
+    let a = try lhs(), b = try rhs()
+    return a == b || distance(a, b) <= accuracy.magnitude ? "\(a) and \(b) do not differ by more than \(accuracy)" : nil
+  }
+}
 public func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, _ message: @autoclosure () -> String = "",
     file: StaticString = #filePath, line: UInt = #line, _ errorHandler: (Error) -> Void = { _ in }) {
   check("XCTAssertThrowsError", message, file, line) {
@@ -142,6 +165,9 @@ public func XCTSkipUnless(_ condition: @autoclosure () throws -> Bool, _ message
   if try !condition() { throw XCTSkip(message(), file: file, line: line) }
 }
 
+// Between the two an async function runs, which no failure may end in its middle (Tests.m).
+@_silgen_name("ApxXCTAwaits") private func awaits(_ begins: Bool)
+
 extension XCTestCase {
   public func waitForExpectations(timeout: TimeInterval) {
     waitForExpectations(timeout: timeout, handler: nil)
@@ -155,5 +181,49 @@ extension XCTestCase {
         continuation.resume()
       }
     }
+  }
+  public func addTeardownBlock(_ block: @escaping () throws -> Void) {
+    __addTeardownBlock { do { try block() } catch { ApxXCTThrown(error) } }
+  }
+  public func addTeardownBlock(_ block: @escaping @Sendable () async throws -> Void) {
+    __addTeardownBlock {
+      awaits(true)
+      defer { awaits(false) }
+      let done = XCTestExpectation(description: "The teardown block")
+      Task {
+        do { try await block() } catch { ApxXCTThrown(error) }
+        done.fulfill()
+      }
+      if XCTWaiter().wait(for: [done], timeout: 600) != .completed { XCTFail("A teardown block did not come to its end") }
+    }
+  }
+}
+
+extension XCTWaiter {
+  public func fulfillment(of expectations: [XCTestExpectation], timeout: TimeInterval = .infinity,
+                          enforceOrder: Bool = false) async -> XCTWaiter.Result {
+    await withCheckedContinuation { (continuation: CheckedContinuation<XCTWaiter.Result, Never>) in
+      DispatchQueue.global().async {
+        continuation.resume(returning: self.wait(for: expectations, timeout: timeout, enforceOrder: enforceOrder))
+      }
+    }
+  }
+  public class func fulfillment(of expectations: [XCTestExpectation], timeout: TimeInterval = .infinity,
+                                enforceOrder: Bool = false) async -> XCTWaiter.Result {
+    await XCTWaiter().fulfillment(of: expectations, timeout: timeout, enforceOrder: enforceOrder)
+  }
+}
+
+extension XCTContext {
+  public class func runActivity<Result>(named name: String, block: (any XCTActivity) throws -> Result) rethrows -> Result {
+    try run(name, block) { throw $0 }
+  }
+  private class func run<Result>(_ name: String, _ block: (any XCTActivity) throws -> Result, rescue: (any Error) throws -> Result) rethrows -> Result {
+    var result: Result?, thrown: (any Error)?
+    __runActivityNamed(name) { activity in
+      do { result = try block(activity) } catch { thrown = error }
+    }
+    if let thrown { return try rescue(thrown) }
+    return result!
   }
 }

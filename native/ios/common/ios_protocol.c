@@ -1870,7 +1870,7 @@ ApksimServer *apksim_server_start(const ApksimControlConfig *cfg, const ApksimBa
   if (!cfg || !backend) return NULL;
 
   char *tok = NULL;
-  if (cfg->token_file && cfg->token_file[0]) {
+  if (cfg->token_file) {  // also an empty path, as of a variable that is not set: no port without the token that was asked for
     tok = read_token_file(cfg->token_file);
     if (!tok) return NULL;
   }
