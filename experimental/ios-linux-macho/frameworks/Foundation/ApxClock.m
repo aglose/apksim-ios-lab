@@ -8,6 +8,7 @@ extern void ApxSignificantTimeChange(void);  // UIKit's UIApplication.m
 
 static long gDay = LONG_MIN;  // the calendar day that the app was told of last, or that was when it started
 static ApxTimer *gWatch;      // for the end of the day
+static BOOL gEnds;             // it has come, and the app has not heard of it yet
 static long day_at(CFAbsoluteTime t) { return APXFieldsAt(t, NSTimeZone.defaultTimeZone).days; }
 static void watch(void);
 // Main thread. Documented: one notification for all the days that went by meanwhile.
@@ -15,6 +16,7 @@ static void day_may_have_changed(BOOL significant) {
   long now = day_at(CFAbsoluteTimeGetCurrent());
   BOOL changed = now != gDay;
   gDay = now;
+  gEnds = NO;
   if (changed) [NSNotificationCenter.defaultCenter postNotificationName:NSCalendarDayChangedNotification object:nil];
   if (changed || significant) ApxSignificantTimeChange();
   watch();
@@ -22,7 +24,8 @@ static void day_may_have_changed(BOOL significant) {
 static void in_common_modes(void (^block)(void)) { APXRunLoopPerform([NSRunLoop mainRunLoop], @[ NSRunLoopCommonModes ], NO, block); }
 static void day_ends(void *unused) {
   gWatch = NULL;
-  in_common_modes(^{ day_may_have_changed(YES); });
+  gEnds = YES;
+  in_common_modes(^{ if (gEnds) day_may_have_changed(YES); });  // unless the clock was set before it came to this, which told of the new day
 }
 // For the end of the day, or the change to or from daylight saving time when that is before.
 static void watch(void) {

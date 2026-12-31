@@ -178,11 +178,41 @@ static void waits(UIView *box) {
 
 // ---- What comes while a block of the main queue runs the loop, which holds back the rest of that queue ----
 static double gArrived, gDay;
-static void notifyIn(double seconds) {
+static void notify(NSString *identifier, double seconds) {
   UNMutableNotificationContent *c = [UNMutableNotificationContent new];
   c.title = @"Soon";
-  [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"soon" content:c
+  [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:identifier content:c
       trigger:[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:seconds repeats:NO]] withCompletionHandler:^(NSError *e) { puts("ASKED"); }];
+}
+static void notifyIn(double seconds) { notify(@"soon", seconds); }
+// The first is taken back, and the date on which it would have come is close before the second's.
+static void pair(void) {
+  notify(@"first", 10);
+  notify(@"second", 10.05);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    [UNUserNotificationCenter.currentNotificationCenter removePendingNotificationRequestsWithIdentifiers:@[ @"first" ]];
+    puts("REMOVED");
+  });
+}
+// The delegate, told of one, runs the loop until the two others have come: one of the same moment and one of a later.
+static NSCountedSet *gChain;
+static void chain(void) {
+  gChain = [NSCountedSet set];
+  notify(@"chain", 1);
+  notify(@"with it", 1);
+  notify(@"after it", 1.5);
+}
+static void waitForChain(void) {
+  double end = up() + 5;
+  while (gChain.count < 3 && up() < end) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  printf("CHAIN %lu\n", (unsigned long)gChain.count);
+}
+// Nothing is done for a while, so what comes meanwhile is done at once after it.
+static void block(void) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{  // no animation of the button is left
+    puts("BLOCKED");
+    [NSThread sleepForTimeInterval:2];
+  });
 }
 static void nested(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -202,7 +232,9 @@ static void beatHeld(void) {
 // ---- How long a transfer took, by a player's log ----
 static AVPlayer *gPlayer;
 static void play(void) {
-  gPlayer = [AVPlayer playerWithURL:[NSURL URLWithString:@(getenv("CHECKCLOCK_STREAM"))]];
+  const char *stream = getenv("CHECKCLOCK_STREAM");  // of check.py's server; tests/monkey.py has none
+  if (!stream) { puts("NO STREAM"); return; }
+  gPlayer = [AVPlayer playerWithURL:[NSURL URLWithString:@(stream)]];
   [gPlayer play];
   [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
     AVPlayerItemAccessLogEvent *e = gPlayer.currentItem.accessLog.events.firstObject;
@@ -227,7 +259,10 @@ static void play(void) {
   else if (b.tag == 3) nested();
   else if (b.tag == 4) beatHeld();
   else if (b.tag == 5) notifyIn(3600);
-  else play();
+  else if (b.tag == 6) play();
+  else if (b.tag == 7) pair();
+  else if (b.tag == 8) chain();
+  else block();
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -248,11 +283,11 @@ static void play(void) {
   _box = [[UIView alloc] initWithFrame:CGRectMake(20, 290, 40, 20)];
   _box.backgroundColor = UIColor.systemBlueColor;
   [root.view addSubview:_box];
-  NSArray *names = @[ @"Read", @"Arm", @"Wait", @"Nested", @"Hold", @"Hour", @"Play" ];
+  NSArray *names = @[ @"Read", @"Arm", @"Wait", @"Nested", @"Hold", @"Hour", @"Play", @"Pair", @"Chain", @"Block" ];
   for (NSUInteger i = 0; i < names.count; i++) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.tag = (NSInteger)i;
-    b.frame = CGRectMake(20 + 90 * (i % 4), 180 + 50 * (i / 4) + 10, 80, 44);
+    b.frame = CGRectMake(20 + 70 * (i % 5), 180 + 50 * (i / 5) + 10, 66, 44);
     [b setTitle:names[i] forState:UIControlStateNormal];
     [b addTarget:self action:@selector(act:) forControlEvents:UIControlEventTouchUpInside];
     [root.view addSubview:b];
@@ -279,6 +314,9 @@ static void play(void) {
   gArrived = up();
   fired([@"notification " stringByAppendingString:n.request.identifier]);
   done(UNNotificationPresentationOptionNone);
+  BOOL waits = gChain && !gChain.count;
+  [gChain addObject:n.request.identifier];
+  if (waits) waitForChain();
 }
 @end
 int main(int argc, char **argv) {
