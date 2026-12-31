@@ -206,7 +206,9 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
     } else { styled(fraction) }
   }
   private func styled(_ f: Double?) -> some View {
-    _ApxStyledControl(ProgressViewStyleConfiguration(fractionCompleted: f, label: label.map { .init(_apx: AnyView($0)) }, currentValueLabel: currentValueLabel.map { .init(_apx: AnyView($0)) })) {
+    let own = label.map { AnyView($0) } ?? progress.map { AnyView(Text($0.localizedDescription ?? "")) }
+    let value = currentValueLabel.map { AnyView($0) } ?? progress.map { AnyView(Text($0.localizedAdditionalDescription ?? "")) }
+    return _ApxStyledControl(ProgressViewStyleConfiguration(fractionCompleted: f, label: own.map { .init(_apx: $0) }, currentValueLabel: value.map { .init(_apx: $0) })) {
       AnyView(DefaultProgressViewStyle().makeBody(configuration: $0))
     }
   }
@@ -221,10 +223,15 @@ extension ProgressView {
   nonisolated public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) {
     self.init(nil, label(), currentValueLabel()); interval = timerInterval; self.countsDown = countsDown
   }
-  nonisolated public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label) where CurrentValueLabel == DefaultDateProgressLabel {
+}
+// The names that an app built by Xcode looks for say where the conditions stand: for these two on the extension, for the others on the initializer.
+extension ProgressView where CurrentValueLabel == DefaultDateProgressLabel {
+  nonisolated public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label) {
     self.init(nil, label(), DefaultDateProgressLabel(interval: timerInterval, countsDown: countsDown)); interval = timerInterval; self.countsDown = countsDown
   }
-  nonisolated public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true) where Label == EmptyView, CurrentValueLabel == DefaultDateProgressLabel {
+}
+extension ProgressView where Label == EmptyView, CurrentValueLabel == DefaultDateProgressLabel {
+  nonisolated public init(timerInterval: ClosedRange<Date>, countsDown: Bool = true) {
     self.init(nil, nil, DefaultDateProgressLabel(interval: timerInterval, countsDown: countsDown)); interval = timerInterval; self.countsDown = countsDown
   }
 }
@@ -234,13 +241,11 @@ extension ProgressView where CurrentValueLabel == EmptyView {
   nonisolated public init(_ titleKey: LocalizedStringKey) where Label == Text { self.init(nil, Text(titleKey), nil) }
   @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S) where Label == Text { self.init(nil, Text(title), nil) }
 }
-extension ProgressView where Label == Text, CurrentValueLabel == Text {
-  /// What it says is what the Progress says of itself.
-  nonisolated public init(_ progress: Progress) { self.init(nil, Text(progress.localizedDescription ?? ""), Text(progress.localizedAdditionalDescription ?? "")); self.progress = progress }
-}
-extension ProgressView where Label == ProgressViewStyleConfiguration.Label, CurrentValueLabel == ProgressViewStyleConfiguration.CurrentValueLabel {
+extension ProgressView {
+  /// What it says is what the Progress says of itself (`styled`).
+  nonisolated public init(_ progress: Progress) where Label == EmptyView, CurrentValueLabel == EmptyView { self.init(nil, nil, nil); self.progress = progress }
   /// In the body of a style: the view itself, in the style around it.
-  nonisolated public init(_ configuration: ProgressViewStyleConfiguration) { self.init(configuration.fractionCompleted, configuration.label, configuration.currentValueLabel) }
+  nonisolated public init(_ configuration: ProgressViewStyleConfiguration) where Label == ProgressViewStyleConfiguration.Label, CurrentValueLabel == ProgressViewStyleConfiguration.CurrentValueLabel { self.init(configuration.fractionCompleted, configuration.label, configuration.currentValueLabel) }
 }
 /// The time that is left, or that has passed.
 public struct DefaultDateProgressLabel: View {

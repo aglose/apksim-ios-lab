@@ -98,8 +98,12 @@ def values(app):
     app.expect(not app.find(re.compile("level 0.50")), "the slider moved")
     slide(app, "Steps", 0.3, 0.62)
     shows(app, "steps 6")
+    for text in ("25% completed", "1 of 4", "around"):
+        app.wait_text(text)
     app.tap_text("More")
     app.wait_text("75 percent")
+    for text in ("75% completed", "3 of 4"):
+        app.wait_text(text)
     app.wait_text("ring 0.75")
     app.shot("values-changed")
 
