@@ -21,7 +21,7 @@ import fcntl, glob, os, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
-STARTS_APP = ("restart", "import-data", "resume", "unlock")
+STARTS_APP = ("restart", "resume", "unlock")
 
 
 def installed_state():
@@ -186,7 +186,9 @@ def main(argv):
             continue
         # Allow the full 60 s condition wait plus time for the reply.
         # An iOS simulator command that starts the app again takes up to 50 s, and 100 for the launch on a slow Mac.
-        s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 160 if cmd.startswith(STARTS_APP) else 60)
+        # import-data also waits for unzip (up to 120 s) before that launch.
+        s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else
+                     280 if cmd.startswith("import-data") else 160 if cmd.startswith(STARTS_APP) else 60)
         f.write(cmd + "\n")
         f.flush()
         reply = f.readline().strip()

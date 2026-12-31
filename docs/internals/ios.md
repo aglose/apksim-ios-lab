@@ -67,14 +67,17 @@ interpolation).
   checks readiness again on the next run. An install has three attempts of 120 s. Only one that
   ended without a verdict (our time limit, or a signal) is made again, with a line in the log each time; when `simctl`
   itself refuses, its status and words are the error at once. `--fresh` removes no app from a simulator that this run
-  created. `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
+  created. On a reused simulator, if uninstall fails, `--fresh` proceeds only when a successful `listapps`
+  returns a readable list without the app. A timeout cannot establish that the old data is gone.
+  `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
   functions of `sim_pool.m` around it against a stand-in `simctl` that hangs, dies or refuses. Not covered: a `simctl`
   that ends with a status because of a time limit of its own would count as a refusal; none was seen.
 - **Launches and controls:** `simctl launch` took under 10 s on most hosted Macs, 79 s on one, and on one it never ended:
   it has two attempts of 120 s, again only when the first had no verdict (`--terminate-running-process` ends what that
   one may have started), and the log says whether the app had started. A control command has 50 s for all its
   `simctl` calls (`sim_pool_limit_calls`), because its clients wait 60 s, counted from its arrival: after 25 s behind another command the reply is `error: busy`. A command that
-  starts the app again has 90 s more for that, and `ctl.py` waits 160 s for it. Its reply says how a failed call
+  starts the app again has 90 s more for that. The command-line clients wait 160 s for a relaunch and 280 s for
+  `import-data`, which can also spend 120 s unzipping the container. The reply says how a failed call
   ended. The app's data folder is asked for once and kept, for `export-data` and `import-data`. Controls are not tried again: a `biometrics match` that hung may have arrived, and a second one would answer
   the next prompt. If an app does not confirm a network change, `network status` reports `unknown` for that mode or
   proxy. The change may still take effect, so restoring the old setting needs a reply too. A relaunch applies the
@@ -130,8 +133,9 @@ interpolation).
     10 s for each reply, then the reply is `error: the app did not answer in time`. It used to be 2 s, and then the
     fallback's answer, which without Simulator.app is one `AXApplication` of no size: a slow app looked like an app
     with an empty screen. `tap-text` is not tried another way then, because the app may still make the tap.
-    For screen reads, `crawl.py` retries a silent app or a busy queue twice. It reports a persistent error
-    instead of recording it as a screen name or mistaking it for an empty tree.
+    For screen reads, `crawl.py` retries command errors up to twice. If a combined read fails while the app
+    still answers, it can read `activity` and `nodes tree` separately or poll for a screen change. A failed
+    read alone cannot establish that the app crashed. The crawler rejects empty or malformed trees.
     `ios-install-check.py` runs `sim_app_test.c`, with a stand-in for the dylib.
   - Controls drive `simctl` (`ui appearance`, `privacy` granting `location` + `location-always` alongside
     `all`, `location`, `biometrics`, `openurl`, `pbcopy`/`pbpaste`, `keychain add-root-cert` for
