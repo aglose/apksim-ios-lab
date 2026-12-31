@@ -50,7 +50,10 @@ static void moveHalfway(UIPercentDrivenInteractiveTransition *hand, UIView *card
   [hand updateInteractiveTransition:0.25];
   whenShown(card, side, 0.25, [NSDate dateWithTimeIntervalSinceNow:1], ^{
     [hand updateInteractiveTransition:0.5];
-    whenShown(card, side, 0.5, [NSDate dateWithTimeIntervalSinceNow:1], then);
+    whenShown(card, side, 0.5, [NSDate dateWithTimeIntervalSinceNow:1], ^{
+      // An animation that plays on goes by here too; 50 points further by then.
+      after(0.1, ^{ CHECK(fabs(shownX(card) - 150) < 10, "stays where it was moved: %.0f", shownX(card)); then(); });
+    });
   });
 }
 
