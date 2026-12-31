@@ -158,29 +158,31 @@ final class DeviceProxyCheck {
 
     // Decrypted: the app trusts the CA, the engine reads the exchange and its rules apply.
     HttpResponse<String> r = get(client(proxy, withCa, HttpClient.Version.HTTP_1_1), base + "/hello");
-    check(r.statusCode() == 200 && r.body().equals("served /hello"), "HTTPS through the proxy: " + r.statusCode() + " " + r.body());
-    check(row(base + "/hello") != null && row(base + "/hello").contains("\"status\":200"), "its exchange is a row: " + row(base + "/hello"));
+    String helloRow = exchange(r, 200, "served /hello");
+    check(helloRow.contains("\"status\":200,"), "its exchange has status 200: " + helloRow);
     check(proxy.tls().equals("decrypting") && proxy.decrypted.get() >= 1, "TLS is decrypted");
     String added = Net.command(new String[] {"network", "rule", "add", "GET", base + "/mock*", "201", "0", "text/plain", Base64.getEncoder().encodeToString("mocked".getBytes())});
     check(added.startsWith("{"), "a rule is taken: " + added);
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_1_1), base + "/mock/1");
-    check(r.statusCode() == 201 && r.body().equals("mocked"), "the rule answers: " + r.statusCode() + " " + r.body());
-    check(row(base + "/mock/1") != null && row(base + "/mock/1").contains("\"rule\":"), "and its row names the rule");
+    String mockRow = exchange(r, 201, "mocked");
+    check(mockRow.contains("\"rule\":"), "its row names the rule: " + mockRow);
 
     // HTTP/2: the app offers h2, the server picks it, and the app gets it.
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_2), h2base + "/two");
-    check(r.statusCode() == 200 && r.body().equals("/two") && r.version() == HttpClient.Version.HTTP_2, "HTTP/2 through the proxy: " + r.statusCode() + " " + r.version() + " " + r.body());
-    check(row(h2base + "/two") != null && row(h2base + "/two").contains("HTTP/2"), "its row says HTTP/2: " + row(h2base + "/two"));
+    String twoRow = exchange(r, 200, "/two");
+    check(r.version() == HttpClient.Version.HTTP_2, "HTTP/2 through the proxy: " + r.version());
+    check(twoRow.contains("HTTP/2"), "its row says HTTP/2: " + twoRow);
     Net.command(new String[] {"network", "rule", "add", "GET", h2base + "/mock*", "202", "0", "text/plain", Base64.getEncoder().encodeToString("mocked2".getBytes())});
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_2), h2base + "/mock");
-    check(r.statusCode() == 202 && r.body().equals("mocked2"), "a rule answers an HTTP/2 stream: " + r.statusCode() + " " + r.body());
+    exchange(r, 202, "mocked2");
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_2), base + "/both");
-    check(r.statusCode() == 200 && r.version() == HttpClient.Version.HTTP_1_1, "an app offering both gets HTTP/1.1 from a server without h2: " + r.version());
+    exchange(r, 200, "served /both");
+    check(r.version() == HttpClient.Version.HTTP_1_1, "an app offering both gets HTTP/1.1 from a server without h2: " + r.version());
 
     // Plain HTTP.
     String plain = "http://" + ip + ":" + http.getAddress().getPort();
     r = get(client(proxy, null, HttpClient.Version.HTTP_1_1), plain + "/clear");
-    check(r.statusCode() == 200 && r.body().equals("served /clear") && row(plain + "/clear") != null, "plain HTTP through the proxy, listed: " + r.statusCode());
+    exchange(r, 200, "served /clear");
 
     // The device's own loopback: carried to the device, never this machine's.
     int before = loopbacks.get();
@@ -218,7 +220,7 @@ final class DeviceProxyCheck {
     for (int i = 0; i < 40 && proxy.passthrough().size() < 2; i++) Thread.sleep(50);  // the proxy learns of the refusal after the client has given up
     check(threw && proxy.tls().equals("decrypting") && proxy.passthrough().size() == 2, "an app that refuses the certificate for one host: that host is left alone, the rest go on (" + proxy.passthrough().keySet() + ")");
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_1_1), base + "/still");
-    check(r.statusCode() == 200 && row(base + "/still") != null, "another host is still decrypted");
+    exchange(r, 200, "served /still");
 
     // No CA on the device: after the first refusals with nothing accepted, the session goes plain and the app works.
     proxy.retryTls();
@@ -239,7 +241,7 @@ final class DeviceProxyCheck {
     check(row(base + "/plainmode") == null && lastRow().contains("CONNECT") && lastRow().contains(ip), "listed by host only: " + lastRow());
     proxy.retryTls();
     r = get(client(proxy, withCa, HttpClient.Version.HTTP_1_1), base + "/again");
-    check(r.statusCode() == 200 && row(base + "/again") != null, "after a retry with the CA installed, decrypted again");
+    exchange(r, 200, "served /again");
     check(changes.get() >= 4, "each change of state was told (" + changes.get() + ")");
 
     // A proxy that starts without interception (the build does not trust user CAs).
@@ -255,8 +257,24 @@ final class DeviceProxyCheck {
     System.exit(failures == 0 ? 0 : 1);
   }
 
+  // The response can reach the client before NetEngine publishes the exchange. Only wait for
+  // its URL: a wrong status, body or row must fail on its own, without waiting for a better one.
+  private static String exchange(HttpResponse<String> response, int status, String body) throws InterruptedException {
+    String url = response.uri().toString();
+    check(response.statusCode() == status, url + " status: " + response.statusCode());
+    check(response.body().equals(body), url + " body: " + response.body());
+    String entry = row(url);
+    for (int i = 0; entry == null && i < 40; i++) {
+      Thread.sleep(50);
+      entry = row(url);
+    }
+    check(entry != null, "inspector listed " + url);
+    return entry == null ? "" : entry;
+  }
+
   private static String row(String url) {
-    for (String e : Inspector.eventsForCheck()) if (e.contains(Inspector.q(url).replace("\"", ""))) return e;
+    String field = "\"url\":" + Inspector.q(url);
+    for (String e : Inspector.eventsForCheck()) if (e.contains(field)) return e;
     return null;
   }
 
