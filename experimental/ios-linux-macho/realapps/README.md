@@ -67,3 +67,25 @@ typographic quotes are the same. What lies under a sheet is still found: ask for
 | `app.settle()` | waits until the screen stands still, at most 6 s |
 
 A system prompt (notifications, tracking) is not the app's window, and a flow cannot answer it on Apple's simulator: choose tasks that do not meet one.
+
+## Running it
+The workflow `real-apps` does all of it, by hand (**Run workflow**, all apps or some by name) or on Saturdays: it builds the apps, uses them on both
+runners and makes the page. Its artifact `real-apps-report` has `results.json` and `ios-real-apps.md`; put them into this folder and `docs/` to
+keep them. `real-apps-linux-*` and `real-apps-apple-*` have the pictures of every task, the log and, of a failure, the `nodes` of the last screen.
+
+One step at a time, here with the builds of the workflow's artifacts, which need no Mac on Linux:
+```bash
+python3 build.py --out builds MrTip                                       # a Mac with the Xcode of app.json
+docker run --rm --network none -v "$PWD/../../..:/src:ro" -v "$PWD/builds:/builds:ro" -v "$PWD/out:/out" apksim-ios-linux:test \
+  python3 /src/experimental/ios-linux-macho/realapps/run.py --runner linux --builds /builds --out /out MrTip
+python3 run.py --runner coresim --builds builds --out out-apple MrTip      # a Mac with Xcode: Apple's simulator
+python3 report.py --results builds out out-apple                           # results.json and docs/ios-real-apps.md
+python3 selftest.py                                                        # the scripts, without an app; one of the quick checks
+```
+
+What is counted, and how:
+- Both use the same file, the build for the simulator. The build for a device runs on Linux too and is counted apart.
+- A task counts only when it passes on Apple's simulator. When it does not, the flow or the build is at fault: it stays in the table, marked, and counts neither way.
+- After a failure the whole flow runs once more from a fresh install, on both alike. The better run counts, and the page says that it was the second.
+- New results of an app replace all that is known of it. Results of another commit than the one in `app.json` are not used.
+- `run.py` ends with 1 only for a faulty flow or a fault of its own. Do not take out or ease a task because it fails on Linux: that is what the page is for.

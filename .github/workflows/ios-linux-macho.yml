@@ -7,6 +7,7 @@ on:
     branches: [ios-support]
     paths: &paths
       - 'experimental/ios-linux-macho/**'
+      - '!experimental/ios-linux-macho/realapps/**'
       - 'native/ios/common/**'
       - 'scripts/ios-linux-e2e-check.py'
       - 'scripts/ios-full-e2e-check.py'

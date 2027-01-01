@@ -97,6 +97,7 @@ RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 # They stay in docs/ in git, and any links to them rewrite to GitHub.
 DOCS_HIDDEN = {
     "ios-simulator-parity.md",
+    "ios-real-apps.md",
     "corpus.md",
     "compatibility-plan.md",
     "crawl-deps-spike.md",

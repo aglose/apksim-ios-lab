@@ -1,3 +1,5 @@
 # What build.py and Python leave in a checkout: in an image it would take the place of what the image builds.
 experimental/ios-linux-macho/**/build
 **/__pycache__
+# Published apps and their flows (real-apps.yml): they are mounted, and no change of theirs makes another image.
+experimental/ios-linux-macho/realapps

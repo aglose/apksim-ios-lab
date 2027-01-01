@@ -1,0 +1,19 @@
+{
+ "name": "Groceries",
+ "repo": "https://example.org/groceries",
+ "commit": "0123456789abcdef0123456789abcdef01234567",
+ "license": "MIT",
+ "ui": "SwiftUI",
+ "project": "Groceries.xcodeproj",
+ "scheme": "Groceries",
+ "xcode": "26.3",
+ "configuration": "Release",
+ "setup": [],
+ "bundle_id": "org.example.groceries",
+ "network": "none",
+ "tasks": [
+  {"id": "add", "what": "adds milk, which is in the list"},
+  {"id": "keep", "what": "milk is there after a relaunch"},
+  {"id": "remove", "what": "removes milk again"}
+ ]
+}

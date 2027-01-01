@@ -15,6 +15,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `scripts/ios-linux-e2e-check.py RUNNER launcher mcp crawl tools serve` drives a built arm64 Linux runner. The `tools` group checks cold launch timing,
   two independent fleet instances, and golden capture, comparison, mismatch reporting and tolerance. `serve` needs the built jar and a JDK.
   See [iOS automation](../ios.md#headless-testing-on-linux) for a matrix and command examples.
+- `.github/workflows/real-apps.yml` (by hand, and on Saturdays; never on a pull request) builds the published iOS apps of
+  `experimental/ios-linux-macho/realapps/apps/` with Xcode, uses each as its `flow.py` says on the Linux runner and on Apple's simulator, and
+  makes `docs/ios-real-apps.md` of it, which is taken into the repository by hand (`realapps/README.md`). At most three Macs at a time. Its image is
+  one that `ios-linux-macho.yml` kept, if that is of the same source (`image.py`), else it builds one. A failed task is a result and leaves the
+  job green; a faulty flow makes it red. `realapps/selftest.py` checks the scripts with a stand-in runner and is one of the quick checks; it also fails when
+  the page is not what `results.json` and the apps' descriptions make of it.
 - `experimental/ios-linux-macho/tests/run.py --junit FILE` writes one XML case per app build with elapsed time and failure details.
   The shares of the arm64 CI job save theirs as `ios-linux-results-1` and `-2` even when app checks fail. A failure before the app suite starts leaves no XML.
 - `CheckFoundation/Coordination.m` services main-queue file presenters until the reader takes its turn, then competes for the same file.
@@ -355,7 +361,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `docs/`: `architecture.svg` (the README’s hand-edited diagram of an interactive launch from APK to first frame).
   When the launch path changes, update the diagram and its text walkthrough in `website/pages/system-design.md`.
   `overlay_ui` copies both into every published version alongside the shared home page.
-- Other guides in `docs/` include `ios-simulator-parity.md` (feature gaps and status), `flight-recorder.md` (`--rec`, checkpoints, `.apkrec` bundles, the replay plan), `serve.md` (APKs in a browser tab), `beam.md` (a tab's app run on the visitor's own Mac), `skins.md` (device skins: format and `apksim skin`), `linux-docker.md`, `crawl.md` (the crawler and screen map: what a screen is, budgets, safety, `--base`), `bug-to-pr.md` (a recording of a bug to a pull request that shows it fixed and what else it touched: `scripts/pr-evidence.py`, with a "before you start" list; `skills/apksim-bug-to-pr/` is the skill for users' repositories), `ci-testbed.md` (a large app's
+- Other guides in `docs/` include `ios-simulator-parity.md` (feature gaps and status), `ios-real-apps.md` (generated: what published iOS apps do on Linux and on Apple's simulator), `flight-recorder.md` (`--rec`, checkpoints, `.apkrec` bundles, the replay plan), `serve.md` (APKs in a browser tab), `beam.md` (a tab's app run on the visitor's own Mac), `skins.md` (device skins: format and `apksim skin`), `linux-docker.md`, `crawl.md` (the crawler and screen map: what a screen is, budgets, safety, `--base`), `bug-to-pr.md` (a recording of a bug to a pull request that shows it fixed and what else it touched: `scripts/pr-evidence.py`, with a "before you start" list; `skills/apksim-bug-to-pr/` is the skill for users' repositories), `ci-testbed.md` (a large app's
   device tests here: results, CI cost, commands), `parallel.md` (many instances and test processes at once: shards,
   suites side by side, fleets, what limits them), `affected-tests.md` (running only the tests a change reaches, and
   shards balanced by measured time), `network.md` (record, replay and network conditions: the spec, where it hooks

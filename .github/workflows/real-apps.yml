@@ -66,3 +66,130 @@ jobs:
           compression-level: 0
           retention-days: 3
           overwrite: true
+
+  # The image of the Linux runner: one that ios-linux-macho.yml has kept, if it is of this source, else built here.
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.find.outputs.commit || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: tree:0
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 $REALAPPS/image.py "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.find.outputs.run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.find.outputs.name }}
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - if: "!steps.find.outputs.run"
+        run: |
+          docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+          docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-apps-image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  # An app that did not build is no reason to leave the others out: run.py writes it down.
+  linux:
+    needs: [build, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iphonesimulator, iphoneos]
+    env:
+      APPS: ${{ inputs.apps }}
+      IMAGE_COMMIT: ${{ needs.image.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-apps-image
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: real-apps-builds-*
+          merge-multiple: true
+          path: builds
+      - run: docker load -i image.tar.gz && rm image.tar.gz && mkdir results
+      - name: Use the apps
+        run: >
+          docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/builds:/builds:ro" -v "$PWD/results:/results"
+          -e PYTHONDONTWRITEBYTECODE=1 -e REALAPPS_IMAGE="$IMAGE_COMMIT" -e REALAPPS_LAB_COMMIT="$GITHUB_SHA" apksim-ios-linux:test
+          python3 -u /src/$REALAPPS/run.py --runner linux --platform ${{ matrix.platform }} --builds /builds --out /results -j 2 $APPS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-apps-linux-${{ matrix.platform }}
+          path: results
+          retention-days: 14
+          overwrite: true
+
+  # After the builds, so that there are never more than three Macs at work. Each installs the apps of its group in one simulator, one after the other.
+  apple:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-apps-builds-${{ matrix.group }}
+          path: builds
+      - name: Use the apps
+        run: python3 -u $REALAPPS/run.py --runner coresim --builds builds --out results ${{ matrix.apps }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-apps-apple-${{ matrix.group }}
+          path: results
+          retention-days: 14
+          overwrite: true
+
+  # The page as these results make it. Whoever wants it in the repository takes results.json and the page from the artifact (README.md).
+  report:
+    needs: [plan, build, linux, apple]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: real-apps-{linux,apple,builds}-*
+          path: all
+      - run: |
+          python3 $REALAPPS/report.py --results all
+          mkdir report && cp $REALAPPS/results.json docs/ios-real-apps.md report/
+          cat docs/ios-real-apps.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-apps-report
+          path: report
+          retention-days: 30
+          overwrite: true

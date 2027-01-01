@@ -16,6 +16,6 @@
     {"id": "add-deck", "what": "adds a deck, which is at the end of the list without cards, also after a relaunch"},
     {"id": "add-card", "what": "adds a card to that deck and writes a text on it, which is in the deck's list"},
     {"id": "show-card", "what": "the deck shows its card with that text, also after a relaunch"},
-    {"id": "delete-deck", "what": "deletes the deck with the edit button; it is gone, also after a relaunch, and the others are still there"}
+    {"id": "delete-deck", "what": "deletes the deck by a swipe over its row; it is gone, also after a relaunch, and the others are still there"}
   ]
 }

@@ -81,7 +81,7 @@ class Channel:
     """The runner's process and its control connection."""
 
     def __init__(self, command, log, start_seconds, env=None):
-        self.log, self.lines, self.port, up = log, [], None, threading.Event()
+        self.log, self.lines, self.port, self.silent, up = log, [], None, False, threading.Event()
         self.proc = subprocess.Popen(list(map(str, command)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                      env={**os.environ, **(env or {})})
 
@@ -111,12 +111,15 @@ class Channel:
         return " | ".join((said or self.lines)[-3:])[:600]
 
     def send(self, line, seconds):
+        if self.silent:  # its answer could come now, and be taken for the one to this
+            raise Ended("the app does not answer any more")
         try:
             self.sock.settimeout(seconds)
             self.file.write(line + "\n")
             self.file.flush()
             reply = self.file.readline()
         except TimeoutError:
+            self.silent = True
             raise Ended(f"no answer to `{line}` in {seconds:.0f} s")
         except OSError as e:
             reply = ""

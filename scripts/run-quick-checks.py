@@ -76,6 +76,7 @@ CHECKS = [
     ("crawl.py --freeze-network recording", [sys.executable, "scripts/crawl-freeze-check.py"]),
     ("droidsim engine, without the Android CLI", [sys.executable, "scripts/droidsim-engine-check.py", "--offline", DEBUG_APK]),
     ("Claude Code hooks", [sys.executable, "scripts/check-claude-hooks.py"]),
+    ("Real iOS apps", [sys.executable, "experimental/ios-linux-macho/realapps/selftest.py"]),
     ("Launch options", [sys.executable, "scripts/check-launch-options.py"]),
     ("Native census", [sys.executable, "scripts/native-census.py"]),
     ("Bundle index", [sys.executable, "scripts/bundle-index-check.py"]),

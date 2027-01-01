@@ -1,0 +1,52 @@
+"""Mr. Tip: a bill of 80, a tip of 20 % and two people make 48 for each of them. Saved, looked at, in euros, and deleted."""
+
+
+def flow(app):
+    with app.task("calculate"):
+        app.tap("Bill amount")
+        app.type("80")
+        app.tap("Done")
+        app.wait_text("$47.20")  # 18 % is set
+        app.tap("20%")
+        app.wait_text("$48.00")
+        app.wait_text("$16.00")
+
+    with app.task("save"):
+        app.scroll_to("Save this bill")
+        app.tap("Save this bill")
+        app.wait_text("Your bill is in Activity.")
+        app.tap("Done", nth=-1)
+        app.tap("Activity")
+        app.wait_text("$48.00 each")
+        app.relaunch()
+        app.tap("Activity")
+        app.wait_text("$48.00 each")
+
+    with app.task("details"):
+        app.no_text("Per person")
+        app.tap("$48.00 each")
+        app.wait_text("Per person")
+        app.wait_text("$16.00")
+
+    with app.task("currency"):
+        app.tap("More")
+        app.tap("Currency")
+        app.tap("EUR")
+        app.wait_text("EUR")
+        app.relaunch()
+        app.tap("Bill amount")
+        app.type("80")
+        app.tap("Done")
+        app.tap("20%")
+        app.wait_text("\u20ac48.00")
+
+    with app.task("delete"):
+        app.tap("Activity")
+        app.tap("$48.00 each")  # the saved bill keeps its own currency
+        app.scroll_to("Delete bill")
+        app.tap("Delete bill")
+        app.tap("Delete permanently")
+        app.wait_text("Nothing on the tab.")
+        app.relaunch()
+        app.tap("Activity")
+        app.wait_text("Nothing on the tab.")
