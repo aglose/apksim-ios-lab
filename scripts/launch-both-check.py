@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Self-contained verification for scripts/launch-both.py (arg routing, partial failure teardown, clean shutdown)."""
+from __future__ import annotations
+
 import json
 import os
 import signal
@@ -144,7 +146,7 @@ def main() -> int:
         assert send_cmd(i_port, "ping") == "pong"
 
         logged = log_file.read_text(encoding="utf-8")
-        assert "--network-host 10.0.2.2=127.0.0.1:8081" in logged, logged
+        assert "--network-host 10.0.2.2=127.0.0.1" in logged and "10.0.2.2=127.0.0.1:8081" not in logged, logged
         assert "--ios-udid 11111111-2222-3333-4444-555555555555" in logged, logged
         assert "--ios-keep photos,widgets" in logged, logged
         # Ensure iOS flags did not leak to Android and Android flags did not leak to iOS.

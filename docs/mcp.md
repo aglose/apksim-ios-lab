@@ -89,7 +89,7 @@ engine keeps the selection in the focused activity `EditText` when the new buffe
 starts at offset zero. This applies to the source and to a branch where Android restored
 the field and selection. Later updates posted by the app can still move the caret.
 Continue typing at the saved position. A key that moves to the end would discard a
-selection. See the [branch comparison](agent-priorities.md#p2-decision).
+selection.
 
 Restore reuses the original launch policy for permissions, camera, system bars, keyboard,
 build properties and other launch settings absent from the recording. It leaves saved device
@@ -450,5 +450,4 @@ clients cannot load host plugins or native code. Discover supported calls with `
 These include launching an app, interacting with nodes, typing, taking screenshots,
 changing display settings and inspecting a tree, point or node. Cursor, claims, events,
 recording tools, checkpoint branching, Compose names and recomposition counts are unavailable.
-ART recordings have a different saved-state format and lack the default engine's replay path. See [ART](art.md) for
-the isolation limits before using this mode.
+ART recordings have a different saved-state format and lack the default engine's replay path.
