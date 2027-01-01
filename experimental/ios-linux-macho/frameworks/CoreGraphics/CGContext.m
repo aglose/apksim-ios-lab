@@ -1107,6 +1107,57 @@ void CGContextDrawConicGradient(CGContextRef c, CGGradientRef g, CGPoint center,
 
 typedef struct { CGRect rect; ApxCGImage *image; bool tiled; } Picture;
 
+// Core Graphics enlarges with steps, whatever the quality: between the centres of two pixels there are 16 places, and the share of
+// the second pixel doubles from one to the next but one, as measured on the simulator. So the middle of a pixel keeps its colour.
+static const uint8_t STEPS[16] = {0, 1, 1, 2, 2, 4, 4, 8, 8, 12, 12, 14, 14, 15, 15, 16};  // of 16
+// Which way a place on the border of two steps goes, as measured: to the higher one where the scale is a power of two, else to the lower.
+static double border(double step) {
+  double e = log2(step);
+  return fabs(e - round(e)) < 1e-9 ? 1e-7 : -1e-7;
+}
+// The part of an enlarged picture that the clip shows, in the pixels of cr; m leads from cr's user space to the picture's pixels.
+static cairo_surface_t *enlarged(cairo_t *cr, cairo_surface_t *s, const cairo_matrix_t *m, CGRect rect, int *left, int *top) {
+  int clip[4], w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), from = cairo_image_surface_get_stride(s) / 4;
+  cairo_matrix_t user, back;
+  cairo_get_matrix(cr, &user);
+  back = user;
+  if (cairo_image_surface_get_format(s) != CAIRO_FORMAT_ARGB32 || cairo_matrix_invert(&back)) return NULL;
+  cairo_matrix_multiply(&back, &back, m);
+  // Not one that is made smaller either way, which has to take in more than two pixels.
+  if (hypot(back.xx, back.yx) > 0.9999 || hypot(back.xy, back.yy) > 0.9999) return NULL;
+  double across = border(hypot(back.xx, back.xy)), down = border(hypot(back.yx, back.yy));
+  device_clip(cr, clip);
+  CGRect d = CGRectApplyAffineTransform(rect, (CGAffineTransform){user.xx, user.yx, user.xy, user.yy, user.x0, user.y0});
+  int x0 = (int)fmax(clip[0], floor(CGRectGetMinX(d))), y0 = (int)fmax(clip[1], floor(CGRectGetMinY(d))),
+      x1 = (int)fmin(clip[2], ceil(CGRectGetMaxX(d))), y1 = (int)fmin(clip[3], ceil(CGRectGetMaxY(d)));
+  if (x1 <= x0 || y1 <= y0) return NULL;
+  cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, x1 - x0, y1 - y0);
+  if (cairo_surface_status(out)) {
+    cairo_surface_destroy(out);
+    return NULL;
+  }
+  cairo_surface_flush(s);
+  const uint32_t *in = (const uint32_t *)cairo_image_surface_get_data(s);
+  uint32_t *to = (uint32_t *)cairo_image_surface_get_data(out);
+  int stride = cairo_image_surface_get_stride(out) / 4;
+  for (int y = y0; y < y1; y++, to += stride) {
+    for (int x = x0; x < x1; x++) {
+      double px = x + 0.5, py = y + 0.5, sx = back.xx * px + back.xy * py + back.x0 - 0.5, sy = back.yx * px + back.yy * py + back.y0 - 0.5;
+      sx = fmin(fmax(sx + across, 0), w - 1), sy = fmin(fmax(sy + down, 0), h - 1);  // the edge goes on outside
+      int ix = (int)sx, iy = (int)sy, right = ix + 1 < w ? ix + 1 : ix, below = iy + 1 < h ? iy + 1 : iy;
+      uint32_t fx = STEPS[(int)((sx - ix) * 16)], fy = STEPS[(int)((sy - iy) * 16)];
+      uint32_t a = in[iy * from + ix], b = in[iy * from + right], c = in[below * from + ix], e = in[below * from + right];
+      uint32_t wa = (16 - fx) * (16 - fy), wb = fx * (16 - fy), wc = (16 - fx) * fy, we = fx * fy;  // together 256
+      uint32_t odd = ((a >> 8 & 0xFF00FF) * wa + (b >> 8 & 0xFF00FF) * wb + (c >> 8 & 0xFF00FF) * wc + (e >> 8 & 0xFF00FF) * we) & 0xFF00FF00;
+      uint32_t even = ((a & 0xFF00FF) * wa + (b & 0xFF00FF) * wb + (c & 0xFF00FF) * wc + (e & 0xFF00FF) * we) >> 8 & 0xFF00FF;
+      to[x - x0] = odd | even;
+    }
+  }
+  cairo_surface_mark_dirty(out);
+  *left = x0, *top = y0;
+  return out;
+}
+
 static void draw_picture(ApxCGContext *c, cairo_t *cr, void *ctx) {
   Picture *p = ctx;
   cairo_surface_t *s = ApxCGImageSurfaceFor(p->image, c->swapped);
@@ -1123,6 +1174,19 @@ static void draw_picture(ApxCGContext *c, cairo_t *cr, void *ctx) {
                            c->g->interpolation == kCGInterpolationNone ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
   cairo_pattern_set_extend(pattern,
                            p->tiled ? CAIRO_EXTEND_REPEAT : CAIRO_EXTEND_PAD);  // PAD: no fading edges when enlarged
+  cairo_surface_t *large = NULL;
+  int left, top;
+  if (!p->tiled && !p->image->isMask && c->g->interpolation != kCGInterpolationNone && (large = enlarged(cr, s, &m, p->rect, &left, &top))) {
+    cairo_matrix_t user;
+    cairo_get_matrix(cr, &user);
+    user.x0 -= left, user.y0 -= top;
+    cairo_pattern_destroy(pattern);
+    pattern = cairo_pattern_create_for_surface(large);
+    cairo_pattern_set_matrix(pattern, &user);
+    cairo_pattern_set_filter(pattern, CAIRO_FILTER_NEAREST);
+    cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
+    cairo_surface_destroy(large);  // the pattern keeps it
+  }
   cairo_save(cr);
   if (!p->tiled) {
     cairo_new_path(cr);

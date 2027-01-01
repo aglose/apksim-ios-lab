@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-typedef struct { cairo_t *cr; double now; BOOL presentation; } Pen;
+typedef struct { cairo_t *cr; double now; BOOL presentation, inContext; } Pen;  // inContext: for renderInContext:
 static void drawLayer(Pen *pen, CALayer *layer, double alpha);
 static void drawBody(Pen *pen, CALayer *layer, CALayer *p, double alpha);
 
@@ -97,7 +97,7 @@ static cairo_surface_t *surfaceOf(CALayer *p) {
   }
   return p->_backing;
 }
-static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alpha) {
+static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alpha, BOOL inContext) {
   const ApxLayerValues *v = &p->_v;
   double w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), scale = v->contentsScale ?: 1;
   CGRect src = CGRectMake(v->contentsRect.origin.x * w, v->contentsRect.origin.y * h, v->contentsRect.size.width * w,
@@ -132,6 +132,33 @@ static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alp
                                                                                          : CAIRO_FILTER_BILINEAR;
   CGRect c = v->contentsCenter;
   if (c.size.width >= 1 && c.size.height >= 1) {
+    if (inContext && src.size.width > 0 && src.size.height > 0 && dst.size.width > 0 && dst.size.height > 0) {
+      // renderInContext: draws the whole picture and clips it to the part that shows. An edge within a pixel is smoothed by both where
+      // the picture is not cut, so it is fainter than on the screen.
+      double kx = dst.size.width / src.size.width, ky = dst.size.height / src.size.height;
+      CGRect whole = CGRectMake(dst.origin.x - src.origin.x * kx, dst.origin.y - src.origin.y * ky, w * kx, h * ky);
+      double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+      for (int i = 0; i < 4; i++) {
+        double x = dst.origin.x + (i & 1) * dst.size.width, y = dst.origin.y + (i >> 1) * dst.size.height;
+        cairo_user_to_device(cr, &x, &y);
+        x0 = fmin(x0, x), y0 = fmin(y0, y), x1 = fmax(x1, x), y1 = fmax(y1, y);
+      }
+      cairo_matrix_t m;
+      cairo_get_matrix(cr, &m);
+      cairo_save(cr);
+      cairo_identity_matrix(cr);
+      cairo_rectangle(cr, floor(x0), floor(y0), ceil(x1) - floor(x0), ceil(y1) - floor(y0));
+      cairo_clip(cr);
+      cairo_set_matrix(cr, &m);
+      // In a group, as cairo makes one rectangle of a fill and a clip, which would be smoothed once.
+      cairo_push_group(cr);
+      drawPart(cr, s, CGRectMake(0, 0, w, h), whole, alpha, filter);
+      cairo_pop_group_to_source(cr);
+      cairo_rectangle(cr, dst.origin.x, dst.origin.y, dst.size.width, dst.size.height);
+      cairo_fill(cr);
+      cairo_restore(cr);
+      return;
+    }
     drawPart(cr, s, src, dst, alpha, filter);
     return;
   }
@@ -208,7 +235,7 @@ static void drawShadow(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
       addOutline(c, v->bounds, v, 0);
       cairo_fill(c);
     } else {
-      Pen inner = {c, pen->now, pen->presentation};
+      Pen inner = {c, pen->now, pen->presentation, pen->inContext};
       float opacity = p->_v.shadowOpacity;
       p->_v.shadowOpacity = 0;
       drawBody(&inner, layer, p, 1);
@@ -260,7 +287,7 @@ static void drawTinted(Pen *pen, NSArray<CALayer *> *layers, const double tint[3
   if (w > 0 && h > 0) {
     if (*kept && (cairo_image_surface_get_width(*kept) < w || cairo_image_surface_get_height(*kept) < h)) cairo_surface_destroy(*kept), *kept = NULL;
     cairo_surface_t *picture = *kept ?: cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    Pen inner = {cairo_create(picture), pen->now, pen->presentation};
+    Pen inner = {cairo_create(picture), pen->now, pen->presentation, pen->inContext};
     cairo_rectangle(inner.cr, 0, 0, w, h);
     cairo_clip(inner.cr);
     if (*kept) {
@@ -356,7 +383,7 @@ static void drawParts(Pen *pen, CALayer *layer, CALayer *p, double alpha) {
     addOutline(cr, b, v, 0);
     fillPath(cr, p->_backgroundColor, alpha);
   }
-  if (s && sized) drawContents(cr, p, s, alpha);
+  if (s && sized) drawContents(cr, p, s, alpha, pen->inContext);
   if (own) {
     cairo_save(cr);
     if (rounded && !v->masksToBounds && [p isKindOfClass:[CAGradientLayer class]]) {
@@ -877,7 +904,7 @@ static void drawInPerspective(Pen *pen, CALayer *layer, CALayer *p, CATransform3
     int w = (int)ceil(r.size.width * scale) + 2, h = (int)ceil(r.size.height * scale) + 2;
     cairo_surface_t *flat = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     cairo_surface_t *seen = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, (int)box.size.width, (int)box.size.height);
-    Pen inner = {cairo_create(flat), pen->now, pen->presentation};
+    Pen inner = {cairo_create(flat), pen->now, pen->presentation, pen->inContext};
     cairo_rectangle(inner.cr, 1, 1, w - 2, h - 2);
     cairo_clip(inner.cr);
     cairo_translate(inner.cr, 1, 1);
@@ -935,22 +962,23 @@ static void drawLayer(Pen *pen, CALayer *layer, double alpha) {
 }
 
 void ApxCARenderRoots(cairo_t *cr, double scale) {
-  Pen pen = {cr, apx_now(), YES};
+  Pen pen = {cr, apx_now(), YES, NO};
   cairo_save(cr);
   cairo_scale(cr, scale, scale);
   for (CALayer *root in ApxCARoots ? ApxCARoots() : nil) drawLayer(&pen, root, 1);
   cairo_restore(cr);
 }
-static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, double now);
-void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation) { drawAt(layer, cr, presentation, apx_now()); }
-static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, double now) {
-  Pen pen = {cr, now, presentation};
+static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, BOOL inContext, double now);
+void ApxCARenderLayer(CALayer *layer, cairo_t *cr, double scale, BOOL presentation) { drawAt(layer, cr, presentation, NO, apx_now()); }
+void ApxCARenderInContext(CALayer *layer, cairo_t *cr) { drawAt(layer, cr, NO, YES, apx_now()); }
+static void drawAt(CALayer *layer, cairo_t *cr, BOOL presentation, BOOL inContext, double now) {
+  Pen pen = {cr, now, presentation, inContext};
   CALayer *model = layer->_model ?: layer;
   drawBody(&pen, model, layer->_model ? layer : presentation ? ApxLayerForRender(model, pen.now) : model, 1);
 }
 void ApxCARenderFilmLayer(CALayer *layer, cairo_t *cr, double time) {
   ApxDrawingFilm = YES;
-  drawAt(layer, cr, YES, time);
+  drawAt(layer, cr, YES, NO, time);
   ApxDrawingFilm = NO;
 }
 static CGImageRef pictureOf(CGRect rect, double scale, void (^draw)(cairo_t *cr, double scale)) {
@@ -976,7 +1004,7 @@ CGImageRef ApxCASnapshot(CALayer *layer, CGRect rect, double scale, BOOL present
 }
 CGImageRef ApxCAStateOf(CALayer *layer) {
   return pictureOf(layer->_v.bounds, 0, ^(cairo_t *cr, double k) {
-    Pen pen = {cr, apx_now(), YES};
+    Pen pen = {cr, apx_now(), YES, NO};
     CALayer *p = ApxLayerForRender(layer, pen.now);
     double opacity = opacityOfBody(&pen, layer, p);
     if (opacity > 0) drawBody(&pen, layer, p, opacity);

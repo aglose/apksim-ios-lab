@@ -1138,10 +1138,9 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   ApxCADisplayTree(_model ?: self);
   cairo_t *cr = ApxCGContextGetCairo(ctx);
   CGAffineTransform m = CGContextGetCTM(ctx);
-  double scale = sqrt(fabs(m.a * m.d - m.b * m.c));
   if (isCairoOrder(ctx)) {
     cairo_save(cr);
-    ApxCARenderLayer(self, cr, scale, NO);
+    ApxCARenderInContext(self, cr);
     cairo_restore(cr);
     return;
   }
@@ -1151,7 +1150,7 @@ static BOOL isCairoOrder(CGContextRef ctx) {
   cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
   cairo_t *own = cairo_create(surface);
   cairo_set_matrix(own, &user);
-  ApxCARenderLayer(self, own, scale, NO);
+  ApxCARenderInContext(self, own);
   cairo_destroy(own);
   cairo_surface_flush(surface);
   CGImageRef image = ApxCGImageCreateWithSurface(surface);

@@ -259,7 +259,31 @@ static void gradients_and_shadows(void) {
   UIGraphicsEndImageContext();
 }
 
+// Numbers from the simulator (iOS 26): two pixels enlarged to 40, and four to 32, where each place is on the border of two steps.
+static void enlarged(void) {
+  static const uint8_t two[40] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 15, 31, 31, 63, 63, 63, 127, 128, 192, 192, 192, 224, 224, 240, 240,
+                                  240, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255},
+                       four[32] = {0, 0, 0, 0, 15, 31, 63, 127, 192, 224, 240, 255, 240, 224, 192, 128, 63, 31, 15, 0, 15, 31, 63, 127, 192, 224,
+                                   240, 255, 255, 255, 255, 255};
+  for (int i = 0; i < 2; i++) {
+    int n = i ? 4 : 2, w = i ? 32 : 40, wrong = 0;
+    CGContextRef small = bitmap(n, 1), c = bitmap(w, 4);
+    CGContextSetRGBFillColor(small, 0, 0, 0, 1);
+    CGContextFillRect(small, CGRectMake(0, 0, n, 1));
+    CGContextSetRGBFillColor(small, 1, 1, 1, 1);
+    for (int x = 1; x < n; x += 2) CGContextFillRect(small, CGRectMake(x, 0, 1, 1));
+    CGImageRef image = CGBitmapContextCreateImage(small);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, 4), image);
+    for (int x = 0; x < w; x++) wrong += abs(at(c, x, 2).r - (i ? four : two)[x]) > 2;
+    CHECK(!wrong, i ? "four pixels enlarged" : "two pixels enlarged", "%d of %d differ", wrong, w);
+    CGImageRelease(image);
+    CGContextRelease(small);
+    CGContextRelease(c);
+  }
+}
+
 static void images_in_cg(void) {
+  enlarged();
   // 2 x 2, top row red green, bottom row blue white
   uint8_t bytes[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
