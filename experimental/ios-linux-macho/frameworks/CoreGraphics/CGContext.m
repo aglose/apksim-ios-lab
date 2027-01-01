@@ -1131,7 +1131,9 @@ static cairo_surface_t *enlarged(cairo_t *cr, cairo_surface_t *s, const cairo_ma
   cairo_matrix_t user, back;
   cairo_get_matrix(cr, &user);
   back = user;
-  if (cairo_image_surface_get_format(s) != CAIRO_FORMAT_ARGB32 || cairo_matrix_invert(&back)) return NULL;
+  int format = cairo_image_surface_get_format(s);
+  if (cairo_surface_get_type(cairo_get_group_target(cr)) != CAIRO_SURFACE_TYPE_IMAGE ||
+      (format != CAIRO_FORMAT_ARGB32 && format != CAIRO_FORMAT_RGB24) || cairo_matrix_invert(&back)) return NULL;
   cairo_matrix_multiply(&back, &back, m);
   // Not one that is made smaller either way, which has to take in more than two pixels.
   if (hypot(back.xx, back.yx) > 0.9999 || hypot(back.xy, back.yy) > 0.9999) return NULL;
@@ -1160,7 +1162,7 @@ static cairo_surface_t *enlarged(cairo_t *cr, cairo_surface_t *s, const cairo_ma
       uint32_t wa = (16 - fx) * (16 - fy), wb = fx * (16 - fy), wc = (16 - fx) * fy, we = fx * fy;  // together 256
       uint32_t odd = ((a >> 8 & 0xFF00FF) * wa + (b >> 8 & 0xFF00FF) * wb + (c >> 8 & 0xFF00FF) * wc + (e >> 8 & 0xFF00FF) * we) & 0xFF00FF00;
       uint32_t even = ((a & 0xFF00FF) * wa + (b & 0xFF00FF) * wb + (c & 0xFF00FF) * wc + (e & 0xFF00FF) * we) >> 8 & 0xFF00FF;
-      to[x - x0] = odd | even;
+      to[x - x0] = odd | even | (format == CAIRO_FORMAT_RGB24 ? 0xff000000u : 0);
     }
   }
   cairo_surface_mark_dirty(out);
