@@ -307,13 +307,14 @@ class App:
         self._last = "scroll_to"
         w, h = self._screen_size()
         a, b = (.68, .42) if direction == "up" else (.42, .68)
-        before = None
+        before, still = None, 0
         for _ in range(tries):
             found = self.find(what)
             if found and h * .14 < (found[0].rect[1] + found[0].rect[3]) / 2 < h * .78:
                 return
             now = [(n.text, n.desc, n.rect) for n in self.nodes()]
-            if now == before:  # the end
+            still = still + 1 if now == before else 0
+            if still == 2:  # the end. One swipe alone may be lost, as while the keyboard goes away on a slow machine
                 if found:
                     return
                 break

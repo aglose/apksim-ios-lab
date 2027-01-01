@@ -138,6 +138,24 @@ def row():
     check("tap 662 796" in sent, "a touch on a row that is named for its control goes to the control")
 
 
+def lost_swipe():
+    """The first swipe does nothing, as it does while the keyboard goes away; after the third the screen is at its end."""
+    sent = []
+
+    class Slow:
+        def send(self, line, seconds):
+            sent.append(line)
+            drags = sum(s.startswith("drag") for s in sent)
+            y = 1500 - 300 * min(max(drags - 1, 0), 2)
+            return {"display": "400x800 density 1", "nodes": f'text="Save" role="Button" [0,{y},400,{y + 40}] clickable '}.get(line, "ok")
+    app = driver.App(Slow(), ["a"], ".")
+    try:
+        app.scroll_to("Gone")
+        check(False, "a text that is nowhere is not found")
+    except driver.Failure:
+        check(sum(s.startswith("drag") for s in sent) == 5, "one lost swipe is not the end of a list, two are")
+
+
 def letterbox():
     """An app without a launch screen: its window is 320x480 points, and iOS shows it larger and in the middle."""
     sent = []
@@ -168,5 +186,5 @@ def apps():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="realapps-selftest-") as t:
         t = pathlib.Path(t).resolve()
-        for part in (nodes, row, letterbox, lambda: runs(t), lambda: reports(t), apps):
+        for part in (nodes, row, lost_swipe, letterbox, lambda: runs(t), lambda: reports(t), apps):
             part()
