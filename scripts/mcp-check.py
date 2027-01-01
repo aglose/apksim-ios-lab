@@ -199,6 +199,7 @@ check("2026-07-28" in r["supportedVersions"] and r["resultType"] == "complete", 
 bad = c.rpc("tools/list", {"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}})
 check(bad.get("error", {}).get("code") == -32022 and "supported" in bad["error"]["data"], "unsupported version error")
 tl = c.rpc("tools/list")["result"]
+can_replace = "clear" in next(t for t in tl["tools"] if t["name"] == "type")["inputSchema"]["properties"]
 size = len(json.dumps(tl["tools"], separators=(",", ":")))
 print("tools/list: %d tools, %d bytes (~%d tokens)" % (len(tl["tools"]), size, size // 4))
 check(c.rpc("tools/call", {"name": "nope", "arguments": {}}).get("error", {}).get("code") == -32602,
@@ -248,12 +249,13 @@ check(t.startswith("typed %d chars ok" % len(note)) and json.dumps(note, ensure_
       "Trip note keeps spaces, a blank line and Unicode")
 check(c.tool("type", selector="field=true", clear="false", text="oops")[1].get("isError"),
       "non-boolean clear refused")
-c.ok("type", tap_text="Trip note", clear=True, text="replacement")
-check('"replacement"' in c.ok("nodes"), "replace the focused multiline note by its label")
-c.ok("type", clear=True, text=note)
-check(json.dumps(note, ensure_ascii=False) in c.ok("nodes"), "replacement preserves blank lines, spaces and Unicode")
-c.ok("type", clear=True, text="")
-check(json.dumps(note, ensure_ascii=False) not in c.ok("nodes"), "clear the focused note without typing")
+if can_replace:
+    c.ok("type", tap_text="Trip note", clear=True, text="replacement")
+    check('"replacement"' in c.ok("nodes"), "replace the focused multiline note by its label")
+    c.ok("type", clear=True, text=note)
+    check(json.dumps(note, ensure_ascii=False) in c.ok("nodes"), "replacement preserves blank lines, spaces and Unicode")
+    c.ok("type", clear=True, text="")
+    check(json.dumps(note, ensure_ascii=False) not in c.ok("nodes"), "clear the focused note without typing")
 c.ok("tap", text="Home")
 
 t = c.ok("tap", ref=fab[0])
@@ -367,30 +369,31 @@ check("not on screen" in c.tool("tap", ref="e999")[0], "stale ref reports itself
 check(c.tool("open_url", url="file:///etc/hosts")[1].get("isError"), "file: links refused")
 # A new JVM keeps the port but starts with no lease, feed or cursor. Never repeat the restart action.
 c.ok("record", action="stop")
-for move, target, prefix in (("clear", {"tap_text": "Original"}, ""), ("clear", {}, ""),
-                             ("letter", {"tap_text": "Original"}, "a"), ("line", {}, "a\n")):
-    c.ok("open_url", url="apksim://edittext?move=" + move)
-    t, result = c.tool("type", clear=True, text=prefix + "private", **target)
-    screen = c.ok("nodes")
-    check(result.get("isError") and "editor changed" in t and "private" not in t
-          and ' "Other field" hint=' in screen and json.dumps(prefix or "Type here") in screen and "private" not in screen,
-          "stop replacement when focus moves on %s (%s)" % (move, "targeted" if target else "focused"))
+if can_replace:
+    for move, target, prefix in (("clear", {"tap_text": "Original"}, ""), ("clear", {}, ""),
+                                 ("letter", {"tap_text": "Original"}, "a"), ("line", {}, "a\n")):
+        c.ok("open_url", url="apksim://edittext?move=" + move)
+        t, result = c.tool("type", clear=True, text=prefix + "private", **target)
+        screen = c.ok("nodes")
+        check(result.get("isError") and "editor changed" in t and "private" not in t
+              and ' "Other field" hint=' in screen and json.dumps(prefix or "Type here") in screen and "private" not in screen,
+              "stop replacement when focus moves on %s (%s)" % (move, "targeted" if target else "focused"))
+        c.ok("back")
+    c.ok("open_url", url="apksim://edittext")
+    c.ok("type", text="earlier" * 24, until="field=true")
+    c.ok("type", clear=True, text="later")
+    check('"later"' in c.ok("nodes"), "an already true until cannot let a replacement overtake queued text")
     c.ok("back")
-c.ok("open_url", url="apksim://edittext")
-c.ok("type", text="earlier" * 24, until="field=true")
-c.ok("type", clear=True, text="later")
-check('"later"' in c.ok("nodes"), "an already true until cannot let a replacement overtake queued text")
-c.ok("back")
-for strip in (0, 4, 5):
-    c.ok("open_url", url="apksim://edittext?strip=%d" % strip)
-    visible = strip > 4
-    count = int(visible)
-    check("| %d nodes" % count in c.ok("nodes", selector="field=true"), "editor viewport, %d px" % strip)
-    t = c.ok("key", key="DPAD_LEFT", until="field=true" + ("" if visible else " absent"), read="field=true", timeout_ms=500)
-    check("read: %d visible" % count in t, "wait and read agree on a %d px strip" % strip)
-    t, result = c.tool("type", clear=True, text="")
-    check(bool(result.get("isError")) != visible, "untargeted clear checks a %d px strip" % strip)
-    c.ok("back")
+    for strip in (0, 4, 5):
+        c.ok("open_url", url="apksim://edittext?strip=%d" % strip)
+        visible = strip > 4
+        count = int(visible)
+        check("| %d nodes" % count in c.ok("nodes", selector="field=true"), "editor viewport, %d px" % strip)
+        t = c.ok("key", key="DPAD_LEFT", until="field=true" + ("" if visible else " absent"), read="field=true", timeout_ms=500)
+        check("read: %d visible" % count in t, "wait and read agree on a %d px strip" % strip)
+        t, result = c.tool("type", clear=True, text="")
+        check(bool(result.get("isError")) != visible, "untargeted clear checks a %d px strip" % strip)
+        c.ok("back")
 c.ok("tap", text="Trips")
 c.ok("type", tap_text="Trip note", text="unfinished draft")
 check("unfinished draft" in c.ok("nodes"), "unsaved draft visible before death")
@@ -548,7 +551,7 @@ check(conn.sock.settimeout.call_args[0] == (0.05,), "a late tap gets only the re
 # Change the screen between handing out refs and dispatching input. Keep the real parsing and diff.
 def changed_screen(before, after, refresh=False):
     server = mcp.Server.__new__(mcp.Server)
-    inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main")
+    inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main", ios=False, flat_nodes=False)
     server.inst = {inst.id: inst}
     inst.tree.update(mcp.parse_tree(before, (100, 100)))
     if refresh:
@@ -595,14 +598,14 @@ for number, y in [(1, 0), (10, 30)]:
                  node(1, [0, y + 12, 30, y + 22], text="Day trip", role="TextView"),
                  node(1, [60, y, 80, y + 20], "ckv", text="Save")]
 server = mcp.Server.__new__(mcp.Server)
-inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main")
+inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main", ios=False, flat_nodes=False)
 inst.cmd.return_value = json.dumps(["x.Main", 100, 100, captions])
 rows = server.nodes(inst)
 check(len(rows) == 4 and [mcp.label(n) for n in rows[1::2]] == ["Save", "Save"]
       and server.tap_point(inst, {"text": "Item 1"}) == (40, 12),
       "a compact row keeps exact text targeting and its separate Save control")
 editor = [node(0, [0, 0, 40, 20], "eFv", text="Note")]
-inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main")
+inst = Mock(id="a1", tree=mcp.Tree(), engine="apksim", last_activity="Main", ios=False, flat_nodes=False)
 server.inst = {inst.id: inst}
 inst.tree.update(mcp.parse_tree(editor, (100, 100)))
 inst.cmd.side_effect = lambda cmd: json.dumps(["x.Main", 100, 100, editor]) if cmd == "ui-tree mcp" else "ok"

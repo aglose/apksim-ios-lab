@@ -247,7 +247,10 @@ def parse_args(argv: list[str]):
     if not android_target or not ios_target:
         missing = "an Android (.apk)" if not android_target else "an iOS (.ipa/.app/.app.zip)"
         raise ValueError(f"apksim both requires both an Android and an iOS target (missing {missing})")
-    if android_ctrl != "auto" and android_ctrl == ios_ctrl:
+    for port in (android_ctrl, ios_ctrl):
+        if port != "auto" and not (port.isascii() and port.isdigit() and 1 <= int(port) <= 65535):
+            raise ValueError("control port must be auto or 1 to 65535")
+    if android_ctrl != "auto" and ios_ctrl != "auto" and int(android_ctrl) == int(ios_ctrl):
         raise ValueError(f"--android-control and --ios-control must be different ports (both were {android_ctrl})")
 
     if metro:
@@ -290,14 +293,25 @@ class Child:
         self.ready_ev = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def command(self, sock, command):
+        with sock.makefile("rb") as replies:
+            if "--control-token-file" in self.cmd:
+                path = self.cmd[self.cmd.index("--control-token-file") + 1]
+                with open(path, "rb") as f:
+                    token = f.read().strip()
+                sock.sendall(b"auth " + token + b"\n")
+                if replies.readline(64).strip() != b"ok":
+                    return False
+            sock.sendall(command + b"\n")
+            return command == b"quit" or replies.readline(64).strip() == b"pong"
+
     def probe_fixed_port(self):
         if self.port is not None or self.fixed_port is None or not self.alive():
             return
         try:
             with socket.create_connection(("127.0.0.1", self.fixed_port), timeout=0.2) as s:
                 s.settimeout(0.3)
-                s.sendall(b"ping\n")
-                if s.recv(64).decode(errors="ignore").strip() == "pong":
+                if self.command(s, b"ping"):
                     self.port = self.fixed_port
                     self.ready_ev.set()
         except OSError:
@@ -348,7 +362,7 @@ class Child:
         if self.port is not None:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=1.0) as s:
-                    s.sendall(b"quit\n")
+                    self.command(s, b"quit")
             except OSError:
                 pass
         try:
@@ -391,6 +405,15 @@ def main(argv: list[str]) -> int:
     android = Child("android", android_cmd, fixed_port=a_fixed)
     ios = Child("ios", ios_cmd, fixed_port=i_fixed)
     children = (android, ios)
+    # Never probe or stop an instance already using one of the requested ports.
+    for child in children:
+        if child.fixed_port:
+            try:
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", child.fixed_port))
+            except OSError as exc:
+                sys.stderr.write(f"[apksim both] {child.name} port {child.fixed_port} unavailable: {exc}\n")
+                return 2
 
     stopping = threading.Event()
     caught_sig = [0]
@@ -401,6 +424,8 @@ def main(argv: list[str]) -> int:
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, on_signal)
 
     try:
         android.start()

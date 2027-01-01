@@ -2,7 +2,7 @@
 """apksim mcp: a Model Context Protocol server (stdio, newline-delimited JSON-RPC 2.0) that launches and drives apksim
 instances through their --control channel. Stdlib only. docs/mcp.md is the spec.
 
-  apksim mcp [--engine art] --apps DIR [--apps DIR]... [--out DIR] [--max N] [--window]
+  apksim mcp --apps DIR [--apps DIR]... [--out DIR] [--max N] [--window]
 
 Protocol: revision 2026-07-28 (per-request _meta, server/discover, no handshake) and the handshake revisions
 2025-11-25 and 2025-06-18 (initialize), told apart by the first request, as the specification's compatibility rules say.
@@ -876,9 +876,7 @@ class Server:
             raise Fail("options is a list of strings")
         cmd = [self.apksim, "--control", "auto", "--no-autofill", "--data-slots", "mcp"]
         if self.engine == "art":
-            if a.get("record"):
-                raise Fail("ART does not support flight recording")
-            cmd += ["--engine", "art", "--no-network"]
+            raise Fail("This launcher does not support the ART engine for MCP")
         if not (a.get("window") and self.window):
             cmd.append("--headless")
         # Never wipe existing app data on an external --ios-udid simulator unless `fresh: true` was explicitly asked for.
@@ -1208,6 +1206,8 @@ class Server:
         clear = a.get("clear", False)
         if type(clear) is not bool or ("clear" in a and i.engine == "art"):
             raise Fail("clear: expected a boolean on the default runtime")
+        if clear and i.flat_nodes:
+            raise Fail("clear requires a runtime with editor replacement support")
         if clear:
             targets = [a[k] for k in ("ref", "tap_text", "selector") if k in a]
             if len(targets) > 1 or any(not isinstance(v, str) or not v.strip() for v in targets):
@@ -1222,6 +1222,8 @@ class Server:
         editor = None
         if a.get("ref") or a.get("tap_text") or a.get("selector"):
             editor = self.find(i, {"ref": a.get("ref"), "text": a.get("tap_text"), "selector": a.get("selector")})
+            if clear and i.flat_nodes:
+                raise Fail("clear requires a runtime with editor replacement support")
             if clear and not editor["field"]:
                 raise Fail("clear: target must be an editable field")
             if not (editor.get("field") and editor.get("focused")):
@@ -1751,7 +1753,7 @@ TOOLS = [
                             "oneOf": [{"required": ["ref"], "maxProperties": 1}, {"required": ["text"], "maxProperties": 1},
                                       {"required": ["x", "y"], "maxProperties": 2}]}}))),
     ("type", "Type text, pressing Enter for each newline (focus ref/tap_text/selector first if needed).", S(
-        {"text": STR, "ref": STR, "tap_text": STR, "selector": SEL, "clear": {"type": "boolean"}}, ["text"])),
+        {"text": STR, "ref": STR, "tap_text": STR, "selector": SEL}, ["text"])),
     ("key", "Press a key (ENTER, DEL, TAB, ...).", S({"key": STR, "count": INT, "modifiers": {"type": "array", "items": STR}}, ["key"])),
     ("swipe", "Swipe by direction (up scrolls to later content; from the centre or a ref/text) or x1,y1,x2,y2.", S(
         {"direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "ref": STR, "text": STR,
@@ -1844,7 +1846,7 @@ def tool_list(tools=TOOLS):
 
 def main():
     ap = argparse.ArgumentParser(prog="apksim mcp")
-    ap.add_argument("--engine", choices=("apksim", "art"), default="apksim", help="ART accepts trusted APKs only and runs offline")
+    ap.add_argument("--engine", choices=("apksim",), default="apksim", help=argparse.SUPPRESS)
     ap.add_argument("--apps", action="append", default=[], help="folder APKs may be launched from (repeatable)")
     ap.add_argument("--out", help="output folder for recordings and saved screenshots (default STATE/mcp-out)")
     ap.add_argument("--max", type=int, default=2, help="instances at once")

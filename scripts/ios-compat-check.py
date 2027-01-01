@@ -493,6 +493,7 @@ def check_launcher_routing(fixtures, tmp):
     assert r.returncode == 0, r
     got = json.loads(r.stdout)
     assert got["argv"][got["argv"].index("--ios-profile") + 1] == "diet", got
+    assert got["argv"][got["argv"].index("--ios-backend") + 1] == "coresim", got
     assert got["argv"][got["argv"].index("--ios-udid") + 1] == "11111111-2222-3333-4444-555555555555", got
     assert got["argv"][got["argv"].index("--ios-device-set") + 1] == str(custom_set), got
     r = subprocess.run([launcher, "--ios-device-set", str(custom_set), str(fixtures["app_dir"])],
