@@ -13,6 +13,7 @@ and this command exits non-zero. SIGINT/SIGTERM shuts both instances down togeth
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -409,8 +410,16 @@ def main(argv: list[str]) -> int:
     for child in children:
         if child.fixed_port:
             try:
+                address = ("127.0.0.1", child.fixed_port)
+                # A wildcard listener can coexist with a more specific bind on macOS.
+                # Check it without sending any commands, then allow a recently closed port.
+                with socket.socket() as listener:
+                    listener.settimeout(0.3)
+                    if listener.connect_ex(address) != errno.ECONNREFUSED:
+                        raise OSError(errno.EADDRINUSE, "port already in use")
                 with socket.socket() as probe:
-                    probe.bind(("127.0.0.1", child.fixed_port))
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    probe.bind(address)
             except OSError as exc:
                 sys.stderr.write(f"[apksim both] {child.name} port {child.fixed_port} unavailable: {exc}\n")
                 return 2
@@ -424,7 +433,7 @@ def main(argv: list[str]) -> int:
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
-    if hasattr(signal, "SIGHUP"):
+    if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
         signal.signal(signal.SIGHUP, on_signal)
 
     try:
