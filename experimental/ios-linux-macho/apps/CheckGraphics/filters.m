@@ -280,6 +280,19 @@ static void what_files_say(void) {
   }
 }
 
+static void turned(CGImageRef image) {  // the orientation in a PNG, as in a JPEG
+  for (int i = 1; i <= 8; i++) {
+    NSData *file = written(CFSTR("public.png"), @[ (__bridge id)image ], nil, @{(__bridge id)kCGImagePropertyOrientation : @(i)});
+    CGImageSourceRef s = CGImageSourceCreateWithData((__bridge CFDataRef)file, NULL);
+    NSDictionary *d = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(s, 0, NULL));
+    CHECK([d[(__bridge id)kCGImagePropertyOrientation] ?: @1 intValue] == i, "the orientation of a PNG", "%s", d.description.UTF8String);
+    static const UIImageOrientation as[] = {UIImageOrientationUp, UIImageOrientationUpMirrored, UIImageOrientationDown, UIImageOrientationDownMirrored,
+                                            UIImageOrientationLeftMirrored, UIImageOrientationRight, UIImageOrientationRightMirrored, UIImageOrientationLeft};
+    CHECK([UIImage imageWithData:file].imageOrientation == as[i - 1], "the imageOrientation of a PNG", "%d: %ld", i,
+          (long)[UIImage imageWithData:file].imageOrientation);
+    CFRelease(s);
+  }
+}
 static void large_animations(void) {
   // 4 KB that stand for 40 GB of pixels: what is asked here is known without decoding any
   CGImageSourceRef in = source(gif(10000, 10000, 99, 5, 3));
@@ -387,6 +400,7 @@ void filters(void) {
   v_image(image);
   animations(image);
   what_files_say();
+  turned(image);
   large_animations();
   growing_animation();
   CGImageRelease(image);
