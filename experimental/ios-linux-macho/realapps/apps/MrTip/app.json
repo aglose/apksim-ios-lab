@@ -1,0 +1,21 @@
+{
+  "name": "MrTip",
+  "repo": "https://github.com/csprasad/Mr-Tip",
+  "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "Mr. Tip/tip-calculator.xcodeproj",
+  "scheme": "tip-calculator",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.csprasad.mrtip",
+  "network": "none",
+  "tasks": [
+    {"id": "calculate", "what": "a bill of 80.00 with the tip of 18 % that is set comes to 94.40, for two people 47.20 each; 20 % makes it 48.00 each"},
+    {"id": "save", "what": "saves the bill, which is in the list of past bills, also after a relaunch"},
+    {"id": "details", "what": "opens the saved bill: subtotal, tip and share are those of the calculation"},
+    {"id": "currency", "what": "changes the currency to euros, which is kept over a relaunch"},
+    {"id": "delete", "what": "deletes the bill after a question; the list is empty, also after a relaunch"}
+  ]
+}

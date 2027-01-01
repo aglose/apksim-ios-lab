@@ -1,0 +1,68 @@
+name: real-apps
+
+# Published open-source iOS apps, built by Xcode from their own repositories and used as a person would, on the Linux iOS runner and on Apple's
+# simulator (experimental/ios-linux-macho/realapps/README.md). By hand and once a week: it needs Macs for an hour, and what it says about an app
+# is a result to read, not a reason to hold a pull request up. Nothing of the apps is kept longer than their artifacts.
+on:
+  push:
+    branches: [feat/real-apps]
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: The apps, by name (empty for all)
+        default: ''
+  schedule:
+    - cron: '17 3 * * 6'
+
+# The apps' own build scripts run here.
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: real-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REALAPPS: experimental/ios-linux-macho/realapps
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          APPS: ${{ inputs.apps }}
+        run: echo "groups=$(python3 $REALAPPS/build.py --plan 3 $APPS)" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ls -d /Applications/Xcode*.app
+      - name: Build the apps
+        run: python3 -u $REALAPPS/build.py --out "$RUNNER_TEMP/builds" ${{ matrix.apps }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-apps-builds-${{ matrix.group }}
+          path: ${{ runner.temp }}/builds
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true

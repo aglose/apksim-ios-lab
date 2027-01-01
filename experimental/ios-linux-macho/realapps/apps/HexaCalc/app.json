@@ -1,0 +1,20 @@
+{
+  "name": "HexaCalc",
+  "repo": "https://github.com/AnthonyH93/HexaCalc",
+  "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
+  "license": "MIT",
+  "ui": "UIKit",
+  "project": "HexaCalc.xcodeproj",
+  "scheme": "HexaCalc",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.example.HexaCalc",
+  "network": "none",
+  "tasks": [
+    {"id": "calculate", "what": "adds 10 and 32 in hexadecimal: 42"},
+    {"id": "convert", "what": "the result is there on the other tabs, in binary and as 66 in decimal"},
+    {"id": "history", "what": "the calculation is in the history, also after a relaunch"},
+    {"id": "hide-tab", "what": "switches the binary tab off in the settings; it is gone, also after a relaunch"}
+  ]
+}

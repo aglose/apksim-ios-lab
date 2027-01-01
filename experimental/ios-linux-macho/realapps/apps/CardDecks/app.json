@@ -1,0 +1,21 @@
+{
+  "name": "CardDecks",
+  "repo": "https://github.com/aharren/CardDecks",
+  "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
+  "license": "MIT",
+  "ui": "ObjC",
+  "project": "CardDecks.xcodeproj",
+  "scheme": "CardDecks",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "0xc0.de.CardDecks",
+  "network": "none",
+  "tasks": [
+    {"id": "decks", "what": "closes the release notes of the first start; the decks that come with the app are in the list"},
+    {"id": "add-deck", "what": "adds a deck, which is at the end of the list without cards, also after a relaunch"},
+    {"id": "add-card", "what": "adds a card to that deck and writes a text on it, which is in the deck's list"},
+    {"id": "show-card", "what": "the deck shows its card with that text, also after a relaunch"},
+    {"id": "delete-deck", "what": "deletes the deck with the edit button; it is gone, also after a relaunch, and the others are still there"}
+  ]
+}
