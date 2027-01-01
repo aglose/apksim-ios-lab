@@ -434,7 +434,7 @@ static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char 
   *busy = false;
   char path[PATH_MAX];
   int n = snprintf(path, sizeof(path), "%s/run-%s.lock", pool->lock_dir, udid);
-  int fd = (n > 0 && (size_t)n < sizeof(path)) ? open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600) : -1;
+  int fd = (n > 0 && (size_t)n < sizeof(path)) ? open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600) : -1;
   if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
     *busy = (fd >= 0 && errno == EWOULDBLOCK);
     if (!*busy) pool_err(err_buf, err_cap, "cannot lock simulator %s in %s: %s", udid, pool->lock_dir, strerror(errno));
@@ -825,10 +825,19 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
   bool has_set = cfg->device_set && cfg->device_set[0];
   // External UDIDs can be targeted from checkouts with different STATE dirs: share one per-user lock dir
   // so two runs never collide on the same external simulator.
-  if (has_udid) {
-    snprintf(pool->lock_dir, sizeof(pool->lock_dir), "/tmp/apksim-ios-ext-locks-%u", (unsigned)getuid());
-  } else {
-    snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/ios/pool", state);
+  snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/ios/pool", state);
+  struct stat local, selected;
+  bool own_set = has_set && !stat(pool->lock_dir, &local) && !stat(cfg->device_set, &selected) &&
+                 local.st_dev == selected.st_dev && local.st_ino == selected.st_ino;
+  if (has_udid && !own_set) {
+    char temp[PATH_MAX];
+    size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof(temp));
+    if (!n || n > sizeof(temp) || snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/apksim-ios-ext-locks", temp)
+        >= (int)sizeof(pool->lock_dir)) {
+      pool_err(err_buf, err_cap, "cannot locate per-user simulator locks");
+      free(pool);
+      return NULL;
+    }
   }
   if (mkdir_p_pool(pool->lock_dir, 0700) != 0) {
     pool_err(err_buf, err_cap, "cannot create CoreSimulator lock dir %s: %s", pool->lock_dir, strerror(errno));

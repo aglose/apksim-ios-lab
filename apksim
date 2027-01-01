@@ -1090,6 +1090,10 @@ if [[ -n "$IOS_TARGET" ]]; then
   [[ -n "${WINDOW_MODE:-}" ]] && IOS_RUN_ARGS+=(--window "$WINDOW_MODE")
   [[ -n "${NO_NET:-}" ]] && IOS_RUN_ARGS+=(--no-network)
   export APKSIM_ROOT="$ROOT" APKSIM_STATE="$STATE"
+  if [[ -n "${IOS_UDID:-}${IOS_DEVICE_SET:-}" ]]; then
+    [[ "${IOS_BACKEND:-auto}" != uikitmac ]] || { echo "--ios-udid and --ios-device-set require coresim" >&2; exit 2; }
+    IOS_BACKEND=coresim
+  fi
   if [[ -n "${APKSIM_IOS_RUNNER:-}" ]]; then
     [[ -x "$APKSIM_IOS_RUNNER" ]] || { echo "[apksim] APKSIM_IOS_RUNNER is not executable: $APKSIM_IOS_RUNNER" >&2; exit 2; }
     exec "$APKSIM_IOS_RUNNER" --ios-backend "${IOS_BACKEND:-auto}" ${IOS_PLUGINS[@]+"${IOS_PLUGINS[@]}"} "${IOS_RUN_ARGS[@]}" "$IOS_PATH"

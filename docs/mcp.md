@@ -40,7 +40,7 @@ first request. Only tools are offered.
 |---|---|
 | `launch` | Option values cannot start with `--`. Start an APK (`apk`, `options`, `window`, `fresh` (default), `record`). Answers with the first screen. |
 | `instances`, `quit` | List, stop. `instance` is optional while only one runs. |
-| `state` | Read the activity, settle result, UI revision and up to 30 visible nodes in one call. Optional `bounds`, `screenshot` and recent events with `since`. Not with `--engine art`. |
+| `state` | Read the activity, settle result, UI revision and up to 30 visible nodes in one call. Optional `bounds`, `screenshot` and recent events with `since`. |
 | `tap` | By `ref` (`e3`), `text` (exact, else substring), a unique `selector`, or `x`,`y`. Multiple text matches return their refs. Use `count` or `sequence` for several taps with one screen diff. |
 | `type`, `key`, `swipe`, `back`, `open_url` | `type` may tap a `ref`/`tap_text`/`selector` first. `swipe` by `direction` or coordinates (sent as `drag`: it scrolls the distance, no fling). |
 | `steps` | Run up to 50 actions on one instance in order. Return the trace through the first failure. |
@@ -284,23 +284,9 @@ On the test app's Trips tab, enter two lines in the note field with one call.
 In a single-line field Enter can submit the form or move focus before the next line. Tabs, carriage returns
 and other ASCII control characters below space are refused before tapping. The call waits once after typing.
 
-With the default runtime, an already focused editor keeps its cursor and selection. To replace its
-contents, use `clear`. Omit the target to use the focused editor. Use empty text to clear it without typing.
-
-```json
-{"tool":"type","arguments":{"selector":"field=true","clear":true,"text":"Updated note"}}
-```
-
-On the default runtime, reads, waits and clearing require more than four pixels of width and height
-inside the display and every scrolling ancestor. A field reference expires when its UI id or hint changes,
-even if the value stays the same.
-
-The call fails before typing if the target is not editable, focus landed on a different editor,
-or the editor refused the accessibility set-text action. If another window has keyboard focus, the
-editor underneath stays unchanged. Replacement waits for earlier queued input, even
-when an earlier `until` was already true. If clearing or typing moves focus, the tool stops before sending
-another character or Enter and reports an error. The clear and any text already typed remain in effect.
-Check the field before retrying. The optional ART engine omits `clear`.
+The lab's Android and iOS runners use flat node lists. They support typing into a focused field,
+but cannot atomically clear or replace its contents. The MCP server omits `clear` from its tool
+schemas. The lab launcher also does not support selecting the ART engine for MCP.
 
 ### Waiting for a change
 
@@ -441,13 +427,3 @@ include more of the screen, so the launch reply grew from 593 to 839 bytes.
 Each full read took two control commands instead of three. A coordinate tap went from five
 to three, a text tap from six to four, and focusing and typing the note from eight to six.
 An already focused editor also saves a tap and a settle.
-
-## Using the optional interpreter
-
-Run `./apksim mcp --engine art --apps DIR` on macOS or Linux for a directory of trusted
-APKs. The owner selects the engine when starting the server. The guest runs offline and
-clients cannot load host plugins or native code. Discover supported calls with `tools/list`.
-These include launching an app, interacting with nodes, typing, taking screenshots,
-changing display settings and inspecting a tree, point or node. Cursor, claims, events,
-recording tools, checkpoint branching, Compose names and recomposition counts are unavailable.
-ART recordings have a different saved-state format and lack the default engine's replay path.
