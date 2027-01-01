@@ -267,7 +267,7 @@ It runs unencrypted arm64 builds, for a device or for the simulator, in Objectiv
   `resources.py` (damaged files), `websocket.py` (damaged frames), `bonjour.py` (services that change while others look), `headers.py` and `swift_sdk.py` (the headers), `layouts.py` (SwiftUI's layouts against an app from
   Xcode). `.github/workflows/ios-linux-macho.yml` runs them up to `bonjour.py`, and `headers.py` as part of the image;
   its Dockerfile compiles the frameworks and the apps of `thirdparty/` beside Swift's libraries, which keep little more than one core busy,
-  and then builds as many of the test apps at once as there are cores (`APPS_AT_ONCE` of `build.py`: on three cores 87 s instead of 190, and the same files);
+  and then builds as many of the test apps at once as there are cores (`APPS_AT_ONCE` of `build.py`: four at once on three cores took 87 s instead of 190, and made the same files);
   `ios-swift-fixtures.yml` has Xcode build the apps of `swift/fixtures/`.
 
 ## Standalone network proxy (`dev.apksim.net.StandaloneProxy`)
