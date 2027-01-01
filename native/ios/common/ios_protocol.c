@@ -785,8 +785,17 @@ static void still_job_free(StillJob *j) {
   free(j);
 }
 
+// The last subscriber that asked for stills has gone: their memory goes too. Not when another has come since: the
+// pending job may be its settled screen's, and a still screen sends no other.
 static void still_release_cache(ApksimServer *srv) {
   pthread_mutex_lock(&srv->still_lock);
+  pthread_mutex_lock(&srv->lock);
+  bool wanted = wants_still_locked(srv);
+  pthread_mutex_unlock(&srv->lock);
+  if (wanted) {
+    pthread_mutex_unlock(&srv->still_lock);
+    return;
+  }
   still_job_free(srv->still_pending);
   srv->still_pending = NULL;
   free(srv->still_last_pix);
