@@ -3,7 +3,7 @@
 ADD = ("Toolbar-Add", "Toolbar Add", "Add")
 EMPTY = ("tap here to add cards to this deck", "no cards")
 MORE = ("Cell-RightDetail", "Cell RightDetail", "UITableCellViewDisclosure")  # the arrow at the end of a row, which opens the editor
-TEXT = "Ring the bell"
+TEXT = "4725"  # the editor has caps lock on, which turns the case of typed letters around
 
 
 def flow(app):

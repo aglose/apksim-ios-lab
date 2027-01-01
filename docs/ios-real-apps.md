@@ -29,7 +29,8 @@ A run with a failure is repeated once from a fresh install, on both alike, and t
 | [HexaCalc](#hexacalc) | UIKit | MIT | [0c85befa](https://github.com/AnthonyH93/HexaCalc/tree/0c85befa8ff470924eaae18ac712fa0194bd0ade) | not counted | – / – | – / – |
 | [MrTip](#mrtip) | SwiftUI | MIT | [9abfb38c](https://github.com/csprasad/Mr-Tip/tree/9abfb38c122b0fb60730001ec3de5b667bebf4c8) | not counted | – / – | – / – |
 
-The times and sizes are no race: Apple's are taken on a hosted Mac from `simctl launch` to the first window, and its simulator's own processes are not in the
+The times and sizes are no race. Apple's time is from `simctl launch` to the first window, in a simulator that has just booted on a hosted Mac: most of it is that
+Mac, and it says nothing of an iPhone or of a simulator at rest. Its simulator's own processes are not in the
 memory; on Linux the one process has the frameworks in it. Each is the figure of one run.
 
 ## Tasks

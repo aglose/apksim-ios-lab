@@ -124,10 +124,11 @@ class Report:
             known = sum(j in ("same", "worse") for j in js)
             runs = [self.run(a, r) or {} for r in ("linux", "apple")]
             def pair(key, unit, runs=runs):
-                return " / ".join(f"{r[key]} {unit}" if r.get(key) else "\u2013" for r in runs)
+                return " / ".join("\u2013" if not r.get(key) else f"{r[key] / 1000:.0f} s" if unit == "ms" and r[key] >= 10000 else f"{r[key]} {unit}" for r in runs)
             out.append(f"| [{a['name']}](#{a['name'].lower().replace('.', '')}) | {a['ui']} | {cell(a['license'])} | [{a['commit'][:8]}]({a['repo'].removesuffix('.git')}/tree/{a['commit']}) | "
                        + (f"{js.count('same')} of {known}" if known else "not counted") + f" | {pair('first_frame_ms', 'ms')} | {pair('peak_memory_mb', 'MB')} |")
-        out += ["", "The times and sizes are no race: Apple's are taken on a hosted Mac from `simctl launch` to the first window, and its simulator's own processes are not in the",
+        out += ["", "The times and sizes are no race. Apple's time is from `simctl launch` to the first window, in a simulator that has just booted on a hosted Mac: most of it is that",
+                "Mac, and it says nothing of an iPhone or of a simulator at rest. Its simulator's own processes are not in the",
                 "memory; on Linux the one process has the frameworks in it. Each is the figure of one run.", "", "## Tasks", ""]
         for a in apps:
             out += [f"### {a['name']}", ""]

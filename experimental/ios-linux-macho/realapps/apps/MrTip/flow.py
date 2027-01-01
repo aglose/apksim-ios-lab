@@ -6,10 +6,12 @@ def flow(app):
         app.tap("Bill amount")
         app.type("80")
         app.tap("Done")
-        app.wait_text("$47.20")  # 18 % is set
-        app.scroll_to("20%")
+        app.scroll_to("$47.20")  # 18 % is set
+        app.scroll_to("20%", direction="down")
         app.tap("20%")
+        app.scroll_to("$48.00")
         app.wait_text("$48.00")
+        app.scroll_to("$16.00")
         app.wait_text("$16.00")
 
     with app.task("save"):
@@ -26,12 +28,13 @@ def flow(app):
     with app.task("details", go_on=True):
         app.no_text("Per person")
         app.tap("$48.00 each")
-        app.wait_text("Per person")
+        app.scroll_to("Per person")
         app.wait_text("$16.00")
 
     with app.task("currency", go_on=True):
         app.relaunch()
         app.tap("More")
+        app.scroll_to("Currency")
         app.tap("Currency")
         app.tap("EUR")
         app.wait_text("EUR")
@@ -41,6 +44,7 @@ def flow(app):
         app.tap("Done")
         app.scroll_to("20%")
         app.tap("20%")
+        app.scroll_to("\u20ac48.00")
         app.wait_text("\u20ac48.00")
 
     with app.task("delete"):

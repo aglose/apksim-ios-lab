@@ -55,7 +55,7 @@ typographic quotes are the same. What lies under a sheet is still found: ask for
 | `app.swipe("up"\|"down"\|"left"\|"right", on=None, full=False)` | the screen; with `on` a row to the left or right until its actions show, `full` all the way. `up` moves the finger up and shows what is below |
 | `app.scroll_to(what, direction="up", tries=12)` | |
 | `app.back()` | the back button of the navigation bar, whatever it is called |
-| **Typing** | on a hardware keyboard. Type words with their capitals, and nothing that autocorrection would change |
+| **Typing** | on a hardware keyboard. Type words with their capitals, and nothing that autocorrection would change. In a field that writes capitals only, letters come out the other way around on Apple's simulator, and after a letter with accents (`bell`) its list of them can stay open and take the next touch: type digits there |
 | `app.type(text, into=None)` | `into`: the field to tap first |
 | `app.replace(field, text)` | over all that the field has |
 | `app.key("ENTER", times=1)` | also `DEL`, `TAB`, `ESCAPE`, `SPACE` |
