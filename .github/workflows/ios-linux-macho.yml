@@ -27,7 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-linux-macho-${{ github.ref }}
+  # Each push can publish a distinct pin. Only superseded PR builds should cancel each other.
+  group: ios-linux-macho-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -117,6 +118,7 @@ jobs:
         with:
           name: ios-linux-runner
           path: runner.tar.gz
+          overwrite: true
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
@@ -125,6 +127,7 @@ jobs:
         with:
           name: ios-linux-image
           path: image.tar.gz
+          overwrite: true
           compression-level: 0
           retention-days: 3  # a failed job can be run again until then
           if-no-files-found: error
@@ -323,6 +326,7 @@ jobs:
         with:
           name: ios-linux-x86_64-image
           path: image.tar.gz
+          overwrite: true
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
