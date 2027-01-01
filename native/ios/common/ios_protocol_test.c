@@ -77,9 +77,9 @@ static _Atomic int g_jpeg_last_quality = 0;
 static _Atomic uint32_t g_jpeg_last_first_px = 0;
 static _Atomic bool g_h264_works = true;   // false: a host without a video encoder
 static _Atomic int g_jpeg_delay_ms = 0;
-static _Atomic int g_h264_encodes = 0;
 static _Atomic int g_h264_key_padding = 0;  // bytes added to a keyframe: enough of them hold the writer in send()
 static _Atomic int g_h264_last_px = -1;  // the first byte of the last frame encoded
+static _Atomic int g_h264_px_encodes = 0;  // how many in a row had it
 static _Atomic int g_png_encodes = 0;
 static _Atomic int g_png_last_px = -1;
 
@@ -151,8 +151,9 @@ bool apksim_h264_encode(ApksimH264Encoder *enc,
   size_t len = 12 + (force_keyframe ? (size_t)atomic_load(&g_h264_key_padding) : 0);
   uint8_t *buf = (uint8_t *)calloc(1, len);
   if (!buf) return false;
+  if (atomic_load(&g_h264_last_px) != pixels[0]) atomic_store(&g_h264_px_encodes, 0);
+  atomic_fetch_add(&g_h264_px_encodes, 1);
   atomic_store(&g_h264_last_px, pixels[0]);
-  atomic_fetch_add(&g_h264_encodes, 1);
   buf[0] = force_keyframe ? 1 : 0;
   buf[1] = 0x00;
   buf[2] = 0x00;
@@ -1451,7 +1452,7 @@ static void test_sockets_not_inherited(void) {
   printf("PASS test_sockets_not_inherited\n");
 }
 
-// Pushes a screen of pixel byte `px` and waits until it is encoded. The encoder thread offers a frame before it encodes
+// Pushes a screen of pixel byte `px`, another than the last one's, and waits until it is encoded. The encoder thread offers a frame before it encodes
 // the next, so `offered` waits for the refinement after it.
 static void push_px(ApksimServer *srv, uint8_t *pix, int w, int h, uint8_t px, bool offered) {
   fill_solid(pix, w, h, px, 0, 0, 0xff);
@@ -1459,9 +1460,8 @@ static void push_px(ApksimServer *srv, uint8_t *pix, int w, int h, uint8_t px, b
   for (int i = 0; i < 10000 && atomic_load(&g_h264_last_px) != px; i++) usleep(1000);
   CHECK_EQ_INT(atomic_load(&g_h264_last_px), px);
   if (!offered) return;
-  int encodes = atomic_load(&g_h264_encodes);
-  for (int i = 0; i < 10000 && atomic_load(&g_h264_encodes) == encodes; i++) usleep(1000);
-  CHECK(atomic_load(&g_h264_encodes) > encodes);
+  for (int i = 0; i < 10000 && atomic_load(&g_h264_px_encodes) < 2; i++) usleep(1000);
+  CHECK(atomic_load(&g_h264_px_encodes) >= 2);
 }
 
 // A settled screen's still came while the writer had not yet taken the last refinement: it was dropped, and a still
