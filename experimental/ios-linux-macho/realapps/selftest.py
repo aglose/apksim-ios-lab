@@ -139,21 +139,23 @@ def row():
 
 
 def lost_swipe():
-    """The first swipe does nothing, as it does while the keyboard goes away; after the third the screen is at its end."""
-    sent = []
+    """A swipe that begins on a control which takes it (a segmented one, 560 to 610 here) moves nothing. The list has two swipes in it."""
+    sent, moved = [], [0]
 
-    class Slow:
+    class Taken:
         def send(self, line, seconds):
-            sent.append(line)
-            drags = sum(s.startswith("drag") for s in sent)
-            y = 1500 - 300 * min(max(drags - 1, 0), 2)
+            if line.startswith("drag"):
+                sent.append(int(line.split()[2]))
+                if sent[-1] < 530 and moved[0] < 2:
+                    moved[0] += 1
+            y = 700 - 200 * moved[0]
             return {"display": "400x800 density 1", "nodes": f'text="Save" role="Button" [0,{y},400,{y + 40}] clickable '}.get(line, "ok")
-    app = driver.App(Slow(), ["a"], ".")
+    app = driver.App(Taken(), ["a"], ".")
     try:
         app.scroll_to("Gone")
         check(False, "a text that is nowhere is not found")
     except driver.Failure:
-        check(sum(s.startswith("drag") for s in sent) == 5, "one lost swipe is not the end of a list, two are")
+        check(moved[0] == 2 and len(set(sent)) == 2, "after a swipe that a control took, the next begins elsewhere")
 
 
 def letterbox():

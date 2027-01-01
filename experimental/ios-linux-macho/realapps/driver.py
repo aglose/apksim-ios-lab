@@ -314,12 +314,13 @@ class App:
                 return
             now = [(n.text, n.desc, n.rect) for n in self.nodes()]
             still = still + 1 if now == before else 0
-            if still == 2:  # the end. One swipe alone may be lost, as while the keyboard goes away on a slow machine
+            if still == 2:  # the end. One swipe alone may have begun on a control that takes it, a segmented one say: the second begins elsewhere
                 if found:
                     return
                 break
             before = now
-            self._cmd(f"drag {self._xy(w / 2, h * a)} {self._xy(w / 2, h * b)} 350")
+            up = .12 if still else 0
+            self._cmd(f"drag {self._xy(w / 2, h * (a - up))} {self._xy(w / 2, h * (b - up))} 350")
             self._settle()
         raise Failure(f"{said(what)} did not appear by scrolling {direction}")
 
