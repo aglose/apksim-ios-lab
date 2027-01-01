@@ -337,15 +337,17 @@ The Linux image omits the Mac script.
   `text=` / `role=`) filter flat `nodes` output directly (preserving `id` and `role`, with UIButton label dedup),
   and `state` skips Android-only `ui rev` so `state(bounds=True, screenshot=True)` works on both platforms.
   `LAUNCH_OPTIONS` allows `--ios-backend`, `--ios-profile`, `--ios-keep`, `--ios-device`, and `--ios-udid`.
-- `coresim` external simulators (`--ios-udid`, `--ios-device-set`): `sim_pool.m` separates `lock_dir` (`<STATE>/ios/pool`)
-  from `pool_dir` (the CoreSimulator device set passed to `simctl --set`) so advisory locks (`run-<UDID>.lock`) and
-  shim port files (`shim-<UDID>.port`) never pollute external device sets. When `--ios-udid` is set without
-  `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`. Without explicit
-  `--ios-profile` or `--ios-keep`, `preserve_profile` boots and uses the simulator without writing `disabled.plist`
-  or unloading daemons (preserving existing `simslim`-tuned simulators).
-- `tap-id` and `sensor shake`: implemented in both `coresim` (`sim_shim.m` / `sim_a11y.m` / `sim_controls.m`, with
-  `Ctrl+Cmd+Z` fallback when the shim is absent) and `uikitmac` (`shim_tree.m` / `shim_controls.m`) for cross-platform
-  React Native `testID` tapping and Dev Menu shake triggers.
+- `coresim` external simulators (`--ios-udid`, `--ios-device-set`): `sim_pool.m` separates `lock_dir` (per-user
+  `/tmp/apksim-ios-ext-locks-<uid>` for external UDIDs so checkouts with different `STATE` dirs do not collide;
+  `<STATE>/ios/pool` for pooled simulators) from `pool_dir` (the CoreSimulator device set passed to `simctl --set`)
+  so advisory locks (`run-<UDID>.lock`) and shim port files (`shim-<UDID>.port`) never pollute external device sets.
+  When `--ios-udid` is set without `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`.
+  Without explicit `--ios-profile` or `--ios-keep`, `preserve_profile` boots and uses the simulator without writing
+  `disabled.plist` or unloading daemons (preserving existing `simslim`-tuned simulators).
+- `tap-id` and `sensor shake`: implemented in both `coresim` (`sim_shim.m` / `sim_a11y.m` / `sim_controls.m`, delivering
+  `motionEnded:UIEventSubtypeMotionShake` once to the topmost controller with `notifyutil -p com.apple.UIKit.SimulatorShake`
+  fallback when the shim is absent) and `uikitmac` (`shim_tree.m` / `shim_controls.m`) for cross-platform React Native
+  `testID` tapping and Dev Menu shake triggers.
 - `apksim both` (`scripts/launch-both.py`, tested by `scripts/launch-both-check.py`): launches one Android target and
   one iOS target concurrently with independent control ports (`[apksim] android control=PORT` / `[apksim] ios control=PORT`,
   or `--json`), routes shared, Android-only, and `--ios-*` options, supports `--metro [HOST:]PORT` (mapping Android's

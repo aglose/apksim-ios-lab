@@ -96,6 +96,7 @@ def parse_nodes(raw):
         out.append({"b": tuple(map(int, m.group(1, 2, 3, 4))), "field": "field" in flags or "password-field" in flags,
                     "click": "clickable" in flags, "text": attrs.get("text", ""), "hint": attrs.get("hint", ""),
                     "desc": attrs.get("desc", ""), "pw": "password-field" in flags,
+                    "disabled": "disabled" in flags,
                     "id": attrs.get("id", ""), "role": attrs.get("role", "")})
     labelled = [n for n in out if n["text"] or n["desc"] or n["hint"]]
     drop = set()
@@ -119,15 +120,23 @@ def parse_nodes(raw):
 def match_flat_selector(nodes, sel):
     """Filter flat `nodes` entries (iOS / fallback) with the same KEY=VALUE selector syntax as Android's `ui find`."""
     preds = []
+    valid_keys = ("resId", "text", "textContains", "desc", "role", "clickable", "field", "enabled")
     for word in sel.split():
         k, sep, v = word.partition("=")
         if not sep:
-            if preds:
-                pk, pv = preds[-1]
-                preds[-1] = (pk, pv + " " + word)
+            if not preds:
+                raise Fail("selector: expected KEY=VALUE words, such as resId=fab or text=Submit")
+            pk, pv = preds[-1]
+            preds[-1] = (pk, pv + " " + word)
             continue
         k = "resId" if k == "testTag" else k
+        if k not in valid_keys or not v:
+            raise Fail("selector: unknown or empty key %r (expected %s)" % (k, ", ".join(valid_keys)))
+        if k in ("clickable", "field", "enabled") and v not in ("true", "false"):
+            raise Fail("selector: %s takes true or false" % k)
         preds.append((k, v))
+    if not preds:
+        raise Fail("selector: expected KEY=VALUE words")
     out = []
     for n in nodes:
         ok = True
@@ -148,7 +157,7 @@ def match_flat_selector(nodes, sel):
             elif k == "field":
                 ok = bool(n.get("field")) == (v == "true")
             elif k == "enabled":
-                ok = v == "true"
+                ok = (not n.get("disabled")) == (v == "true")
             else:
                 ok = False
             if not ok:
@@ -473,6 +482,7 @@ class Instance:
         self.id, self.proc, self.apk = iid, proc, os.path.basename(apk.rstrip(os.sep))
         self.apk_path = apk
         self.ios = apk.rstrip(os.sep).lower().endswith((".ipa", ".app", ".app.zip"))
+        self.flat_nodes = self.ios or engine == "art"
         self.port = None
         self.sock = self.rf = None
         self.stderr = collections.deque(maxlen=4000)
@@ -753,14 +763,15 @@ class Server:
         return self.inst[iid]
 
     def nodes(self, i, selector=None):
-        if i.engine == "art" or i.ios:
+        if i.flat_nodes:
             i.last_activity = self.activity(i)
             parsed = parse_nodes(self.act(i, "nodes"))
             return match_flat_selector(parsed, selector) if selector else parsed
         # Always take a fresh tree: a cached settle can predate a change of focus or an overlay.
         raw = i.cmd("ui-tree mcp" + (" visible=true " + selector if selector else ""))
-        if raw.startswith("unknown command:"):
-            i.ios = True
+        if raw.startswith("unknown command:") or not raw.startswith("["):
+            i.flat_nodes = True
+            self._read_size(i)
             i.last_activity = self.activity(i)
             parsed = parse_nodes(self.act(i, "nodes"))
             return match_flat_selector(parsed, selector) if selector else parsed
@@ -806,7 +817,7 @@ class Server:
                 ms = a.get("timeout_ms", 5000)
                 if remaining is not None:
                     ms = min(ms, max(0, int(remaining * 1000) - min(1000, int(remaining * 200))))
-                mode = "" if i.engine == "art" else "--mcp "
+                mode = "" if i.flat_nodes else "--mcp "
                 self.act(i, "wait until %svisible=true %s timeout=%d" % (mode, a["until"], ms))
                 note = ""
             else:
@@ -869,7 +880,9 @@ class Server:
             cmd += ["--engine", "art", "--no-network"]
         if not (a.get("window") and self.window):
             cmd.append("--headless")
-        if a.get("fresh", True):
+        # Never wipe existing app data on an external --ios-udid simulator unless `fresh: true` was explicitly asked for.
+        default_fresh = "--ios-udid" not in opts
+        if a.get("fresh", default_fresh):
             cmd.append("--fresh")
         if a.get("record"):
             cmd += ["--rec", "input,logcat,screen"]
@@ -1035,7 +1048,7 @@ class Server:
             for n in found[:50]:
                 n["ref"] = known.get(n["b"])
             return found[:50], len(found)
-        if i.engine == "art":
+        if i.flat_nodes:
             r = json.loads(self.act(i, "ui find visible=true %s limit=50" % sel))
             found = [n for n in r["nodes"] if not n.get("offscreen")]
             known = {n["b"]: n["ref"] for n in i.tree.nodes}
@@ -1214,6 +1227,8 @@ class Server:
                 self.act(i, "tap %d %d" % center(editor))
                 self.settle(i)
         if clear:
+            if i.ios or i.flat_nodes:
+                raise Fail("clear is not supported by instance %s (%s)" % (i.id, i.apk))
             target = " " + editor["uid"] if editor else ""
             if not data:
                 self.act(i, "clear-text" + target)
@@ -1226,12 +1241,32 @@ class Server:
                 if reply != "ok":
                     raise Fail("type: instance rejected replacement")
         else:
-            # type64 keeps spaces and Unicode together. Never echo its payload, even in a failed reply.
-            for index, part in enumerate(data.split(b"\n")):
-                if index:
-                    self.act(i, "key ENTER")
-                if part and i.cmd("type64 " + base64.b64encode(part).decode()) != "ok":
-                    raise Fail("type: instance rejected line %d" % (index + 1))
+            def type_plain(text_str):
+                # Classic `type` + `key SPACE` + `key ENTER` path for iOS runners and older runtimes without `type64`.
+                for li, line_part in enumerate(text_str.split("\n")):
+                    if li:
+                        self.act(i, "key ENTER")
+                    for wi, word in enumerate(line_part.split(" ")):
+                        if wi:
+                            self.act(i, "key SPACE")
+                        if word:
+                            self.act(i, "type " + word)
+
+            if i.ios:
+                type_plain(t)
+            else:
+                # type64 keeps spaces and Unicode together. Never echo its payload, even in a failed reply.
+                for index, part in enumerate(data.split(b"\n")):
+                    if index:
+                        self.act(i, "key ENTER")
+                    if not part:
+                        continue
+                    reply = i.cmd("type64 " + base64.b64encode(part).decode())
+                    if reply.startswith("unknown command:") and index == 0:
+                        type_plain(t)
+                        break
+                    if reply != "ok":
+                        raise Fail("type: instance rejected line %d" % (index + 1))
         return self.finish_action(i, "typed %d chars ok" % len(t), before, a)
 
     def t_key(self, a):
@@ -1341,8 +1376,7 @@ class Server:
             if i.ios:
                 return None
             raw_rev = i.cmd("ui rev")
-            if raw_rev.startswith("unknown command:"):
-                i.ios = True
+            if raw_rev.startswith("unknown command:") or raw_rev.startswith("error: unknown ui"):
                 return None
             if raw_rev.startswith("error"):
                 raise Fail("ui: " + raw_rev)
@@ -1359,7 +1393,7 @@ class Server:
         png = self.capture_png(i) if a.get("screenshot") else None
         after = revision()
         if before is None:
-            status = "iOS"
+            status = "iOS" if i.ios else "no UI rev"
         else:
             status = "UI rev %d" % before
             if after != before:
@@ -1412,17 +1446,17 @@ class Server:
             v = a.get("value", "on")
             if v not in (("on", "off") if act == "names" else ("on", "off", "reset")):
                 raise Fail("value: on, off" + ("" if act == "names" else ", reset"))
-            r = json.loads(i.cmd("ui %s %s" % (act, v)))
+            r = json.loads(self.act(i, "ui %s %s" % (act, v)))
             if v == "on" and r.get(act) == "on":
                 # Names reach only what is composed after the switch: compose the screen again.
-                i.cmd("recreate")
+                self.act(i, "recreate")
                 self.settle(i)
                 i.tree.update(self.nodes(i))
             return "%s %s%s" % (act, r.get(act), ": " + r["note"] if r.get(act) == "unavailable" and r.get("note") else "")
         if act == "at":
             if a.get("x") is None or a.get("y") is None:
                 raise Fail("at needs x and y (screen pixels)")
-            r = json.loads(i.cmd("ui at %d %d" % (int(a["x"]), int(a["y"]))))
+            r = json.loads(self.act(i, "ui at %d %d" % (int(a["x"]), int(a["y"]))))
             if not r.get("id"):
                 return "nothing at %d,%d" % (int(a["x"]), int(a["y"]))
             return "%s\npath: %s%s" % (inspect_line(r["node"], 0, None), " > ".join(r["path"]),
@@ -1430,16 +1464,12 @@ class Server:
         if act == "node":
             if not re.fullmatch(r"[vcw][0-9]+(?::-?[0-9]+)?", str(a.get("id", ""))):
                 raise Fail("node needs id (v12 or c345, from the tree)")
-            r = i.cmd("ui node " + a["id"])
-            if r.startswith("error"):
-                raise Fail(r)
+            r = self.act(i, "ui node " + a["id"])
             return json.dumps(json.loads(r), indent=1, ensure_ascii=False)[:16000]
         if act != "tree":
             raise Fail("action: tree, node, at, names, recompositions")
         self.settle(i)
-        r = i.cmd("ui tree")
-        if r.startswith("error"):
-            raise Fail(r)
+        r = self.act(i, "ui tree")
         t = json.loads(r)
         under, depth, q = a.get("under"), a.get("depth"), (a.get("text") or "").lower()
         limit = max(1, min(int(a.get("max_lines", 150)), 600))
@@ -1639,16 +1669,16 @@ class Server:
         i = self.get(a)
         act = a.get("action", "status")
         if act == "start":
-            return i.cmd("rec on input logcat screen") + "; checkpoint " + i.cmd("rec checkpoint now")
+            return self.act(i, "rec on input logcat screen") + "; checkpoint " + self.act(i, "rec checkpoint now")
         if act == "stop":
-            return i.cmd("rec off")
+            return self.act(i, "rec off")
         if act == "status":
-            return i.cmd("rec")
+            return self.act(i, "rec")
         if act == "save":
             name = a.get("name")
             if name is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
                 raise Fail("name: letters, digits, . _ -")
-            r = i.cmd("rec save")
+            r = self.act(i, "rec save")
             m = re.search(r"saving (.+?\.apkrec)(?: \(|$)", r)
             if not m:
                 raise Fail(r)

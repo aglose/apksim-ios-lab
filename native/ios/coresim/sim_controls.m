@@ -998,10 +998,16 @@ static int handle_command_locked(ApksimSimControls *c,
         snprintf(reply_buf, reply_cap, "ok");
         return 0;
       }
-      // Fallback: CoreSimulator shake gesture shortcut (Ctrl+Cmd+Z) when shim is unavailable.
-      char err[640] = {0};
-      if (!sim_input_key(c->input, "Z", 1, true, false, false, true, err, sizeof(err))) {
-        snprintf(reply_buf, reply_cap, "error: %s", err);
+      if (silent) {
+        snprintf(reply_buf, reply_cap, "%s", SIM_A11Y_SILENT);
+        return 0;
+      }
+      // Fallback when the in-process shim is absent: post UIKit's simulator shake Darwin notification.
+      const char *notify_args[] = {"spawn", sim_pool_udid(c->pool), "notifyutil", "-p",
+                                   "com.apple.UIKit.SimulatorShake", NULL};
+      char why[384] = "";
+      if (sim_pool_simctl_why(c->pool, notify_args, SIM_CONTROL_MS, NULL, why, sizeof(why)) != 0) {
+        snprintf(reply_buf, reply_cap, "error: shake failed: %s", why);
       } else {
         snprintf(reply_buf, reply_cap, "ok");
       }

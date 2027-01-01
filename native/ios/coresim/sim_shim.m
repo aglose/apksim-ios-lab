@@ -100,12 +100,13 @@ static NSString *sim_handle_line(NSString *raw) {
   if ([line isEqualToString:@"shake"]) {
     dispatch_sync(dispatch_get_main_queue(), ^{
       UIWindow *win = apksim_shim_key_window();
-      if (win) {
-        [win motionEnded:UIEventSubtypeMotionShake withEvent:nil];
-        if (win.rootViewController) {
-          [win.rootViewController motionEnded:UIEventSubtypeMotionShake withEvent:nil];
-        }
-      }
+      if (!win) return;
+      // Deliver once to the topmost presented view controller (or root VC, else window): UIKit's
+      // responder chain forwards up to the window automatically, so calling both would fire twice.
+      UIViewController *vc = win.rootViewController;
+      while (vc.presentedViewController) vc = vc.presentedViewController;
+      UIResponder *target = (UIResponder *)vc ?: (UIResponder *)win;
+      [target motionEnded:UIEventSubtypeMotionShake withEvent:nil];
     });
     return @"ok";
   }
