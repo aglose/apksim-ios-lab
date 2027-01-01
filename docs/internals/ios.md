@@ -331,12 +331,30 @@ The Linux image omits the Mac script.
   line on standard error and exit 2.
 - `apksim` (the launcher): options that only the Android runtime has are named on standard error and left out;
   `--instrument` and `--network record|replay` are refused with exit 2, as nothing would run or be recorded.
-- `scripts/mcp.py`: a clickable node and a plain text with the same label inside it (a `UIButton` and its label) are one
-  node, or `tap "Increment"` would be ambiguous.
+- `scripts/mcp.py`: synced with Android's full 25-tool MCP surface (`state`, `checkpoint`, `checkpoints`, `restore`,
+  `drop_checkpoint`, `steps`, and `parse_tree`), while keeping `SERVER_INFO = {"name": "apksim", ...}` unchanged.
+  For iOS instances (`i.ios` or fallback on `unknown command:`), `nodes` and `selector` (`resId=` / `testTag=` /
+  `text=` / `role=`) filter flat `nodes` output directly (preserving `id` and `role`, with UIButton label dedup),
+  and `state` skips Android-only `ui rev` so `state(bounds=True, screenshot=True)` works on both platforms.
+  `LAUNCH_OPTIONS` allows `--ios-backend`, `--ios-profile`, `--ios-keep`, `--ios-device`, and `--ios-udid`.
+- `coresim` external simulators (`--ios-udid`, `--ios-device-set`): `sim_pool.m` separates `lock_dir` (`<STATE>/ios/pool`)
+  from `pool_dir` (the CoreSimulator device set passed to `simctl --set`) so advisory locks (`run-<UDID>.lock`) and
+  shim port files (`shim-<UDID>.port`) never pollute external device sets. When `--ios-udid` is set without
+  `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`. Without explicit
+  `--ios-profile` or `--ios-keep`, `preserve_profile` boots and uses the simulator without writing `disabled.plist`
+  or unloading daemons (preserving existing `simslim`-tuned simulators).
+- `tap-id` and `sensor shake`: implemented in both `coresim` (`sim_shim.m` / `sim_a11y.m` / `sim_controls.m`, with
+  `Ctrl+Cmd+Z` fallback when the shim is absent) and `uikitmac` (`shim_tree.m` / `shim_controls.m`) for cross-platform
+  React Native `testID` tapping and Dev Menu shake triggers.
+- `apksim both` (`scripts/launch-both.py`, tested by `scripts/launch-both-check.py`): launches one Android target and
+  one iOS target concurrently with independent control ports (`[apksim] android control=PORT` / `[apksim] ios control=PORT`,
+  or `--json`), routes shared, Android-only, and `--ios-*` options, supports `--metro [HOST:]PORT` (mapping Android's
+  `10.0.2.2` to host loopback), tears down the sibling on partial startup failure, and stops both cleanly on
+  `SIGINT`/`SIGTERM`.
 - `scripts/ctl.py`, `scripts/mcp.py`, `scripts/crawl.py`: lightweight updates to read `launch.info` iOS fields
   (`platform`, `backend`, `bundleId`), accept `.app` directory bundles alongside files, fall back to `display`
-  when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-device` and `biometrics` in MCP,
-  and skip Android-only `--jvm`/`android_id` flags when crawling iOS bundles.
+  when `config` lacks `mBounds`, allow `--ios-backend`/`--ios-profile`/`--ios-keep`/`--ios-device`/`--ios-udid` and
+  `biometrics` in MCP, and skip Android-only `--jvm`/`android_id` flags when crawling iOS bundles.
 
 ## What was checked (Linux + Apple Silicon macOS 26.1)
 - **Checked on Apple Silicon macOS 26.1 / Xcode 26.1 (iOS 26.1 runtime, SIP enabled):**
