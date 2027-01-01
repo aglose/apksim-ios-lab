@@ -22,6 +22,7 @@ import UniformTypeIdentifiers
   }
 }
 struct Pages: App {
+  init() { setvbuf(stdout, nil, _IOLBF, 0) }  // check.py waits for lines
   var body: some Scene {
     WindowGroup {
       TabView {
