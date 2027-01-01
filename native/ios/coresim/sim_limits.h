@@ -36,7 +36,7 @@
 #define SIM_KEYCHAIN_MS 30000
 #define SIM_SHUTDOWN_MS 60000
 #define SIM_TERMINATE_MS 15000
-#define SIM_UNINSTALL_MS 30000
+#define SIM_UNINSTALL_MS 120000  // on a hosted Mac 30 s were not enough after a restart with all services, twice
 
 // Of a control command, over all its simctl calls: ctl.py, mcp.py and the E2E scripts wait 60 s for a reply, and have to get
 // the one that says what hung. On a hosted Mac `simctl spawn notifyutil` took up to 6 s, and more than 10 once.
