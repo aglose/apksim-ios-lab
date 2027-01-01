@@ -127,9 +127,10 @@ apksim both --metro 8081 --ios-udid <UDID> MyApp.apk MyApp.app
 
 Shared flags (`--headless`, `--fresh`, `--appearance`, `--locale`, `--timezone`, `--location`, `--timeout`,
 `--no-network`, `--exit-after-first-frame`) apply to both instances; `--ios-*` flags go only to iOS, and Android
-flags go only to Android. `--metro [HOST:]PORT` maps Android's `10.0.2.2` alias to host loopback so React Native
-debug builds on both platforms reach the same Metro bundler. Both instances announce their independent control ports
-(`[apksim] android control=PORT` and `[apksim] ios control=PORT`, or `--json`), tear down cleanly together on
+flags go only to Android. `--metro [HOST:]PORT` maps Android's `10.0.2.2` alias to host loopback (preserving ports for
+the default `127.0.0.1` / `8081` so other dev APIs on `10.0.2.2` keep working; iOS Simulator and Catalyst reach host
+`127.0.0.1` directly, so a custom port override only remaps Android). Both instances announce their independent control
+ports (`[apksim] android control=PORT` and `[apksim] ios control=PORT`, or `--json`), tear down cleanly together on
 `SIGINT`/`SIGTERM`, and stop the sibling if either fails to start.
 
 ## Browser previews (`apksim serve`) and Beam (`apksim beam`)
@@ -182,7 +183,9 @@ runtime. Each backend supports a different set of commands.
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
-  `tap-id`, `sensor shake`, `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
+  `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). On macOS (`coresim` and `uikitmac`),
+  `tap-id` (exact match on `accessibilityIdentifier` / React Native `testID`) and `sensor shake` are also supported.
+  `uikitmac` alone also has `bluetooth`
   (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`, `clock` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc`, `call` and `gamecenter`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in

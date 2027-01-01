@@ -11,6 +11,8 @@ Both instances launch concurrently, announce their independent control ports:
 If either fails to start or exits with a non-zero status, the sibling is torn down cleanly
 and this command exits non-zero. SIGINT/SIGTERM shuts both instances down together.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -146,13 +148,13 @@ def parse_args(argv: list[str]):
             i += 1
             continue
         if a == "--metro":
-            # Accept optional [HOST:]PORT; defaults to 127.0.0.1:8081 when next token is absent, a flag, or a bundle path.
+            # Optional [HOST:]PORT; omitted maps Android's 10.0.2.2 -> 127.0.0.1 preserving ports.
             nxt = argv[i + 1] if i + 1 < len(argv) else ""
             if nxt and not nxt.startswith("-") and classify_target(nxt) is None and re.fullmatch(r"(?:[^:\s]+:)?\d{1,5}", nxt):
                 metro = nxt if ":" in nxt else f"127.0.0.1:{nxt}"
                 i += 2
             else:
-                metro = "127.0.0.1:8081"
+                metro = "127.0.0.1"
                 i += 1
             continue
         if a == "--android-control":
@@ -249,10 +251,18 @@ def parse_args(argv: list[str]):
         raise ValueError(f"--android-control and --ios-control must be different ports (both were {android_ctrl})")
 
     if metro:
-        host, _, port_s = metro.rpartition(":")
-        android_args += ["--network-host", f"10.0.2.2={host}:{port_s}"]
-        if host not in ("127.0.0.1", "localhost"):
-            android_args += ["--network-host", f"localhost={host}:{port_s}"]
+        if ":" in metro:
+            host, _, port_s = metro.rpartition(":")
+            # For default 127.0.0.1:8081 (or host-only 127.0.0.1), preserve the app's port so other
+            # dev APIs on 10.0.2.2:<other-port> are not redirected onto Metro.
+            if host in ("127.0.0.1", "localhost") and port_s == "8081":
+                android_args += ["--network-host", "10.0.2.2=127.0.0.1"]
+            else:
+                android_args += ["--network-host", f"10.0.2.2={host}:{port_s}"]
+                if host not in ("127.0.0.1", "localhost"):
+                    android_args += ["--network-host", f"localhost={host}:{port_s}"]
+        else:
+            android_args += ["--network-host", f"10.0.2.2={metro}"]
 
     return {
         "android_target": android_target,

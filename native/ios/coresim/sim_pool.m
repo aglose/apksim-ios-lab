@@ -821,15 +821,21 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
   pool->preserve_profile = cfg->preserve_profile;
 
   const char *state = (cfg->state_dir && cfg->state_dir[0]) ? cfg->state_dir : "/tmp/apksim-state";
-  snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/ios/pool", state);
+  bool has_udid = cfg->udid && cfg->udid[0];
+  bool has_set = cfg->device_set && cfg->device_set[0];
+  // External UDIDs can be targeted from checkouts with different STATE dirs: share one per-user lock dir
+  // so two runs never collide on the same external simulator.
+  if (has_udid) {
+    snprintf(pool->lock_dir, sizeof(pool->lock_dir), "/tmp/apksim-ios-ext-locks-%u", (unsigned)getuid());
+  } else {
+    snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/ios/pool", state);
+  }
   if (mkdir_p_pool(pool->lock_dir, 0700) != 0) {
     pool_err(err_buf, err_cap, "cannot create CoreSimulator lock dir %s: %s", pool->lock_dir, strerror(errno));
     free(pool);
     return NULL;
   }
 
-  bool has_udid = cfg->udid && cfg->udid[0];
-  bool has_set = cfg->device_set && cfg->device_set[0];
   if (has_set) {
     snprintf(pool->pool_dir, sizeof(pool->pool_dir), "%s", cfg->device_set);
     if (!has_udid && mkdir_p_pool(pool->pool_dir, 0700) != 0) {

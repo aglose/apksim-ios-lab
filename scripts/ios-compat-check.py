@@ -475,14 +475,29 @@ def check_launcher_routing(fixtures, tmp):
     r = subprocess.run([launcher, *plugins, str(fixtures["app_zip"])], capture_output=True, text=True, env={**env, "APKSIM_BEAM_SANDBOX": "1"}, cwd=tmp)
     assert r.returncode == 2 and "--plugin is for local launches only" in r.stderr and not r.stdout, r
 
-    # Trailing slash on .app directory
+    # Trailing slash on .app directory; --ios-profile is omitted by default so coresim defaults to diet
+    # for pooled simulators while preserving external --ios-udid simulators' daemon config.
     r = subprocess.run([launcher, str(fixtures["app_dir"]) + "/"],
                        capture_output=True, text=True, env=env, cwd=tmp)
     assert r.returncode == 0, r
     got = json.loads(r.stdout)
     assert got["argv"][-1] == str(fixtures["app_dir"]), got
     assert "--ios-backend" in got["argv"] and got["argv"][got["argv"].index("--ios-backend") + 1] == "auto", got
-    assert "--ios-profile" in got["argv"] and got["argv"][got["argv"].index("--ios-profile") + 1] == "diet", got
+    assert "--ios-profile" not in got["argv"], got
+
+    # Explicit --ios-profile, --ios-udid, and --ios-device-set forwarding
+    custom_set = tmp / "custom-sim-set"
+    r = subprocess.run([launcher, "--ios-profile", "diet", "--ios-udid", "11111111-2222-3333-4444-555555555555",
+                        "--ios-device-set", str(custom_set), str(fixtures["app_dir"])],
+                       capture_output=True, text=True, env=env, cwd=tmp)
+    assert r.returncode == 0, r
+    got = json.loads(r.stdout)
+    assert got["argv"][got["argv"].index("--ios-profile") + 1] == "diet", got
+    assert got["argv"][got["argv"].index("--ios-udid") + 1] == "11111111-2222-3333-4444-555555555555", got
+    assert got["argv"][got["argv"].index("--ios-device-set") + 1] == str(custom_set), got
+    r = subprocess.run([launcher, "--ios-device-set", str(custom_set), str(fixtures["app_dir"])],
+                       capture_output=True, text=True, env={**env, "APKSIM_BEAM_SANDBOX": "1"}, cwd=tmp)
+    assert r.returncode == 2 and "--ios-device-set is for local launches only" in r.stderr, r
 
     # Options only the Android runtime implements: refused when the run would not be what was asked for, else named
     har = tmp / "x.har"
