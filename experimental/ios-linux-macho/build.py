@@ -26,6 +26,9 @@ apps        apps/<Name>/**/*.{m,mm,c} + Info.plist + Resources/ -> build/apps/<N
 thirdparty  thirdparty/apps/<Name>/, apps that use well-known open-source libraries, which thirdparty/fetch.py fetches into
             build/thirdparty/src -> build/apps/<Name>.ipa. thirdparty/libraries.py says how those are compiled.
 The Mach-O half needs clang and ld64.lld 18, on any CPU.
+
+APPS_AT_ONCE=N builds N apps at once (not those of thirdparty/, which share the objects of their libraries), as the Dockerfile does. The default is 1:
+compilers that run at once damage the cache of clang modules for each other when an earlier build left it there and the SDK's headers changed since.
 """
 import ast
 import concurrent.futures
@@ -467,6 +470,12 @@ def build_app(folder):
     return ipa
 
 
+def share_jobs(at_once):
+    """In a process that builds one of several apps at once: its part of what may run, and one more for when others wait for a compiler."""
+    global JOBS
+    JOBS = JOBS // at_once + 1
+
+
 def main():
     args = sys.argv[1:] or ["host", "frameworks", "cxx", "javascriptcore", "swift", "apps"]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -488,10 +497,23 @@ def main():
     for a in args:
         if a not in ("host", "frameworks", "cxx", "javascriptcore", "swift", "apps", "thirdparty") and a not in known:
             sys.exit(f"build.py: no such part or app: {a}")
+    several, one_by_one = [], []
     for folder in chosen:
         if folder.name not in args and not (OUT / "swift" / "lib" / "libswiftCore.dylib").exists() and any(folder.rglob("*.swift")):
             print(f"build.py: left out {folder.name}, which is written in Swift: `swift/build.py` makes the libraries for it first", file=sys.stderr)
             continue
+        (one_by_one if folder.name in third else several).append(folder)
+    if (at_once := int(os.environ.get("APPS_AT_ONCE", 1))) > 1:
+        with concurrent.futures.ProcessPoolExecutor(at_once, initializer=share_jobs, initargs=(at_once,)) as pool:
+            try:
+                for ipa in pool.map(build_app, several):
+                    print(f"built {ipa}", flush=True)
+            except BaseException:  # with sys.exit's message, as below
+                pool.shutdown(cancel_futures=True)
+                raise
+    else:
+        one_by_one = several + one_by_one
+    for folder in one_by_one:
         print(f"built {build_app(folder)}")
 
 
