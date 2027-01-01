@@ -49,7 +49,7 @@ typographic quotes are the same. What lies under a sheet is still found: ask for
 | `app.expect(condition, "what was expected")` | |
 | `app.above(first, second)` | the order of two rows |
 | **Touches** | each waits for what it touches, and until the screen is still afterwards |
-| `app.tap(what, nth=0, seconds=10)` | of several, controls come before texts and titles; `nth=-1` is the last one |
+| `app.tap(what, nth=0, seconds=10)` | the middle of it or, when it is a row named for the one control in it, of that control; of several, controls come before texts and titles; `nth=-1` is the last one |
 | `app.toggle(what)` | the switch of that row, and waits until it has changed |
 | `app.long_press(what, nth=0, ms=1000)` | |
 | `app.swipe("up"\|"down"\|"left"\|"right", on=None, full=False)` | the screen; with `on` a row to the left or right until its actions show, `full` all the way. `up` moves the finger up and shows what is below |
@@ -86,7 +86,7 @@ python3 selftest.py                                                        # the
 
 What is counted, and how:
 - Both use the same file, the build for the simulator. The build for a device runs on Linux too and is counted apart.
-- A task counts only when it passes on Apple's simulator. When it does not, the flow or the build is at fault: it stays in the table, marked, and counts neither way.
+- A task counts only when it passes on Apple's simulator. When it does not, the flow or the build is at fault: it stays in the table, marked, and counts neither way. An app that Apple's simulator did not even start is no result.
 - After a failure the whole flow runs once more from a fresh install, on both alike. The better run counts, and the page says that it was the second.
 - New results of an app replace all that is known of it. Results of another commit than the one in `app.json` are not used.
 - `run.py` ends with 1 only for a faulty flow or a fault of its own. Do not take out or ease a task because it fails on Linux: that is what the page is for.

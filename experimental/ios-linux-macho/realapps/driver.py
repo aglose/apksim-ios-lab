@@ -430,6 +430,10 @@ class App:
         self._settle()  # what is still on its way in takes no touch
         n = self._wait(f"{said(what)} went away again", there, 5)[nth]
         w, h = self._screen_size()
+        if "clickable" not in n.flags:  # a row that is named for the one control in it, which is at its end: a touch in the middle would miss that
+            inside = [c for c in self.nodes() if "clickable" in c.flags and n.rect[0] <= c.rect[0] and n.rect[1] <= c.rect[1] and c.rect[2] <= n.rect[2]
+                      and c.rect[3] <= n.rect[3]]
+            n = inside[0] if len(inside) == 1 else n
         l, t, r, b = max(0, n.rect[0]), max(0, n.rect[1]), min(w, n.rect[2]), min(h, n.rect[3])
         return (l + r) // 2, (t + b) // 2
 

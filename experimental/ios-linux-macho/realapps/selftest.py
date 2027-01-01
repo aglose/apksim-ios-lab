@@ -109,7 +109,9 @@ def reports(tmp):
     check("**1 of 1 tasks" in text and "counts neither way | 2 |" in text and text.count("*(not counted)*") == 2 and "milk is there" in text.lower(),
           "what fails on Apple's simulator stays in the table and counts neither way")
     text = page("alone", result("linux", good))
-    check("no task yet" in text and "No result from Apple's simulator, so not counted | 3 |" in text, "without Apple's simulator nothing counts")
+    check("no task yet" in text and "did not start there), so not counted | 3 |" in text, "without Apple's simulator nothing counts")
+    text = page("asleep", result("coresim", none, status="did not start", reason="no answer"), result("linux", good))
+    check("no task yet" in text and "counts neither way | 0 |" in text, "an app that Apple's simulator did not start is no faulty flow")
     text = page("dead", result("coresim", good), result("linux", none, status="did not start", reason="fatal"))
     check("**0 of 3 tasks" in text, "an app that does not start on Linux has failed all its tasks")
     text = page("second", result("coresim", good), result("linux", good, attempts=2, counted=2), result("linux", lost, "iphoneos"))
@@ -121,6 +123,19 @@ def reports(tmp):
 def nodes():
     got = driver.parse_nodes(r'text="a; \"b\"" id="x" role="Button" [1,2,3,4] clickable ; desc="Tip (20 %)" role="Switch" [5,6,7,8] ')
     check(len(got) == 2 and got[0].text == 'a; "b"' and "clickable" in got[0].flags and driver.matches(got[1], "Tip"), "nodes are read, quotes and semicolons too")
+
+
+def row():
+    """The Linux runner names the row of a picker, and the button in it has no name of its own."""
+    sent = []
+
+    class Row:
+        def send(self, line, seconds):
+            sent.append(line)
+            return {"display": "786x1704 density 2", "nodes": 'desc="Currency" role="Row" [72,776,714,817] ; text="Currency" role="StaticText" [72,776,217,817] ; '
+                    'role="Button" [611,776,714,817] clickable '}.get(line, "ok")
+    driver.App(Row(), ["a"], ".").tap("Currency")
+    check("tap 662 796" in sent, "a touch on a row that is named for its control goes to the control")
 
 
 def letterbox():
@@ -153,5 +168,5 @@ def apps():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="realapps-selftest-") as t:
         t = pathlib.Path(t).resolve()
-        for part in (nodes, letterbox, lambda: runs(t), lambda: reports(t), apps):
+        for part in (nodes, row, letterbox, lambda: runs(t), lambda: reports(t), apps):
             part()

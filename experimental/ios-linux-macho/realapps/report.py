@@ -12,6 +12,7 @@ import argparse
 import collections
 import json
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -51,6 +52,11 @@ def short(text, n):
     return text if len(text) <= n else text[:n - 1] + "\u2026"
 
 
+def cause(text):
+    """The reason of a crash without the frames of the stack before it: those are in the run's log."""
+    return re.sub(r"(\(status -?\d+\) during `[^`]*`: ).*?\[apksim\] exit -?\d+: ", r"\1", " ".join(text.split()))
+
+
 def first(text):
     return text[:1].upper() + text[1:]
 
@@ -81,7 +87,7 @@ class Report:
         """What a task says about the Linux runner: same, worse, unknown (Linux did not run it), faulty (Apple's simulator fails it), or no Apple run."""
         apple, linux = self.status(app, task, "apple"), self.status(app, task, "linux")
         r = self.run(app, "apple")
-        if apple == "not run" or r["status"] in ("no build", "error"):
+        if apple == "not run" or r["status"] in ("no build", "error", "did not start"):
             return "no-apple"
         if apple != "pass":
             return "faulty"
@@ -107,7 +113,7 @@ class Report:
         out += ["| | Tasks |", "|---|---:|",
                 f"| Work on both | {n['same']} |", f"| Work on Apple's simulator and not on Linux | {n['worse']} |",
                 f"| Fail on Apple's simulator: a faulty flow or build, which counts neither way | {n['faulty']} |",
-                f"| No result from Apple's simulator, so not counted | {n['no-apple']} |",
+                f"| No result from Apple's simulator (no run, no build, or the app did not start there), so not counted | {n['no-apple']} |",
                 f"| No result from Linux, so not counted | {n['unknown']} |", f"| All, in {len(apps)} apps | {sum(n.values())} |", ""]
         device = [(a, t["id"]) for a in apps for t in a["tasks"] if judged[a["name"], t["id"]] in ("same", "worse", "unknown") and self.run(a, "linux-device")
                   and self.run(a, "linux-device")["status"] not in ("no build", "error")]
@@ -148,9 +154,10 @@ class Report:
                     out += [f"- {title}, {r['status']}: {cell(short(r.get('reason', ''), 400))}"]
                 for i, t in r["tasks"].items():
                     if t["status"] == "fail":
-                        out += [f"- {title}, `{i}`: {cell(short(t.get('reason', ''), 400))}"
+                        same = run == "linux-device" and (self.run(a, "linux") or {"tasks": {}})["tasks"].get(i, {}).get("reason") == t.get("reason")
+                        out += [f"- {title}, `{i}`: the same"] if same else [f"- {title}, `{i}`: {cell(short(cause(t.get('reason', '')), 400))}"
                                 + (f" On the screen: {cell(short(', '.join(t['screen']), 300))}" if t.get("screen") else "")]
-                if r.get("crash"):
+                if r.get("crash") and not any(r["crash"] in t.get("reason", "") for t in r["tasks"].values()):
                     out += [f"- {title}, crash: {cell(short(r['crash'], 300))}"]
             if out[-1]:
                 out.append("")

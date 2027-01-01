@@ -15,7 +15,7 @@ There is no task yet with a result from both.
 | Work on both | 0 |
 | Work on Apple's simulator and not on Linux | 0 |
 | Fail on Apple's simulator: a faulty flow or build, which counts neither way | 0 |
-| No result from Apple's simulator, so not counted | 14 |
+| No result from Apple's simulator (no run, no build, or the app did not start there), so not counted | 14 |
 | No result from Linux, so not counted | 0 |
 | All, in 3 apps | 14 |
 
