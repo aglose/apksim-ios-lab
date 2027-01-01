@@ -191,6 +191,28 @@ static void symbols_again(void) {
 - (CGImageRef)_apxCGImageWithTint:(UIColor *)tint;  // what every view that shows a template image asks for
 @end
 // One template image shown in several tints by several threads: each has a picture that stays while it draws it.
+// Numbers from the simulator (iOS 26): renderInContext: smooths the edge of a picture twice, but once where contentsRect cuts it.
+static void edges_in_context(void) {
+  static const struct { const char *name; CGRect part; int left, right; } all[] = {
+      {"a whole picture", {{0, 0}, {1, 1}}, 131, 131}, {"cut at both sides", {{0.25, 0}, {0.5, 1}}, 77, 77}, {"cut at the right", {{0, 0}, {0.5, 1}}, 131, 77}};
+  UIImage *red = drawn(CGSizeMake(4, 4), ^{ [[UIColor redColor] setFill], UIRectFill(CGRectMake(0, 0, 4, 4)); });
+  for (int i = 0; i < 3; i++) {
+    CALayer *outer = [CALayer layer], *l = [CALayer layer];
+    outer.frame = CGRectMake(0, 0, 8, 8);
+    l.frame = CGRectMake(1.3, 1.3, 4.4, 4.4);
+    l.contents = (__bridge id)red.CGImage;
+    l.contentsRect = all[i].part;
+    [outer addSublayer:l];
+    UIImage *page = drawn(CGSizeMake(8, 8), ^{
+      [[UIColor whiteColor] setFill], UIRectFill(CGRectMake(0, 0, 8, 8));
+      [outer renderInContext:UIGraphicsGetCurrentContext()];
+    });
+    NEAR(pixel(page.CGImage, 1, 3).g, all[i].left, 3, all[i].name);
+    NEAR(pixel(page.CGImage, 5, 3).g, all[i].right, 3, all[i].name);
+    NEAR(pixel(page.CGImage, 3, 3).g, 0, 0, all[i].name);
+  }
+}
+
 static void tints_at_once(UIImage *shape) {
   UIImage *template = [shape imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
   __block int wrong = 0;
@@ -297,6 +319,7 @@ void images(void) {
   CHECK(pixel(large.CGImage, w / 2, h / 2).a == 255 && pixel(large.CGImage, 1, 1).a == 0, "star.fill picture", "wrong");
   symbols_again();
   tints_at_once(shape);
+  edges_in_context();
   UIImage *badge = [UIImage systemImageNamed:@"folder.badge.plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:60]];
   h = (int)CGImageGetHeight(badge.CGImage);  // a disc at the lower right, the plus cut out of it
   CHECK(pixel(badge.CGImage, h * 18 / 24, h * 18 / 24).a == 0 && pixel(badge.CGImage, h * 215 / 240, h * 215 / 240).a == 255,
