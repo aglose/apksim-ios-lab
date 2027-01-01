@@ -89,6 +89,7 @@ CHECKS = [
     ("iOS launcher and control channel", [sys.executable, "scripts/ios-e2e-check.py", "--require-serve"]),
     ("iOS XCTest routing and reports", [sys.executable, "scripts/ios-xctest-check.py"]),
     ("iOS archives and launcher options", [sys.executable, "scripts/ios-compat-check.py"]),
+    ("MCP state and screenshots", [sys.executable, "scripts/mcp-state-check.py"]),
     ("Paired Android+iOS launcher (apksim both)", [sys.executable, "scripts/launch-both-check.py"]),
     ("iOS archives and serve (Java)", ["bash", "-c", "ROOT=$PWD && source scripts/jdk.sh && for c in ios.IosArchiveCheck "
                                        "serve.ServeIosCheck; do \"$JDK/bin/java\" -cp work/apksim.jar dev.apksim.$c || exit 1; done"]),
