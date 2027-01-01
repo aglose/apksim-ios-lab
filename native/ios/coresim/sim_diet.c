@@ -29,7 +29,8 @@ _Static_assert(GROUPS <= SIM_KEPT_BITS, "the state file has no bit for every gro
 static const char *const kAlwaysOn[] = {"push", "location", "maps", "keychain", "web", "links", "accessibility", "sharing", "notifications", NULL};
 
 // Not here although an app needs none of them: nanoregistryd, without which iOS 26.2 never finishes its first boot (its data
-// migration waits), and assistantd, without which the Spotlight app grows without end, as SimSlim found.
+// migration waits), siri.context.service, which starts in spite of its override and would cost each boot more calls, and
+// assistantd, without which the Spotlight app grows without end, as SimSlim found.
 static const struct {
   unsigned groups;    // kept with any of them
   const char *label;  // without com.apple.
@@ -44,7 +45,6 @@ static const struct {
     {G(SIRI), "siriactionsd", NULL},
     {G(SIRI), "siriinferenced", NULL},
     {G(SIRI), "siriknowledged", NULL},
-    {G(SIRI), "siri.context.service", NULL},
     {G(SIRI), "intelligenceplatformd", NULL},
     {G(SIRI), "intelligencecontextd", NULL},
     {G(SIRI), "generativeexperiencesd", NULL},

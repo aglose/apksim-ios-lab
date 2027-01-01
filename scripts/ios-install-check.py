@@ -535,7 +535,7 @@ def check_diet(c: Checks, tmp: Path):
     rows = re.findall(r'^    \{([^"]*), "([^"]+)", (?:NULL|"([^"]+)")\},', source, re.M)
     ours = ["com.apple." + label for _, label, _ in rows]
     c.check(len(ours) > 100 and len(set(ours)) == len(ours), "the services are a list without doubles", str(len(ours)))
-    alone = ["com.apple.PosterBoard", "com.apple.siri.context.service"]  # no job file
+    alone = ["com.apple.PosterBoard"]  # no job file
     root = dir / "root/System/Library"
     for _, label, file in rows:
         if "com.apple." + label not in alone:
@@ -567,7 +567,7 @@ def check_diet(c: Checks, tmp: Path):
 
     out, calls, log, on = start(False, new=True)
     c.check(out == "1 " and calls == ["boot", "list"] and on == set(needed), "a new simulator boots without the services: one question, nothing to stop", f"{out} {calls} {log}")
-    c.check(f"{len(ours) - 2} of {len(ours) - 2} background services are off ({len(ours) - 2} since before the boot, 0 stopped now)" in log, "and the log says so", log)
+    c.check(f"{len(ours) - 1} of {len(ours) - 1} background services are off ({len(ours) - 1} since before the boot, 0 stopped now)" in log, "and the log says so", log)
     out, calls, log, on = start(True)
     c.check(out == "1 " and not calls and not log, "the next launch in that simulator asks nothing", f"{out} {calls} {log}")
     out, calls, log, on = start(False)
@@ -584,7 +584,7 @@ def check_diet(c: Checks, tmp: Path):
 
     bad = sorted(set(ours) - set(alone))[:3]
     out, calls, log, on = start(False, mode=f"forgets\nunload leaves some\nrefuses {bad[0]}", new=True)
-    c.check(on == {*needed, bad[0]} and sum(call.startswith("bootout") for call in calls) == 5, "what the one call leaves is stopped one by one", f"{calls} {on - set(needed)}")
+    c.check(on == {*needed, bad[0]} and sum(call.startswith("bootout") for call in calls) == 4, "what the one call leaves is stopped one by one", f"{calls} {on - set(needed)}")
     c.check("1 services still run: " + bad[0] in log and "Input/output error" in log and f"{len(ours) - 1} stopped now" in log,
             "and one that does not stop is reported, with the reason, and not counted", log)
     out, calls, log, on = start(False, mode="forgets\nunload hangs", new=True)
@@ -629,7 +629,7 @@ def check_diet(c: Checks, tmp: Path):
     c.check(sum(call.startswith("unload") for call in calls) == 1 and on == set(needed), "a simulator that an earlier release left is finished in place", f"{calls} {log}")
 
     out, calls, log, on = start(False, mode="needs com.apple.assetsd", new=True)
-    c.check(out == "1 " and [call.split()[0] for call in calls] == ["boot", "shutdown", "boot", "list", "unload", "list", "disable", "disable", "bootout", "bootout", "list"]
+    c.check(out == "1 " and [call.split()[0] for call in calls] == ["boot", "shutdown", "boot", "list", "unload", "list", "disable", "bootout", "list"]
             and on == set(needed) and "did not boot without its background services (no answer in" in log,
             "a simulator that hangs without one of the services boots with all, which are stopped then", f"{out} {calls} {log}")
     store.write_bytes(plistlib.dumps({label: True for label in ours}))  # as the unload -w leaves it
