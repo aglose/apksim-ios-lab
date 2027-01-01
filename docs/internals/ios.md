@@ -347,6 +347,9 @@ The Linux image omits the Mac script.
   `<STATE>/ios/pool` for pooled simulators) from `pool_dir` (the CoreSimulator device set passed to `simctl --set`)
   so advisory locks (`run-<UDID>.lock`) and shim port files (`shim-<UDID>.port`) never pollute external device sets.
   Pooled launches also hold the per-user lock, so a second checkout cannot drive that UDID through an explicit device set.
+  The per-user lock file carries the service state across checkouts. A pooled launch imports older local state
+  when the shared file is empty and mirrors changes locally. Booting with preserved overrides clears both the
+  readiness and diet-completed flags so a later diet launch checks the new boot.
   When `--ios-udid` is set without `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`.
   Without explicit `--ios-profile` or `--ios-keep`, `preserve_profile` boots and uses the simulator without writing
   `disabled.plist` or unloading daemons (preserving existing `simslim`-tuned simulators).
