@@ -263,8 +263,9 @@ It runs unencrypted arm64 builds, for a device or for the simulator, in Objectiv
   A caller may use the directory itself. CheckFoundation checks it alongside the absolute URL of the named file.
   This follows a macOS Foundation probe. The corresponding iOS behavior is inferred.
 - In `CGContext.m`, `CGContextSetAllowsAntialiasing` belongs to the context, while `CGContextSetShouldAntialias`
-  follows save and restore. CheckGraphics checks both orders on fills and clips, plus the alpha of a tinted
-  pattern with gaps. The same drawing probes ran on macOS Quartz. A bisected pixel there had alpha 128, against
+  follows save and restore. A pattern callback inherits both settings independently. CheckGraphics checks
+  both orders on fills and clips, an override inside a tile, and the alpha of strokes and overlapping fills in
+  a tinted pattern with gaps. The same drawing probes ran on macOS Quartz. A bisected pixel there had alpha 128, against
   136 with cairo. The checks distinguish a smooth edge from a hard one and allow that difference.
 - Everything missing goes through `apx_gap()`; a test app fails on any gap its `check.py` does not list. Do not stub a
   method silently.

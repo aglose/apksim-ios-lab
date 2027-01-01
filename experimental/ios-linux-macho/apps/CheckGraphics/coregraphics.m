@@ -459,24 +459,62 @@ static void antialiasing(void) {
 }
 
 static void tile(void *info, CGContextRef c) {
-  CGContextFillRect(c, CGRectMake(0, 0, 1, 2));
+  CGContextFillRect(c, CGRectMake(0, 0, 2, 2));
+  CGContextFillRect(c, CGRectMake(1, 0, 1, 2));
+  CGContextMoveToPoint(c, 2.5, 0);
+  CGContextAddLineToPoint(c, 2.5, 2);
+  CGContextStrokePath(c);
+}
+
+static void diagonal_tile(void *info, CGContextRef c) {
+  if (info) CGContextSetShouldAntialias(c, true);
+  CGContextMoveToPoint(c, 0, 0);
+  CGContextAddLineToPoint(c, 4, 0);
+  CGContextAddLineToPoint(c, 0, 4);
+  CGContextFillPath(c);
+}
+
+static void pattern_edges(void) {
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), space = CGColorSpaceCreatePattern(rgb);
+  CGPatternCallbacks callbacks = {0, diagonal_tile, NULL};
+  for (int override = 0; override <= 1; override++) {
+    CGPatternRef pattern = CGPatternCreate(override ? &override : NULL, CGRectMake(0, 0, 4, 4),
+        CGAffineTransformIdentity, 4, 4, kCGPatternTilingConstantSpacing, false, &callbacks);
+    for (int veto = 0; veto <= 1; veto++) {
+      CGContextRef c = bitmap(4, 4);
+      if (veto) CGContextSetAllowsAntialiasing(c, false);
+      else CGContextSetShouldAntialias(c, false);
+      CGContextSetFillColorSpace(c, space);
+      CGContextSetFillPattern(c, pattern, (CGFloat[]){1, 0, 0, 1});
+      CGContextFillRect(c, CGRectMake(0, 0, 4, 4));
+      int a = at(c, 0, 0).a;
+      CHECK((override && !veto) ? abs(a - 128) <= 10 : (a == 0 || a == 255),
+            "tile antialiasing", "override %d veto %d alpha %d", override, veto, a);
+      CGContextRelease(c);
+    }
+    CGPatternRelease(pattern);
+  }
+  CGColorSpaceRelease(space);
+  CGColorSpaceRelease(rgb);
 }
 
 static void pattern_alpha(void) {
-  CGContextRef c = bitmap(4, 4);
+  CGContextRef c = bitmap(8, 4);
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), space = CGColorSpaceCreatePattern(rgb);
   CGPatternCallbacks callbacks = {0, tile, NULL};
-  CGPatternRef pattern = CGPatternCreate(NULL, CGRectMake(0, 0, 2, 2), CGAffineTransformIdentity, 2, 2,
+  CGPatternRef pattern = CGPatternCreate(NULL, CGRectMake(0, 0, 4, 2), CGAffineTransformIdentity, 4, 2,
                                          kCGPatternTilingConstantSpacing, false, &callbacks);
   CGContextSetFillColorSpace(c, space);
   CGContextSetFillPattern(c, pattern, (CGFloat[]){1, 0, 0, 0.5});
-  CGContextFillRect(c, CGRectMake(0, 0, 4, 2));
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 2));
   CGContextSetAlpha(c, 0.5);
-  CGContextFillRect(c, CGRectMake(0, 2, 4, 2));
-  for (int x = 0; x < 4; x += 2) {
+  CGContextFillRect(c, CGRectMake(0, 2, 8, 2));
+  for (int x = 0; x < 8; x += 4) {
     PIXEL(at(c, x, 3), 255, 0, 0, 128, 1, "uncolored tile");
     PIXEL(at(c, x, 0), 255, 0, 0, 64, 1, "uncolored tile with context alpha");
-    CHECK(!at(c, x + 1, 3).a, "gap between tiles", "x %d", x + 1);
+    PIXEL(at(c, x + 1, 3), 255, 0, 0, 128, 1, "overlapping fills in a tile");
+    PIXEL(at(c, x + 2, 3), 255, 0, 0, 128, 1, "stroke in a tile");
+    CHECK(!at(c, x + 3, 3).a, "gap between tiles", "x %d", x + 3);
   }
   CGPatternRelease(pattern);
   CGColorSpaceRelease(space);
@@ -487,6 +525,7 @@ static void pattern_alpha(void) {
 void core_graphics(void) {
   antialiasing();
   pattern_alpha();
+  pattern_edges();
   geometry();
   paths();
   drawing();
