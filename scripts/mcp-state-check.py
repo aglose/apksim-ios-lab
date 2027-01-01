@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import mcp
 
-PNG = (Path(mcp.ROOT) / "testapks/flutter-fixture/assets/quad.png").read_bytes()
+PNG = (Path(mcp.ROOT) / "testapks/composeapp/app/src/androidTest/res/drawable-xhdpi/upg_dense.png").read_bytes()
 WAIT = "settle 500 32 50 tree 100"
 
 
@@ -32,8 +32,8 @@ class StateCheck(unittest.TestCase):
         self.addCleanup(os.close, self.server.scratchdir.fd)
         self.addCleanup(self.server.shutdown)
         self.server.inst = {}
-        self.instance = SimpleNamespace(id="a1", engine="apksim", tree=mcp.Tree(), cmd=self.reply, alive=lambda: True,
-                                        close=lambda: None)
+        self.instance = SimpleNamespace(ios=False, flat_nodes=False, id="a1", engine="apksim", tree=mcp.Tree(),
+                                        cmd=self.reply, alive=lambda: True, close=lambda: None)
         self.server.inst["a1"] = self.instance
         self.commands = []
         self.replies = {
@@ -183,9 +183,11 @@ class StateCheck(unittest.TestCase):
 
     def test_standalone_screenshot_still_saves_the_original(self):
         self.replies["settle 2500 150"] = "settled"
-        image, text = self.server.t_screenshot({"max_size": 32, "save": True})
+        image, text = self.server.t_screenshot({"max_size": 8, "save": True})
         self.assertFalse(os.path.lexists(self.shot))
-        self.assertEqual(base64.b64decode(image["data"]), mcp.png_scale(PNG, 32))
+        scaled = base64.b64decode(image["data"])
+        self.assertNotEqual(scaled, PNG)
+        self.assertEqual(scaled, mcp.png_scale(PNG, 8))
         saved, = self.out.iterdir()
         self.assertEqual(saved.read_bytes(), PNG)
         self.assertEqual(text["text"], "saved " + str(saved.resolve()))
