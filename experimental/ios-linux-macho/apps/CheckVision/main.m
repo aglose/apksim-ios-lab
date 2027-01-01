@@ -331,16 +331,19 @@ static void missing(void) {
 @end
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-  images();
-  characters();
-  buffers();
-  sheets();
-  detector();
-  missing();
-  NSLog(failed ? @"vision: %d failed" : @"vision passed", failed);
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
   self.window.rootViewController = [CounterController new];
   [self.window makeKeyAndVisible];
+  // Not here: it takes seconds, a minute under emulation, and the main thread has a screen to show.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const struct { const char *name; void (*run)(void); } PARTS[] = {
+        {"images", images}, {"characters", characters}, {"buffers", buffers}, {"sheets", sheets}, {"detector", detector}, {"missing", missing}};
+    for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++) {
+      @autoreleasepool { PARTS[i].run(); }
+      NSLog(@"vision: did %s", PARTS[i].name);  // check.py waits for one after the other
+    }
+    NSLog(failed ? @"vision: %d failed" : @"vision passed", failed);
+  });
   return YES;
 }
 @end
