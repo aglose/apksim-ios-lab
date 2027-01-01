@@ -295,6 +295,18 @@ static int strongest(NSString *s, CGFloat colour, CGFloat context) {  // the lar
 }
 static void faded(void) {  // as on the simulator: an emoji takes the alpha of the context, but not that of its colour, unless it is 0
   NSString *face = @"\U0001F600";
+  // Destination-out needs the existing backdrop even when a run may contain emoji.
+  CGContextRef c = bitmap(64, 48);
+  CGContextFillRect(c, CGRectMake(0, 0, 64, 48));
+  UIGraphicsPushContext(c);
+  CGContextSetAlpha(c, 0.5);
+  CGContextSetBlendMode(c, kCGBlendModeDestinationOut);
+  [@"H…" drawAtPoint:CGPointMake(4, 4) withAttributes:@{NSFontAttributeName : [UIFont systemFontOfSize:24]}];
+  UIGraphicsPopContext();
+  int least = 255;
+  for (int i = 0; i < 64 * 48; i++) least = MIN(least, at(c, i % 64, i / 64).a);
+  NEAR(least, 127, 2, "destination-out text");
+  CGContextRelease(c);
   NEAR(strongest(face, 1, 1), 255, 0, "an emoji");
   NEAR(strongest(face, 0.25, 1), 255, 0, "an emoji in a faint colour");
   NEAR(strongest(face, 0, 1), 0, 0, "an emoji in a clear colour");

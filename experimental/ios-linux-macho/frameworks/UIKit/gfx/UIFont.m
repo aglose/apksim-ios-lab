@@ -453,7 +453,7 @@ static ApxFontFace *dressed(ApxFontFace *f, NSDictionary *a, ApxFontFace *had) {
   // What is bold already keeps its weight: a semibold font that becomes italic is not a bold one. New York and SF Mono have no
   // medium italic, and the Rounded design has neither italics nor a way back from bold.
   BOOL rounded = f->system && f->design == ApxDesignRounded, cut = f->system && (f->design == ApxDesignSerif || f->design == ApxDesignMonospaced);
-  int w = f->weight >= 600 ? (bold || rounded ? f->weight : 400) : bold ? 700 : cut && f->weight == 500 ? 400 : f->weight;
+  int w = f->weight >= 600 ? (bold || rounded ? f->weight : 400) : bold ? 700 : cut && italic && f->weight == 500 ? 400 : f->weight;
   if (rounded) italic = NO;
   if ((traits & UIFontDescriptorTraitMonoSpace) && f->system)
     return [self _apxWith:@{} face:[ApxFontFace systemFaceWithWeight:w italic:italic design:ApxDesignMonospaced]];

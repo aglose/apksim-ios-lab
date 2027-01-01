@@ -1407,8 +1407,10 @@ static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
   Run *r = ctx;
   ApxCGColor *color = r->stroke ? c->g->stroke : c->g->fill;
   // As on a device: an emoji has the alpha of the context but not that of the text's colour, unless that is 0.
-  if (color && CGColorGetAlpha((CGColorRef)color) <= 0) return;
-  bool together = !r->stroke && c->g->alpha < 1 && may_have_pictures(r);
+  // Other operators need the original destination and the glyph mask, even with transparent ink.
+  bool normal = c->g->blend == kCGBlendModeNormal;
+  if (normal && color && CGColorGetAlpha((CGColorRef)color) <= 0) return;
+  bool together = normal && !r->stroke && c->g->alpha < 1 && may_have_pictures(r);
   cairo_save(cr);
   if (together) cairo_push_group(cr);
   set_paint(c, cr, color, together ? 1 : c->g->alpha);
