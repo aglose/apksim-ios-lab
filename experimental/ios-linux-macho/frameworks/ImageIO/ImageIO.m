@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 #define KEY(name, value) const CFStringRef name = CFSTR(value)
 KEY(kCGImageSourceTypeIdentifierHint, "kCGImageSourceTypeIdentifierHint");
@@ -105,6 +106,18 @@ static int jpeg_orientation(const uint8_t *b, size_t n) {
       return exif_orientation(b + p + 10, end - (p + 10));
     }
     p = end;
+  }
+  return 1;
+}
+// From a PNG's eXIf chunk, which holds the data without the mark of a JPEG.
+static int png_orientation(const uint8_t *b, size_t n) {
+  size_t p = ApxPngHeader(b, n);
+  if (!p) return 1;
+  for (p += 17; n >= 12 && p <= n - 12;) {  // behind IHDR's 13 bytes and their sum
+    size_t size = (size_t)b[p] << 24 | (size_t)b[p + 1] << 16 | (size_t)b[p + 2] << 8 | b[p + 3];
+    if (size > n - p - 12) break;
+    if (!memcmp(b + p + 4, "eXIf", 4)) return exif_orientation(b + p + 8, size);
+    p += size + 12;
   }
   return 1;
 }
@@ -252,7 +265,8 @@ static int webp_orientation(NSData *data) {
 }
 static int orientation_of(NSData *data, Kind kind, int page) {
   ApxFlat f;
-  return kind == JPEG ? jpeg_orientation(data.bytes, data.length) : kind == TIFF && !flat_info(data, kind, page, &f) ? f.turn : kind == WEBP ? webp_orientation(data) : 1;
+  return kind == JPEG ? jpeg_orientation(data.bytes, data.length) : kind == TIFF && !flat_info(data, kind, page, &f) ? f.turn : kind == WEBP ? webp_orientation(data)
+         : kind == PNG ? png_orientation(data.bytes, data.length) : 1;
 }
 CGImageRef ApxImageDecode(NSData *data, int *orientation) {
   Kind kind = kind_of(data);
@@ -267,14 +281,18 @@ NSData *ApxImageEncode(CGImageRef image, BOOL jpeg, CGFloat quality, int orienta
   int q = (int)lround(quality * 100);
   uint8_t *bytes = jpeg ? apx_image_encode_jpeg(s, q < 1 ? 1 : q > 100 ? 100 : q, &n) : apx_image_encode_png(s, &n);
   if (!bytes) return nil;
-  if (!jpeg || orientation <= 1 || orientation > 8 || n < 2)
-    return [NSData dataWithBytesNoCopy:bytes length:n freeWhenDone:YES];
+  size_t head = jpeg ? 2 : 8 + 25;  // the mark of the file, and a PNG's IHDR
+  if (orientation <= 1 || orientation > 8 || n < head) return [NSData dataWithBytesNoCopy:bytes length:n freeWhenDone:YES];
   uint8_t exif[] = {0xFF, 0xE1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
                     1, 0x12, 0, 3, 0, 0, 0, 1, 0, (uint8_t)orientation, 0, 0, 0, 0, 0, 0};
+  uint8_t chunk[12 + sizeof exif - 10] = {0, 0, 0, sizeof exif - 10, 'e', 'X', 'I', 'f'};
+  memcpy(chunk + 8, exif + 10, sizeof exif - 10);
+  uint32_t sum = (uint32_t)crc32(0, chunk + 4, sizeof chunk - 8);
+  for (int i = 0; i < 4; i++) chunk[sizeof chunk - 4 + i] = (uint8_t)(sum >> (24 - 8 * i));
   NSMutableData *out = [NSMutableData dataWithCapacity:n + sizeof exif];
-  [out appendBytes:bytes length:2];
-  [out appendBytes:exif length:sizeof exif];
-  [out appendBytes:bytes + 2 length:n - 2];
+  [out appendBytes:bytes length:head];
+  [out appendBytes:jpeg ? exif : chunk length:jpeg ? sizeof exif : sizeof chunk];
+  [out appendBytes:bytes + head length:n - head];
   free(bytes);
   return out;
 }
@@ -480,7 +498,7 @@ static NSDictionary *properties_at(ApxCGImageSource *o, size_t index) {
   d[(__bridge id)kCGImagePropertyDepth] = @8;
   d[(__bridge id)kCGImagePropertyColorModel] = (__bridge id)kCGImagePropertyColorModelRGB;
   d[(__bridge id)kCGImagePropertyHasAlpha] = @(alpha);
-  if (o->kind == JPEG || o->kind == WEBP) {
+  if (o->kind == JPEG || o->kind == WEBP || o->kind == PNG) {
     int turn = orientation_of(o->data, o->kind, 0);
     if (turn > 1) {
       d[(__bridge id)kCGImagePropertyOrientation] = @(turn);
