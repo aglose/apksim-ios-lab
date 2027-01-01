@@ -8,8 +8,9 @@ import zlib
 ARGS = ["--locale", "en_US", "--timezone", "UTC"]
 # What it asks before it shows a text file in a text view.
 GAPS = ['web pages (the plugin "web" is not there: PLUGINS.md)']
-# Its button "Unsafe Explore" takes any number for an object, and says that this may crash the app.
-OWN_CRASHES = ["-[UITableViewController(FLEXAddressExploration) tryExploreAddress:safely:]"]
+# Its button "Unsafe Explore" takes any number for an object, and says that this may crash the app. Its editor of a field whose value has no JSON takes
+# the address that is typed there in the same way.
+OWN_CRASHES = ["-[UITableViewController(FLEXAddressExploration) tryExploreAddress:safely:]", "-[FLEXArgumentInputObjectView inputValue]"]
 
 
 def png(width, height, colour):
