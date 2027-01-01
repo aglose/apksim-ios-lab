@@ -4,7 +4,7 @@
    "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
    "xcode": "26.3",
    "configuration": "Release",
-   "date": "2027-01-01T13:54Z",
+   "date": "2027-01-01T17:28Z",
    "why": {}
   },
   "runs": {
@@ -28,19 +28,20 @@
       "status": "pass"
      }
     },
-    "first_frame_ms": 22800,
-    "peak_memory_mb": 283,
-    "attempts": 1,
-    "counted": 1,
-    "date": "2027-01-01T14:43Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "first_frame_ms": 15200,
+    "peak_memory_mb": 290,
+    "attempts": 2,
+    "counted": 2,
+    "date": "2027-01-01T17:38Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
      "system": "iOS 26.2",
      "device": "apksim-iPhone 17",
      "macos": "15.8.3",
      "xcode": "Xcode 16.4 Build version 16F6",
      "machine": "arm64"
-    }
+    },
+    "launched_twice": false
    },
    "linux-device": {
     "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
@@ -72,16 +73,17 @@
      "constant UIActivityTypePostToTencentWeibo",
      "constant UIActivityTypePostToVimeo"
     ],
-    "first_frame_ms": 230,
+    "first_frame_ms": 232,
     "peak_memory_mb": 29,
     "attempts": 2,
     "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T17:32Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
-    }
+    },
+    "launched_twice": false
    },
    "linux": {
     "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
@@ -113,16 +115,17 @@
      "constant UIActivityTypePostToTencentWeibo",
      "constant UIActivityTypePostToVimeo"
     ],
-    "first_frame_ms": 228,
+    "first_frame_ms": 229,
     "peak_memory_mb": 29,
     "attempts": 2,
     "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T17:31Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
-    }
+    },
+    "launched_twice": false
    }
   }
  },
@@ -131,7 +134,7 @@
    "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
    "xcode": "26.3",
    "configuration": "Release",
-   "date": "2027-01-01T13:50Z",
+   "date": "2027-01-01T16:53Z",
    "why": {}
   },
   "runs": {
@@ -152,19 +155,20 @@
       "status": "pass"
      }
     },
-    "first_frame_ms": 180000,
-    "peak_memory_mb": 265,
+    "first_frame_ms": 16600,
+    "peak_memory_mb": 268,
     "attempts": 1,
     "counted": 1,
-    "date": "2027-01-01T14:53Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T18:42Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
      "system": "iOS 26.2",
      "device": "apksim-iPhone 17",
      "macos": "15.8.3",
      "xcode": "Xcode 16.4 Build version 16F6",
      "machine": "arm64"
-    }
+    },
+    "launched_twice": false
    },
    "linux-device": {
     "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
@@ -181,8 +185,8 @@
       "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
      },
      "hide-tab": {
-      "status": "fail",
-      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+      "status": "not reached",
+      "reason": "the flow ended before"
      }
     },
     "gaps": [
@@ -194,13 +198,14 @@
     "peak_memory_mb": 86,
     "attempts": 2,
     "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T17:32Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
     },
-    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]",
+    "launched_twice": false
    },
    "linux": {
     "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
@@ -217,8 +222,8 @@
       "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
      },
      "hide-tab": {
-      "status": "fail",
-      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+      "status": "not reached",
+      "reason": "the flow ended before"
      }
     },
     "gaps": [
@@ -227,16 +232,17 @@
      "Core Data: unreadable or unsupported compiled model"
     ],
     "first_frame_ms": 65,
-    "peak_memory_mb": 85,
+    "peak_memory_mb": 86,
     "attempts": 2,
     "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T17:31Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
     },
-    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]",
+    "launched_twice": false
    }
   }
  },
@@ -245,7 +251,7 @@
    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
    "xcode": "26.3",
    "configuration": "Release",
-   "date": "2027-01-01T14:01Z",
+   "date": "2027-01-01T17:20Z",
    "why": {}
   },
   "runs": {
@@ -269,21 +275,58 @@
       "status": "pass"
      }
     },
-    "first_frame_ms": 14700,
-    "peak_memory_mb": 343,
+    "first_frame_ms": 13300,
+    "peak_memory_mb": 324,
     "attempts": 1,
     "counted": 1,
-    "date": "2027-01-01T14:59Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T18:02Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
      "system": "iOS 26.2",
      "device": "apksim-iPhone 17",
      "macos": "15.8.3",
      "xcode": "Xcode 16.4 Build version 16F6",
      "machine": "arm64"
-    }
+    },
+    "launched_twice": false
    },
    "linux-device": {
+    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "save": {
+      "status": "pass"
+     },
+     "details": {
+      "status": "pass"
+     },
+     "currency": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"receipt\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"sparkle\""
+    ],
+    "first_frame_ms": 129,
+    "peak_memory_mb": 114,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:32Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
     "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
     "status": "ran",
     "tasks": {
@@ -311,47 +354,13 @@
     "peak_memory_mb": 114,
     "attempts": 1,
     "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "date": "2027-01-01T17:31Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
     "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
-    }
-   },
-   "linux": {
-    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
-    "status": "ran",
-    "tasks": {
-     "calculate": {
-      "status": "pass"
-     },
-     "save": {
-      "status": "pass"
-     },
-     "details": {
-      "status": "pass"
-     },
-     "currency": {
-      "status": "pass"
-     },
-     "delete": {
-      "status": "pass"
-     }
     },
-    "gaps": [
-     "+[UIImage systemImageNamed:]: no drawing for \"receipt\"",
-     "+[UIImage systemImageNamed:]: no drawing for \"sparkle\""
-    ],
-    "first_frame_ms": 126,
-    "peak_memory_mb": 114,
-    "attempts": 1,
-    "counted": 1,
-    "date": "2027-01-01T14:05Z",
-    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
-    "about": {
-     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
-     "machine": "aarch64"
-    }
+    "launched_twice": false
    }
   }
  }

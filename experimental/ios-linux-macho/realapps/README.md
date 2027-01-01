@@ -74,7 +74,8 @@ The workflow `real-apps` does all of it, by hand (**Run workflow**, all apps or 
 runners and makes the page. Its artifact `real-apps-report` has `results.json` and `ios-real-apps.md`; put them into this folder and `docs/` to
 keep them. `real-apps-linux-*` and `real-apps-apple-*` have a picture and the `nodes` of the screen at the end of every task, and the log.
 
-One step at a time, here with the builds of the workflow's artifacts, which need no Mac on Linux:
+One step at a time, here with the builds of the workflow's artifacts `real-apps-builds-*`, unpacked into one `builds/` (each app has its own folder in it), which
+need no Mac on Linux:
 ```bash
 python3 build.py --out builds MrTip                                       # a Mac with the Xcode of app.json
 docker run --rm --network none -v "$PWD/../../..:/src:ro" -v "$PWD/builds:/builds:ro" -v "$PWD/out:/out" apksim-ios-linux:test \
