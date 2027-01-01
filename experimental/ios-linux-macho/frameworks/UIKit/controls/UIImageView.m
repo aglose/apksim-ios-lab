@@ -24,10 +24,19 @@
   }
   return self;
 }
-- (instancetype)initWithImage:(UIImage *)image { return [self initWithImage:image highlightedImage:nil]; }
+// Both are designated: a Swift subclass need only have the one that it calls, and the other ends the app.
+- (instancetype)initWithImage:(UIImage *)image {
+  CGSize size = image.size;
+  if ((self = [super initWithFrame:CGRectMake(0, 0, size.width, size.height)])) {
+    [self _apxSetUp];
+    self.image = image;
+  }
+  return self;
+}
 - (instancetype)initWithImage:(UIImage *)image highlightedImage:(UIImage *)highlighted {
   CGSize size = image.size;
-  if ((self = [self initWithFrame:CGRectMake(0, 0, size.width, size.height)])) {
+  if ((self = [super initWithFrame:CGRectMake(0, 0, size.width, size.height)])) {
+    [self _apxSetUp];
     _highlightedImage = highlighted;
     self.image = image;
   }

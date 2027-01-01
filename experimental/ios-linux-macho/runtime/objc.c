@@ -336,6 +336,18 @@ ObjcClass *objc_lookUpClass(const char *name) {
   UNLOCK();
   return c || !apx_metal_class(name) ? c : objc_lookUpClass(name);
 }
+// Called with the header of each image: of those there are, and of each that comes later. Swift Testing finds its tests by it.
+typedef void (*LoadImageFunc)(const void *header);
+static LoadImageFunc load_image_funcs[16];
+static int load_image_funcs_n, images_added;  // under the lock, so that each function gets each image once
+static void objc_addLoadImageFunc(LoadImageFunc f) {
+  LOCK();
+  if (load_image_funcs_n == 16) apx_fail(134, "objc_addLoadImageFunc: more than 16 functions");
+  load_image_funcs[load_image_funcs_n++] = f;
+  int n = images_added;
+  UNLOCK();
+  for (int i = 0; i < n; i++) f(apx_images[i]->text);
+}
 static void objc_setHook_getClass(GetClassHook hook, GetClassHook *old) {
   *old = get_class_hook;
   get_class_hook = hook;
@@ -2013,7 +2025,10 @@ void apx_objc_add_image(ApxImage *img) {
       attach_category(c[i]->cls->isa, tagged);
     }
   }
+  images_added++;
+  int told = load_image_funcs_n;
   UNLOCK();
+  for (int i = 0; i < told; i++) load_image_funcs[i](img->text);
 }
 
 static void load_class(ObjcClass *cls) {
@@ -2095,7 +2110,7 @@ const ApxSym apx_syms_objc[] = {
     X(objc_destructInstance) X(object_dispose) X(_objc_rootDealloc) X(_objc_rootRetain) X(_objc_rootRelease)
     X(_objc_rootAutorelease) X(_objc_rootRetainCount) {"__objc_rootTryRetain", (void *)apx_try_retain},
     X(class_createInstance) X(objc_lookUpClass) X(objc_getClass) X(objc_getMetaClass) {"_objc_getRequiredClass", (void *)objc_getClass}, {"_objc_getFutureClass", (void *)objc_getClass},
-    X(objc_setHook_getClass) X(objc_enumerateClasses) X(objc_duplicateClass) X(object_copy) X(object_isClass) X(class_setSuperclass)
+    X(objc_setHook_getClass) X(objc_addLoadImageFunc) X(objc_enumerateClasses) X(objc_duplicateClass) X(object_copy) X(object_isClass) X(class_setSuperclass)
     X(class_getVersion) X(class_setVersion) X(class_setIvarLayout) X(class_setWeakIvarLayout) X(_objc_flush_caches)
     X(protocol_addProperty) X(protocol_copyPropertyList2)
     {"__objc_autoreleasePoolPush", (void *)objc_autoreleasePoolPush}, {"__objc_autoreleasePoolPop", (void *)objc_autoreleasePoolPop},

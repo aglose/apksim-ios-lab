@@ -369,6 +369,7 @@ static int sh_clock_gettime(int c, struct timespec *t) {
   *t = apx_wall();
   return 0;
 }
+static int sh_timespec_get(struct timespec *t, int base) { return base == 1 && !sh_clock_gettime(0, t) ? base : 0; }  // TIME_UTC, the only one
 static uint64_t sh_clock_gettime_nsec_np(int c) {
   struct timespec t;
   sh_clock_gettime(c, &t);
@@ -1118,7 +1119,7 @@ const ApxSym apx_syms_libc[] = {
     AS("_sigsetjmp", apx_setjmp), AS("_siglongjmp", apx_longjmp),
     // time, device
     AS("_time", sh_time), X(mktime) X(timegm) X(clock) X(difftime) X(gmtime) X(localtime) X(gmtime_r) X(localtime_r) X(strftime) X(strptime)
-    X(nanosleep) X(tzset) AS("_gettimeofday", sh_gettimeofday), X(asctime) X(ctime) AS("_clock_gettime", sh_clock_gettime), AS("_clock_getres", sh_clock_getres),
+    X(nanosleep) X(tzset) AS("_gettimeofday", sh_gettimeofday), X(asctime) X(ctime) AS("_clock_gettime", sh_clock_gettime), AS("_timespec_get", sh_timespec_get), AS("_clock_getres", sh_clock_getres),
     {"_timezone", &timezone}, {"_daylight", &daylight}, {"_tzname", tzname},
     AS("_clock_gettime_nsec_np", sh_clock_gettime_nsec_np), X(mach_absolute_time) AS("_mach_continuous_time", mach_absolute_time),
     X(mach_timebase_info) X(mach_wait_until) {"_mach_task_self_", &mach_task_self_}, X(sysctl) X(sysctlbyname) X(sysctlnametomib)
