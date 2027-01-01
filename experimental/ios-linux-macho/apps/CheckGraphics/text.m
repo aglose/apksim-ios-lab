@@ -199,7 +199,32 @@ static UIImage *render(CGSize s, void (^draw)(void)) {
   return i;
 }
 
+// Compare coverage rather than a particular font's outlines.
+static int text_coverage(UIFontWeight weight) {
+  UIImage *image = render(CGSizeMake(64, 64), ^{
+    CGContextSetAlpha(UIGraphicsGetCurrentContext(), 0.5);
+    [@"H" drawAtPoint:CGPointZero withAttributes:@{
+      NSFontAttributeName : [UIFont systemFontOfSize:48 weight:weight],
+      NSForegroundColorAttributeName : [UIColor colorWithWhite:0 alpha:0.5]
+    }];
+  });
+  CGContextRef c = bitmap(64, 64);
+  CGContextDrawImage(c, CGRectMake(0, 0, 64, 64), image.CGImage);
+  int peak = 0, sum = 0;
+  for (int y = 0; y < 64; y++)
+    for (int x = 0; x < 64; x++) {
+      int a = at(c, x, y).a;
+      peak = MAX(peak, a);
+      sum += a;
+    }
+  CGContextRelease(c);
+  NEAR(peak, 64, 1, "text combines foreground and context alpha");
+  return sum;
+}
+
 static void pixels(void) {
+  int regular = text_coverage(UIFontWeightRegular), bold = text_coverage(UIFontWeightBold);
+  CHECK(bold > regular, "bold H covers more pixels", "bold %d, regular %d", bold, regular);
   UIFont *f = [UIFont systemFontOfSize:50];
   UIImage *i = render(CGSizeMake(200, 100), ^{ [@"H" drawAtPoint:CGPointMake(20, 10) withAttributes:with(f)]; });
   CGRect r = ink(i.CGImage, 100);

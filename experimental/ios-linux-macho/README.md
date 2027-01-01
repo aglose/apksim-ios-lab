@@ -240,6 +240,9 @@ python3 tests/swift_sdk.py                     # each module imports alone, and 
   shared one is written to (`overlays/UIKit/SharedObject.swift`).
 - **A struct is `@frozen` only if Apple's is.** The names are the same either way, but not where the value travels: an app that thinks
   `Logger` resilient gives the address of one, and a frozen one takes the object itself. An app shows which it is by importing `…VMa`.
+- **Drawing** (`apps/CheckGraphics`). A path or clip gets smooth edges only when both the context and the saved
+  graphics state allow it. Edge coverage can still differ from Quartz. An uncolored repeating pattern takes its
+  tint opacity once per tile, combined with the context opacity.
 - **PDF files** are read and written by our own code from ISO 32000 (`frameworks/CoreGraphics/CGPDFInternal.h` lists the parts). Reading: damaged files, passwords
   (RC4 and AES), all filters but `Crypt`, embedded and standard fonts, shadings, patterns, soft masks and blend modes. Writing: cairo draws the pages, and boxes, links,
   destinations, the outline, metadata and passwords are added when the file is closed. Not there: annotations are not drawn, colours of CMYK and ICC
