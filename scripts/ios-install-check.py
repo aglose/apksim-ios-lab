@@ -424,6 +424,9 @@ static const char *app_list_error(const char *text, const char *bundle_id) {
     short = re.sub(r"^(#define SIM_\w+_MS) (\d+)", lambda m: f"{m[1]} {2000 if 'LIMIT' in m[1] or 'CONTROL' in m[1] else 1000}", short, flags=re.M)
     short = re.sub(r"^(#define SIM_DIET_\w+_MS) \d+", r"\1 20000", short, flags=re.M)  # many calls of a slower stand-in
     short = re.sub(r"^(#define SIM_DIET_(?:LIST|BATCH)_MS) \d+", r"\1 5000", short, flags=re.M)  # two checks wait for these
+    # Only check_diet boots: on a busy machine its stand-in, a Python script, takes seconds to start. One check waits for the slim one.
+    short = re.sub(r"^(#define SIM_(?:BOOT|BOOTSTATUS|SHUTDOWN|READY_LIMIT)_MS) \d+", r"\1 20000", short, flags=re.M)
+    short = re.sub(r"^(#define SIM_SLIM_BOOTSTATUS_MS) \d+", r"\1 5000", short, flags=re.M)
     (tmp / "short_limits.h").write_text(short, encoding="utf-8")
     source, flags = archive_check.portable_source(tmp)
     if sys.platform == "darwin":
