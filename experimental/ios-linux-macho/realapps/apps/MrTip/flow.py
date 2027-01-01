@@ -7,6 +7,7 @@ def flow(app):
         app.type("80")
         app.tap("Done")
         app.wait_text("$47.20")  # 18 % is set
+        app.scroll_to("20%")
         app.tap("20%")
         app.wait_text("$48.00")
         app.wait_text("$16.00")
@@ -22,13 +23,14 @@ def flow(app):
         app.tap("Activity")
         app.wait_text("$48.00 each")
 
-    with app.task("details"):
+    with app.task("details", go_on=True):
         app.no_text("Per person")
         app.tap("$48.00 each")
         app.wait_text("Per person")
         app.wait_text("$16.00")
 
-    with app.task("currency"):
+    with app.task("currency", go_on=True):
+        app.relaunch()
         app.tap("More")
         app.tap("Currency")
         app.tap("EUR")
@@ -37,10 +39,12 @@ def flow(app):
         app.tap("Bill amount")
         app.type("80")
         app.tap("Done")
+        app.scroll_to("20%")
         app.tap("20%")
         app.wait_text("\u20ac48.00")
 
     with app.task("delete"):
+        app.relaunch()
         app.tap("Activity")
         app.tap("$48.00 each")  # the saved bill keeps its own currency
         app.scroll_to("Delete bill")

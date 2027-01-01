@@ -59,6 +59,7 @@ typographic quotes are the same. What lies under a sheet is still found: ask for
 | `app.type(text, into=None)` | `into`: the field to tap first |
 | `app.replace(field, text)` | over all that the field has |
 | `app.key("ENTER", times=1)` | also `DEL`, `TAB`, `ESCAPE`, `SPACE` |
+| **Places** | an app that names no launch screen is shown small and scaled up by iOS; touches still go where the thing is seen, and less of it fits on the screen: `scroll_to` first |
 | **Looking** | these do not wait, and are no assertion by themselves: put them in `expect` |
 | `app.has(what)`, `app.count(what)`, `app.texts()`, `app.is_on(what)` | `count`: places, a button and the text in it being one |
 | **The app** | |
@@ -71,7 +72,7 @@ A system prompt (notifications, tracking) is not the app's window, and a flow ca
 ## Running it
 The workflow `real-apps` does all of it, by hand (**Run workflow**, all apps or some by name) or on Saturdays: it builds the apps, uses them on both
 runners and makes the page. Its artifact `real-apps-report` has `results.json` and `ios-real-apps.md`; put them into this folder and `docs/` to
-keep them. `real-apps-linux-*` and `real-apps-apple-*` have the pictures of every task, the log and, of a failure, the `nodes` of the last screen.
+keep them. `real-apps-linux-*` and `real-apps-apple-*` have a picture and the `nodes` of the screen at the end of every task, and the log.
 
 One step at a time, here with the builds of the workflow's artifacts, which need no Mac on Linux:
 ```bash

@@ -22,13 +22,13 @@ def flow(app):
             app.tap(key)
         app.expect(shown(app, HEX, "42"), "42 on the hexadecimal display")
 
-    with app.task("convert"):
+    with app.task("convert", go_on=True):
         app.tap("Decimal")
         app.expect(shown(app, DECIMAL, "66"), "66 on the decimal display")
         app.tap("Binary")
         app.expect(any(n.id == BINARY and re.search(r"0100 ?0010$", n.text or n.desc) for n in app.nodes()), "... 0100 0010 on the binary display")
 
-    with app.task("history"):
+    with app.task("history", go_on=True):
         app.relaunch()
         app.tap("Hexadecimal")
         app.tap("History Button")
@@ -38,6 +38,7 @@ def flow(app):
         app.no_text("Calculation History")
 
     with app.task("hide-tab"):
+        app.relaunch()
         app.tap("Settings")
         app.toggle("Binary")
         app.relaunch()

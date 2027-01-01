@@ -174,8 +174,8 @@ def attempt(runner, app, file, folder, number):
             got["flow_error"] = str(e) if isinstance(e, driver.Faulty) else "".join(traceback.format_exception(e)[-3:])
         got["tasks"] = {i: on._results.get(i) or not_reached("the flow ended before") for i in ids}
         if any(r["status"] == "fail" for r in on._results.values()):
-            try:  # what a reader needs to see why
-                (folder / "nodes.txt").write_text(channel.send("nodes", 30).replace(" ; ", "\n"), encoding="utf-8")
+            try:
+                channel.send("ping", 30)
             except driver.Ended:
                 got["crash"] = runner.crash(channel, program, since)
         try:

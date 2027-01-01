@@ -8,7 +8,7 @@
   "scheme": "HexaCalc",
   "xcode": "26.3",
   "configuration": "Release",
-  "setup": [],
+  "setup": ["echo 'HexaCalcAppID =' > TelemetryDeck.xcconfig"],
   "bundle_id": "com.example.HexaCalc",
   "network": "none",
   "tasks": [

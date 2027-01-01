@@ -33,7 +33,7 @@ connection, _ = server.accept()
 with connection, connection.makefile("rw", encoding="utf-8", newline="\n") as f:
     for line in f:
         command, *args = line.split()
-        reply = "ok"
+        reply = "pong" if command == "ping" else "ok"
         if command == "nodes":
             reply = nodes()
         elif command == "display":

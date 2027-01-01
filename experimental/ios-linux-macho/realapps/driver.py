@@ -152,6 +152,7 @@ class App:
         self._now = None     # the task we are in
         self._last = None    # what the flow called last: a task has to end in an assertion
         self._size = None
+        self._fit = (1.0, 0, 0)  # the scale and the margins of a window smaller than the screen
         self._pictures = []
 
     # ---- Tasks ----
@@ -277,9 +278,9 @@ class App:
     def long_press(self, what, nth=0, ms=1000):
         self._last = "long_press"
         x, y = self._place(what, nth, 10)
-        self._cmd(f"touch down {x} {y}")
+        self._cmd(f"touch down {self._xy(x, y)}")
         time.sleep(ms / 1000)
-        self._cmd(f"touch up {x} {y}")
+        self._cmd(f"touch up {self._xy(x, y)}")
         self._settle()
 
     def swipe(self, direction, on=None, full=False):
@@ -292,13 +293,13 @@ class App:
             if direction not in ("left", "right"):
                 raise Faulty("a row is swiped to the left or to the right")
             a, b = (a, b) if direction == "left" else (1 - a, 1 - b)
-            self._cmd(f"drag {int(w * a)} {y} {int(w * b)} {y} 350")
+            self._cmd(f"drag {self._xy(w * a, y)} {self._xy(w * b, y)} 350")
         else:
             ends = {"up": (.5, .7, .5, .35), "down": (.5, .35, .5, .7), "left": (.85, .5, .15, .5), "right": (.15, .5, .85, .5)}
             if direction not in ends:
                 raise Faulty(f"swipe {direction!r}: up, down, left or right")
             a, b, c, d = ends[direction]
-            self._cmd(f"swipe {int(w * a)} {int(h * b)} {int(w * c)} {int(h * d)} 300")
+            self._cmd(f"swipe {self._xy(w * a, h * b)} {self._xy(w * c, h * d)} 300")
         self._settle()
 
     def scroll_to(self, what, direction="up", tries=12):
@@ -309,7 +310,7 @@ class App:
         before = None
         for _ in range(tries):
             found = self.find(what)
-            if found and h * .14 < (found[0].rect[1] + found[0].rect[3]) / 2 < h * .84:
+            if found and h * .14 < (found[0].rect[1] + found[0].rect[3]) / 2 < h * .78:
                 return
             now = [(n.text, n.desc, n.rect) for n in self.nodes()]
             if now == before:  # the end
@@ -317,7 +318,7 @@ class App:
                     return
                 break
             before = now
-            self._cmd(f"drag {w // 2} {int(h * a)} {w // 2} {int(h * b)} 350")
+            self._cmd(f"drag {self._xy(w / 2, h * a)} {self._xy(w / 2, h * b)} 350")
             self._settle()
         raise Failure(f"{said(what)} did not appear by scrolling {direction}")
 
@@ -384,10 +385,26 @@ class App:
         return reply
 
     def _screen_size(self):
-        if not self._size:
-            m = re.match(r"(\d+)x(\d+)", self._cmd("display"))
-            self._size = int(m[1]), int(m[2])
-        return self._size
+        """The size that `nodes` has its places in: the window's, which is not the screen's when the app names no launch screen. iOS then shows it scaled up
+        from that of an old iPhone, in the middle, and a touch has to go where the thing is seen (`_xy`)."""
+        if self._size:
+            return self._size
+        m = re.match(r"(\d+)x(\d+)", self._cmd("display"))
+        w, h = int(m[1]), int(m[2])
+        nodes = parse_nodes(self._cmd("nodes", ok_errors=True))
+        window = next((n.rect[2:] for n in nodes if n.role == "UIWindow" and n.rect[:2] == (0, 0) and n.rect[2] > 0 and n.rect[3] > 0), (w, h))
+        scale = min(w / window[0], h / window[1])
+        if scale < 1.02:  # the whole screen
+            window, scale = (w, h), 1.0
+        if nodes:
+            self._size, self._fit = window, (scale, (w - window[0] * scale) / 2, (h - window[1] * scale) / 2)
+        return window
+
+    def _xy(self, x, y):
+        """A place as `nodes` has it, as the words for a touch there."""
+        self._screen_size()
+        scale, left, top = self._fit
+        return f"{round(x * scale + left)} {round(y * scale + top)}"
 
     def _settle(self):
         # A screen that never stands still (a clock, a spinner) is no failure: what the flow waits for next decides.
@@ -417,7 +434,7 @@ class App:
         return (l + r) // 2, (t + b) // 2
 
     def _tap_at(self, x, y):
-        self._cmd(f"tap {int(x)} {int(y)}")
+        self._cmd(f"tap {self._xy(x, y)}")
         self._settle()
 
     def _screen(self):
@@ -430,6 +447,8 @@ class App:
         path = os.path.join(self._shots, re.sub(r"[^\w.-]+", "-", name) + ".png")
         try:
             self._cmd(f"shot {path}")
+            with open(path[:-4] + ".nodes.txt", "w", encoding="utf-8") as f:
+                f.write(self._cmd("nodes", ok_errors=True).replace("] ; ", "] \n").replace('" ; ', '"\n') + "\n")
             return os.path.basename(path) if os.path.exists(path) else None
         except Failure:
             return None

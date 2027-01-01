@@ -123,6 +123,18 @@ def nodes():
     check(len(got) == 2 and got[0].text == 'a; "b"' and "clickable" in got[0].flags and driver.matches(got[1], "Tip"), "nodes are read, quotes and semicolons too")
 
 
+def letterbox():
+    """An app without a launch screen: its window is 320x480 points, and iOS shows it larger and in the middle."""
+    sent = []
+
+    class Small:
+        def send(self, line, seconds):
+            sent.append(line)
+            return {"display": "1206x2622 density 3", "nodes": 'role="UIWindow" [0,0,960,1440] ; text="Go" role="Button" [100,100,300,200] clickable '}.get(line, "ok")
+    driver.App(Small(), ["a"], ".").tap("Go")
+    check("tap 251 595" in sent, f"a touch goes where iOS shows a small window ({[s for s in sent if s.startswith('tap')]})")
+
+
 def apps():
     found = common.load()
     for name, app in found.items():
@@ -141,5 +153,5 @@ def apps():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="realapps-selftest-") as t:
         t = pathlib.Path(t).resolve()
-        for part in (nodes, lambda: runs(t), lambda: reports(t), apps):
+        for part in (nodes, letterbox, lambda: runs(t), lambda: reports(t), apps):
             part()
