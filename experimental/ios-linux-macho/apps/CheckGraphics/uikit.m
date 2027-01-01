@@ -76,6 +76,12 @@ static void fonts(void) {
   UIFont *bold = [UIFont fontWithDescriptor:[d fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold] size:0];
   CHECK(bold.pointSize == 17 && (bold.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold), "bold by traits",
         "%s", bold.description.UTF8String);
+  UIFontDescriptor *semi = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold].fontDescriptor;  // it keeps its weight
+  for (int i = 0; i < 2; i++)
+    SAME([UIFont fontWithDescriptor:[semi fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold | (i ? UIFontDescriptorTraitItalic : 0)] size:0].fontName,
+         i ? @".SFUI-SemiboldItalic" : @".SFUI-Semibold", "semibold by traits");
+  UIFontDescriptor *round = [d fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+  CHECK(!([round fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitItalic].symbolicTraits & UIFontDescriptorTraitItalic), "rounded italics", "are there");
   UIFont *mono = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
   NEAR([@"iiii" sizeWithAttributes:@{NSFontAttributeName : mono}].width,
        [@"WWWW" sizeWithAttributes:@{NSFontAttributeName : mono}].width, 0.01, "monospaced");
