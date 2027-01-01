@@ -331,8 +331,8 @@ bool CGContextPathContainsPoint(CGContextRef c, CGPoint pt, CGPathDrawingMode mo
 // ---- Sources ----
 
 // One cell of a pattern as an image, and the matrix from pattern space to its pixels.
-static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, double sx, double sy, bool swapped,
-                                     cairo_matrix_t *m) {
+static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, double sx, double sy,
+                                     ApxCGContext *parent, cairo_matrix_t *m) {
   sx = fmin(fmax(sx, 0.01), 4096 / fmax(p->xStep, 1e-3));
   sy = fmin(fmax(sy, 0.01), 4096 / fmax(p->yStep, 1e-3));
   int w = (int)fmax(1, round(p->xStep * sx)), h = (int)fmax(1, round(p->yStep * sy));
@@ -340,11 +340,15 @@ static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, doubl
   sy = h / p->yStep;
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
   ApxCGContext *c = [[ApxCGContext alloc] init];
-  c->swapped = swapped;
+  c->swapped = parent && parent->swapped;
   // Pattern space has y up, like any CG space: its bottom row is the cell's last.
   cairo_matrix_init(&c->base, 1, 0, 0, -1, 0, h);
   c->bitmap = true;
   ApxCGContextInit(c, cairo_create(s));
+  if (parent) {
+    c->antialiasDisabled = parent->antialiasDisabled;
+    c->g->noAntialias = parent->g->noAntialias;
+  }
   CGContextScaleCTM((CGContextRef)c, sx, sy);
   CGContextTranslateCTM((CGContextRef)c, -p->bounds.origin.x, -p->bounds.origin.y);
   if (tint) {
@@ -361,7 +365,8 @@ static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, doubl
 }
 
 // Sets the source; cr's matrix must be pattern space's (it is not looked at for plain colours).
-static void set_source(cairo_t *cr, ApxCGColor *color, bool swapped, double alpha) {
+static void set_source(cairo_t *cr, ApxCGColor *color, ApxCGContext *parent, double alpha) {
+  bool swapped = parent && parent->swapped;
   if (!color) {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     return;
@@ -387,7 +392,7 @@ static void set_source(cairo_t *cr, ApxCGColor *color, bool swapped, double alph
     cairo_get_matrix(cr, &now);
     cairo_matrix_t pm = ApxMatrix(p->matrix), full;
     cairo_matrix_multiply(&full, &pm, &now);
-    cell = pattern_cell(p, p->colored ? NULL : c, hypot(full.xx, full.yx), hypot(full.xy, full.yy), swapped, &m);
+    cell = pattern_cell(p, p->colored ? NULL : c, hypot(full.xx, full.yx), hypot(full.xy, full.yy), parent, &m);
     cairo_matrix_t inverse = pm;
     if (!cairo_matrix_invert(&inverse)) cairo_matrix_multiply(&m, &inverse, &m);
   }
@@ -415,7 +420,7 @@ static void set_source(cairo_t *cr, ApxCGColor *color, bool swapped, double alph
   cairo_surface_destroy(cell);
 }
 
-void ApxCairoSetSource(cairo_t *cr, CGColorRef color) { set_source(cr, (ApxCGColor *)color, false, 1); }
+void ApxCairoSetSource(cairo_t *cr, CGColorRef color) { set_source(cr, (ApxCGColor *)color, nil, 1); }
 
 static void set_paint(ApxCGContext *c, cairo_t *cr, ApxCGColor *color, double alpha) {
   if (color && color->pattern) {
@@ -432,10 +437,10 @@ static void set_paint(ApxCGContext *c, cairo_t *cr, ApxCGColor *color, double al
       cairo_matrix_multiply(&target, &phase, &target);
       cairo_set_matrix(cr, &target);
     }
-    set_source(cr, color, c->swapped, alpha);
+    set_source(cr, color, c, alpha);
     cairo_set_matrix(cr, &keep);
   } else {
-    set_source(cr, color, c->swapped, alpha);
+    set_source(cr, color, c, alpha);
   }
 }
 
