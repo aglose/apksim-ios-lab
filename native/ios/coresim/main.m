@@ -38,6 +38,7 @@ typedef struct {
   const char *device_name;
   const char *ios_device;
   const char *ios_profile;  // "diet" (default) or "full"
+  const char *ios_keep;     // groups of services that stay on in the diet
   const char *net_proxy;
   const char *ca_cert_path;
   const char *appearance;
@@ -61,7 +62,8 @@ static void print_usage(void) {
           "  --control PORT|auto        Loopback control TCP port (default: auto)\n"
           "  --control-bind ADDR        Control bind address (default: 127.0.0.1)\n"
           "  --control-token-file PATH  Require auth TOKEN on control connections\n"
-          "  --ios-profile diet|full    Daemon trimming profile (default: diet)\n"
+          "  --ios-profile diet|full    Background services the app does not need are off, or all on (default: diet)\n"
+          "  --ios-keep LIST            Services that stay on in the diet, such as photos,contacts\n"
           "  --ios-device NAME          Simulator device model (e.g. 'iPhone 16 Pro')\n"
           "  --ios-net-proxy HOST:PORT  Loopback HTTP/CONNECT proxy endpoint\n"
           "  --ios-ca-cert PATH         PEM root CA cert to trust in simulator keychain\n"
@@ -136,6 +138,7 @@ static bool parse_args(int argc, char **argv, RunnerOptions *opt) {
     if (match_opt_val(argc, argv, &i, "--ios-device", &val)) { opt->ios_device = val; continue; }
     if (match_opt_val(argc, argv, &i, "--ios-backend", &val)) { continue; }
     if (match_opt_val(argc, argv, &i, "--ios-profile", &val)) { opt->ios_profile = val; continue; }
+    if (match_opt_val(argc, argv, &i, "--ios-keep", &val)) { opt->ios_keep = val; continue; }
     if (match_opt_val(argc, argv, &i, "--ios-net-proxy", &val)) { opt->net_proxy = val; continue; }
     if (match_opt_val(argc, argv, &i, "--ios-ca-cert", &val)) { opt->ca_cert_path = val; continue; }
     if (match_opt_val(argc, argv, &i, "--appearance", &val)) { opt->appearance = val; continue; }
@@ -161,6 +164,14 @@ static bool parse_args(int argc, char **argv, RunnerOptions *opt) {
     return false;
   }
   return true;
+}
+
+// What the app says it uses, with a text for the user to read, stays on by itself.
+static unsigned needed_services(const char *app_bundle_path) {
+  NSString *path = [[NSString stringWithUTF8String:app_bundle_path] stringByAppendingPathComponent:@"Info.plist"];
+  unsigned needed = 0;
+  for (NSString *key in [NSDictionary dictionaryWithContentsOfFile:path]) needed |= sim_diet_needed_by([key UTF8String]);
+  return needed;
 }
 
 // What a signal or --timeout needs at any point of the run, from the first boot to the cleanup.
@@ -225,6 +236,12 @@ int main(int argc, char **argv) {
 
     RunnerOptions opt;
     if (!parse_args(argc, argv, &opt)) {
+      return 2;
+    }
+    unsigned keep = 0;
+    char keep_err[512];
+    if (!sim_diet_parse_keep(opt.ios_keep, &keep, keep_err, sizeof(keep_err))) {
+      fprintf(stderr, "[apksim] error: %s\n", keep_err);
       return 2;
     }
 
@@ -301,6 +318,7 @@ int main(int argc, char **argv) {
     pool_cfg.ca_cert_path = opt.ca_cert_path;
     pool_cfg.no_network = opt.no_network;
     pool_cfg.full_profile = opt.ios_profile && strcmp(opt.ios_profile, "full") == 0;
+    pool_cfg.keep = keep | needed_services(app_info.app_bundle_path);
 
     char err[1536] = {0};  // simctl's own words can be long
     int64_t stage = apksim_mono_nanos();
@@ -313,11 +331,9 @@ int main(int argc, char **argv) {
 
     stage = tell_stage("simulator ready", stage);
 
-    // 3. Apply diet mode (default) unless --ios-profile full was requested.
-    if (!pool_cfg.full_profile) {
-      ApksimDietReport dr;
-      sim_pool_set_state(pool, APKSIM_SIM_DIET, true);
-      (void)sim_diet_apply(pool, &dr);
+    // 3. In the diet profile, once per boot: what does launchd say is off, and stop what should be.
+    if (!pool_cfg.full_profile && !sim_pool_state(pool, APKSIM_SIM_DIET_DONE)) {
+      if (sim_diet_apply(pool, sim_pool_kept(pool))) sim_pool_set_state(pool, APKSIM_SIM_DIET_DONE, true);
     }
 
     stage = apksim_mono_nanos();

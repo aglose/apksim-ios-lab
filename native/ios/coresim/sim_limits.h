@@ -1,6 +1,6 @@
 // How long the runner waits for each simctl call between its start and the control port, in ms. The macOS E2E scripts add
 // these up (scripts/ios_limits.py) for how long they wait for the runner, so that it gives up first and says what hung.
-// ios-install-check.py fails on a limit written into sim_pool.m or sim_diet.m as a number, and on one missing in that sum.
+// ios-install-check.py fails on a limit written into sim_pool.m or sim_diet.c as a number, and on one missing in that sum.
 #ifndef APKSIM_SIM_LIMITS_H
 #define APKSIM_SIM_LIMITS_H
 
@@ -9,9 +9,11 @@
 #define SIM_XCODE_MS 10000   // xcode-select -p
 #define SIM_PROXY_MS 15000   // each of the two writes or deletes of --ios-net-proxy
 #define SIM_DIET_LIST_MS 60000
-#define SIM_DIET_CALL_MS 5000   // each of up to two calls for a daemon
-#define SIM_DIET_WORKERS 8      // daemons at a time
-#define SIM_DIET_TOTAL_MS 80000  // all daemons (sim_diet.m asserts it)
+#define SIM_DIET_LISTS 3         // each: before, after the one call, after single ones
+#define SIM_DIET_BATCH_MS 60000  // the one call for all services
+#define SIM_DIET_CALL_MS 20000   // each of two calls for a service that it left
+#define SIM_DIET_WORKERS 8       // such services at a time
+#define SIM_DIET_TOTAL_MS 40000  // all of those
 #define SIM_INSTALL_ATTEMPTS 3
 #define SIM_INSTALL_LIMIT_MS 120000  // each attempt: the slowest one seen to work took 93 s, on a hosted Mac
 #define SIM_INSTALL_PAUSE_MS 2000    // between two of them

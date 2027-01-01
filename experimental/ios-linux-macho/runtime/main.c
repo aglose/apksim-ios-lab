@@ -1095,7 +1095,7 @@ int main(int argc, char **argv) {
         {"--timezone", "timezone"}, {"--location", "location"}, {"--motion", "motion"}, {"--map", "map"}, {"--health", "health"}, {"--permissions", "permissions"}, {"--biometrics", "biometrics"}, {"--ios-version", "iosVersion"},
         {"--ios-net-proxy", "proxy"}, {"--ios-ca-cert", "caCert"}, {"--ios-metal", "metal"}, {"--audio", "audio"}, {"--state", NULL}, {"--data", NULL}, {"--control", NULL},
         {"--control-bind", NULL}, {"--control-token-file", NULL}, {"--timeout", NULL}, {"--shot", NULL}, {"--max-fps", NULL},
-        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--owner", NULL}, {"--plugin", NULL},
+        {"--window", NULL}, {"--data-slots", NULL}, {"--ios-backend", NULL}, {"--ios-profile", NULL}, {"--ios-keep", NULL}, {"--owner", NULL}, {"--plugin", NULL},
         {"--clock", NULL}, {"--only", "xctOnly"}, {"--skip", "xctSkip"}, {"--junit", "xctJUnit"},
         {"--xcuitest", NULL}, {"--xcui-app", NULL}, {"--attachments", "uiAttachments"},
         {"--under-test", NULL}, {"--orientation", "orientation"}};  // uitest.c's, for the app

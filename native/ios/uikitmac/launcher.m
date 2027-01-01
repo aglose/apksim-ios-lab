@@ -256,7 +256,7 @@ int main(int argc, char **argv) {
         deviceName = [NSString stringWithUTF8String:argv[++i]];
       } else if (strcmp(a, "--ios-backend") == 0 && i + 1 < argc) {
         i++;  // Already dispatched to uikitmac.
-      } else if (strcmp(a, "--ios-profile") == 0 && i + 1 < argc) {
+      } else if ((strcmp(a, "--ios-profile") == 0 || strcmp(a, "--ios-keep") == 0) && i + 1 < argc) {
         i++;  // Diet/full profile applies to CoreSimulator only; accepted as no-op.
       } else if (strcmp(a, "--ios-net-proxy") == 0 && i + 1 < argc) {
         netProxy = [NSString stringWithUTF8String:argv[++i]];

@@ -598,9 +598,11 @@ final class Session {
     List<String> own = app.launch();
     String backend = lastOption(own, "--ios-backend", "auto");
     String profile = lastOption(own, "--ios-profile", "diet");
+    String keep = lastOption(own, "--ios-keep", null);
     String iosDevice = lastOption(own, "--ios-device", null);
     cmd.addAll(List.of("--ios-backend", backend));
     cmd.addAll(List.of("--ios-profile", profile));
+    if (keep != null) cmd.addAll(List.of("--ios-keep", keep));
     if (iosDevice != null) cmd.addAll(List.of("--ios-device", iosDevice));
     else cmd.addAll(List.of("--device", deviceSpec(device)));
 

@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 
 #include "sim_app.h"
+#include "sim_diet.h"
 #include "sim_limits.h"
 
 #include <crt_externs.h>
@@ -1097,7 +1098,16 @@ static int handle_command_locked(ApksimSimControls *c,
       const char *loca_args[] = {"privacy", udid, action, "location-always", c->app_info.bundle_id, NULL};
       ok = simctl_ok(c, loc_args, "privacy location", reply_buf, reply_cap) && simctl_ok(c, loca_args, "privacy location-always", reply_buf, reply_cap);
     }
-    if (ok) snprintf(reply_buf, reply_cap, "ok");
+    // The permission itself is granted without the service behind it, but then the app gets no data, or waits for it.
+    unsigned off = strcmp(action, "grant") == 0 && sim_pool_state(c->pool, APKSIM_SIM_DIET)
+                       ? sim_diet_for_permission(service) & ~sim_pool_kept(c->pool) : 0;
+    char names[320];
+    if (ok && off) {
+      snprintf(reply_buf, reply_cap, "ok, but the simulator's %s service is off: launch with --ios-keep %s", service,
+               sim_diet_names(off, names, sizeof(names)));
+    } else if (ok) {
+      snprintf(reply_buf, reply_cap, "ok");
+    }
     return 0;
   }
 

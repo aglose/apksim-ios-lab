@@ -69,7 +69,7 @@ final class Catalog {
       "--clock", "--anim-scale", "--serial", "--bluetooth", "--status-bar", "--nav-bar", "--max-fps", "--video",
       "--audio", "--biometrics", "--camera", "--network-profile", "--wifi", "--cellular", "--wifi-signal", "--device", "--rec", "--sdcard-file", "--data-file", "--broadcast", "--skin",
       "--device-kind", "--fold", "--sysfs", "--network-host", "--network-trust",
-      "--ios-backend", "--ios-profile", "--ios-device");
+      "--ios-backend", "--ios-profile", "--ios-keep", "--ios-device");
   /**
    * The addresses a `--network-host` may point at (issue 429): the server's `--network-host-allow` list, or on the agent
    * the Mac's owner's (`apksim beam config allow-host`, read at every check). None by default.
@@ -430,6 +430,9 @@ final class Catalog {
       }
       if (o.equals("--ios-profile") && !v.matches("diet|full")) {
         throw new IOException("--ios-profile takes diet or full");
+      }
+      if (o.equals("--ios-keep") && !v.matches("[a-z]{1,20}(,[a-z]{1,20}){0,31}")) {
+        throw new IOException("--ios-keep takes names of services, such as photos,contacts");
       }
       if (o.equals("--ios-device") && !v.matches("[A-Za-z0-9 ._()+-]{1,64}")) {
         throw new IOException("--ios-device takes a plain device name");

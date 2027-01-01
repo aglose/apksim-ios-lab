@@ -20,20 +20,26 @@ typedef struct {
   const char *net_proxy;     // Optional HOST:PORT passed to app env + simulator proxy
   const char *ca_cert_path;  // Optional PEM root CA installed via simctl keychain
   bool no_network;           // Start the app with its URL loading offline
-  bool full_profile;         // Needs every daemon: reboots a simulator an earlier run put on a diet
+  bool full_profile;         // Needs every service: reboots a simulator that an earlier run put on a diet
+  unsigned keep;             // Without full_profile: the groups of services that stay on (sim_diet.h)
 } ApksimSimPoolConfig;
 
 // What a run leaves behind in the warm simulator. Kept in the simulator's lock file, so the next run
 // (also after a crash) knows what to undo.
 enum {
   APKSIM_SIM_READY = 1u << 0,  // bootstatus finished since the last boot
-  APKSIM_SIM_DIET = 1u << 1,
+  APKSIM_SIM_DIET = 1u << 1,  // services are off, by overrides that stay over a boot; the kept groups are in the bits below
   APKSIM_SIM_PROXY = 1u << 2,
   APKSIM_SIM_APPEARANCE = 1u << 3,
   APKSIM_SIM_LOCALE = 1u << 4,
   APKSIM_SIM_LOCATION = 1u << 6,
   APKSIM_SIM_BIOMETRICS = 1u << 7,
+  APKSIM_SIM_DIET_DONE = 1u << 8,  // launchd was asked since the last boot what is off
 };
+#define SIM_KEPT_SHIFT 9
+#define SIM_KEPT_BITS 23
+// The groups of services the diet left on in this simulator: those asked for, and those an earlier run asked for.
+unsigned sim_pool_kept(const ApksimSimPool *pool);
 bool sim_pool_state(const ApksimSimPool *pool, unsigned flag);
 void sim_pool_set_state(ApksimSimPool *pool, unsigned flag, bool on);
 
@@ -117,6 +123,8 @@ const char *sim_pool_device_name(const ApksimSimPool *pool);
 /// The name the simulator was asked for, such as "iphone-se"; empty when none was, or no device type has it.
 const char *sim_pool_requested_name(const ApksimSimPool *pool);
 const char *sim_pool_runtime_name(const ApksimSimPool *pool);
+/// The folder of the runtime's own files on the Mac; empty when simctl does not say.
+const char *sim_pool_runtime_root(const ApksimSimPool *pool);
 pid_t sim_pool_app_pid(const ApksimSimPool *pool);
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid);
 int sim_pool_shim_port(const ApksimSimPool *pool);
