@@ -34,6 +34,7 @@ good-faith summary, not legal advice.
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.19.0 (fetched by `experimental/ios-linux-macho/javascriptcore/fetch.py`; in the Linux iOS runner's `JavaScriptCore.dylib`) | The script engine under JavaScriptCore | MIT (`LICENSE.quickjs-ng.txt` beside the runner in the image) |
 | [dotnet/macios](https://github.com/dotnet/macios) (commit `0ce48694987fcd2d21d3f4562c42b0fe988b29cd`; AudioToolbox and AVFAudio numeric constants in `experimental/ios-linux-macho/sdk/include/AudioToolbox/`) | Numeric constants for audio file and converter APIs | MIT |
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (`website/assets/fonts`: the documentation site only, not in a release) | The site's text and code fonts | SIL Open Font License 1.1 (the two license files are beside the fonts) |
+| [SimSlim](https://github.com/MobAI-App/simslim) (names of services compared with its list, and where the simulator keeps its overrides; `native/ios/coresim/sim_diet.c`) | The iOS simulator without the background services an app does not need | MIT; notice below |
 
 The Compose test app in `testapks/composeapp` depends on AndroidX, Compose, Kotlin, ExoPlayer/Media3, OkHttp and
 other libraries (Apache 2.0) that Gradle resolves when it is built; its `webrtc` module on
@@ -93,3 +94,32 @@ same text as [LICENSE](LICENSE)) and say so in their headers.
 `ShadowContextWrapper` (MIT, as above), and
 `CppApkAssets` and `ResourceString` (transliterated from Android's sources; Apache 2.0). Each says in its header what
 was changed.
+
+## SimSlim
+
+```
+MIT License
+
+Copyright (c) 2026 Interlap
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+`native/ios/coresim/sim_diet.c` has a list of its own, made from what the simulator loads, and no code of SimSlim. Its list and notes
+helped to choose: most names are in both.

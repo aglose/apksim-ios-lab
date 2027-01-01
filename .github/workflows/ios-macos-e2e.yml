@@ -23,9 +23,9 @@ concurrency:
 jobs:
   ios-macos-e2e:
     runs-on: macos-15
-    # Allow one slow launch (at most 34 min including the margin in ios_limits.py), about 20 min for the rest
+    # Allow one slow launch (at most 43 min including the margin in ios_limits.py), about 20 min for the rest
     # of a typical run, and room for runner exit and pool deletion. Several slow launches can hit the job limit.
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Check CoreSimulator time budgets
