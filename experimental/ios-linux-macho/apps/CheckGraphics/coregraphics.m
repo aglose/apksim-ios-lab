@@ -17,6 +17,14 @@ static void geometry(void) {
         "CGRectContainsPoint", "edges");
   CHECK(CGRectIntersectsRect(r, r) && !CGRectIntersectsRect(r, CGRectMake(40, 20, 5, 5)), "CGRectIntersectsRect",
         "touching rects");
+  CHECK(CGRectContainsRect(r, CGRectNull) && !CGRectContainsRect(CGRectNull, r) && CGRectContainsRect(r, CGRectMake(40, 60, 0, 0)) &&
+            !CGRectContainsRect(r, CGRectMake(50, 20, 0, 0)), "CGRectContainsRect", "null or empty ones");
+  int outside = 0;
+  for (int i = 1; i < 1000; i++) {  // the far edges, rounded, are no reason to be outside
+    CGRect inner = CGRectMake(i / 7.0, i / 11.0, i / 13.0, i / 17.0);
+    outside += !CGRectContainsRect(CGRectInset(inner, -0.1, -0.1), inner) || CGRectContainsRect(CGRectInset(inner, 0.01, 0.01), inner);
+  }
+  CHECK(!outside, "CGRectContainsRect of fractions", "%d of 999 are wrong", outside);
   CHECK(CGRectEqualToRect(CGRectMake(5, 5, -5, -5), CGRectMake(0, 0, 5, 5)), "CGRectEqualToRect",
         "standardised rects are equal");
   CHECK(CGRectIsEmpty(CGRectMake(1, 1, 0, 5)) && CGRectIsEmpty(CGRectNull), "CGRectIsEmpty", "wrong");
@@ -184,6 +192,22 @@ static void drawing(void) {
   CGContextAddRect(c, CGRectMake(10, 10, 10, 10));
   CGContextEOFillPath(c);
   CHECK(at(c, 5, 5).a == 255 && at(c, 15, 15).a == 0, "EOFill", "%d %d", at(c, 5, 5).a, at(c, 15, 15).a);
+  CGContextRelease(c);
+}
+
+static void not_numbers(void) {  // a matrix with one draws nothing, and does no harm to what comes after it
+  CGContextRef c = bitmap(8, 8);
+  for (int i = 0; i < 2; i++) {
+    CGContextSaveGState(c);
+    CGContextConcatCTM(c, i ? CGAffineTransformMake(1, 0, 0, 1, INFINITY, 0) : CGAffineTransformMake(NAN, 0, 0, 1, 0, 0));
+    CGContextSetRGBFillColor(c, 1, 0, 0, 1);
+    CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+    CGContextRestoreGState(c);
+    PIXEL(at(c, 4, 4), 0, 0, 0, 0, 0, i ? "a matrix with an infinity" : "a matrix with a NaN");
+  }
+  CGContextSetRGBFillColor(c, 0, 1, 0, 1);
+  CGContextFillRect(c, CGRectMake(0, 0, 8, 8));
+  PIXEL(at(c, 4, 4), 0, 255, 0, 255, 0, "after such a matrix");
   CGContextRelease(c);
 }
 
@@ -553,6 +577,7 @@ void core_graphics(void) {
   geometry();
   paths();
   drawing();
+  not_numbers();
   blending();
   gradients_and_shadows();
   images_in_cg();
