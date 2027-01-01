@@ -1,0 +1,32 @@
+{
+  "name": "Inpenso",
+  "repo": "https://github.com/VintusS/Inpenso",
+  "commit": "cffe086a49c085abe8b0081990205033b96e1306",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "Inpenso.xcodeproj",
+  "scheme": "Inpenso",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.dragomir.Inpenso",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "wallet",
+      "what": "Create a bank wallet for the year."
+    },
+    {
+      "id": "rename",
+      "what": "Rename the wallet for the following year."
+    },
+    {
+      "id": "category",
+      "what": "Add a custom spending category for a future year."
+    },
+    {
+      "id": "restore",
+      "what": "Verify both customizations in their respective lists."
+    }
+  ]
+}

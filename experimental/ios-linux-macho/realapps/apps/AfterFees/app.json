@@ -1,0 +1,28 @@
+{
+  "name": "AfterFees",
+  "repo": "https://github.com/thatpicoder/AfterFees",
+  "commit": "108502e4af5150b2f9f5adc2ef74c6c08bf7de4d",
+  "license": "GPL-3.0-only",
+  "ui": "SwiftUI",
+  "project": "AfterFees.xcodeproj",
+  "scheme": "AfterFees",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "org.bitetheapple.AfterFees",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "estimate",
+      "what": "Estimate proceeds on a hundred dollar sale."
+    },
+    {
+      "id": "shipping",
+      "what": "Include ten dollars of shipping in the payout estimate."
+    },
+    {
+      "id": "promote",
+      "what": "Price a promoted listing at the default five percent rate."
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "NumberTileGame",
+  "repo": "https://github.com/austinzheng/iOS-2048",
+  "commit": "7c0840a0f7bd77b01d6a36778a253f8f4b2e6529",
+  "license": "MIT",
+  "ui": "ObjC",
+  "project": "NumberTileGame/NumberTileGame.xcodeproj",
+  "scheme": "NumberTileGame",
+  "xcode": "16.4",
+  "configuration": "Release",
+  "setup": [],
+  "xcodebuild": [
+    "IPHONEOS_DEPLOYMENT_TARGET=15.0"
+  ],
+  "bundle_id": "f3nghuang.NumberTileGame",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "play",
+      "what": "Start a game with two tiles and a zero score."
+    },
+    {
+      "id": "merge",
+      "what": "Swipe until two matching tiles merge and score points."
+    },
+    {
+      "id": "new-game",
+      "what": "Start over after quitting and check that the old score is gone."
+    }
+  ]
+}

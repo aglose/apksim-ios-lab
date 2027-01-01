@@ -1,0 +1,39 @@
+{
+  "name": "Dime",
+  "repo": "https://github.com/rafsoh/dimeApp",
+  "commit": "1ea91dd903c3ff26bb0b62bc68a15716d7e4ea1d",
+  "license": "GPL-3.0-only",
+  "ui": "SwiftUI",
+  "project": "app/dime.xcodeproj",
+  "scheme": "dime",
+  "xcode": "27.2",
+  "configuration": "Release",
+  "setup": [],
+  "xcodebuild": [
+    "SWIFT_OPTIMIZATION_LEVEL=-Onone"
+  ],
+  "bundle_id": "com.rafaelsoh.dime",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "account",
+      "what": "Create a separate local spending account during setup."
+    },
+    {
+      "id": "categories",
+      "what": "Check Food in the starter categories and skip the reminder prompt."
+    },
+    {
+      "id": "expense",
+      "what": "Log a $125 expense and find its amount and receipt number in the log."
+    },
+    {
+      "id": "rename",
+      "what": "Rename the spending account in settings."
+    },
+    {
+      "id": "restore",
+      "what": "Check the expense and renamed ledger after relaunch."
+    }
+  ]
+}

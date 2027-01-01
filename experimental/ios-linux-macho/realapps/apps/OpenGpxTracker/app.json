@@ -1,0 +1,34 @@
+{
+  "name": "OpenGpxTracker",
+  "repo": "https://github.com/merlos/iOS-Open-GPX-Tracker",
+  "commit": "cd0954ffcd5ae688b76f8b796607c98ea5c6a0eb",
+  "license": "GPL-3.0-or-later",
+  "ui": "UIKit",
+  "project": "OpenGpxTracker.xcodeproj",
+  "scheme": "OpenGpxTracker",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [
+    "sed -i '' '/BF692F7B2209AAFC00F8A0F1 .*,$/d; /BF692F722209AAFC00F8A0F1 .*,$/d' OpenGpxTracker.xcodeproj/project.pbxproj"
+  ],
+  "bundle_id": "org.merlos.OpenGpxTracker",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "record",
+      "what": "Start a GPS logging session, then pause it."
+    },
+    {
+      "id": "resume",
+      "what": "Resume the paused session and reopen the save dialog."
+    },
+    {
+      "id": "save",
+      "what": "Save a named GPX and check its suggested name when saving again."
+    },
+    {
+      "id": "reset",
+      "what": "Cancel the second save and discard the active session."
+    }
+  ]
+}

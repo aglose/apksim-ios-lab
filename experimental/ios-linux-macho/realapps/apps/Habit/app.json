@@ -1,0 +1,34 @@
+{
+  "name": "Habit",
+  "repo": "https://github.com/okmoz/Habit",
+  "commit": "457711d500bf50626fdbb7260b6a4b00e504c305",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "Habit.xcodeproj",
+  "scheme": "Habit",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [
+    "sed -i '' '/0259820F2A2A16E80085D29E .*,$/d' Habit.xcodeproj/project.pbxproj"
+  ],
+  "bundle_id": "co.nazariizomko.Habit",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "create",
+      "what": "Create a habit named 10000 for a step goal."
+    },
+    {
+      "id": "review",
+      "what": "Inspect the daily schedule and completion history."
+    },
+    {
+      "id": "edit",
+      "what": "Rename the habit to 12000 and check it after restarting."
+    },
+    {
+      "id": "delete",
+      "what": "Remove the habit and verify the change after relaunch."
+    }
+  ]
+}

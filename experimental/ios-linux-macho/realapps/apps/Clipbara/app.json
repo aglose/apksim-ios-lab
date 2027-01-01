@@ -1,0 +1,35 @@
+{
+  "name": "Clipbara",
+  "repo": "https://github.com/mobrava/Clipbara",
+  "commit": "9f941e099a34e689551dc9efee7fc8c414ca24b2",
+  "license": "GPL-3.0-only",
+  "ui": "SwiftUI",
+  "project": "Clipbara.xcodeproj",
+  "scheme": "ClipbaraiOS",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [
+    "brew install xcodegen",
+    "xcodegen generate"
+  ],
+  "bundle_id": "com.minsang.Clipbara",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "organize",
+      "what": "Skip optional setup and make a pinboard for the year."
+    },
+    {
+      "id": "rename",
+      "what": "Rename the board using its row menu."
+    },
+    {
+      "id": "restore",
+      "what": "Reopen the pinboard chooser after relaunch."
+    },
+    {
+      "id": "delete",
+      "what": "Confirm removal of the pinboard."
+    }
+  ]
+}

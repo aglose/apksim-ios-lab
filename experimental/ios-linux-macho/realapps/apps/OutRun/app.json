@@ -1,0 +1,33 @@
+{
+  "name": "OutRun",
+  "repo": "https://github.com/timfraedrich/OutRun",
+  "commit": "c49cecf4bd9e297c18adfee27f95803e294c1d55",
+  "license": "GPL-3.0-or-later",
+  "ui": "SwiftUI",
+  "project": "OutRun.xcodeproj",
+  "scheme": "OutRun",
+  "xcode": "27.2",
+  "configuration": "Debug",
+  "xcodebuild": ["SWIFT_ENABLE_EXPLICIT_MODULES=NO"],
+  "setup": [],
+  "bundle_id": "de.tadris.OutRun",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "profile",
+      "what": "Set up a named local profile and skip Health import."
+    },
+    {
+      "id": "units",
+      "what": "Verify metric distance and speed in the workout settings."
+    },
+    {
+      "id": "edit",
+      "what": "Change the display name in the saved profile."
+    },
+    {
+      "id": "restore",
+      "what": "Verify the local profile after leaving the app."
+    }
+  ]
+}

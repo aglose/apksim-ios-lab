@@ -1,0 +1,37 @@
+{
+  "name": "NetNewsWire",
+  "repo": "https://github.com/Ranchero-Software/NetNewsWire",
+  "commit": "e8146d3bb3fc5b5931c5cc7958270abc081bbff6",
+  "license": "MIT",
+  "ui": "mixed",
+  "project": "NetNewsWire.xcodeproj",
+  "scheme": "NetNewsWire-iOS",
+  "xcode": "26.3",
+  "configuration": "Debug",
+  "setup": [
+    "PROJECT_DIR=\"$PWD\" ./buildscripts/updateSecrets.sh"
+  ],
+  "xcodebuild": [
+    "OTHER_SWIFT_FLAGS=$(inherited) -DDEBUG -DSKIP_APP_GROUP_ACCESS"
+  ],
+  "bundle_id": "com.ranchero.NetNewsWire.iOS-DEBUG",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "folder",
+      "what": "Make a folder for feeds on the local account."
+    },
+    {
+      "id": "rename",
+      "what": "Rename the folder from its context menu."
+    },
+    {
+      "id": "restore",
+      "what": "Verify the new name after restarting the reader."
+    },
+    {
+      "id": "delete",
+      "what": "Delete the empty feed folder."
+    }
+  ]
+}

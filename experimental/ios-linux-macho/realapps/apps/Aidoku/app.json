@@ -1,0 +1,32 @@
+{
+  "name": "Aidoku",
+  "repo": "https://github.com/Aidoku/Aidoku",
+  "commit": "8aa4334ef96210ae3409a77c46ca1ad8407ced44",
+  "license": "GPL-3.0-only",
+  "ui": "mixed",
+  "project": "Aidoku.xcodeproj",
+  "scheme": "Aidoku (iOS)",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "app.aidoku.Aidoku",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "category",
+      "what": "Give the empty library a reading category."
+    },
+    {
+      "id": "rename",
+      "what": "Rename the category from its context menu."
+    },
+    {
+      "id": "restore",
+      "what": "Reopen library preferences to check the saved category."
+    },
+    {
+      "id": "delete",
+      "what": "Delete the category without fetching any titles."
+    }
+  ]
+}

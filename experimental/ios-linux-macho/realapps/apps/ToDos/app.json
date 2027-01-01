@@ -1,0 +1,32 @@
+{
+  "name": "ToDos",
+  "repo": "https://github.com/SwiftieDev/SwiftUI-ToDos-App",
+  "commit": "73ffb1aa7f865f8851771a2742ea80d1954e049e",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "ToDos.xcodeproj",
+  "scheme": "ToDos",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.swiftiedev.ToDos",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "create",
+      "what": "Create a reminder list from the empty state."
+    },
+    {
+      "id": "second",
+      "what": "Add a second list and open its reminder editor."
+    },
+    {
+      "id": "restore",
+      "what": "Check that both lists survive a relaunch."
+    },
+    {
+      "id": "reminder",
+      "what": "Add a reminder and check the saved count in its list after relaunch."
+    }
+  ]
+}

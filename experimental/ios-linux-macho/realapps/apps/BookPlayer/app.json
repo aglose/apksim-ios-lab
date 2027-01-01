@@ -1,0 +1,35 @@
+{
+  "name": "BookPlayer",
+  "repo": "https://github.com/TortugaPower/BookPlayer",
+  "commit": "7b3bd3e11edfb962b0c2de2729aef34563c292a4",
+  "license": "GPL-3.0-only",
+  "ui": "mixed",
+  "project": "BookPlayer.xcodeproj",
+  "scheme": "BookPlayer",
+  "xcode": "27.2",
+  "configuration": "Debug",
+  "setup": [
+    "cp BuildConfiguration/Debug.template.xcconfig BuildConfiguration/Debug.xcconfig",
+    "sed -i '' '/4140EA58227288EF0009F794 .*,$/d; /4140EA4D227288EF0009F794 .*,$/d' BookPlayer.xcodeproj/project.pbxproj"
+  ],
+  "bundle_id": "com.replace.me",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "folder",
+      "what": "Create an audiobook folder in the empty library."
+    },
+    {
+      "id": "series",
+      "what": "Organize a series in a nested folder."
+    },
+    {
+      "id": "restore",
+      "what": "Navigate back into the saved series after a relaunch."
+    },
+    {
+      "id": "import",
+      "what": "Inspect the available import options in the series folder."
+    }
+  ]
+}

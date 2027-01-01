@@ -1,0 +1,35 @@
+{
+  "name": "PocketCasts",
+  "repo": "https://github.com/Automattic/pocket-casts-ios",
+  "commit": "b988672d770111fcc410a5eca9a7cd441662d107",
+  "license": "MPL-2.0",
+  "ui": "mixed",
+  "project": "podcasts.xcodeproj",
+  "scheme": "pocketcasts",
+  "xcode": "27.2",
+  "configuration": "Release",
+  "setup": [
+    "make external_contributor",
+    "sed -i '' '/BDD3018A1EFB9356004A9972 .*,$/d; /BDD301811EFB9356004A9972 .*,$/d' podcasts.xcodeproj/project.pbxproj"
+  ],
+  "bundle_id": "au.com.shiftyjelly.podcasts",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "guest",
+      "what": "Decline interests and reopen as a guest from the offline recommendations screen."
+    },
+    {
+      "id": "archive",
+      "what": "Keep played episodes for a day."
+    },
+    {
+      "id": "starred",
+      "what": "Include starred episodes in the archive rule."
+    },
+    {
+      "id": "restore",
+      "what": "Check both archive settings after relaunch."
+    }
+  ]
+}

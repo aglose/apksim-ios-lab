@@ -1,0 +1,31 @@
+{
+  "name": "Bark",
+  "repo": "https://github.com/Finb/Bark",
+  "commit": "6480da4b204cafcf0d5bdaf7813f749a68e9a179",
+  "license": "MIT",
+  "ui": "UIKit",
+  "workspace": "Bark.xcworkspace",
+  "scheme": "Bark",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [
+    "pod install",
+    "sed -i '' '/A20000000000000000000010 .*,$/d; /A20000000000000000000012 .*,$/d' Bark.xcodeproj/project.pbxproj"
+  ],
+  "bundle_id": "me.fin.bark",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "archive",
+      "what": "Turn off automatic message archiving."
+    },
+    {
+      "id": "restore",
+      "what": "Check the stored preference and turn archiving back on."
+    },
+    {
+      "id": "backup",
+      "what": "Open the share sheet for the local message history export."
+    }
+  ]
+}

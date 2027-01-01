@@ -1,0 +1,32 @@
+{
+  "name": "Calculator",
+  "repo": "https://github.com/Shubham0812/Calculator_UI",
+  "commit": "e2a182cf2d3785579b31502fbdc8a264c71de62b",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "Calculator_UI.xcodeproj",
+  "scheme": "Calculator_UI",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.shubham-iosdev.Calculator-UI",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "multiply",
+      "what": "Calculate the number of items in three dozen."
+    },
+    {
+      "id": "subtract",
+      "what": "Subtract a discount from the previous result."
+    },
+    {
+      "id": "correct",
+      "what": "Clear the display and replace an incorrect operation before evaluating."
+    },
+    {
+      "id": "negative",
+      "what": "Negate the result and check the signed display."
+    }
+  ]
+}

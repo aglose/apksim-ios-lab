@@ -1,0 +1,28 @@
+{
+  "name": "GoMap",
+  "repo": "https://github.com/bryceco/GoMap",
+  "commit": "69b8a83b54f541220be616b438ab0da9b3b76343",
+  "license": "ISC",
+  "ui": "UIKit",
+  "project": "src/GoMap.xcodeproj",
+  "scheme": "GoMap",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "com.bryceco.GoMap",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "presets",
+      "what": "Choose French for OpenStreetMap presets only."
+    },
+    {
+      "id": "restore",
+      "what": "Verify that the preset override survives a relaunch."
+    },
+    {
+      "id": "automatic",
+      "what": "Restore the system language for map editing."
+    }
+  ]
+}

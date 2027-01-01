@@ -1,0 +1,35 @@
+{
+  "name": "SyncUps",
+  "repo": "https://github.com/pointfreeco/syncups",
+  "commit": "170bc1ad7b0ec1e64606d7c45c54456a0f26b04c",
+  "license": "MIT",
+  "ui": "SwiftUI",
+  "project": "SyncUps.xcodeproj",
+  "scheme": "SyncUps",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [
+    "sed -i '' 's/SWIFT_VERSION = 6.0;/SWIFT_VERSION = 5.0;/' SyncUps.xcodeproj/project.pbxproj",
+    "sed -i '' 's/^        path[.]append([.]record(/        self.path.append(.record(/' SyncUps/App.swift"
+  ],
+  "bundle_id": "co.pointfree.SyncUps",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "create",
+      "what": "Create a meeting with a month as its title and two participant IDs."
+    },
+    {
+      "id": "edit",
+      "what": "Rename the meeting without losing either attendee."
+    },
+    {
+      "id": "restore",
+      "what": "Reopen the saved meeting and verify both participant IDs."
+    },
+    {
+      "id": "delete",
+      "what": "Confirm deletion and check that the meeting stays gone."
+    }
+  ]
+}

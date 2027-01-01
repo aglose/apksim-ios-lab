@@ -1,0 +1,34 @@
+{
+  "name": "Wikipedia",
+  "repo": "https://github.com/wikimedia/wikipedia-ios",
+  "commit": "b80afc16bb52253fb453d4424fbbcc396ec69433",
+  "license": "MIT",
+  "ui": "mixed",
+  "project": "Wikipedia.xcodeproj",
+  "scheme": "Wikipedia",
+  "xcode": "26.3",
+  "configuration": "Debug",
+  "setup": [
+    "./scripts/setup_bundle_id ci"
+  ],
+  "bundle_id": "org.wikimedia.wikipedia",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "languages",
+      "what": "Review the initial language selected for en_US."
+    },
+    {
+      "id": "add",
+      "what": "Find and add French to the preferred Wikipedias."
+    },
+    {
+      "id": "finish",
+      "what": "Skip analytics and check the empty saved library."
+    },
+    {
+      "id": "restore",
+      "what": "Verify French in My languages after relaunch."
+    }
+  ]
+}

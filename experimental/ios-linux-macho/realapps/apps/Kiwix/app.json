@@ -1,0 +1,38 @@
+{
+  "name": "Kiwix",
+  "repo": "https://github.com/kiwix/kiwix-apple",
+  "commit": "32b4d877335705bf8e32640799dbce914698bc14",
+  "license": "GPL-3.0-or-later",
+  "ui": "mixed",
+  "project": "Kiwix.xcodeproj",
+  "scheme": "Kiwix",
+  "xcode": "27.2",
+  "configuration": "Release",
+  "setup": [
+    "brew install xcodegen",
+    "curl -fsSL https://download.kiwix.org/release/libkiwix/libkiwix_xcframework-15.0.0.tar.gz | tar -x --strip-components 2",
+    "for headers in CoreKiwix.xcframework/*/Headers; do cp Support/CoreKiwix.modulemap \"$headers/module.modulemap\"; done",
+    "python3 localizations.py generate",
+    "xcodegen generate"
+  ],
+  "bundle_id": "self.Kiwix",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "downloads",
+      "what": "Check pending archive downloads from the initial catalogue."
+    },
+    {
+      "id": "theme",
+      "what": "Choose a dark reading theme."
+    },
+    {
+      "id": "restore",
+      "what": "Check the theme in a new reader session."
+    },
+    {
+      "id": "bookmarks",
+      "what": "Check saved pages independently of the catalogue."
+    }
+  ]
+}

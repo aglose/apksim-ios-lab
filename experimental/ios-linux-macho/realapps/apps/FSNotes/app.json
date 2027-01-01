@@ -1,0 +1,32 @@
+{
+  "name": "FSNotes",
+  "repo": "https://github.com/glushchenko/fsnotes",
+  "commit": "9ac1c03266d1db3c6565273dd0437b014b2f4be3",
+  "license": "MIT",
+  "ui": "UIKit",
+  "workspace": "FSNotes.xcworkspace",
+  "scheme": "FSNotes iOS",
+  "xcode": "26.3",
+  "configuration": "Release",
+  "setup": [],
+  "bundle_id": "co.fluder.mobile.FSNotes-iOS",
+  "network": "none",
+  "tasks": [
+    {
+      "id": "create",
+      "what": "Create a Markdown note by submitting the search field."
+    },
+    {
+      "id": "search",
+      "what": "Search by part of the title after relaunching."
+    },
+    {
+      "id": "pin",
+      "what": "Pin the result and verify its changed menu command."
+    },
+    {
+      "id": "remove",
+      "what": "Trash the pinned note and check that search no longer finds it."
+    }
+  ]
+}
