@@ -1,4 +1,5 @@
 """Vision and Core Image's detectors: codes and rectangles in images, buffers and files; what is not there is a request that fails."""
+PARTS = "images", "characters", "buffers", "sheets", "detector", "missing"
 GAPS = {
     "Vision: VNRecognizeTextRequest",
     "Vision: VNDetectFaceRectanglesRequest",
@@ -8,6 +9,9 @@ GAPS = {
 
 
 def check(app):
+    for part in PARTS:  # they run beside the screen; under emulation all of them together have taken longer than a minute
+        app.wait_for(f"{part} to be done", lambda: f"[app] vision: did {part}" in app.log, 40)
+    app.wait_for("the result", lambda: any(s.startswith("[app] vision") and s.endswith(("passed", "failed")) for s in app.log))
     app.expect("[app] vision passed" in app.log, app.tail())
     app.expect(app.gaps() == GAPS, app.gaps())
     app.tap_text("Scan")
