@@ -26,7 +26,8 @@ changes how time is spent, not how the tree is read.
 
 - **Idle** (`Uia.idle`, behind `UiAutomation.waitForIdle`, which every query calls first). The main queue is run one
   task at a time until one of:
-  - *quiet*: nothing is queued that is due soon (within the quiet time; with `--realtime-clock` within 50 ms, as before);
+  - *quiet*: nothing is queued that is due soon (within the quiet time; with `--realtime-clock` within 50 ms, as before),
+    nor an accessibility event within the quiet time (a view posts its scroll event 100 ms ahead);
   - *steady*: frames or recurring work keep coming, but a hash of the accessibility tree (`UiaTree.fingerprint`: every
     view's position, state and text, and a node provider's nodes, so Compose) has not changed for
     `-Dapksim.uia.steadyMs` (250) of the app's time. An endless animation that moves nothing ends here; the classic

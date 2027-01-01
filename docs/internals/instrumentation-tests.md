@@ -646,7 +646,11 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
 everything above; docs/uiautomator-engine.md has the design, the measurements and what is not done). `Uia` decides
 what UiAutomator otherwise waits for: an idle wait runs the main queue until nothing is due soon, or frames keep
 coming while a hash of the accessibility tree (`UiaTree`) has stood still for 250 ms of the app's time, or a tree
-still moving has had 1000 ms; with `--realtime-clock` its own waits fast-forward (`RealTimeClock.fastForward`: the
+still moving has had 1000 ms. An accessibility event already posted within the wait's quiet time (a view's scroll event,
+a window's content change: up to 100 ms ahead) comes first, as on a device, whose idle is a time without events: a
+RecyclerView's from its first layout has no indexes, and when it reached the first swipe's wait `scrollUntil` took it for
+the end of the list (`UiaEngineTest#anIdleScreenHasNoEventOnItsWay`; seen once in CI, with `--realtime-clock`, where only
+what was due within 50 ms was waited for). With `--realtime-clock` its own waits fast-forward (`RealTimeClock.fastForward`: the
 clock moves to the next frame or message without the wall-clock wait, real time's base moved back by what was
 skipped), which covers idle waits, the frame wait after a swipe's step and the sleeps UiAutomator paces gestures with
 (the translator sends `SystemClock.sleep` in `androidx/test/uiautomator/` classes to `Uia.sleep` with its kind,
@@ -658,7 +662,7 @@ a wait's whole timeout used to pass in a few real milliseconds. The test app's U
 `--realtime-clock`: 42.1 s classic (19 tests), 8.8 s with the engine (23); the suite's 342 tests pass with it on either
 clock. `UiaEngineTest` (CI runs it and the other
 UiAutomator tests with `--uia engine -e uiaEngine true`, on both clocks) checks it, and passes on the API 36 emulator.
-`-Dapksim.uia.trace=true` prints each idle wait, sleep and event.
+`-Dapksim.uia.trace=true` prints each idle wait, sleep and event, a scroll event with its indexes and place.
 
 Not supported yet: `adb shell am instrument` of a test APK (only of a self-targeting instrumentation, see "adb device"), shell commands that need another process or the Host loop (input, screencap, `am instrument`), and
 test-services shell calls. A test that reaches a
