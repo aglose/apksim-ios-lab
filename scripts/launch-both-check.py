@@ -120,8 +120,15 @@ def main() -> int:
         token = td_path / "test-token"
         token.write_text("paired-launch-test-only")
         with socket.socket() as free:
+            free.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             free.bind(("127.0.0.1", 0))
             fixed = free.getsockname()[1]
+            # Close the server side first. The fixed port is reusable even during TIME_WAIT.
+            free.listen()
+            with socket.create_connection(free.getsockname(), timeout=2) as client:
+                accepted, _ = free.accept()
+                accepted.close()
+                assert client.recv(1) == b""
         authenticated = subprocess.Popen(
             [sys.executable, str(BOTH), "--headless", "--json", "--android-control", str(fixed),
              "--control-token-file", str(token), str(apk), str(ipa)], env=env,
@@ -129,8 +136,14 @@ def main() -> int:
         try:
             import select
             assert select.select([authenticated.stdout], [], [], 10)[0], "authenticated launch timed out"
-            assert json.loads(authenticated.stdout.readline())["android"]["control"] == fixed
+            line = authenticated.stdout.readline()
+            assert line, authenticated.stderr.read()
+            assert json.loads(line)["android"]["control"] == fixed
             authenticated.send_signal(signal.SIGHUP)
+            if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+                time.sleep(0.3)
+                assert authenticated.poll() is None, "inherited nohup was lost"
+                authenticated.terminate()
             authenticated.wait(timeout=5)
         finally:
             if authenticated.poll() is None:

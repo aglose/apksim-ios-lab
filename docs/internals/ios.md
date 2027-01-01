@@ -341,6 +341,7 @@ The Linux image omits the Mac script.
   `apksim-ios-ext-locks` in the macOS user temporary directory for external UDIDs so checkouts with different `STATE` dirs do not collide;
   `<STATE>/ios/pool` for pooled simulators) from `pool_dir` (the CoreSimulator device set passed to `simctl --set`)
   so advisory locks (`run-<UDID>.lock`) and shim port files (`shim-<UDID>.port`) never pollute external device sets.
+  Pooled launches also hold the per-user lock, so a second checkout cannot drive that UDID through an explicit device set.
   When `--ios-udid` is set without `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`.
   Without explicit `--ios-profile` or `--ios-keep`, `preserve_profile` boots and uses the simulator without writing
   `disabled.plist` or unloading daemons (preserving existing `simslim`-tuned simulators).

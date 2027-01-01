@@ -61,7 +61,7 @@ char ***_NSGetEnviron(void) { return &environ; }
 #include <crt_externs.h>
 #endif
 struct ApksimSimPool {
-  char pool_dir[PATH_MAX], udid[128], net_proxy[256], ca_cert_path[PATH_MAX], timezone[64], shim_port_file[PATH_MAX],
+  char pool_dir[PATH_MAX], lock_dir[PATH_MAX], udid[128], net_proxy[256], ca_cert_path[PATH_MAX], timezone[64], shim_port_file[PATH_MAX],
       container[PATH_MAX];
   _Atomic int app_pid;
   bool created, offline;
@@ -84,7 +84,7 @@ static int64_t apksim_mono_nanos(void) {
 }
 @CUT@
 int main(int argc, char **argv) {  // FRESH CREATED | launch URL BUDGET_MS | calls
-  struct ApksimSimPool pool = {.pool_dir = "/pool", .udid = "UDID", .created = atoi(argv[2])};
+  struct ApksimSimPool pool = {.pool_dir = "/pool", .lock_dir = "/pool", .udid = "UDID", .created = atoi(argv[2])};
   char err[1536] = "";
   if (!strcmp(argv[1], "ca")) {
     if (argv[2][0] && !sim_pool_configure_network(&pool, NULL, argv[2], err, sizeof(err))) return 2;
@@ -241,7 +241,12 @@ DIET = r"""
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-struct ApksimSimPool { char pool_dir[PATH_MAX], udid[128], runtime_root[PATH_MAX]; int lock_fd; unsigned state; };
+#include <sys/file.h>
+struct ApksimSimPool {
+  char pool_dir[PATH_MAX], udid[128], runtime_root[PATH_MAX], lock_dir[PATH_MAX], shared_dir[PATH_MAX];
+  int lock_fd, shared_fd;
+  unsigned state;
+};
 static _Thread_local int64_t t_deadline_ms;
 static _Thread_local char t_last_why[512];
 int64_t apksim_mono_nanos(void) {
@@ -253,6 +258,22 @@ int64_t apksim_mono_nanos(void) {
 int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep LIST | key NAME | binary PATH | permission NAME
   char err[1024] = "", names[320];
   unsigned keep = 0;
+  if (!strcmp(argv[1], "locks")) {
+    ApksimSimPool pooled = {.lock_dir = "local", .shared_dir = "shared"};
+    ApksimSimPool external = {.lock_dir = "shared", .shared_dir = "shared"};
+    bool busy;
+    if (!lock_device(&pooled, "UDID", &busy, err, sizeof(err))) return 1;
+    if (lock_device(&external, "UDID", &busy, err, sizeof(err)) || !busy) return 2;
+    close(pooled.shared_fd);
+    close(pooled.lock_fd);
+    if (!lock_device(&external, "UDID", &busy, err, sizeof(err))) return 3;
+    if (lock_device(&pooled, "UDID", &busy, err, sizeof(err)) || !busy) return 4;
+    close(external.lock_fd);
+    if (!lock_device(&pooled, "UDID", &busy, err, sizeof(err))) return 5;
+    close(pooled.shared_fd);
+    close(pooled.lock_fd);
+    return 0;
+  }
   if (strcmp(argv[1], "run")) {
     bool ok = true;
     if (!strcmp(argv[1], "keep")) ok = sim_diet_parse_keep(argv[2], &keep, err, sizeof(err));
@@ -525,12 +546,15 @@ def check_diet(c: Checks, tmp: Path):
     code = "\n".join(cut(pool, name) for name in (
         "pool_err", "sim_pool_limit_calls", "sim_pool_time_left", "simctl_why", "sim_pool_simctl", "sim_pool_simctl_why", "install_simctl",
         "install_pause_ms", "install_now_ms", "install_log", "install_host", "sim_pool_state", "sim_pool_set_state", "sim_pool_kept",
-        "sim_pool_udid", "sim_pool_runtime_root", "shut_down", "start_boot", "wait_booted", "boot_device"))
+        "claim_lock", "lock_device", "sim_pool_udid", "sim_pool_runtime_root", "shut_down", "start_boot", "wait_booted", "boot_device"))
     (dir / "diet.c").write_text(DIET.replace("@CUT@", code.replace('"/usr/bin/xcrun"', f'"{dir}/simctl"')), encoding="utf-8")
     flags = ["-I", str(next((tmp / "sdk").rglob("crt_externs.h")).parent)] if sys.platform != "darwin" else []  # as portable_source
     subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-pthread", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                     "-include", str(tmp / "short_limits.h"), f'-DSIM_OVERRIDES_ROOT="{dir}"', "-I", str(COMMON), "-I", str(CORESIM), *flags,
                     str(dir / "diet.c"), str(CORESIM / "sim_diet.c"), str(CORESIM / "sim_install.c"), str(tmp / "ios_archive.c"), "-o", str(dir / "run")], check=True)
+    (dir / "local").mkdir()
+    (dir / "shared").mkdir()
+    subprocess.run([str(dir / "run"), "locks"], cwd=dir, check=True)
     (dir / "simctl").write_text(SIMULATOR.replace("@PYTHON@", sys.executable).replace("@DIR@", str(dir)))
     (dir / "simctl").chmod(0o755)
     source = (CORESIM / "sim_diet.c").read_text(encoding="utf-8")
