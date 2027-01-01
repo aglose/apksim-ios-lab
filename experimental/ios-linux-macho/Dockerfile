@@ -61,7 +61,7 @@ RUN python3 build.py frameworks javascriptcore
 FROM swift AS macho
 COPY --from=kit /src/experimental/ios-linux-macho/build/ build/
 COPY experimental/ios-linux-macho/ ./
-RUN python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build && python3 tests/plugins.py build
+RUN APPS_AT_ONCE=$(nproc) python3 build.py frameworks javascriptcore swift apps && python3 tests/headers.py && python3 tests/host.py build && python3 tests/plugins.py build
 
 # Apps that use open-source libraries, whose sources (checked by SHA-256) are a layer that only fetch.py changes.
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS libraries
