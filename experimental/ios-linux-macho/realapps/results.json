@@ -1,0 +1,358 @@
+{
+ "CardDecks": {
+  "build": {
+   "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T13:54Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
+    "status": "ran",
+    "tasks": {
+     "decks": {
+      "status": "pass"
+     },
+     "add-deck": {
+      "status": "pass"
+     },
+     "add-card": {
+      "status": "pass"
+     },
+     "show-card": {
+      "status": "pass"
+     },
+     "delete-deck": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 22800,
+    "peak_memory_mb": 283,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T14:43Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    }
+   },
+   "linux-device": {
+    "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
+    "status": "ran",
+    "tasks": {
+     "decks": {
+      "status": "fail",
+      "reason": "'Release Notes' did not appear in 10 s"
+     },
+     "add-deck": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "add-card": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "show-card": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete-deck": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "constant UIActivityTypePostToFlickr",
+     "constant UIActivityTypePostToTencentWeibo",
+     "constant UIActivityTypePostToVimeo"
+    ],
+    "first_frame_ms": 230,
+    "peak_memory_mb": 29,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    }
+   },
+   "linux": {
+    "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
+    "status": "ran",
+    "tasks": {
+     "decks": {
+      "status": "fail",
+      "reason": "'Release Notes' did not appear in 10 s"
+     },
+     "add-deck": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "add-card": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "show-card": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete-deck": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "constant UIActivityTypePostToFlickr",
+     "constant UIActivityTypePostToTencentWeibo",
+     "constant UIActivityTypePostToVimeo"
+    ],
+    "first_frame_ms": 228,
+    "peak_memory_mb": 29,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    }
+   }
+  }
+ },
+ "HexaCalc": {
+  "build": {
+   "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T13:50Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "convert": {
+      "status": "pass"
+     },
+     "history": {
+      "status": "pass"
+     },
+     "hide-tab": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 180000,
+    "peak_memory_mb": 265,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T14:53Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    }
+   },
+   "linux-device": {
+    "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "convert": {
+      "status": "pass"
+     },
+     "history": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+     },
+     "hide-tab": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"dot.square\"",
+     "Core Data (stores do not load, fetches and saves fail)",
+     "Core Data: unreadable or unsupported compiled model"
+    ],
+    "first_frame_ms": 65,
+    "peak_memory_mb": 86,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    },
+    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+   },
+   "linux": {
+    "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "convert": {
+      "status": "pass"
+     },
+     "history": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+     },
+     "hide-tab": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `home`:   #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"dot.square\"",
+     "Core Data (stores do not load, fetches and saves fail)",
+     "Core Data: unreadable or unsupported compiled model"
+    ],
+    "first_frame_ms": 65,
+    "peak_memory_mb": 85,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    },
+    "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]"
+   }
+  }
+ },
+ "MrTip": {
+  "build": {
+   "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T14:01Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "save": {
+      "status": "pass"
+     },
+     "details": {
+      "status": "pass"
+     },
+     "currency": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 14700,
+    "peak_memory_mb": 343,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T14:59Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    }
+   },
+   "linux-device": {
+    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "save": {
+      "status": "pass"
+     },
+     "details": {
+      "status": "pass"
+     },
+     "currency": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"receipt\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"sparkle\""
+    ],
+    "first_frame_ms": 127,
+    "peak_memory_mb": 114,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    }
+   },
+   "linux": {
+    "commit": "9abfb38c122b0fb60730001ec3de5b667bebf4c8",
+    "status": "ran",
+    "tasks": {
+     "calculate": {
+      "status": "pass"
+     },
+     "save": {
+      "status": "pass"
+     },
+     "details": {
+      "status": "pass"
+     },
+     "currency": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"receipt\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"sparkle\""
+    ],
+    "first_frame_ms": 126,
+    "peak_memory_mb": 114,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T14:05Z",
+    "lab_commit": "655b668cfa2a0d5c1179ec6ca9d8376c6bde80ab",
+    "about": {
+     "image": "4a3f290afd252dac6dcd440a0f538dd2d33af5a9",
+     "machine": "aarch64"
+    }
+   }
+  }
+ }
+}

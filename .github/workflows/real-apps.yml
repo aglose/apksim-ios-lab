@@ -4,8 +4,6 @@ name: real-apps
 # simulator (experimental/ios-linux-macho/realapps/README.md). By hand and once a week: it needs Macs for an hour, and what it says about an app
 # is a result to read, not a reason to hold a pull request up. Nothing of the apps is kept longer than their artifacts.
 on:
-  push:
-    branches: [feat/real-apps]
   workflow_dispatch:
     inputs:
       apps:
