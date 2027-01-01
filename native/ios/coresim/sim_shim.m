@@ -93,6 +93,22 @@ static NSString *sim_handle_line(NSString *raw) {
     NSString *query = [line substringFromIndex:9];
     return apksim_shim_tree_tap_text(query) ?: @"not found";
   }
+  if ([line hasPrefix:@"tap-id "]) {
+    NSString *resId = [line substringFromIndex:7];
+    return apksim_shim_tree_tap_id(resId) ?: @"not found";
+  }
+  if ([line isEqualToString:@"shake"]) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      UIWindow *win = apksim_shim_key_window();
+      if (win) {
+        [win motionEnded:UIEventSubtypeMotionShake withEvent:nil];
+        if (win.rootViewController) {
+          [win.rootViewController motionEnded:UIEventSubtypeMotionShake withEvent:nil];
+        }
+      }
+    });
+    return @"ok";
+  }
   if ([line hasPrefix:@"animscale "]) {
     double scale = [line substringFromIndex:10].doubleValue;
     float speed = (scale <= 0.0) ? 1000.0f : (float)(1.0 / scale);  // as in uikitmac/shim_controls.m

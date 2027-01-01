@@ -104,6 +104,8 @@ exact reason).
 | `--ios-profile` | `diet\|full` | `diet` | `diet` boots the simulator without the background services an app does not need, `full` is Apple's untouched simulator |
 | `--ios-keep` | `LIST` | *(unset)* | Groups of services that stay on in the diet profile, such as `photos,store`, or `all` |
 | `--ios-device` | `NAME` | `iPhone 16` | Simulator device type or window preset (e.g. `"iPhone 16 Pro"`, `"iPad Air"`) |
+| `--ios-udid` | `UDID` | *(unset)* | Reuse an existing CoreSimulator device by UDID (preserves its daemon overrides unless `--ios-profile` or `--ios-keep` is passed) |
+| `--ios-device-set` | `DIR` | `<STATE>/ios/pool` | CoreSimulator device set directory (defaults to Xcode's default set when `--ios-udid` is set without `--ios-device-set`) |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate trusted for HTTPS interception |
 | `--plugin` | `ID\|DIR` | *(none)* | A [plugin of the Linux runner](#ios-apps-on-linux-experimental); repeatable, only on the local command line |
@@ -113,6 +115,22 @@ Common `apksim` flags — `--headless`, `--fresh`, `--control auto|PORT`, `--con
 `--no-network`, `--timeout`, `--shot`, and `--exit-after-first-frame` — work alongside the iOS flags, and `--clock` and `--audio` with the Linux runner.
 Other launch options belong to the Android runtime: the launcher names the ones it left out on standard error, and
 refuses `--instrument` and `--network record|replay`.
+
+## Paired Android + iOS launch (`apksim both`)
+
+Launch an Android APK and an iOS bundle together with independent control ports:
+
+```bash
+apksim both --headless MyApp.apk MyApp.ipa
+apksim both --metro 8081 --ios-udid <UDID> MyApp.apk MyApp.app
+```
+
+Shared flags (`--headless`, `--fresh`, `--appearance`, `--locale`, `--timezone`, `--location`, `--timeout`,
+`--no-network`, `--exit-after-first-frame`) apply to both instances; `--ios-*` flags go only to iOS, and Android
+flags go only to Android. `--metro [HOST:]PORT` maps Android's `10.0.2.2` alias to host loopback so React Native
+debug builds on both platforms reach the same Metro bundler. Both instances announce their independent control ports
+(`[apksim] android control=PORT` and `[apksim] ios control=PORT`, or `--json`), tear down cleanly together on
+`SIGINT`/`SIGTERM`, and stop the sibling if either fails to start.
 
 ## Browser previews (`apksim serve`) and Beam (`apksim beam`)
 
@@ -164,7 +182,7 @@ runtime. Each backend supports a different set of commands.
 - **`scripts/drive.py PORT CMD...`** and **`scripts/ctl.py list` / `@BUNDLE_ID CMD`** drive running iOS
   instances (`tap`, `swipe`, `drag`, `pinch`, `type`, `key`, `home`, `lock`, `appearance`, `locale`, `timezone`,
   `location`, `open`, `permission`, `biometrics`, `clipboard`, `rotate`, `device`, `viewtree`, `nodes`, `tap-text`,
-  `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
+  `tap-id`, `sensor shake`, `logcat`, `network`, `shot`, `settle`, `restart`, `stats`, `ping`, `quit`). `uikitmac` alone also has `bluetooth`
   (`ble`), `push`, `pick`, `camera`, `sensor` and `health`, and the Linux runner `gaps`, `clock` and what plays other devices: `bluetooth`, `gamepad`, `watch`, `nfc`, `call` and `gamecenter`. A runner answers
   `unknown command: X` to what it does not have, and `error: ...` to what it cannot do: `rotate landscape` and
   `biometrics cancel` on `coresim`, `restart` on `uikitmac` (quit the app and launch it again). On `coresim` taps miss in
