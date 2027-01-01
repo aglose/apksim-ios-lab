@@ -1618,6 +1618,7 @@ def build_parser():
     ap.add_argument("--exit-after-first-frame", action="store_true")
     ap.add_argument("--ios-backend", default="auto", choices=["auto", "coresim", "uikitmac"])
     ap.add_argument("--ios-profile", default="diet", choices=["diet", "full"])
+    ap.add_argument("--ios-keep", default="")
     ap.add_argument("--ios-device", default="")
     ap.add_argument("--ios-net-proxy", default="")
     ap.add_argument("--ios-ca-cert", default="")

@@ -420,6 +420,7 @@ def check_launcher_routing(fixtures, tmp):
         launcher,
         "--ios-backend", "coresim",
         "--ios-profile", "full",
+        "--ios-keep", "push,photos",
         "--ios-device", "iPhone 16 Pro",
         "--ios-net-proxy", "127.0.0.1:8888",
         "--ios-ca-cert", str(fake_ca),
@@ -445,6 +446,7 @@ def check_launcher_routing(fixtures, tmp):
     for pair in (
         ("--ios-backend", "coresim"),
         ("--ios-profile", "full"),
+        ("--ios-keep", "push,photos"),
         ("--ios-device", "iPhone 16 Pro"),
         ("--ios-net-proxy", "127.0.0.1:8888"),
         ("--ios-ca-cert", str(fake_ca)),
@@ -505,6 +507,7 @@ def check_launcher_routing(fixtures, tmp):
     for bad_args in (
         ["--ios-backend", "bogus", str(fixtures["dev_ipa"])],
         ["--ios-profile", "ultra", str(fixtures["dev_ipa"])],
+        ["--ios-keep", "photos; rm", str(fixtures["dev_ipa"])],
         ["--ios-net-proxy", "not-a-host-port", str(fixtures["dev_ipa"])],
         ["--ios-ca-cert", str(tmp / "missing.pem"), str(fixtures["dev_ipa"])],
         ["--ios-backend", "coresim", str(tmp / "not-ios.apk")],

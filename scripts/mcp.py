@@ -32,7 +32,7 @@ SERVER_INFO = {"name": "apksim", "title": "apksim", "version": "1"}
 LAUNCH_OPTIONS = {"--activity", "--build", "--setting", "--feature", "--timezone", "--clock", "--anim-scale", "--serial",
                   "--bluetooth", "--status-bar", "--nav-bar", "--max-fps", "--video", "--audio", "--biometrics", "--camera",
                   "--network-profile", "--wifi", "--cellular", "--wifi-signal", "--device", "--sdcard-file", "--data-file", "--appearance", "--locale", "--font-scale",
-                  "--permissions", "--ui-inspect", "--ios-backend", "--ios-profile", "--ios-device"}
+                  "--permissions", "--ui-inspect", "--ios-backend", "--ios-profile", "--ios-keep", "--ios-device"}
 LAUNCH_FLAGS = {"--soft-keyboard", "--no-relaunch-on-exit"}
 # Device controls: setting -> allowed first words/values. Values are checked against SAFE (no spaces, no paths).
 DEVICE = {"appearance": r"dark|light|toggle", "locale": r"[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*",
@@ -625,6 +625,8 @@ class Server:
                     raise Fail("--ios-backend: auto, coresim, or uikitmac")
                 if o == "--ios-profile" and v not in ("diet", "full"):
                     raise Fail("--ios-profile: diet or full")
+                if o == "--ios-keep" and not re.fullmatch(r"[a-z]+(,[a-z]+)*", v):
+                    raise Fail("--ios-keep: names of services, such as photos,contacts")
                 if any(ord(c) < 32 for c in v) or (o == "--sdcard-file" and not re.match(r"^/sdcard/[^=]*=(text:|[A-Za-z0-9+/=]+$)", v)) or (
                         o == "--data-file" and not re.match(r"^(files|cache|shared_prefs|databases)/[^=]+=(text:|[A-Za-z0-9+/=]+$)", v)):
                     raise Fail("bad value for " + o)

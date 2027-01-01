@@ -6,12 +6,15 @@
     against a stand-in simctl that hangs, dies, refuses or works: which of those is an answer, and what --fresh removes;
   - sim_app_test.c: what it makes of an app that is busy, hangs, ends or has no window yet, with a stand-in shim;
   - sim_controls.m: the network commands with delayed, missing or refused replies, and time spent in the command queue;
+  - sim_diet.c with the boot of sim_pool.m, against a stand-in simulator that keeps overrides over a boot, or does not, and whose
+    launchctl stops all, some or none of what it is told to: what is asked, what is reported, and what comes back;
   - every limit of the runner is in sim_limits.h and in the sum that the macOS E2E scripts wait for (ios_limits.py).
 Needs clang.
 """
 import importlib.util
 import io
 import os
+import plistlib
 import re
 import runpy
 import shutil
@@ -220,6 +223,90 @@ int main(int argc, char **argv) {  // MS_OF_THE_FIRST SECOND_VERB
 }
 """
 
+# sim_diet.c as it is, with the functions of sim_pool.m that start a simulator.
+DIET = r"""
+#include "ios_archive.h"
+#include "ios_protocol.h"
+#include "sim_install.h"
+#include "sim_diet.h"
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+struct ApksimSimPool { char pool_dir[PATH_MAX], udid[128], runtime_root[PATH_MAX]; int lock_fd; unsigned state; };
+static _Thread_local int64_t t_deadline_ms;
+static _Thread_local char t_last_why[512];
+int64_t apksim_mono_nanos(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+@CUT@
+int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep LIST | key NAME | permission NAME
+  char err[1024] = "", names[320];
+  unsigned keep = 0;
+  if (strcmp(argv[1], "run")) {
+    bool ok = true;
+    if (!strcmp(argv[1], "keep")) ok = sim_diet_parse_keep(argv[2], &keep, err, sizeof(err));
+    else keep = !strcmp(argv[1], "key") ? sim_diet_needed_by(argv[2]) : sim_diet_for_permission(argv[2]);
+    printf("%s", ok ? sim_diet_names(keep, names, sizeof(names)) : err);
+    return 0;
+  }
+  ApksimSimPool pool = {.pool_dir = "/pool", .udid = "UDID"};
+  (void)argc;
+  snprintf(pool.runtime_root, sizeof(pool.runtime_root), "%s", argv[2]);
+  pool.lock_fd = open(argv[3], O_RDWR | O_CREAT, 0600);
+  char buf[16] = "";
+  if (read(pool.lock_fd, buf, 15) > 0) pool.state = (unsigned)strtoul(buf, NULL, 10);
+  bool full = !strcmp(argv[5], "full");
+  sim_diet_parse_keep(argv[6], &keep, err, sizeof(err));
+  if (!boot_device(&pool, atoi(argv[4]), full, keep, err, sizeof(err))) { puts(err); return 1; }
+  if (!full && !sim_pool_state(&pool, APKSIM_SIM_DIET_DONE)) {  // as main.m
+    if (sim_diet_apply(&pool, sim_pool_kept(&pool))) sim_pool_set_state(&pool, APKSIM_SIM_DIET_DONE, true);
+  }
+  printf("%d %s", sim_pool_state(&pool, APKSIM_SIM_DIET), sim_diet_names(sim_pool_kept(&pool), names, sizeof(names)));
+  return 0;
+}
+"""
+
+# A simulator: `loaded` has the labels launchd runs, and the override file is read at its boot. How it fails is in `mode`.
+SIMULATOR = r"""#!@PYTHON@ -S
+import os, plistlib, sys, time
+d = "@DIR@"; words = sys.argv[4:]; args = words[3:] if words[0] == "spawn" else words
+store = d + "/com.apple.CoreSimulator.SimDevice.UDID/disabled.plist"
+read = lambda name: open(f"{d}/{name}").read().split("\n") if os.path.exists(f"{d}/{name}") else []
+mode = read("mode")
+with open(d + "/calls", "a") as f: f.write(" ".join(os.path.basename(a) for a in args[:3] if a != "UDID") + "\n")
+def overrides(): return plistlib.load(open(store, "rb")) if os.path.exists(store) and "forgets" not in mode else {}
+def write(labels):
+    with open(d + "/loaded.new", "w") as f: f.write("\n".join(labels))
+    os.replace(d + "/loaded.new", d + "/loaded")
+if args[0] == "boot": write([l for l in read("services") if not overrides().get(l)])
+elif args[0] == "list":
+    if "silent" in mode: time.sleep(30)
+    print("PID\tStatus\tLabel"); [print(f"{i}\t0\t{l}") for i, l in enumerate(read("loaded"))]
+elif args[0] == "unload":
+    assert args[1] == "-w"
+    if "unload hangs" in mode: time.sleep(30)
+    gone = {plistlib.load(open(p, "rb"))["Label"] for p in args[2:]}
+    if "unload leaves some" in mode: gone = set(sorted(gone)[3:])
+    write([l for l in read("loaded") if l not in gone])
+elif args[0] == "bootout":
+    label = args[1].split("/")[1]
+    if "refuses " + label in mode: sys.exit("Boot-out failed: 5: Input/output error")
+    import fcntl
+    with open(d + "/lock", "w") as f: fcntl.flock(f, fcntl.LOCK_EX); write([l for l in read("loaded") if l != label])
+elif args[0] == "print-disabled":
+    print("\tdisabled services = {"); [print(f'\t\t"{l}" => {"disabled" if off else "enabled"}') for l, off in ([(l, True) for l in read("stuck")] or overrides().items())]; print("\t}")
+"""
+
 # Stands in for `/usr/bin/xcrun simctl --set POOL VERB ...`. Line N of the file for VERB says what its call N does, and the
 # last line holds for all later ones.
 SIMCTL = r"""#!/bin/sh
@@ -295,7 +382,7 @@ def check_limits(c: Checks):
         for (cmd, budget), seconds in zip(budgets.items(), waits):
             c.check(seconds * 1000 >= budget + ios_limits.REPLY_MARGIN_SECONDS * 1000,
                     f"{name} allows time for {cmd} and its reply", f"{seconds} s for {budget} ms")
-    for name in ("sim_pool.m", "sim_diet.m", "sim_controls.m", "sim_capture.m", "sim_input.m"):
+    for name in ("sim_pool.m", "sim_diet.c", "sim_controls.m", "sim_capture.m", "sim_input.m"):
         text = (CORESIM / name).read_text(encoding="utf-8")
         bare = re.findall(r"(?:simctl(?:_why|_ok)?|apksim_spawn_(?:run|exec))\([^;{]*?\b\d{4,}\b[^;{]*?\)", text)
         c.check(not bare, f"{name} takes its limits from sim_limits.h", str(bare))
@@ -331,6 +418,8 @@ static const char *app_list_error(const char *text, const char *bundle_id) {
     # The same limits, short. In front of the real header, whose include guard then leaves that one out.
     short = (CORESIM / "sim_limits.h").read_text(encoding="utf-8")
     short = re.sub(r"^(#define SIM_\w+_MS) (\d+)", lambda m: f"{m[1]} {2000 if 'LIMIT' in m[1] or 'CONTROL' in m[1] else 1000}", short, flags=re.M)
+    short = re.sub(r"^(#define SIM_DIET_\w+_MS) \d+", r"\1 20000", short, flags=re.M)  # many calls of a slower stand-in
+    short = re.sub(r"^(#define SIM_DIET_(?:LIST|BATCH)_MS) \d+", r"\1 5000", short, flags=re.M)  # two checks wait for these
     (tmp / "short_limits.h").write_text(short, encoding="utf-8")
     source, flags = archive_check.portable_source(tmp)
     if sys.platform == "darwin":
@@ -422,6 +511,125 @@ def check_queue(c: Checks, tmp: Path):
     c.check(rc == "1" and ms < 1500 and reply == "ok", "quit does without its turn then", f"{rc} {ms} {reply}")
     rc, ms, reply = send("2300")
     c.check(900 < int(reply.split()[1]) <= 1000, "a command that stopped the app has time of its own to start it again", reply)
+
+
+def check_diet(c: Checks, tmp: Path):
+    """After build(), which writes the short limits and the archive source."""
+    dir = tmp / "diet"
+    dir.mkdir()
+    pool = (CORESIM / "sim_pool.m").read_text(encoding="utf-8")
+    code = "\n".join(cut(pool, name) for name in (
+        "pool_err", "sim_pool_limit_calls", "sim_pool_time_left", "simctl_why", "sim_pool_simctl", "sim_pool_simctl_why", "install_simctl",
+        "install_pause_ms", "install_now_ms", "install_log", "install_host", "sim_pool_state", "sim_pool_set_state", "sim_pool_kept",
+        "sim_pool_udid", "sim_pool_runtime_root", "boot_device"))
+    (dir / "diet.c").write_text(DIET.replace("@CUT@", code.replace('"/usr/bin/xcrun"', f'"{dir}/simctl"')), encoding="utf-8")
+    flags = ["-I", str(next((tmp / "sdk").rglob("crt_externs.h")).parent)] if sys.platform != "darwin" else []  # as portable_source
+    subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-pthread", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    "-include", str(tmp / "short_limits.h"), f'-DSIM_OVERRIDES_ROOT="{dir}"', "-I", str(COMMON), "-I", str(CORESIM), *flags,
+                    str(dir / "diet.c"), str(CORESIM / "sim_diet.c"), str(CORESIM / "sim_install.c"), str(tmp / "ios_archive.c"), "-o", str(dir / "run")], check=True)
+    (dir / "simctl").write_text(SIMULATOR.replace("@PYTHON@", sys.executable).replace("@DIR@", str(dir)))
+    (dir / "simctl").chmod(0o755)
+    source = (CORESIM / "sim_diet.c").read_text(encoding="utf-8")
+    rows = re.findall(r'^    \{([^"]*), "([^"]+)", (?:NULL|"([^"]+)")\},', source, re.M)
+    ours = ["com.apple." + label for _, label, _ in rows]
+    c.check(len(ours) > 100 and len(set(ours)) == len(ours), "the services are a list without doubles", str(len(ours)))
+    alone = ["com.apple.PosterBoard", "com.apple.siri.context.service"]  # no job file
+    root = dir / "root/System/Library"
+    for _, label, file in rows:
+        if "com.apple." + label not in alone:
+            path = root / ("NanoLaunchDaemons" if label == "companionappd" else "LaunchDaemons") / (file or f"com.apple.{label}.plist")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(plistlib.dumps({"Label": "com.apple." + label}))
+    needed = ["com.apple.SpringBoard", "com.apple.apsd", "com.apple.locationd"]
+    (dir / "services").write_text("\n".join(needed + ours))
+    store = dir / "com.apple.CoreSimulator.SimDevice.UDID/disabled.plist"
+
+    def say(*args):
+        return subprocess.run([str(dir / "run"), *args], capture_output=True, text=True, timeout=10).stdout
+
+    def start(booted, profile="diet", keep="", mode="", new=False):
+        if new:
+            for name in ("loaded", "state", "stuck"):
+                (dir / name).unlink(missing_ok=True)
+            shutil.rmtree(store.parent, ignore_errors=True)
+        (dir / "mode").write_text(mode)
+        (dir / "calls").unlink(missing_ok=True)
+        r = subprocess.run([str(dir / "run"), "run", str(dir / "root"), str(dir / "state"), str(int(booted)), profile, keep],
+                           capture_output=True, text=True, timeout=60)
+        calls = (dir / "calls").read_text().splitlines() if (dir / "calls").exists() else []
+        calls = [call for call in calls if call.split()[0] not in ("bootstatus", "listapps")]
+        return r.stdout, calls, r.stderr, set((dir / "loaded").read_text().split("\n")) if (dir / "loaded").exists() else set()
+
+    def labels(group):
+        return {"com.apple." + label for groups, label, _ in rows if f"G({group})" in groups}
+
+    out, calls, log, on = start(False, new=True)
+    c.check(out == "1 " and calls == ["boot", "list"] and on == set(needed), "a new simulator boots without the services: one question, nothing to stop", f"{out} {calls} {log}")
+    c.check(f"{len(ours) - 2} of {len(ours) - 2} background services are off ({len(ours) - 2} since before the boot, 0 stopped now)" in log, "and the log says so", log)
+    out, calls, log, on = start(True)
+    c.check(out == "1 " and not calls and not log, "the next launch in that simulator asks nothing", f"{out} {calls} {log}")
+    out, calls, log, on = start(False)
+    c.check(calls == ["boot", "list"] and on == set(needed), "and after a restart of the simulator they are still off", f"{calls} {log}")
+
+    out, calls, log, on = start(False, mode="forgets", new=True)
+    unloads = [call for call in calls if call.startswith("unload")]
+    singles = sorted(call for call in calls if call.startswith("bootout"))
+    c.check(len(unloads) == 1 and singles == ["bootout " + label for label in sorted(alone)] and on == set(needed),
+            "where overrides do not last, one call stops all that have a job file, and single ones the rest", f"{calls} {log}")
+    c.check(f"{len(ours)} stopped now" in log, "counted as stopped now", log)
+    out, calls, log, on = start(True, mode="forgets")
+    c.check(not calls, "and a later launch in the same boot does not do it again", str(calls))
+
+    bad = sorted(set(ours) - set(alone))[:3]
+    out, calls, log, on = start(False, mode=f"forgets\nunload leaves some\nrefuses {bad[0]}", new=True)
+    c.check(on == {*needed, bad[0]} and sum(call.startswith("bootout") for call in calls) == 5, "what the one call leaves is stopped one by one", f"{calls} {on - set(needed)}")
+    c.check("1 services still run: " + bad[0] in log and "Input/output error" in log and f"{len(ours) - 1} stopped now" in log,
+            "and one that does not stop is reported, with the reason, and not counted", log)
+    out, calls, log, on = start(False, mode="forgets\nunload hangs", new=True)
+    c.check(on == set(needed) and "no answer in" in log and f"{len(ours)} stopped now" in log, "a one call that hangs is followed by single ones", f"{len(on)} {log}")
+    out, calls, log, on = start(False, mode="silent", new=True)
+    c.check("does not say which services it runs" in log and "services are off" not in log, "a simulator that does not answer is not reported as slim", log)
+    out, calls, log, on = start(True)
+    c.check(calls == ["list"] and "services are off" in log, "and the next launch asks again", f"{calls} {log}")
+
+    out, calls, log, on = start(False, keep="photos", new=True)
+    c.check(out == "1 photos" and on == set(needed) | labels("PHOTOS"), "--ios-keep photos keeps those services", f"{out} {on - set(needed)}")
+    out, calls, log, on = start(True)
+    c.check(out == "1 photos" and not calls, "a run that does not need them leaves them on, without a restart", f"{out} {calls}")
+    out, calls, log, on = start(True, keep="contacts")
+    c.check(out == "1 photos,contacts" and calls == ["shutdown", "boot", "list"] and on == set(needed) | labels("PHOTOS") | labels("CONTACTS")
+            and "restarting the simulator: contacts was off" in log, "one that needs more restarts it once", f"{out} {calls} {log}")
+    store.write_bytes(plistlib.dumps({**plistlib.loads(store.read_bytes()), "com.example.own": True, "com.apple.apsd": False}))
+    out, calls, log, on = start(True, profile="full")
+    c.check(out == "0 " and calls == ["shutdown", "boot", "print-disabled system"] and on == set(needed + ours),
+            "--ios-profile full brings every service back in the same simulator", f"{out} {calls} {log}")
+    c.check(plistlib.loads(store.read_bytes()) == {"com.example.own": True, "com.apple.apsd": False}, "and touches no other override", str(store.read_bytes()))
+    out, calls, log, on = start(True, profile="full")
+    c.check(out == "0 " and not calls, "once", f"{out} {calls}")
+    out, calls, log, on = start(True, keep="health")
+    c.check(out == "1 health" and calls[0] == "list" and "shutdown" not in calls and on == set(needed) | labels("HEALTH"),
+            "a diet after that needs no restart", f"{out} {calls} {log}")
+    (dir / "stuck").write_text("com.apple.assetsd")
+    out, calls, log, on = start(True, profile="full")
+    c.check(out == "1 health" and "1 background services are still off after the restart" in log, "a full run that does not get them back says so", f"{out} {log}")
+    (dir / "stuck").unlink()
+    out, calls, log, on = start(True, profile="full")
+    c.check(out == "0 " and calls[0] == "shutdown", "and the next one tries again", f"{out} {calls}")
+    start(False, new=True)
+    store.write_text("bplist00")
+    out, calls, log, on = start(False, mode="forgets")
+    c.check("cannot write the simulator's list of disabled services" in log and store.read_text() == "bplist00" and on == set(needed),
+            "a list in a form we do not know is left alone, and the services are stopped after the boot", log)
+    (dir / "state").write_text("3\n")  # of the release before: booted out, without overrides
+    (dir / "loaded").write_text("\n".join(needed + ours[20:]))
+    store.unlink()
+    out, calls, log, on = start(True)
+    c.check(sum(call.startswith("unload") for call in calls) == 1 and on == set(needed), "a simulator that an earlier release left is finished in place", f"{calls} {log}")
+
+    c.check(say("keep", "push,photos,store") == "photos,store" and say("keep", "") == "" and say("keep", "photo").startswith("--ios-keep: unknown service 'photo'; it takes widgets,"),
+            "--ios-keep knows its names, and those of what is never off", say("keep", "photo"))
+    c.check([say("key", k) for k in ("NSPhotoLibraryAddUsageDescription", "NSHealthShareUsageDescription", "NSLocationWhenInUseUsageDescription")] == ["photos", "health", ""]
+            and say("permission", "reminders") == "calendar", "an app's own usage texts keep what it uses")
 
 
 def check_installs_and_launches(c: Checks, tmp: Path):
@@ -555,6 +763,7 @@ def main() -> int:
         c.check(subprocess.run([str(tmp / "app")]).returncode == 0, "sim_app_test.c")
         check_limits(c)
         check_installs_and_launches(c, tmp)
+        check_diet(c, tmp)
         build_controls(tmp)
         check_network(c, tmp)
         check_queue(c, tmp)

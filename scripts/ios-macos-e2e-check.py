@@ -142,7 +142,7 @@ def build_native_ios_targets():
         "-framework", "IOSurface", "-framework", "VideoToolbox",
         "-framework", "CoreMedia", "-framework", "CoreVideo",
         "-o", out_dir / "apksim-ios-coresim",
-        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_install.c", coresim / "sim_app.c", coresim / "sim_diet.m",
+        coresim / "main.m", coresim / "sim_pool.m", coresim / "sim_install.c", coresim / "sim_app.c", coresim / "sim_diet.c",
         coresim / "sim_capture.m", coresim / "sim_input.m", coresim / "sim_a11y.m",
         coresim / "sim_controls.m",
         common / "ios_protocol.c", common / "ios_encoder.m", common / "ios_archive.m",

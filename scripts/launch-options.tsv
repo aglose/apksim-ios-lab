@@ -48,6 +48,7 @@ option	value	cli	serve	beam	mcp	note
 --ios-backend	value	yes	yes	yes	yes	iOS runner backend (auto, coresim, uikitmac)
 --ios-ca-cert	value	yes	server-only	server-only	no: names a host file	PEM root CA for standalone iOS network proxy
 --ios-device	value	yes	yes	yes	yes	CoreSimulator device type or iOS window preset
+--ios-keep	value	yes	yes	yes	yes	services of the simulator that stay on in the diet profile
 --ios-net-proxy	value	yes	server-only	server-only	no: names a proxy endpoint	loopback HTTP/CONNECT proxy for iOS sessions
 --ios-profile	value	yes	yes	yes	yes	CoreSimulator daemon profile (diet or full)
 --jvm	value	yes	no: the beam agent's own (its build cache)	server-only	no: changes the JVM	

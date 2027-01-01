@@ -121,6 +121,8 @@ public final class ServeIosCheck {
     List<String> iosOpts = Catalog.launchOptions(List.of("--ios-backend", "coresim", "--ios-profile", "diet", "--ios-device", "iPhone 16 Pro"));
     eq(6, iosOpts.size(), "ios launch options accepted");
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-backend", "bogus")), "invalid --ios-backend rejected");
+    eq(2, Catalog.launchOptions(List.of("--ios-keep", "photos,contacts")).size(), "--ios-keep accepted");
+    expectThrows(() -> Catalog.launchOptions(List.of("--ios-keep", "photos --fresh")), "only names in --ios-keep");
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-net-proxy", "127.0.0.1:9999")), "--ios-net-proxy refused from user");
     expectThrows(() -> Catalog.launchOptions(List.of("--ios-ca-cert", "/etc/passwd")), "--ios-ca-cert refused from user");
     expectThrows(() -> Catalog.launchOptions(List.of("--plugin", "opengl")), "--plugin refused from user");

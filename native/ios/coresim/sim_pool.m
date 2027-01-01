@@ -2,6 +2,7 @@
 // Uses explicit posix_spawn argv arrays (zero shell) and dynamically loads
 // CoreSimulator.framework via dlopen when available.
 #import "sim_pool.h"
+#import "sim_diet.h"
 #import "sim_install.h"
 #import "ios_archive.h"
 #import "ios_protocol.h"
@@ -51,6 +52,7 @@ struct ApksimSimPool {
   char device_type_id[256];
   char runtime_id[256];
   char runtime_name[128];
+  char runtime_root[PATH_MAX];
   char net_proxy[256];
   char ca_cert_path[PATH_MAX];
   char timezone[64];
@@ -323,6 +325,8 @@ static bool pick_runtime_and_devicetype(ApksimSimPool *pool, const char *request
     NSString *rt_name = [best_rt[@"name"] isKindOfClass:[NSString class]] ? best_rt[@"name"] : rt_id;
     snprintf(pool->runtime_id, sizeof(pool->runtime_id), "%s", [rt_id UTF8String]);
     snprintf(pool->runtime_name, sizeof(pool->runtime_name), "%s", [rt_name UTF8String]);
+    NSString *rt_root = [best_rt[@"runtimeRoot"] isKindOfClass:[NSString class]] ? best_rt[@"runtimeRoot"] : @"";
+    snprintf(pool->runtime_root, sizeof(pool->runtime_root), "%s", [rt_root UTF8String]);
 
     // 2. Prefer device types explicitly supported by the selected runtime.
     //    Fall back to `simctl list devicetypes` only if the runtime omits supportedDeviceTypes.
@@ -442,19 +446,32 @@ static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char 
   return true;
 }
 
-static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, char *err_buf, size_t err_cap) {
-  if (booted && full_profile && sim_pool_state(pool, APKSIM_SIM_DIET)) {
+unsigned sim_pool_kept(const ApksimSimPool *pool) { return pool ? pool->state >> SIM_KEPT_SHIFT : 0; }
+
+static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, unsigned keep, char *err_buf, size_t err_cap) {
+  // A service that is off comes back with a boot. What an earlier run kept stays: two apps in turn would cost a boot each.
+  bool was_slim = sim_pool_state(pool, APKSIM_SIM_DIET);
+  unsigned kept = was_slim ? sim_pool_kept(pool) : 0;
+  if (booted && was_slim && (full_profile || (keep & ~kept))) {
+    char names[320];
+    fprintf(stderr, "[apksim] coresim: restarting the simulator: %s%s off since an earlier run\n",
+            full_profile ? "background services are" : sim_diet_names(keep & ~kept, names, sizeof(names)), full_profile ? "" : " was");
+    fflush(stderr);
     const char *down_args[] = {"shutdown", pool->udid, NULL};
     char *down_out = NULL;
     (void)sim_pool_simctl(pool, down_args, SIM_SHUTDOWN_MS, &down_out);
     free(down_out);
     booted = false;
   }
+  if (!booted) sim_pool_set_state(pool, APKSIM_SIM_READY | APKSIM_SIM_DIET_DONE, false);
+  if (!full_profile) sim_pool_set_state(pool, APKSIM_SIM_DIET | (keep | kept) << SIM_KEPT_SHIFT, true);
   if (booted && sim_pool_state(pool, APKSIM_SIM_READY)) return true;
 
   if (!booted) {
-    // A boot brings back the daemons an earlier run booted out.
-    sim_pool_set_state(pool, APKSIM_SIM_READY | APKSIM_SIM_DIET, false);
+    if (!sim_diet_write_overrides(pool->udid, !full_profile, keep | kept)) {
+      fprintf(stderr, "[apksim] warning: coresim: cannot write the simulator's list of disabled services: %s\n", strerror(errno));
+      fflush(stderr);
+    }
     // Boot headlessly (never launches Simulator.app). A killed run can leave the simulator still on
     // its way up or down, and `boot` refuses both.
     for (int tries = 0;; tries++) {
@@ -490,6 +507,16 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, cha
   }
   SimInstallHost host = install_host(pool);
   if (!sim_install_wait_ready(&host, pool->udid)) return true;  // the install tells; the next run asks again
+  if (full_profile && was_slim) {
+    int off = sim_diet_still_disabled(pool);
+    if (off == 0) {
+      sim_pool_set_state(pool, APKSIM_SIM_DIET | ((1u << SIM_KEPT_BITS) - 1) << SIM_KEPT_SHIFT, false);
+    } else {  // the next full run tries again
+      fprintf(stderr, off > 0 ? "[apksim] warning: coresim: %d background services are still off after the restart\n"
+                              : "[apksim] warning: coresim: the simulator does not say whether its background services are back\n", off);
+      fflush(stderr);
+    }
+  }
   sim_pool_set_state(pool, APKSIM_SIM_READY, true);
   return true;
 }
@@ -546,7 +573,7 @@ static bool lock_pooled_device(ApksimSimPool *pool, bool *booted, bool *any_busy
   }
 }
 
-static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile, char *err_buf, size_t err_cap) {
+static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile, unsigned keep, char *err_buf, size_t err_cap) {
   @autoreleasepool {
     bool booted = false;
     int64_t give_up = apksim_mono_nanos() + APKSIM_POOL_WAIT_MS * 1000000LL;
@@ -579,7 +606,7 @@ static bool find_or_create_pooled_device(ApksimSimPool *pool, bool full_profile,
       if (!locked && !busy) return false;
       pool->created = locked;
     }
-    return boot_device(pool, booted, full_profile, err_buf, err_cap);
+    return boot_device(pool, booted, full_profile, keep, err_buf, err_cap);
   }
 }
 
@@ -650,7 +677,7 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
   }
 
   if (!pick_runtime_and_devicetype(pool, cfg->device_name, err_buf, err_cap) ||
-      !find_or_create_pooled_device(pool, cfg->full_profile, err_buf, err_cap)) {
+      !find_or_create_pooled_device(pool, cfg->full_profile, cfg->keep, err_buf, err_cap)) {
     sim_pool_release(pool, false);
     return NULL;
   }
@@ -1005,6 +1032,7 @@ const char *sim_pool_dir(const ApksimSimPool *pool) { return pool ? pool->pool_d
 const char *sim_pool_udid(const ApksimSimPool *pool) { return pool ? pool->udid : ""; }
 const char *sim_pool_device_name(const ApksimSimPool *pool) { return pool ? pool->device_name : "iPhone"; }
 const char *sim_pool_requested_name(const ApksimSimPool *pool) { return pool ? pool->requested_name : ""; }
+const char *sim_pool_runtime_root(const ApksimSimPool *pool) { return pool ? pool->runtime_root : ""; }
 const char *sim_pool_runtime_name(const ApksimSimPool *pool) { return pool ? pool->runtime_name : ""; }
 pid_t sim_pool_app_pid(const ApksimSimPool *pool) { return pool ? (pid_t)atomic_load(&pool->app_pid) : 0; }
 void sim_pool_set_app_pid(ApksimSimPool *pool, pid_t pid) {

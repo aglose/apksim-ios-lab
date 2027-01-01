@@ -45,7 +45,7 @@ def _start_ms(v, cold: bool) -> int:
         pool += 3 * v["SIM_CONTROL_MS"]
     # sim_capture_create can probe dimensions with a screenshot. main asks for the container again if
     # sim_controls_create could not cache a readable path.
-    return (pool + v["SIM_DIET_LIST_MS"] + v["SIM_DIET_TOTAL_MS"] + install_ms(v)
+    return (pool + v["SIM_DIET_LISTS"] * v["SIM_DIET_LIST_MS"] + v["SIM_DIET_BATCH_MS"] + v["SIM_DIET_TOTAL_MS"] + install_ms(v)
             + v["SIM_SHOT_MS"] + 2 * v["SIM_CONTAINER_MS"]
             + v["SIM_LAUNCH_ATTEMPTS"] * v["SIM_LAUNCH_LIMIT_MS"] + v["SIM_APP_WINDOW_MS"])
 
@@ -104,6 +104,8 @@ if __name__ == "__main__":
         # warm, cold, shutdown
         "SIM_LIST_MS": (3, 3, 0),
         "SIM_CONTAINER_MS": (2, 2, 0),
+        "SIM_DIET_LIST_MS": (3, 3, 0),
+        "SIM_DIET_BATCH_MS": (1, 1, 0),
         "SIM_SHOT_MS": (1, 1, 1),
         "SIM_BOOTSTATUS_MS": (1, 1, 0),
         "SIM_READY_LIMIT_MS": (1, 1, 0),
