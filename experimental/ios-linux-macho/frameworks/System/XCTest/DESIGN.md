@@ -107,7 +107,8 @@ An event in the system's own alert (`com.apple.springboard`) is the test's answe
   stricter than what was observed: Apple's looked for a crash report, and passed the test. Here a crash can be a fault of the runner, which has to be seen.
 - A failure ends a test that does not go on after failures by throwing an exception, as Apple's does; a query or an event that fails ends every test. An
   exception must not go through an async function of Swift, a block of the main queue or a timer. They all run from a run loop, so a failure in one of
-  them, or on another thread, is remembered, that code goes on, and the test ends when the loop is over that it waits in (Tests.m, `stopHere`). An `async` test, `setUp`,
+  them, or on another thread, is remembered, that code goes on, and the test ends when the loop is over that it waits in (Tests.m, `stopHere`). A worker can finish before the
+  wait enters the loop, so the test also checks for a pending failure when the waiter returns. An `async` test, `setUp`,
   `tearDown` or teardown block goes on to its end and has failed. All of this was observed.
 - An observer that fails fails the test that it is told of, and its code goes on. A query that fails before a test ends that test before its `setUp`, as observed.
   After a test Apple's process ends with an exception; here the other tests run.

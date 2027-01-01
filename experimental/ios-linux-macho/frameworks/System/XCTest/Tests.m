@@ -8,12 +8,12 @@
 // By an exception, which must not go through what called the test's code when that is an async function of Swift, a block of GCD or a timer: the
 // process would end. All of these run from a run loop. So a failure in one of them, or on another thread, is remembered, and the test ends when the
 // loop is over that the test itself has run, by waiting for something: as observed.
-static BOOL stopping;  // the test is to end where it can
+static _Atomic(BOOL) stopping;  // the test is to end where it can
 static int loops;      // of the main thread, that run inside of this phase of the test
 static int awaited;    // an async function of the test runs, or an observer of the tests, and goes on to its end
 static int phases;     // of a test, that run now: only guarded() catches what stopHere() throws
 static void stopHere(void) {
-  if (!stopping || loops || awaited || !phases || !NSThread.isMainThread) return;
+  if (!stopping || !NSThread.isMainThread || loops || awaited || !phases) return;
   stopping = NO;
   @throw [[_XCTestCaseInterruptionException alloc] initWithName:@"_XCTestCaseInterruptionException" reason:@"Interrupting test" userInfo:nil];
 }
@@ -227,6 +227,8 @@ void ApxXCTThrown(NSError *error) { thrown(activeRun(), error); }
 - (void)_apxWait:(NSArray *)all timeout:(NSTimeInterval)seconds order:(BOOL)order handler:(XCWaitCompletionHandler)handler {
   [_waiting removeObjectsInArray:all];
   XCTWaiterResult result = [XCTWaiter waitForExpectations:all timeout:seconds enforceOrder:order];
+  // A worker may have failed and fulfilled the expectation before the waiter needed a run loop.
+  stopHere();
   BOOL ok = result == XCTWaiterResultCompleted;
   if (handler) handler(ok ? nil : [NSError errorWithDomain:XCTestErrorDomain
       code:result == XCTWaiterResultTimedOut ? XCTestErrorCodeTimeoutWhileWaiting : XCTestErrorCodeFailureWhileWaiting userInfo:nil]);
