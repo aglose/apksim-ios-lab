@@ -1397,10 +1397,21 @@ static void place_run(ApxCGContext *c, cairo_t *cr, Run *r) {
     r->x = r->baseline = 0;
   }
 }
+// Whether a colour picture can be in it: cairo draws those without the alpha of the source.
+static bool may_have_pictures(const Run *r) {
+  if (!r->text) return true;
+  for (size_t i = 0; i < r->n; i++) if (r->text[i] >= 0x2000) return true;
+  return false;
+}
 static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
   Run *r = ctx;
+  ApxCGColor *color = r->stroke ? c->g->stroke : c->g->fill;
+  // As on a device: an emoji has the alpha of the context but not that of the text's colour, unless that is 0.
+  if (color && CGColorGetAlpha((CGColorRef)color) <= 0) return;
+  bool together = !r->stroke && c->g->alpha < 1 && may_have_pictures(r);
   cairo_save(cr);
-  set_paint(c, cr, r->stroke ? c->g->stroke : c->g->fill, c->g->alpha);
+  if (together) cairo_push_group(cr);
+  set_paint(c, cr, color, together ? 1 : c->g->alpha);
   place_run(c, cr, r);
   if (r->stroke) {
     cairo_new_path(cr);
@@ -1411,6 +1422,10 @@ static void draw_run(ApxCGContext *c, cairo_t *cr, void *ctx) {
     cairo_stroke(cr);
   } else {
     run_pieces(cr, r, false);
+  }
+  if (together) {
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, c->g->alpha);
   }
   cairo_restore(cr);
 }

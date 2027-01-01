@@ -282,10 +282,31 @@ static void pixels(void) {
        "attachment stands on the baseline");
 }
 
+static int strongest(NSString *s, CGFloat colour, CGFloat context) {  // the largest alpha of its pixels
+  CGContextRef c = bitmap(40, 40);
+  UIGraphicsPushContext(c);
+  CGContextSetAlpha(c, context);
+  [s drawAtPoint:CGPointMake(4, 4) withAttributes:@{NSFontAttributeName : [UIFont systemFontOfSize:24], NSForegroundColorAttributeName : [UIColor colorWithWhite:0 alpha:colour]}];
+  UIGraphicsPopContext();
+  int most = 0;
+  for (int i = 0; i < 40 * 40; i++) most = MAX(most, at(c, i % 40, i / 40).a);
+  CGContextRelease(c);
+  return most;
+}
+static void faded(void) {  // as on the simulator: an emoji takes the alpha of the context, but not that of its colour, unless it is 0
+  NSString *face = @"\U0001F600";
+  NEAR(strongest(face, 1, 1), 255, 0, "an emoji");
+  NEAR(strongest(face, 0.25, 1), 255, 0, "an emoji in a faint colour");
+  NEAR(strongest(face, 0, 1), 0, 0, "an emoji in a clear colour");
+  NEAR(strongest(face, 1, 0.5), 128, 2, "an emoji in a faint context");
+  NEAR(strongest(@"H", 0.5, 0.5), 64, 2, "a letter in both");
+}
+
 void text(void) {
   metrics();
   breaking();
   positions();
   emoji();
+  faded();
   pixels();
 }
