@@ -1,4 +1,593 @@
 {
+ "AfterFees": {
+  "build": {
+   "commit": "108502e4af5150b2f9f5adc2ef74c6c08bf7de4d",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T06:13Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "108502e4af5150b2f9f5adc2ef74c6c08bf7de4d",
+    "status": "ran",
+    "tasks": {
+     "estimate": {
+      "status": "pass"
+     },
+     "shipping": {
+      "status": "pass"
+     },
+     "promote": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 23000,
+    "peak_memory_mb": 304,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:47Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "108502e4af5150b2f9f5adc2ef74c6c08bf7de4d",
+    "status": "ran",
+    "tasks": {
+     "estimate": {
+      "status": "pass"
+     },
+     "shipping": {
+      "status": "pass"
+     },
+     "promote": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 66,
+    "peak_memory_mb": 82,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "108502e4af5150b2f9f5adc2ef74c6c08bf7de4d",
+    "status": "ran",
+    "tasks": {
+     "estimate": {
+      "status": "pass"
+     },
+     "shipping": {
+      "status": "pass"
+     },
+     "promote": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 47,
+    "peak_memory_mb": 82,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "Aidoku": {
+  "build": {
+   "commit": "8aa4334ef96210ae3409a77c46ca1ad8407ced44",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T07:48Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "8aa4334ef96210ae3409a77c46ca1ad8407ced44",
+    "status": "ran",
+    "tasks": {
+     "category": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 12300,
+    "peak_memory_mb": 385,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:53Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "8aa4334ef96210ae3409a77c46ca1ad8407ced44",
+    "status": "ran",
+    "tasks": {
+     "category": {
+      "status": "fail",
+      "reason": "'Categories' did not appear by scrolling up"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"chart.bar.xaxis\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"gearshape.2.fill\"",
+     "Core Data: NSDerivedAttributeDescription Manga.chapterCount in a compiled model",
+     "Core Data: NSFetchedPropertyDescription Manga.unreadChapters in a compiled model",
+     "PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "SwiftUI in Swift, for Aidoku: SwiftUI.PropertyList.Element",
+     "SwiftUI in Swift, for Aidoku: SwiftUI.PropertyList.Element; SwiftUI._FlipForRTLEffect; SwiftUI._DelayedPreferenceView; SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI",
+     "SwiftUI._DelayedPreferenceView",
+     "SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI",
+     "SwiftUI._FlipForRTLEffect",
+     "function __atomic_load",
+     "function _os_log_create",
+     "function _os_log_internal",
+     "libswiftPhotosUI.dylib in Swift, for Aidoku: PhotosUI.PHPickerViewControllerDelegate",
+     "libswiftPhotosUI.dylib in Swift, for Aidoku: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()"
+    ],
+    "first_frame_ms": 198,
+    "peak_memory_mb": 173,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "8aa4334ef96210ae3409a77c46ca1ad8407ced44",
+    "status": "ran",
+    "tasks": {
+     "category": {
+      "status": "fail",
+      "reason": "'Categories' did not appear by scrolling up"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"chart.bar.xaxis\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"gearshape.2.fill\"",
+     "Core Data: NSDerivedAttributeDescription Manga.chapterCount in a compiled model",
+     "Core Data: NSFetchedPropertyDescription Manga.unreadChapters in a compiled model",
+     "PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "SwiftUI in Swift, for Aidoku: SwiftUI.PropertyList.Element",
+     "SwiftUI in Swift, for Aidoku: SwiftUI.PropertyList.Element; SwiftUI._FlipForRTLEffect; SwiftUI._DelayedPreferenceView; SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI",
+     "SwiftUI._DelayedPreferenceView",
+     "SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI",
+     "SwiftUI._FlipForRTLEffect",
+     "function __atomic_load",
+     "function _os_log_create",
+     "function _os_log_internal",
+     "libswiftPhotosUI.dylib in Swift, for Aidoku: PhotosUI.PHPickerViewControllerDelegate",
+     "libswiftPhotosUI.dylib in Swift, for Aidoku: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()"
+    ],
+    "first_frame_ms": 180,
+    "peak_memory_mb": 173,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "Bark": {
+  "build": {
+   "commit": "6480da4b204cafcf0d5bdaf7813f749a68e9a179",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T09:56Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "6480da4b204cafcf0d5bdaf7813f749a68e9a179",
+    "status": "ran",
+    "tasks": {
+     "archive": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "backup": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 13800,
+    "peak_memory_mb": 321,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:55Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "6480da4b204cafcf0d5bdaf7813f749a68e9a179",
+    "status": "ran",
+    "tasks": {
+     "archive": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "backup": {
+      "status": "fail",
+      "reason": "'ActivityListView' did not appear in 10 s"
+     }
+    },
+    "gaps": [
+     "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to",
+     "class PHLivePhoto",
+     "class SKDownload"
+    ],
+    "first_frame_ms": 202,
+    "peak_memory_mb": 159,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "6480da4b204cafcf0d5bdaf7813f749a68e9a179",
+    "status": "ran",
+    "tasks": {
+     "archive": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "backup": {
+      "status": "fail",
+      "reason": "'ActivityListView' did not appear in 10 s"
+     }
+    },
+    "gaps": [
+     "UIActivityViewController: a sheet with the items, Copy and the app's own activities, nothing else to share to",
+     "class PHLivePhoto",
+     "class SKDownload"
+    ],
+    "first_frame_ms": 172,
+    "peak_memory_mb": 158,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "BookPlayer": {
+  "build": {
+   "commit": "7b3bd3e11edfb962b0c2de2729aef34563c292a4",
+   "xcode": "27.2",
+   "configuration": "Debug",
+   "date": "2027-01-01T10:33Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "7b3bd3e11edfb962b0c2de2729aef34563c292a4",
+    "status": "ran",
+    "tasks": {
+     "folder": {
+      "status": "pass"
+     },
+     "series": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "import": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 7900,
+    "peak_memory_mb": 404,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "7b3bd3e11edfb962b0c2de2729aef34563c292a4",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[__NSCFString stringByAppendingPathComponent:]: nil argument' | [apksim] known gaps in this run: constant AVMetadataID3MetadataKeyAlbumTitle, constant AVMetadataID3MetadataKeyOriginalAlbumTitle, constant AVMetadataIdentifierID3MetadataBand, constant AVMetadataIdentifieriTunesMetadataAlbumArtist, constant AVMetadataiTunesMetadataKeyAlbum, constant NSSQLiteErrorDomain, constant NSURLFileProtectionNone, class MPSeekCommandEvent, class PHLivePhoto, libswiftAVFoundation.dylib in Swift, for B",
+    "tasks": {
+     "folder": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "series": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "import": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "-[SKPaymentQueue setDelegate:]",
+     "AppIntents in Swift, for BookPlayer.debug.dylib: (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration; Foundation.Measurement<A> : AppIntents._IntentValue in AppIntents",
+     "DeveloperToolsSupport in Swift, for BookPlayer.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "Network in Swift, for BookPlayer.debug.dylib: Network.NetworkConnection; async function pointer to (extension in Network):Network.NetworkChannel< where A: Network.StreamProtocol>.send<A where A1: Foundation.DataProtocol>(_: A1, endOfStream: Swift.Bool, metadata: () -> Swift.Array<Network.NWProtocolMetadata>) async throws -> (); async function pointer to (extension in Network):Network.NetworkChannel< where A: Network.StreamProtocol>.receive(atLeast: Swift.Int, atMost: Swift.Int) async throws -> (content: Foundation.Data, metadata: A.Metadata); Network.NetworkListener.State.ready<A where A: Network.NetworkProtocolOptions>(Network.NetworkListener<A>.State.Type) -> Network.NetworkListener<A>.State; Network.NetworkListener.State.failed<A where A: Network.NetworkProtocolOptions>(Network.NetworkListener<A>.State.Type) -> (Network.NWError) -> Network.NetworkListener<A>.State; Network.NetworkListener.State; async function pointer to (extension in Network):Network.NetworkListener< where A: Network.OneToOneProtocol>.run(@isolated(any) @Sendable (Network.NetworkConnection<A>) async throws -> ()) async throws -> (); Network.NetworkListener; Network.NWParametersBuilder; Network.NWParametersBuilder<A, Pack{repeat B}> : Network.NWParametersProvider in Network; Network.TCP : Network.OneToOneProtocol in Network; Network.TCP : Network.NetworkProtocolOptions in Network and 2 more",
+     "PhotosUI in Swift, for BookPlayer.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "StoreKit: no App Store service",
+     "_AppIntents_SwiftUI in Swift, for BookPlayer.debug.dylib: <<opaque return type of (extension in _AppIntents_SwiftUI):SwiftUI.View.shortcutsLinkStyle(_AppIntents_SwiftUI.ShortcutsLinkStyle) -> some>>",
+     "class INUpcomingMediaManager",
+     "class MPSeekCommandEvent",
+     "class PHLivePhoto",
+     "constant AVMetadataID3MetadataKeyAlbumTitle",
+     "constant AVMetadataID3MetadataKeyOriginalAlbumTitle",
+     "constant AVMetadataIdentifierID3MetadataBand",
+     "constant AVMetadataIdentifieriTunesMetadataAlbumArtist",
+     "constant AVMetadataiTunesMetadataKeyAlbum",
+     "constant NSSQLiteErrorDomain",
+     "constant NSURLFileProtectionNone",
+     "libswiftAVFoundation.dylib in Swift, for BookPlayerKit: async function pointer to (extension in AVFoundation):__C.AVAsset.loadChapterMetadataGroups(withTitleLocale: Foundation.Locale, containingItemsWithCommonKeys: Swift.Array<__C.AVMetadataKey>) async throws -> Swift.Array<__C.AVTimedMetadataGroup>"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[__NSCFString stringByAppendingPathComponent:]: nil argument' | [apksim] known gaps in this run: constant AVMetadataID3MetadataKeyAlbumTitle, constant AVMetadataID3MetadataKeyOriginalAlbumTitle, constant AVMetadataIdentifierID3MetadataBand, constant AVMetadataIdentifieriTunesMetadataAlbumArtist, constant AVMetadataiTunesMetadataKeyAlbum, constant NSSQLiteErrorDomain, constant NSURLFileProtectionNone, class MPSeekCommandEvent, class PHLivePhoto, libswiftAVFoundation.dylib in Swift, for B",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "7b3bd3e11edfb962b0c2de2729aef34563c292a4",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[__NSCFString stringByAppendingPathComponent:]: nil argument' | [apksim] known gaps in this run: constant AVMetadataID3MetadataKeyAlbumTitle, constant AVMetadataID3MetadataKeyOriginalAlbumTitle, constant AVMetadataIdentifierID3MetadataBand, constant AVMetadataIdentifieriTunesMetadataAlbumArtist, constant AVMetadataiTunesMetadataKeyAlbum, constant NSSQLiteErrorDomain, constant NSURLFileProtectionNone, class MPSeekCommandEvent, class PHLivePhoto, libswiftAVFoundation.dylib in Swift, for B",
+    "tasks": {
+     "folder": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "series": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "import": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "-[SKPaymentQueue setDelegate:]",
+     "AppIntents in Swift, for BookPlayer.debug.dylib: (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration; Foundation.Measurement<A> : AppIntents._IntentValue in AppIntents",
+     "DeveloperToolsSupport in Swift, for BookPlayer.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "Network in Swift, for BookPlayer.debug.dylib: Network.NetworkConnection; async function pointer to (extension in Network):Network.NetworkChannel< where A: Network.StreamProtocol>.send<A where A1: Foundation.DataProtocol>(_: A1, endOfStream: Swift.Bool, metadata: () -> Swift.Array<Network.NWProtocolMetadata>) async throws -> (); async function pointer to (extension in Network):Network.NetworkChannel< where A: Network.StreamProtocol>.receive(atLeast: Swift.Int, atMost: Swift.Int) async throws -> (content: Foundation.Data, metadata: A.Metadata); Network.NetworkListener.State.ready<A where A: Network.NetworkProtocolOptions>(Network.NetworkListener<A>.State.Type) -> Network.NetworkListener<A>.State; Network.NetworkListener.State.failed<A where A: Network.NetworkProtocolOptions>(Network.NetworkListener<A>.State.Type) -> (Network.NWError) -> Network.NetworkListener<A>.State; Network.NetworkListener.State; async function pointer to (extension in Network):Network.NetworkListener< where A: Network.OneToOneProtocol>.run(@isolated(any) @Sendable (Network.NetworkConnection<A>) async throws -> ()) async throws -> (); Network.NetworkListener; Network.NWParametersBuilder; Network.NWParametersBuilder<A, Pack{repeat B}> : Network.NWParametersProvider in Network; Network.TCP : Network.OneToOneProtocol in Network; Network.TCP : Network.NetworkProtocolOptions in Network and 2 more",
+     "PhotosUI in Swift, for BookPlayer.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "StoreKit: no App Store service",
+     "_AppIntents_SwiftUI in Swift, for BookPlayer.debug.dylib: <<opaque return type of (extension in _AppIntents_SwiftUI):SwiftUI.View.shortcutsLinkStyle(_AppIntents_SwiftUI.ShortcutsLinkStyle) -> some>>",
+     "class INUpcomingMediaManager",
+     "class MPSeekCommandEvent",
+     "class PHLivePhoto",
+     "constant AVMetadataID3MetadataKeyAlbumTitle",
+     "constant AVMetadataID3MetadataKeyOriginalAlbumTitle",
+     "constant AVMetadataIdentifierID3MetadataBand",
+     "constant AVMetadataIdentifieriTunesMetadataAlbumArtist",
+     "constant AVMetadataiTunesMetadataKeyAlbum",
+     "constant NSSQLiteErrorDomain",
+     "constant NSURLFileProtectionNone",
+     "libswiftAVFoundation.dylib in Swift, for BookPlayerKit: async function pointer to (extension in AVFoundation):__C.AVAsset.loadChapterMetadataGroups(withTitleLocale: Foundation.Locale, containingItemsWithCommonKeys: Swift.Array<__C.AVMetadataKey>) async throws -> Swift.Array<__C.AVTimedMetadataGroup>"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[__NSCFString stringByAppendingPathComponent:]: nil argument' | [apksim] known gaps in this run: constant AVMetadataID3MetadataKeyAlbumTitle, constant AVMetadataID3MetadataKeyOriginalAlbumTitle, constant AVMetadataIdentifierID3MetadataBand, constant AVMetadataIdentifieriTunesMetadataAlbumArtist, constant AVMetadataiTunesMetadataKeyAlbum, constant NSSQLiteErrorDomain, constant NSURLFileProtectionNone, class MPSeekCommandEvent, class PHLivePhoto, libswiftAVFoundation.dylib in Swift, for B",
+    "launched_twice": false
+   }
+  }
+ },
+ "Calculator": {
+  "build": {
+   "commit": "e2a182cf2d3785579b31502fbdc8a264c71de62b",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T07:26Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "e2a182cf2d3785579b31502fbdc8a264c71de62b",
+    "status": "ran",
+    "tasks": {
+     "multiply": {
+      "status": "pass"
+     },
+     "subtract": {
+      "status": "pass"
+     },
+     "correct": {
+      "status": "pass"
+     },
+     "negative": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 8400,
+    "peak_memory_mb": 258,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "e2a182cf2d3785579b31502fbdc8a264c71de62b",
+    "status": "ran",
+    "tasks": {
+     "multiply": {
+      "status": "pass"
+     },
+     "subtract": {
+      "status": "pass"
+     },
+     "correct": {
+      "status": "pass"
+     },
+     "negative": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 55,
+    "peak_memory_mb": 88,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "e2a182cf2d3785579b31502fbdc8a264c71de62b",
+    "status": "ran",
+    "tasks": {
+     "multiply": {
+      "status": "pass"
+     },
+     "subtract": {
+      "status": "pass"
+     },
+     "correct": {
+      "status": "pass"
+     },
+     "negative": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 39,
+    "peak_memory_mb": 88,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
  "CardDecks": {
   "build": {
    "commit": "378584bc0ec11c5045bf64e709aa4c1c63133a30",
@@ -129,6 +718,675 @@
    }
   }
  },
+ "Clipbara": {
+  "build": {
+   "commit": "9f941e099a34e689551dc9efee7fc8c414ca24b2",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T07:39Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "9f941e099a34e689551dc9efee7fc8c414ca24b2",
+    "status": "ran",
+    "tasks": {
+     "organize": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 8300,
+    "peak_memory_mb": 345,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:58Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "9f941e099a34e689551dc9efee7fc8c414ca24b2",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] exit 134: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] known gaps in this run: constant CKCurrentUserDefaultName, constant CKErrorDomain, class CKAsset, class CKContainer, class CKRecord, class CKRecordID, class CKRecordZone, class CKRecordZoneID, class CKServerChangeToken, StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : ",
+    "tasks": {
+     "organize": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "CloudKit in Swift, for Clipbara: async function pointer to CloudKit.CKSyncEngine.sendChanges(CloudKit.CKSyncEngine.SendChangesOptions) async throws -> (); async function pointer to CloudKit.CKSyncEngine.fetchChanges(CloudKit.CKSyncEngine.FetchChangesOptions) async throws -> (); CloudKit.CKSyncEngine.SendChangesOptions.Scope.all(CloudKit.CKSyncEngine.SendChangesOptions.Scope.Type) -> CloudKit.CKSyncEngine.SendChangesOptions.Scope; CloudKit.CKSyncEngine.FetchChangesOptions.Scope.all(CloudKit.CKSyncEngine.FetchChangesOptions.Scope.Type) -> CloudKit.CKSyncEngine.FetchChangesOptions.Scope; CloudKit.CKSyncEngine.PendingDatabaseChange.deleteZone(CloudKit.CKSyncEngine.PendingDatabaseChange.Type) -> (__C.CKRecordZoneID) -> CloudKit.CKSyncEngine.PendingDatabaseChange; CloudKit.CKSyncEngine.PendingDatabaseChange.saveZone(CloudKit.CKSyncEngine.PendingDatabaseChange.Type) -> (__C.CKRecordZone) -> CloudKit.CKSyncEngine.PendingDatabaseChange; CloudKit.CKSyncEngine.PendingDatabaseChange; async function pointer to CloudKit.CKSyncEngine.RecordZoneChangeBatch.init(pendingChanges: Swift.Array<CloudKit.CKSyncEngine.PendingRecordZoneChange>, recordProvider: @Sendable (__C.CKRecordID) async -> Swift.Optional<__C.CKRecord>) async -> Swift.Optional<CloudKit.CKSyncEngine.RecordZoneChangeBatch>; CloudKit.CKSyncEngine.PendingRecordZoneChange.saveRecord(CloudKit.CKSyncEngine.PendingRecordZoneChange.Type) -> (__C.CKRecordID) -> CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.PendingRecordZoneChange.deleteRecord(CloudKit.CKSyncEngine.PendingRecordZoneChange.Type) -> (__C.CKRecordID) -> CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.Event.stateUpdate(CloudKit.CKSyncEngine.Event.Type) -> (CloudKit.CKSyncEngine.Event.StateUpdate) -> CloudKit.CKSyncEngine.Event and 27 more",
+     "StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : Swift.RawRepresentable in StoreKit",
+     "class CKAsset",
+     "class CKContainer",
+     "class CKRecord",
+     "class CKRecordID",
+     "class CKRecordZone",
+     "class CKRecordZoneID",
+     "class CKServerChangeToken",
+     "constant CKCurrentUserDefaultName",
+     "constant CKErrorDomain",
+     "function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] exit 134: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] known gaps in this run: constant CKCurrentUserDefaultName, constant CKErrorDomain, class CKAsset, class CKContainer, class CKRecord, class CKRecordID, class CKRecordZone, class CKRecordZoneID, class CKServerChangeToken, StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : ",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "9f941e099a34e689551dc9efee7fc8c414ca24b2",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] exit 134: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] known gaps in this run: constant CKCurrentUserDefaultName, constant CKErrorDomain, class CKAsset, class CKContainer, class CKRecord, class CKRecordID, class CKRecordZone, class CKRecordZoneID, class CKServerChangeToken, StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : ",
+    "tasks": {
+     "organize": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "CloudKit in Swift, for Clipbara: async function pointer to CloudKit.CKSyncEngine.sendChanges(CloudKit.CKSyncEngine.SendChangesOptions) async throws -> (); async function pointer to CloudKit.CKSyncEngine.fetchChanges(CloudKit.CKSyncEngine.FetchChangesOptions) async throws -> (); CloudKit.CKSyncEngine.SendChangesOptions.Scope.all(CloudKit.CKSyncEngine.SendChangesOptions.Scope.Type) -> CloudKit.CKSyncEngine.SendChangesOptions.Scope; CloudKit.CKSyncEngine.FetchChangesOptions.Scope.all(CloudKit.CKSyncEngine.FetchChangesOptions.Scope.Type) -> CloudKit.CKSyncEngine.FetchChangesOptions.Scope; CloudKit.CKSyncEngine.PendingDatabaseChange.deleteZone(CloudKit.CKSyncEngine.PendingDatabaseChange.Type) -> (__C.CKRecordZoneID) -> CloudKit.CKSyncEngine.PendingDatabaseChange; CloudKit.CKSyncEngine.PendingDatabaseChange.saveZone(CloudKit.CKSyncEngine.PendingDatabaseChange.Type) -> (__C.CKRecordZone) -> CloudKit.CKSyncEngine.PendingDatabaseChange; CloudKit.CKSyncEngine.PendingDatabaseChange; async function pointer to CloudKit.CKSyncEngine.RecordZoneChangeBatch.init(pendingChanges: Swift.Array<CloudKit.CKSyncEngine.PendingRecordZoneChange>, recordProvider: @Sendable (__C.CKRecordID) async -> Swift.Optional<__C.CKRecord>) async -> Swift.Optional<CloudKit.CKSyncEngine.RecordZoneChangeBatch>; CloudKit.CKSyncEngine.PendingRecordZoneChange.saveRecord(CloudKit.CKSyncEngine.PendingRecordZoneChange.Type) -> (__C.CKRecordID) -> CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.PendingRecordZoneChange.deleteRecord(CloudKit.CKSyncEngine.PendingRecordZoneChange.Type) -> (__C.CKRecordID) -> CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.PendingRecordZoneChange; CloudKit.CKSyncEngine.Event.stateUpdate(CloudKit.CKSyncEngine.Event.Type) -> (CloudKit.CKSyncEngine.Event.StateUpdate) -> CloudKit.CKSyncEngine.Event and 27 more",
+     "StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : Swift.RawRepresentable in StoreKit",
+     "class CKAsset",
+     "class CKContainer",
+     "class CKRecord",
+     "class CKRecordID",
+     "class CKRecordZone",
+     "class CKRecordZoneID",
+     "class CKServerChangeToken",
+     "constant CKCurrentUserDefaultName",
+     "constant CKErrorDomain",
+     "function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] exit 134: the app called the function type metadata accessor for CloudKit.CKSyncEngine.State.Serialization, which the Linux runner does not have | [apksim] known gaps in this run: constant CKCurrentUserDefaultName, constant CKErrorDomain, class CKAsset, class CKContainer, class CKRecord, class CKRecordID, class CKRecordZone, class CKRecordZoneID, class CKServerChangeToken, StoreKit in Swift, for Clipbara: StoreKit.AppStore.Platform : ",
+    "launched_twice": false
+   }
+  }
+ },
+ "Dime": {
+  "build": {
+   "commit": "1ea91dd903c3ff26bb0b62bc68a15716d7e4ea1d",
+   "xcode": "27.2",
+   "configuration": "Release",
+   "date": "2027-01-01T10:43Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "1ea91dd903c3ff26bb0b62bc68a15716d7e4ea1d",
+    "status": "ran",
+    "tasks": {
+     "account": {
+      "status": "pass"
+     },
+     "categories": {
+      "status": "pass"
+     },
+     "expense": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 10100,
+    "peak_memory_mb": 404,
+    "attempts": 2,
+    "counted": 2,
+    "date": "2027-01-01T21:04Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53173810465",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "1ea91dd903c3ff26bb0b62bc68a15716d7e4ea1d",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] gap: function task_set_exception_ports | [apksim] exit 134: native crash: Segmentation fault in dime.debug.dylib`sentrycrashdl_getBinaryImageForHeader + 48 | [apksim] known gaps in this run: constant CKAccountChangedNotification, constant CKErrorDomain, constant CKPartialErrorsByItemIDKey, constant NSSQLiteErrorDomain, class CKContainer, class INEnumResolutionResult, libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation, libswiftPhotosUI.dylib in Swift",
+    "tasks": {
+     "account": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "categories": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "expense": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "SwiftUI in Swift, for dime.debug.dylib: static SwiftUI.GeometryEffect._affectsLayout.getter : Swift.Bool; static SwiftUI.AlignmentID._combineExplicit(childValue: CoreGraphics.CGFloat, _: Swift.Int, into: inout Swift.Optional<CoreGraphics.CGFloat>) -> (); SwiftUI._DelayedPreferenceView; SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI; <<opaque return type of (extension in SwiftUI):SwiftUI.View.confirmationDialog<A, B, C where A1: SwiftUI.View, B1: SwiftUI.View>(_: SwiftUI.Text, isPresented: SwiftUI.Binding<Swift.Bool>, titleVisibility: SwiftUI.Visibility, presenting: Swift.Optional<C1>, actions: (C1) -> A1, message: (C1) -> B1) -> some>>; <<opaque return type of (extension in SwiftUI):SwiftUI.View.confirmationDialog<A, B where A1: SwiftUI.View>(_: SwiftUI.Text, isPresented: SwiftUI.Binding<Swift.Bool>, titleVisibility: SwiftUI.Visibility, presenting: Swift.Optional<B1>, actions: (B1) -> A1) -> some>>; SwiftUI.Angle : SwiftUI._VectorMath in SwiftUI",
+     "class CKContainer",
+     "class INEnumResolutionResult",
+     "constant CKAccountChangedNotification",
+     "constant CKErrorDomain",
+     "constant CKPartialErrorsByItemIDKey",
+     "constant NSSQLiteErrorDomain",
+     "function mach_msg",
+     "function mach_port_allocate",
+     "function mach_port_insert_right",
+     "function pthread_from_mach_thread_np",
+     "function task_get_exception_ports",
+     "function task_set_exception_ports",
+     "function thread_get_state",
+     "function thread_resume",
+     "function thread_suspend",
+     "libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation",
+     "libswiftPhotosUI.dylib in Swift, for dime.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T17:36Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53173810465",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] gap: function task_set_exception_ports | [apksim] exit 134: native crash: Segmentation fault in dime.debug.dylib`sentrycrashdl_getBinaryImageForHeader + 48 | [apksim] known gaps in this run: constant CKAccountChangedNotification, constant CKErrorDomain, constant CKPartialErrorsByItemIDKey, constant NSSQLiteErrorDomain, class CKContainer, class INEnumResolutionResult, libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation, libswiftPhotosUI.dylib in Swift",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "1ea91dd903c3ff26bb0b62bc68a15716d7e4ea1d",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] gap: function task_set_exception_ports | [apksim] exit 134: native crash: Segmentation fault in dime.debug.dylib`sentrycrashdl_getBinaryImageForHeader + 48 | [apksim] known gaps in this run: constant CKAccountChangedNotification, constant CKErrorDomain, constant CKPartialErrorsByItemIDKey, constant NSSQLiteErrorDomain, class CKContainer, class INEnumResolutionResult, libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation, libswiftPhotosUI.dylib in Swift",
+    "tasks": {
+     "account": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "categories": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "expense": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "SwiftUI in Swift, for dime.debug.dylib: static SwiftUI.GeometryEffect._affectsLayout.getter : Swift.Bool; static SwiftUI.AlignmentID._combineExplicit(childValue: CoreGraphics.CGFloat, _: Swift.Int, into: inout Swift.Optional<CoreGraphics.CGFloat>) -> (); SwiftUI._DelayedPreferenceView; SwiftUI._DelayedPreferenceView<A, B> : SwiftUI.View in SwiftUI; <<opaque return type of (extension in SwiftUI):SwiftUI.View.confirmationDialog<A, B, C where A1: SwiftUI.View, B1: SwiftUI.View>(_: SwiftUI.Text, isPresented: SwiftUI.Binding<Swift.Bool>, titleVisibility: SwiftUI.Visibility, presenting: Swift.Optional<C1>, actions: (C1) -> A1, message: (C1) -> B1) -> some>>; <<opaque return type of (extension in SwiftUI):SwiftUI.View.confirmationDialog<A, B where A1: SwiftUI.View>(_: SwiftUI.Text, isPresented: SwiftUI.Binding<Swift.Bool>, titleVisibility: SwiftUI.Visibility, presenting: Swift.Optional<B1>, actions: (B1) -> A1) -> some>>; SwiftUI.Angle : SwiftUI._VectorMath in SwiftUI",
+     "class CKContainer",
+     "class INEnumResolutionResult",
+     "constant CKAccountChangedNotification",
+     "constant CKErrorDomain",
+     "constant CKPartialErrorsByItemIDKey",
+     "constant NSSQLiteErrorDomain",
+     "function mach_msg",
+     "function mach_port_allocate",
+     "function mach_port_insert_right",
+     "function pthread_from_mach_thread_np",
+     "function task_get_exception_ports",
+     "function task_set_exception_ports",
+     "function thread_get_state",
+     "function thread_resume",
+     "function thread_suspend",
+     "libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation",
+     "libswiftPhotosUI.dylib in Swift, for dime.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T17:36Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53173810465",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] gap: function task_set_exception_ports | [apksim] exit 134: native crash: Segmentation fault in dime.debug.dylib`sentrycrashdl_getBinaryImageForHeader + 48 | [apksim] known gaps in this run: constant CKAccountChangedNotification, constant CKErrorDomain, constant CKPartialErrorsByItemIDKey, constant NSSQLiteErrorDomain, class CKContainer, class INEnumResolutionResult, libswiftFoundation.dylib in Swift, for dime.debug.dylib: Foundation.AttributedString.InterpolationOptions; Foundation.AttributedString.InterpolationOptions : Swift.SetAlgebra in Foundation, libswiftPhotosUI.dylib in Swift",
+    "launched_twice": false
+   }
+  }
+ },
+ "FSNotes": {
+  "build": {
+   "commit": "9ac1c03266d1db3c6565273dd0437b014b2f4be3",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T06:43Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "9ac1c03266d1db3c6565273dd0437b014b2f4be3",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "search": {
+      "status": "pass"
+     },
+     "pin": {
+      "status": "pass"
+     },
+     "remove": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 8200,
+    "peak_memory_mb": 358,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:59Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "9ac1c03266d1db3c6565273dd0437b014b2f4be3",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "fail",
+      "reason": "'Close' did not appear in 10 s"
+     },
+     "search": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "pin": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "remove": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "-[NSConcreteAttributedString addAttribute:value:range:]",
+     "AppIntents in Swift, for FSNotes iOS.debug.dylib: AppIntents.OpenIntent",
+     "AppIntents in Swift, for FSNotes iOS.debug.dylib: AppIntents.OpenIntent; AppIntents.OpenIntent: AppIntents.SystemIntent; AppIntents.OpenIntent.AppIntents.OpenIntent.Value: AppIntents.AppValue; AppIntents.OpenIntent.Value; AppIntents.OpenIntent.target.getter : A.Value; AppIntents.OpenIntent.target.setter : A.Value; AppIntents.OpenIntent.target.modify : A.Value",
+     "AppIntents.OpenIntent.AppIntents.OpenIntent.Value: AppIntents.AppValue",
+     "AppIntents.OpenIntent.Value",
+     "AppIntents.OpenIntent.target.getter : A.Value",
+     "AppIntents.OpenIntent.target.modify : A.Value",
+     "AppIntents.OpenIntent.target.setter : A.Value",
+     "AppIntents.OpenIntent: AppIntents.SystemIntent",
+     "PhotosUI in Swift, for FSNotes iOS.debug.dylib: PhotosUI.PHPickerViewControllerDelegate",
+     "PhotosUI in Swift, for FSNotes iOS.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "WidgetKit: reloadTimelines without a widget host",
+     "web pages (the plugin \"web\" is not there: PLUGINS.md)"
+    ],
+    "first_frame_ms": 180,
+    "peak_memory_mb": 133,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "9ac1c03266d1db3c6565273dd0437b014b2f4be3",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "fail",
+      "reason": "'Close' did not appear in 10 s"
+     },
+     "search": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "pin": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "remove": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "-[NSConcreteAttributedString addAttribute:value:range:]",
+     "AppIntents in Swift, for FSNotes iOS.debug.dylib: AppIntents.OpenIntent",
+     "AppIntents in Swift, for FSNotes iOS.debug.dylib: AppIntents.OpenIntent; AppIntents.OpenIntent: AppIntents.SystemIntent; AppIntents.OpenIntent.AppIntents.OpenIntent.Value: AppIntents.AppValue; AppIntents.OpenIntent.Value; AppIntents.OpenIntent.target.getter : A.Value; AppIntents.OpenIntent.target.setter : A.Value; AppIntents.OpenIntent.target.modify : A.Value",
+     "AppIntents.OpenIntent.AppIntents.OpenIntent.Value: AppIntents.AppValue",
+     "AppIntents.OpenIntent.Value",
+     "AppIntents.OpenIntent.target.getter : A.Value",
+     "AppIntents.OpenIntent.target.modify : A.Value",
+     "AppIntents.OpenIntent.target.setter : A.Value",
+     "AppIntents.OpenIntent: AppIntents.SystemIntent",
+     "PhotosUI in Swift, for FSNotes iOS.debug.dylib: PhotosUI.PHPickerViewControllerDelegate",
+     "PhotosUI in Swift, for FSNotes iOS.debug.dylib: PhotosUI.PHPickerViewControllerDelegate; PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "PhotosUI.PHPickerViewControllerDelegate.picker(_: __C.PHPickerViewController, didFinishPicking: Swift.Array<PhotosUI.PHPickerResult>) -> ()",
+     "WidgetKit: reloadTimelines without a widget host",
+     "web pages (the plugin \"web\" is not there: PLUGINS.md)"
+    ],
+    "first_frame_ms": 156,
+    "peak_memory_mb": 133,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "GoMap": {
+  "build": {
+   "commit": "69b8a83b54f541220be616b438ab0da9b3b76343",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T06:52Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "69b8a83b54f541220be616b438ab0da9b3b76343",
+    "status": "ran",
+    "tasks": {
+     "presets": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "automatic": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 8500,
+    "peak_memory_mb": 313,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:18Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "69b8a83b54f541220be616b438ab0da9b3b76343",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`:   #3 libc++.1.dylib`_ZN10__cxxabiv1L12failed_throwEPNS_15__cxa_exceptionE + 28 |   #5 apksim-ios-linux`objc_exception_throw + 248 | [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[NSExpression operand] is not defined for an expression of type 4'",
+    "tasks": {
+     "presets": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "automatic": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "constant kCGImagePropertyExifDateTimeOriginal",
+     "constant kCGImagePropertyGPSAltitude",
+     "constant kCGImagePropertyGPSAltitudeRef",
+     "constant kCGImagePropertyGPSDateStamp",
+     "constant kCGImagePropertyGPSImgDirection",
+     "constant kCGImagePropertyGPSImgDirectionRef",
+     "constant kCGImagePropertyGPSLatitude",
+     "constant kCGImagePropertyGPSLatitudeRef",
+     "constant kCGImagePropertyGPSLongitude",
+     "constant kCGImagePropertyGPSLongitudeRef",
+     "constant kCGImagePropertyGPSTimeStamp"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "  #3 libc++.1.dylib`_ZN10__cxxabiv1L12failed_throwEPNS_15__cxa_exceptionE + 28 |   #5 apksim-ios-linux`objc_exception_throw + 248 | [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[NSExpression operand] is not defined for an expression of type 4'",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "69b8a83b54f541220be616b438ab0da9b3b76343",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`:   #3 libc++.1.dylib`_ZN10__cxxabiv1L12failed_throwEPNS_15__cxa_exceptionE + 28 |   #5 apksim-ios-linux`objc_exception_throw + 248 | [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[NSExpression operand] is not defined for an expression of type 4'",
+    "tasks": {
+     "presets": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "automatic": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "constant kCGImagePropertyExifDateTimeOriginal",
+     "constant kCGImagePropertyGPSAltitude",
+     "constant kCGImagePropertyGPSAltitudeRef",
+     "constant kCGImagePropertyGPSDateStamp",
+     "constant kCGImagePropertyGPSImgDirection",
+     "constant kCGImagePropertyGPSImgDirectionRef",
+     "constant kCGImagePropertyGPSLatitude",
+     "constant kCGImagePropertyGPSLatitudeRef",
+     "constant kCGImagePropertyGPSLongitude",
+     "constant kCGImagePropertyGPSLongitudeRef",
+     "constant kCGImagePropertyGPSTimeStamp"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "  #3 libc++.1.dylib`_ZN10__cxxabiv1L12failed_throwEPNS_15__cxa_exceptionE + 28 |   #5 apksim-ios-linux`objc_exception_throw + 248 | [apksim] exit 134: *** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[NSExpression operand] is not defined for an expression of type 4'",
+    "launched_twice": false
+   }
+  }
+ },
+ "Habit": {
+  "build": {
+   "commit": "457711d500bf50626fdbb7260b6a4b00e504c305",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T08:04Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "457711d500bf50626fdbb7260b6a4b00e504c305",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "review": {
+      "status": "pass"
+     },
+     "edit": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 7300,
+    "peak_memory_mb": 350,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:00Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "457711d500bf50626fdbb7260b6a4b00e504c305",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "review": {
+      "status": "pass"
+     },
+     "edit": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "SwiftUI the font , which is not there"
+    ],
+    "first_frame_ms": 69,
+    "peak_memory_mb": 124,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "457711d500bf50626fdbb7260b6a4b00e504c305",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "review": {
+      "status": "pass"
+     },
+     "edit": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "SwiftUI the font , which is not there"
+    ],
+    "first_frame_ms": 51,
+    "peak_memory_mb": 124,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
  "HexaCalc": {
   "build": {
    "commit": "0c85befa8ff470924eaae18ac712fa0194bd0ade",
@@ -242,6 +1500,244 @@
      "machine": "aarch64"
     },
     "crash": "  #1 HexaCalc`$s8HexaCalc11AppDelegateC19persistentContainerSo012NSPersistentF0CvgAFyXEfU_ySo0G16StoreDescriptionC_s5Error_pSgtcfU_ + 376 |   #2 HexaCalc`$sSo28NSPersistentStoreDescriptionCs5Error_pSgIeggg_ABSo7NSErrorCSgIeyByy_TR + 76 | [apksim] exit 134: HexaCalc/AppDelegate.swift:149: Fatal error: Unresolved error Error Domain=NSCocoaErrorDomain Code=134080 \"No managed object model was found.\" UserInfo={NSLocalizedDescription=No managed object model was found.}, [\"NSLocalizedDescription\": No managed object model was found.]",
+    "launched_twice": false
+   }
+  }
+ },
+ "Inpenso": {
+  "build": {
+   "commit": "cffe086a49c085abe8b0081990205033b96e1306",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T07:28Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "cffe086a49c085abe8b0081990205033b96e1306",
+    "status": "ran",
+    "tasks": {
+     "wallet": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "category": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 12400,
+    "peak_memory_mb": 352,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:20Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "cffe086a49c085abe8b0081990205033b96e1306",
+    "status": "ran",
+    "tasks": {
+     "wallet": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "category": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"building.columns.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"cross.case.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"equal.circle\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"iphone.gen3\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"list.bullet.rectangle.portrait.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"tablecells\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"wallet.pass.fill\"",
+     "WidgetKit: reloadAllTimelines without a widget host"
+    ],
+    "first_frame_ms": 147,
+    "peak_memory_mb": 122,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "cffe086a49c085abe8b0081990205033b96e1306",
+    "status": "ran",
+    "tasks": {
+     "wallet": {
+      "status": "pass"
+     },
+     "rename": {
+      "status": "pass"
+     },
+     "category": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"building.columns.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"cross.case.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"equal.circle\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"iphone.gen3\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"list.bullet.rectangle.portrait.fill\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"tablecells\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"wallet.pass.fill\"",
+     "WidgetKit: reloadAllTimelines without a widget host"
+    ],
+    "first_frame_ms": 152,
+    "peak_memory_mb": 122,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "Kiwix": {
+  "build": {
+   "commit": "32b4d877335705bf8e32640799dbce914698bc14",
+   "xcode": "27.2",
+   "configuration": "Release",
+   "date": "2027-01-01T10:51Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "32b4d877335705bf8e32640799dbce914698bc14",
+    "status": "ran",
+    "tasks": {
+     "downloads": {
+      "status": "pass"
+     },
+     "theme": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "bookmarks": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 10800,
+    "peak_memory_mb": 403,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:21Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "32b4d877335705bf8e32640799dbce914698bc14",
+    "status": "ran",
+    "tasks": {
+     "downloads": {
+      "status": "pass"
+     },
+     "theme": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "bookmarks": {
+      "status": "fail",
+      "reason": "'More' did not appear in 10 s"
+     }
+    },
+    "gaps": [
+     "-[WKWebView setInteractionState:]",
+     "Accessibility in Swift, for Kiwix: Accessibility.AccessibilityNotification.Announcement : Accessibility._AccessibilityNotifications in Accessibility",
+     "Core Data: NSIndexedBySpotlight of Bookmark.title in a compiled model",
+     "WKWebView: document.getElementsByTagName for a script of the app (there is no page engine)",
+     "function timespec_get"
+    ],
+    "first_frame_ms": 180,
+    "peak_memory_mb": 205,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "32b4d877335705bf8e32640799dbce914698bc14",
+    "status": "ran",
+    "tasks": {
+     "downloads": {
+      "status": "pass"
+     },
+     "theme": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "bookmarks": {
+      "status": "fail",
+      "reason": "'More' did not appear in 10 s"
+     }
+    },
+    "gaps": [
+     "-[WKWebView setInteractionState:]",
+     "Accessibility in Swift, for Kiwix: Accessibility.AccessibilityNotification.Announcement : Accessibility._AccessibilityNotifications in Accessibility",
+     "Core Data: NSIndexedBySpotlight of Bookmark.title in a compiled model",
+     "WKWebView: document.getElementsByTagName for a script of the app (there is no page engine)",
+     "function timespec_get"
+    ],
+    "first_frame_ms": 184,
+    "peak_memory_mb": 205,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:56Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
     "launched_twice": false
    }
   }
@@ -360,6 +1856,1061 @@
      "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
      "machine": "aarch64"
     },
+    "launched_twice": false
+   }
+  }
+ },
+ "NetNewsWire": {
+  "build": {
+   "commit": "e8146d3bb3fc5b5931c5cc7958270abc081bbff6",
+   "xcode": "26.3",
+   "configuration": "Debug",
+   "date": "2027-01-01T06:19Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "e8146d3bb3fc5b5931c5cc7958270abc081bbff6",
+    "status": "ran",
+    "tasks": {
+     "folder": {
+      "status": "fail",
+      "reason": "'Add Folder' did not appear in 10 s"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "first_frame_ms": 11800,
+    "peak_memory_mb": 307,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:41Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "e8146d3bb3fc5b5931c5cc7958270abc081bbff6",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "tasks": {
+     "folder": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "AppIntents in Swift, for NetNewsWire.debug.dylib: AppIntents.IntentParameterDependency",
+     "CloudKit in Swift, for Account: Foundation.Data : CloudKit.CKRecordValueProtocol in CloudKit; Foundation.Date : CloudKit.CKRecordValueProtocol in CloudKit; Swift.String : CloudKit.CKRecordValueProtocol in CloudKit; <A where A: CloudKit.CKRecordValueProtocol> Swift.Array<A> : CloudKit.CKRecordValueProtocol in CloudKit; async function pointer to (extension in CloudKit):__C.CKDatabase.records(continuingMatchFrom: __C.CKQueryCursor, desiredKeys: Swift.Optional<Swift.Array<Swift.String>>, resultsLimit: Swift.Int) async throws -> (matchResults: Swift.Array<(__C.CKRecordID, Swift.Result<__C.CKRecord, Swift.Error>)>, queryCursor: Swift.Optional<__C.CKQueryCursor>); async function pointer to (extension in CloudKit):__C.CKDatabase.records(matching: __C.CKQuery, inZoneWith: Swift.Optional<__C.CKRecordZoneID>, desiredKeys: Swift.Optional<Swift.Array<Swift.String>>, resultsLimit: Swift.Int) async throws -> (matchResults: Swift.Array<(__C.CKRecordID, Swift.Result<__C.CKRecord, Swift.Error>)>, queryCursor: Swift.Optional<__C.CKQueryCursor>)",
+     "DeveloperToolsSupport in Swift, for NetNewsWire.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "UIKit in Swift, for NetNewsWire.debug.dylib: UIKit.UICellConfigurationState.DropState.targeted(UIKit.UICellConfigurationState.DropState.Type) -> UIKit.UICellConfigurationState.DropState",
+     "class CKContainer",
+     "class CKFetchRecordZoneChangesConfiguration",
+     "class CKFetchRecordZoneChangesOperation",
+     "class CKModifyRecordsOperation",
+     "class CKNotificationInfo",
+     "class CKQuery",
+     "class CKQueryOperation",
+     "class CKRecord",
+     "class CKRecordID",
+     "class CKRecordZone",
+     "class CKRecordZoneID",
+     "class CKRecordZoneNotification",
+     "class CKRecordZoneSubscription",
+     "class CKReference",
+     "class CKServerChangeToken",
+     "class CKSubscription",
+     "constant CKAccountChangedNotification",
+     "constant CKCurrentUserDefaultName",
+     "constant CKErrorDomain",
+     "constant CKErrorRetryAfterKey",
+     "constant CKPartialErrorsByItemIDKey",
+     "constant CKQueryOperationMaximumResults",
+     "constant UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI",
+     "constant UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI",
+     "function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "e8146d3bb3fc5b5931c5cc7958270abc081bbff6",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "tasks": {
+     "folder": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "rename": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "AppIntents in Swift, for NetNewsWire.debug.dylib: AppIntents.IntentParameterDependency",
+     "CloudKit in Swift, for Account: Foundation.Data : CloudKit.CKRecordValueProtocol in CloudKit; Foundation.Date : CloudKit.CKRecordValueProtocol in CloudKit; Swift.String : CloudKit.CKRecordValueProtocol in CloudKit; <A where A: CloudKit.CKRecordValueProtocol> Swift.Array<A> : CloudKit.CKRecordValueProtocol in CloudKit; async function pointer to (extension in CloudKit):__C.CKDatabase.records(continuingMatchFrom: __C.CKQueryCursor, desiredKeys: Swift.Optional<Swift.Array<Swift.String>>, resultsLimit: Swift.Int) async throws -> (matchResults: Swift.Array<(__C.CKRecordID, Swift.Result<__C.CKRecord, Swift.Error>)>, queryCursor: Swift.Optional<__C.CKQueryCursor>); async function pointer to (extension in CloudKit):__C.CKDatabase.records(matching: __C.CKQuery, inZoneWith: Swift.Optional<__C.CKRecordZoneID>, desiredKeys: Swift.Optional<Swift.Array<Swift.String>>, resultsLimit: Swift.Int) async throws -> (matchResults: Swift.Array<(__C.CKRecordID, Swift.Result<__C.CKRecord, Swift.Error>)>, queryCursor: Swift.Optional<__C.CKQueryCursor>)",
+     "DeveloperToolsSupport in Swift, for NetNewsWire.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "UIKit in Swift, for NetNewsWire.debug.dylib: UIKit.UICellConfigurationState.DropState.targeted(UIKit.UICellConfigurationState.DropState.Type) -> UIKit.UICellConfigurationState.DropState",
+     "class CKContainer",
+     "class CKFetchRecordZoneChangesConfiguration",
+     "class CKFetchRecordZoneChangesOperation",
+     "class CKModifyRecordsOperation",
+     "class CKNotificationInfo",
+     "class CKQuery",
+     "class CKQueryOperation",
+     "class CKRecord",
+     "class CKRecordID",
+     "class CKRecordZone",
+     "class CKRecordZoneID",
+     "class CKRecordZoneNotification",
+     "class CKRecordZoneSubscription",
+     "class CKReference",
+     "class CKServerChangeToken",
+     "class CKSubscription",
+     "constant CKAccountChangedNotification",
+     "constant CKCurrentUserDefaultName",
+     "constant CKErrorDomain",
+     "constant CKErrorRetryAfterKey",
+     "constant CKPartialErrorsByItemIDKey",
+     "constant CKQueryOperationMaximumResults",
+     "constant UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI",
+     "constant UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI",
+     "function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "launched_twice": false
+   }
+  }
+ },
+ "NumberTileGame": {
+  "build": {
+   "commit": "7c0840a0f7bd77b01d6a36778a253f8f4b2e6529",
+   "xcode": "16.4",
+   "configuration": "Release",
+   "date": "2027-01-01T06:46Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "7c0840a0f7bd77b01d6a36778a253f8f4b2e6529",
+    "status": "ran",
+    "tasks": {
+     "play": {
+      "status": "pass"
+     },
+     "merge": {
+      "status": "pass"
+     },
+     "new-game": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 6200,
+    "peak_memory_mb": 220,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "7c0840a0f7bd77b01d6a36778a253f8f4b2e6529",
+    "status": "ran",
+    "tasks": {
+     "play": {
+      "status": "pass"
+     },
+     "merge": {
+      "status": "pass"
+     },
+     "new-game": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 21,
+    "peak_memory_mb": 34,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "7c0840a0f7bd77b01d6a36778a253f8f4b2e6529",
+    "status": "ran",
+    "tasks": {
+     "play": {
+      "status": "pass"
+     },
+     "merge": {
+      "status": "pass"
+     },
+     "new-game": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 22,
+    "peak_memory_mb": 34,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "OpenGpxTracker": {
+  "build": {
+   "commit": "cd0954ffcd5ae688b76f8b796607c98ea5c6a0eb",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T08:02Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "cd0954ffcd5ae688b76f8b796607c98ea5c6a0eb",
+    "status": "ran",
+    "tasks": {
+     "record": {
+      "status": "pass"
+     },
+     "resume": {
+      "status": "pass"
+     },
+     "save": {
+      "status": "pass"
+     },
+     "reset": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 6200,
+    "peak_memory_mb": 315,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:23Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "cd0954ffcd5ae688b76f8b796607c98ea5c6a0eb",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692 (address <address>) | [apksim] exit 134: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692",
+    "tasks": {
+     "record": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "resume": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "save": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "reset": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "CLLocationManager: the compass (headingAvailable is NO)",
+     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692 (address <address>) | [apksim] exit 134: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "cd0954ffcd5ae688b76f8b796607c98ea5c6a0eb",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692 (address <address>) | [apksim] exit 134: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692",
+    "tasks": {
+     "record": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "resume": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "save": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "reset": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "CLLocationManager: the compass (headingAvailable is NO)",
+     "MKMapView draws no map (a grid of coordinates with the app's annotations and overlays)"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692 (address <address>) | [apksim] exit 134: native crash: Trace/breakpoint trap in OpenGpxTracker`$s14OpenGpxTracker10GPXMapViewC14layoutSubviewsyyF + 692",
+    "launched_twice": false
+   }
+  }
+ },
+ "OutRun": {
+  "build": {
+   "commit": "c49cecf4bd9e297c18adfee27f95803e294c1d55",
+   "xcode": "27.2",
+   "configuration": "Debug",
+   "date": "2027-01-01T13:40Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "c49cecf4bd9e297c18adfee27f95803e294c1d55",
+    "status": "ran",
+    "tasks": {
+     "profile": {
+      "status": "pass"
+     },
+     "units": {
+      "status": "pass"
+     },
+     "edit": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 6800,
+    "peak_memory_mb": 420,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:24Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "c49cecf4bd9e297c18adfee27f95803e294c1d55",
+    "status": "ran",
+    "tasks": {
+     "profile": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not have |   #12 libswiftObservation.dylib`$ss24withUnsafeMutablePointer2to_q0_xz_q0_SpyxGq_YKXEtq_YKs5ErrorR_Ri_zRi_0_r1_lF + 68 | [apksim] exit 134: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not hav"
+     },
+     "units": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "edit": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"iphone.sizes\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"location.app.fill\"",
+     "CoreML in Swift, for OutRun.debug.dylib: CoreML.MLShapedArray; CoreML.MLShapedArray<A> : CoreML.MLShapedArrayProtocol in CoreML; Swift.Float : CoreML.MLShapedArrayScalar in CoreML; async function pointer to static (extension in CoreML):__C.MLModel.load(contentsOf: Foundation.URL, configuration: __C.MLModelConfiguration) async throws -> __C.MLModel; Swift.Int32 : CoreML.MLShapedArrayScalar in CoreML",
+     "DeveloperToolsSupport in Swift, for OutRun.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "Foundation in Swift, for OutRun.debug.dylib: (extension in Foundation):Foundation.Measurement<A>< where A: __C.NSDimension>.AttributedStyle : Foundation.FormatStyle in Foundation",
+     "StoreKit: no App Store service",
+     "SwiftData in Swift, for OutRun.debug.dylib: SwiftData.DefaultHistoryTransaction.token : SwiftData.DefaultHistoryToken; SwiftData.DefaultHistoryTransaction.timestamp : Foundation.Date; SwiftData.HistoryDelete; SwiftData.HistoryInsert; SwiftData.HistoryUpdate; SwiftData.HistoryChange.delete(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryDelete) -> SwiftData.HistoryChange; SwiftData.HistoryChange.insert(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryInsert) -> SwiftData.HistoryChange; SwiftData.HistoryChange.update(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryUpdate) -> SwiftData.HistoryChange; SwiftData.HistoryChange; SwiftData.HistoryTombstone; SwiftData.HistoryDescriptor; SwiftData.DefaultHistoryToken and 5 more",
+     "SwiftUI in Swift, for OutRun.debug.dylib: SwiftUI._EnvironmentBackgroundStyleModifier; SwiftUI._EnvironmentBackgroundStyleModifier<A> : SwiftUI.ViewModifier in SwiftUI",
+     "_MapKit_SwiftUI in Swift, for OutRun.debug.dylib: static _MapKit_SwiftUI.MapContent._makeMapContent(content: SwiftUI._GraphValue<A>, inputs: _MapKit_SwiftUI._MapContentInputs) -> _MapKit_SwiftUI._MapContentOutputs; static _MapKit_SwiftUI.MapContent._mapContentCount(inputs: _MapKit_SwiftUI._MapContentInputs) -> Swift.Optional<Swift.Int>",
+     "class OS_dispatch_queue_serial",
+     "constant NSAddedPersistentStoresKey",
+     "constant NSBinaryStoreInsecureDecodingCompatibilityOption",
+     "constant NSInvalidatedAllObjectsKey",
+     "constant NSInvalidatedObjectsKey",
+     "constant NSPersistentStoreCoordinatorStoresDidChangeNotification",
+     "constant NSPersistentStoreCoordinatorStoresWillChangeNotification",
+     "constant NSRemovedPersistentStoresKey",
+     "function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass",
+     "libswiftDispatch.dylib in Swift, for OutRun.debug.dylib: (extension in Dispatch):__C.OS_dispatch_queue_serial.Attributes; (extension in Dispatch):__C.OS_dispatch_queue_serial.Attributes : Swift.SetAlgebra in Dispatch"
+    ],
+    "first_frame_ms": 319,
+    "peak_memory_mb": 204,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not have |   #12 libswiftObservation.dylib`$ss24withUnsafeMutablePointer2to_q0_xz_q0_SpyxGq_YKXEtq_YKs5ErrorR_Ri_zRi_0_r1_lF + 68 | [apksim] exit 134: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not hav",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "c49cecf4bd9e297c18adfee27f95803e294c1d55",
+    "status": "ran",
+    "tasks": {
+     "profile": {
+      "status": "fail",
+      "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not have |   #12 libswiftObservation.dylib`$ss24withUnsafeMutablePointer2to_q0_xz_q0_SpyxGq_YKXEtq_YKs5ErrorR_Ri_zRi_0_r1_lF + 68 | [apksim] exit 134: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not hav"
+     },
+     "units": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "edit": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"iphone.sizes\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"location.app.fill\"",
+     "CoreML in Swift, for OutRun.debug.dylib: CoreML.MLShapedArray; CoreML.MLShapedArray<A> : CoreML.MLShapedArrayProtocol in CoreML; Swift.Float : CoreML.MLShapedArrayScalar in CoreML; async function pointer to static (extension in CoreML):__C.MLModel.load(contentsOf: Foundation.URL, configuration: __C.MLModelConfiguration) async throws -> __C.MLModel; Swift.Int32 : CoreML.MLShapedArrayScalar in CoreML",
+     "DeveloperToolsSupport in Swift, for OutRun.debug.dylib: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "Foundation in Swift, for OutRun.debug.dylib: (extension in Foundation):Foundation.Measurement<A>< where A: __C.NSDimension>.AttributedStyle : Foundation.FormatStyle in Foundation",
+     "StoreKit: no App Store service",
+     "SwiftData in Swift, for OutRun.debug.dylib: SwiftData.DefaultHistoryTransaction.token : SwiftData.DefaultHistoryToken; SwiftData.DefaultHistoryTransaction.timestamp : Foundation.Date; SwiftData.HistoryDelete; SwiftData.HistoryInsert; SwiftData.HistoryUpdate; SwiftData.HistoryChange.delete(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryDelete) -> SwiftData.HistoryChange; SwiftData.HistoryChange.insert(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryInsert) -> SwiftData.HistoryChange; SwiftData.HistoryChange.update(SwiftData.HistoryChange.Type) -> (SwiftData.HistoryUpdate) -> SwiftData.HistoryChange; SwiftData.HistoryChange; SwiftData.HistoryTombstone; SwiftData.HistoryDescriptor; SwiftData.DefaultHistoryToken and 5 more",
+     "SwiftUI in Swift, for OutRun.debug.dylib: SwiftUI._EnvironmentBackgroundStyleModifier; SwiftUI._EnvironmentBackgroundStyleModifier<A> : SwiftUI.ViewModifier in SwiftUI",
+     "_MapKit_SwiftUI in Swift, for OutRun.debug.dylib: static _MapKit_SwiftUI.MapContent._makeMapContent(content: SwiftUI._GraphValue<A>, inputs: _MapKit_SwiftUI._MapContentInputs) -> _MapKit_SwiftUI._MapContentOutputs; static _MapKit_SwiftUI.MapContent._mapContentCount(inputs: _MapKit_SwiftUI._MapContentInputs) -> Swift.Optional<Swift.Int>",
+     "class OS_dispatch_queue_serial",
+     "constant NSAddedPersistentStoresKey",
+     "constant NSBinaryStoreInsecureDecodingCompatibilityOption",
+     "constant NSInvalidatedAllObjectsKey",
+     "constant NSInvalidatedObjectsKey",
+     "constant NSPersistentStoreCoordinatorStoresDidChangeNotification",
+     "constant NSPersistentStoreCoordinatorStoresWillChangeNotification",
+     "constant NSRemovedPersistentStoresKey",
+     "function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass",
+     "libswiftDispatch.dylib in Swift, for OutRun.debug.dylib: (extension in Dispatch):__C.OS_dispatch_queue_serial.Attributes; (extension in Dispatch):__C.OS_dispatch_queue_serial.Attributes : Swift.SetAlgebra in Dispatch"
+    ],
+    "first_frame_ms": 323,
+    "peak_memory_mb": 204,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not have |   #12 libswiftObservation.dylib`$ss24withUnsafeMutablePointer2to_q0_xz_q0_SpyxGq_YKXEtq_YKs5ErrorR_Ri_zRi_0_r1_lF + 68 | [apksim] exit 134: the app called the function (extension in Foundation):__C.NSUnitMass.init(forLocale: Foundation.Locale, usage: Foundation.MeasurementFormatUnitUsage<__C.NSUnitMass>) -> __C.NSUnitMass, which the Linux runner does not hav",
+    "launched_twice": false
+   }
+  }
+ },
+ "PocketCasts": {
+  "build": {
+   "commit": "b988672d770111fcc410a5eca9a7cd441662d107",
+   "xcode": "27.2",
+   "configuration": "Release",
+   "date": "2027-01-01T11:00Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "b988672d770111fcc410a5eca9a7cd441662d107",
+    "status": "ran",
+    "tasks": {
+     "guest": {
+      "status": "pass"
+     },
+     "archive": {
+      "status": "pass"
+     },
+     "starred": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 9300,
+    "peak_memory_mb": 395,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:25Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "b988672d770111fcc410a5eca9a7cd441662d107",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "tasks": {
+     "guest": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "archive": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "starred": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "+[NSOrderedSet orderedSetWithOrderedSet:range:copyItems:]",
+     "AppIntents in Swift, for podcasts: (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration.minutes<A where A: AppIntents._IntentValue, A: Swift.Sendable, A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>((extension in AppIntents):AppIntents.IntentParameter<A>< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration.Type) -> (extension in AppIntents):AppIntents.IntentParameter<A>< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration; (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration",
+     "AppIntents: updating shortcuts without a system intent service",
+     "MediaPlayer: now playing information stays in the app",
+     "MediaPlayer: remote controls unavailable",
+     "StoreKit in Swift, for podcasts: async function pointer to static StoreKit.AppStore.showManageSubscriptions(in: __C.UIWindowScene, subscriptionGroupID: Swift.String) async throws -> ()",
+     "SwiftUI in Swift, for podcasts: SwiftUI.TextFieldStyle.SwiftUI.TextFieldStyle._Body: SwiftUI.View; SwiftUI.TextFieldStyle._Body; SwiftUI.TextFieldStyle._body(configuration: SwiftUI.TextField<SwiftUI._TextFieldStyleLabel>) -> A._Body; SwiftUI._TextFieldStyleLabel",
+     "class INEnumResolutionResult",
+     "constant AVMetadataID3MetadataKeyAttachedPicture",
+     "constant AVMetadataID3MetadataKeyTitleDescription",
+     "constant AVMetadataID3MetadataKeyUserURL",
+     "constant MPMediaItemPropertyAlbumTrackCount",
+     "constant MPMediaItemPropertyBookmarkTime",
+     "constant MPMediaItemPropertyComposer",
+     "constant MPMediaItemPropertyDiscCount",
+     "constant MPMediaItemPropertyDiscNumber",
+     "constant MPMediaItemPropertyGenre",
+     "constant MPMediaItemPropertyMediaType",
+     "constant MPMediaItemPropertyPodcastTitle",
+     "constant UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI",
+     "constant UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI",
+     "constant _nw_parameters_configure_protocol_default_configuration",
+     "constant _nw_parameters_configure_protocol_disable",
+     "function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand",
+     "function CFPreferencesRemoveSuitePreferencesFromApp",
+     "function dispatch thunk of WidgetKit.WidgetCenter.getCurrentConfigurations((Swift.Result<Swift.Array<WidgetKit.WidgetInfo>, Swift.Error>) -> ()) -> ()"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "b988672d770111fcc410a5eca9a7cd441662d107",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "tasks": {
+     "guest": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "archive": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "starred": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "+[NSOrderedSet orderedSetWithOrderedSet:range:copyItems:]",
+     "AppIntents in Swift, for podcasts: (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration.minutes<A where A: AppIntents._IntentValue, A: Swift.Sendable, A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>((extension in AppIntents):AppIntents.IntentParameter<A>< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration.Type) -> (extension in AppIntents):AppIntents.IntentParameter<A>< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration; (extension in AppIntents):AppIntents.IntentParameter< where A.ValueType == Foundation.Measurement<__C.NSUnitDuration>>.Duration",
+     "AppIntents: updating shortcuts without a system intent service",
+     "MediaPlayer: now playing information stays in the app",
+     "MediaPlayer: remote controls unavailable",
+     "StoreKit in Swift, for podcasts: async function pointer to static StoreKit.AppStore.showManageSubscriptions(in: __C.UIWindowScene, subscriptionGroupID: Swift.String) async throws -> ()",
+     "SwiftUI in Swift, for podcasts: SwiftUI.TextFieldStyle.SwiftUI.TextFieldStyle._Body: SwiftUI.View; SwiftUI.TextFieldStyle._Body; SwiftUI.TextFieldStyle._body(configuration: SwiftUI.TextField<SwiftUI._TextFieldStyleLabel>) -> A._Body; SwiftUI._TextFieldStyleLabel",
+     "class INEnumResolutionResult",
+     "constant AVMetadataID3MetadataKeyAttachedPicture",
+     "constant AVMetadataID3MetadataKeyTitleDescription",
+     "constant AVMetadataID3MetadataKeyUserURL",
+     "constant MPMediaItemPropertyAlbumTrackCount",
+     "constant MPMediaItemPropertyBookmarkTime",
+     "constant MPMediaItemPropertyComposer",
+     "constant MPMediaItemPropertyDiscCount",
+     "constant MPMediaItemPropertyDiscNumber",
+     "constant MPMediaItemPropertyGenre",
+     "constant MPMediaItemPropertyMediaType",
+     "constant MPMediaItemPropertyPodcastTitle",
+     "constant UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI",
+     "constant UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI",
+     "constant _nw_parameters_configure_protocol_default_configuration",
+     "constant _nw_parameters_configure_protocol_disable",
+     "function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand",
+     "function CFPreferencesRemoveSuitePreferencesFromApp",
+     "function dispatch thunk of WidgetKit.WidgetCenter.getCurrentConfigurations((Swift.Result<Swift.Array<WidgetKit.WidgetInfo>, Swift.Error>) -> ()) -> ()"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Swift.String, image: Swift.Optional<__C.UIImage>, action: ObjectiveC.Selector, input: Swift.String, modifierFlags: __C.UIKeyModifierFlags, propertyList: Swift.Optional<Any>, alternates: Swift.Array<__C.UICommandAlternate>, discoverabilityTitle: Swift.Optional<Swift.String>, attributes: __C.UIMenuElementAttributes, state: __C.UIMenuElementState) -> __C.UIKeyCommand, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIKeyCommand.init(title: Sw",
+    "launched_twice": false
+   }
+  }
+ },
+ "SyncUps": {
+  "build": {
+   "commit": "170bc1ad7b0ec1e64606d7c45c54456a0f26b04c",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T16:04Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "170bc1ad7b0ec1e64606d7c45c54456a0f26b04c",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "edit": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "delete": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 7500,
+    "peak_memory_mb": 332,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:02Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "170bc1ad7b0ec1e64606d7c45c54456a0f26b04c",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "fail",
+      "reason": "'Add' did not appear in 10 s"
+     },
+     "edit": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "first_frame_ms": 81,
+    "peak_memory_mb": 97,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "170bc1ad7b0ec1e64606d7c45c54456a0f26b04c",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "fail",
+      "reason": "'Add' did not appear in 10 s"
+     },
+     "edit": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     },
+     "delete": {
+      "status": "not reached",
+      "reason": "the flow ended before"
+     }
+    },
+    "first_frame_ms": 59,
+    "peak_memory_mb": 97,
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:22Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53158466228",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "ToDos": {
+  "build": {
+   "commit": "73ffb1aa7f865f8851771a2742ea80d1954e049e",
+   "xcode": "26.3",
+   "configuration": "Release",
+   "date": "2027-01-01T06:23Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "73ffb1aa7f865f8851771a2742ea80d1954e049e",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "second": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "reminder": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 7100,
+    "peak_memory_mb": 335,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:26Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "73ffb1aa7f865f8851771a2742ea80d1954e049e",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "second": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "reminder": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"exclamationmark.3\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"list.bullet.rectangle.portrait\""
+    ],
+    "first_frame_ms": 54,
+    "peak_memory_mb": 85,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "73ffb1aa7f865f8851771a2742ea80d1954e049e",
+    "status": "ran",
+    "tasks": {
+     "create": {
+      "status": "pass"
+     },
+     "second": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     },
+     "reminder": {
+      "status": "pass"
+     }
+    },
+    "gaps": [
+     "+[UIImage systemImageNamed:]: no drawing for \"exclamationmark.3\"",
+     "+[UIImage systemImageNamed:]: no drawing for \"list.bullet.rectangle.portrait\""
+    ],
+    "first_frame_ms": 56,
+    "peak_memory_mb": 86,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "launched_twice": false
+   }
+  }
+ },
+ "Wikipedia": {
+  "build": {
+   "commit": "b80afc16bb52253fb453d4424fbbcc396ec69433",
+   "xcode": "26.3",
+   "configuration": "Debug",
+   "date": "2027-01-01T08:09Z",
+   "why": {}
+  },
+  "runs": {
+   "apple": {
+    "commit": "b80afc16bb52253fb453d4424fbbcc396ec69433",
+    "status": "ran",
+    "tasks": {
+     "languages": {
+      "status": "pass"
+     },
+     "add": {
+      "status": "pass"
+     },
+     "finish": {
+      "status": "pass"
+     },
+     "restore": {
+      "status": "pass"
+     }
+    },
+    "first_frame_ms": 6400,
+    "peak_memory_mb": 405,
+    "attempts": 1,
+    "counted": 1,
+    "date": "2027-01-01T17:27Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "system": "iOS 26.2",
+     "device": "apksim-iPhone 17",
+     "macos": "15.8.3",
+     "xcode": "Xcode 16.4 Build version 16F6",
+     "machine": "arm64"
+    },
+    "launched_twice": false
+   },
+   "linux-device": {
+    "commit": "b80afc16bb52253fb453d4424fbbcc396ec69433",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner",
+    "tasks": {
+     "languages": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "add": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "finish": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "DeveloperToolsSupport in Swift, for WMF: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "SwiftUI in Swift, for WMF: static SwiftUI.AlignmentID._combineExplicit(childValue: CoreGraphics.CGFloat, _: Swift.Int, into: inout Swift.Optional<CoreGraphics.CGFloat>) -> ()",
+     "constant CSQueryContinuationActionType",
+     "constant CSSearchQueryString",
+     "constant NSInvalidatedAllObjectsKey",
+     "constant NSInvalidatedObjectsKey",
+     "constant UIActivityTypePostToFlickr",
+     "constant UIActivityTypePostToTencentWeibo",
+     "constant UIActivityTypePostToWeibo",
+     "constant kCFLocaleUsesMetricSystem",
+     "function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner",
+    "launched_twice": false
+   },
+   "linux": {
+    "commit": "b80afc16bb52253fb453d4424fbbcc396ec69433",
+    "status": "did not start",
+    "reason": "the app ended (status 134) during `settle 6000`: [apksim] fatal: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner",
+    "tasks": {
+     "languages": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "add": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "finish": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     },
+     "restore": {
+      "status": "not reached",
+      "reason": "the app did not start"
+     }
+    },
+    "gaps": [
+     "DeveloperToolsSupport in Swift, for WMF: DeveloperToolsSupport.PreviewRegistry; static DeveloperToolsSupport.PreviewRegistry.fileID.getter : Swift.String; static DeveloperToolsSupport.PreviewRegistry.line.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.column.getter : Swift.Int; static DeveloperToolsSupport.PreviewRegistry.makePreview() throws -> DeveloperToolsSupport.Preview; static DeveloperToolsSupport.PreviewRegistry.preview.getter : DeveloperToolsSupport.Preview",
+     "SwiftUI in Swift, for WMF: static SwiftUI.AlignmentID._combineExplicit(childValue: CoreGraphics.CGFloat, _: Swift.Int, into: inout Swift.Optional<CoreGraphics.CGFloat>) -> ()",
+     "constant CSQueryContinuationActionType",
+     "constant CSSearchQueryString",
+     "constant NSInvalidatedAllObjectsKey",
+     "constant NSInvalidatedObjectsKey",
+     "constant UIActivityTypePostToFlickr",
+     "constant UIActivityTypePostToTencentWeibo",
+     "constant UIActivityTypePostToWeibo",
+     "constant kCFLocaleUsesMetricSystem",
+     "function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration"
+    ],
+    "attempts": 2,
+    "counted": 1,
+    "date": "2027-01-01T16:57Z",
+    "run": "https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724",
+    "about": {
+     "image": "https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363",
+     "machine": "aarch64"
+    },
+    "crash": "[apksim] fatal: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner does not have | [apksim] exit 134: the app called the function (extension in UIKit):__C.UIViewController.registerForTraitChanges<A where A: __C.UITraitEnvironment>(_: Swift.Array<UIKit.UITraitDefinition.Type>, handler: (A, __C.UITraitCollection) -> ()) -> __C.UITraitChangeRegistration, which the Linux runner",
     "launched_twice": false
    }
   }

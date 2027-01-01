@@ -1,8 +1,8 @@
 # Real app selection
 
-These 20 source revisions were fixed before running this study. Keep a failing app or task in the record. Replace an app only for an unresolvable build failure, recording the old pin and the reason here. The sample deliberately covers different kinds of apps. It cannot estimate App Store coverage.
+We chose these 20 apps before testing. Two revisions changed for build failures before the first Linux results, as recorded below. Keep a failing app or task in the record. Replace an app only for an unresolvable build failure, recording the old pin and the reason here. The sample deliberately covers different kinds of apps. It cannot estimate App Store coverage.
 
-We sampled public iOS projects across interface toolkits, storage engines, size and domain. The inclusion test was a public source licence, an arm64 simulator build recipe requiring no signing identity or credentials, and useful local work on a fresh en_US installation. A build recipe is a hypothesis until built. No app data, account, subscription, server response or test-only seed is supplied. A client can still try background requests. The tasks must work offline. On a reader or player with an empty library the test covers library management or preferences. It says nothing about decoding or content delivery.
+We sampled public iOS projects across interface toolkits, storage engines, size and domain. The inclusion test was a public source licence, an arm64 simulator build recipe requiring no signing identity or credentials, and useful local work on a fresh en_US installation. No app data, account, subscription, server response or test-only seed is supplied. A client can still try background requests. The tasks must work offline. On a reader or player with an empty library the test covers library management or preferences. It says nothing about decoding or content delivery.
 
 Stars are a snapshot from the GitHub repository API on 2026-12-31 Pacific time. Eleven repositories had over 500 stars and a non-bot commit in 2026 on the history leading to the pin. The links point to the exact sources, including the original licences. Aidoku, Go Map!!, NetNewsWire, Pocket Casts and Wikipedia also appear in the [Peach showcase](https://peachsim.com/). Overlap makes a comparison possible but does not imply the same builds or tasks.
 
@@ -39,7 +39,7 @@ Where the visible name is ambiguous, use the app’s accessibility identifier. E
 
 - Dime’s Release build on Xcode 26.3 crashed the Swift compiler during copy propagation in StoreSnapshot for both targets. Keep the same revision and Release configuration with Swift optimization disabled.
 - [Aidoku a022832f](https://github.com/Aidoku/Aidoku/tree/a022832f1f73a7e8c50cdedb0402013dc21cc66f) required ContentBuilder, unavailable in Xcode 26.3. The May version has the same category editor under the Aidoku (iOS) scheme.
-- [Wikipedia d66122b8](https://github.com/wikimedia/wikipedia-ios/tree/d66122b86613ad694b1f0677ce4885c323b5efef) used vertical bar traits unavailable in Xcode 26.3. The May version checks the same language preference via Settings and skips analytics from the languages page.
+- [Wikipedia d66122b8](https://github.com/wikimedia/wikipedia-ios/tree/d66122b86613ad694b1f0677ce4885c323b5efef) used vertical bar traits unavailable in Xcode 26.3. The May version sets the language during onboarding, skips analytics and checks the saved preference in Settings.
 - Bark, BookPlayer, OpenGpxTracker and PocketCasts also build a watch app. The explicit iOS SDK in the build command makes Xcode try to build the watch targets against iOS. Omit the watch dependency and watch embedding phase from each phone target. Keep all phone sources and extensions.
 - Habit lists an unpublished Markdown note as an app resource. Omit the missing resource from the copy phase.
 - Bark’s lockfile records a different ImageViewer.swift podspec checksum. Use pod install with the checked-in lockfile, including its pinned git revisions.
@@ -51,6 +51,24 @@ Where the visible name is ambiguous, use the app’s accessibility identifier. E
 The hardware keyboard on the Apple reference run changed the case of some words. A final letter with accented variants could leave an accent chooser that consumed the next tap. Use numeric names for affected entries. In several fields the select-all shortcut inserted a literal letter, so use the visible clear button or delete the known characters. An iOS notification prompt over NetNewsWire also stayed up over the following two apps in the same simulator. Run it in its own simulator. The driver cannot dismiss system prompts, so keep a blocked task unverified.
 
 The Xcode 27 image reported no simulator HID client on the first touches. The same simulator binaries can be installed on the macos-15 image for the reference run. PocketCasts initially waits for an online catalogue after skipping interests. Its initial onboarding flag is saved as soon as onboarding appears. The guest task reopens the app from that screen without supplying a catalogue.
+
+## Reproducing the comparison
+
+GitHub Actions built all 20 phone apps for both arm64 targets. The test workflows on the study branch reused [18 paired builds](https://github.com/aglose/apksim-ios-lab/actions/runs/53116217442), [OutRun](https://github.com/aglose/apksim-ios-lab/actions/runs/53145290126) and [SyncUps](https://github.com/aglose/apksim-ios-lab/actions/runs/53150072525). Each pair had the same app revision, scheme, setup, Xcode version and configuration for the simulator and unsigned device builds. A workflow can have a failed Linux job even when its build succeeded. The retained build metadata records each target separately.
+
+Use GitHub’s `xcode-27` image to build BookPlayer, Dime, Kiwix, OutRun and PocketCasts, and `macos-15` for the other builds. Let the destination select the SDK for OutRun and SyncUps as described above. Run all Apple checks with iOS 26.2 on `macos-15`, with NetNewsWire in a separate simulator. These job and SDK choices were made in temporary study workflows. They are needed to repeat the measurements with the shared scripts.
+
+The [results page](../../../docs/ios-real-apps.md) also includes three independent examples from the driver project. For this sample alone, use the following runs. The saved results omit captured screen text and transient paths and addresses. Task outcomes, including failures and unreached steps, come directly from the run artifacts.
+
+| GitHub Actions | Apps counted from that run |
+| --- | --- |
+| [53164895363](https://github.com/aglose/apksim-ios-lab/actions/runs/53164895363) | AfterFees, Aidoku, Bark, BookPlayer, Calculator, Clipbara, FSNotes, Habit, NetNewsWire, SyncUps |
+| [53169276724](https://github.com/aglose/apksim-ios-lab/actions/runs/53169276724) | GoMap, Inpenso, Kiwix, NumberTileGame, OpenGpxTracker, OutRun, PocketCasts, ToDos, Wikipedia |
+| [53173810465](https://github.com/aglose/apksim-ios-lab/actions/runs/53173810465) | Dime |
+
+On 1 January 2027, Apple’s simulator passed 73 of 77 tasks across 19 complete flows. Dime passed on the second attempt after a fresh installation. Its flow acknowledges the app’s deferred iCloud notice when present. NetNewsWire’s system notification prompt blocked folder creation on both attempts, leaving four tasks unverified.
+
+Of the 73 tasks with an Apple reference, both Linux targets passed the same 27. Six failed during the task and 40 were never reached. AfterFees, Calculator, Habit, Inpenso, NumberTileGame and ToDos passed in full. Bark passed two of three tasks and Kiwix three of four. This includes persistent edits in Habit and Inpenso and a saved reminder count in ToDos. It does not establish that every feature of these apps works.
 
 ## Alternatives considered
 
