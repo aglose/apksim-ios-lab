@@ -322,7 +322,7 @@ static void run(ApxAnimState *s, void (^block)(void)) {
 @implementation UIView (UIViewAnimation)
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)key {
   ApxAnimState *s = ApxAnimCurrent();
-  if (!animates(s) || !_window || layer != _layer || ![animatable() containsObject:key])
+  if (!animates(s) || layer != _layer || ![animatable() containsObject:key])
     return (id<CAAction>)[NSNull null];
   ApxViewAction *a = [ApxViewAction new];
   a->_state = s;

@@ -76,6 +76,13 @@ static void blocks(void) {
   CHECK(done == 1, "completion with animations off", "%d", done);
   v.alpha = 1;
 
+  UIView *loose = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];  // in no window: it animates until the next turn of the loop
+  done = -1;
+  [UIView animateWithDuration:3 animations:^{ loose.alpha = 0.3; } completion:^(BOOL f) { done = f; }];
+  CHECK(loose.layer.animationKeys.count == 1 && done == -1, "a view without a window animates", "%lu, %d", (unsigned long)loose.layer.animationKeys.count, done);
+  spin(0.1);
+  CHECK(loose.layer.animationKeys.count == 0 && done == 0, "and ends at once", "%lu, %d", (unsigned long)loose.layer.animationKeys.count, done);
+
   // Changing course: the second animation starts from where the first one is.
   freeze();
   [UIView animateWithDuration:0.4 animations:^{ v.center = CGPointMake(300, 100); }];
