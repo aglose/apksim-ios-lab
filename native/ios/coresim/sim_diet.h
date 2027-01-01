@@ -20,6 +20,9 @@ bool sim_diet_parse_keep(const char *list, unsigned *kept, char *err_buf, size_t
 // The groups that an app with this key in its Info.plist uses, such as NSContactsUsageDescription.
 unsigned sim_diet_needed_by(const char *info_key);
 
+// The groups that the frameworks need which this executable or library links, such as PhotosUI: its picker asks for no permission.
+unsigned sim_diet_needed_by_binary(const char *path);
+
 // The groups a control command's permission name (photos, contacts, ...) is about, and a list of the groups in a set.
 unsigned sim_diet_for_permission(const char *name);
 const char *sim_diet_names(unsigned groups, char *buf, size_t cap);

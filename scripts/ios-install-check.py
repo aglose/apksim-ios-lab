@@ -18,6 +18,7 @@ import plistlib
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -249,12 +250,13 @@ int64_t apksim_mono_nanos(void) {
   return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 @CUT@
-int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep LIST | key NAME | permission NAME
+int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep LIST | key NAME | binary PATH | permission NAME
   char err[1024] = "", names[320];
   unsigned keep = 0;
   if (strcmp(argv[1], "run")) {
     bool ok = true;
     if (!strcmp(argv[1], "keep")) ok = sim_diet_parse_keep(argv[2], &keep, err, sizeof(err));
+    else if (!strcmp(argv[1], "binary")) keep = sim_diet_needed_by_binary(argv[2]);
     else keep = !strcmp(argv[1], "key") ? sim_diet_needed_by(argv[2]) : sim_diet_for_permission(argv[2]);
     printf("%s", ok ? sim_diet_names(keep, names, sizeof(names)) : err);
     return 0;
@@ -641,6 +643,25 @@ def check_diet(c: Checks, tmp: Path):
             "--ios-keep knows its names, and those of what is never off", say("keep", "photo"))
     c.check([say("key", k) for k in ("NSPhotoLibraryAddUsageDescription", "NSHealthShareUsageDescription", "NSLocationWhenInUseUsageDescription")] == ["photos", "health", ""]
             and say("permission", "reminders") == "calendar", "an app's own usage texts keep what it uses")
+
+    def image(*libraries):  # a Mach-O executable of 64 bits, as far as its load commands
+        commands = struct.pack("<II16x", 0x1B, 24)  # LC_UUID
+        for kind, name in libraries:
+            path = f"/System/Library/Frameworks/{name}.framework/{name}".encode() + b"\0"
+            path += b"\0" * (-len(path) % 8)
+            commands += struct.pack("<IIIIII", kind, 24 + len(path), 24, 0, 0, 0) + path
+        return struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, len(libraries) + 1, len(commands), 0, 0) + commands
+
+    linked, weak = 0xC, 0x80000018
+    photos, plain = image((linked, "UIKit"), (linked, "PhotosUI"), (weak, "WatchConnectivity")), image((linked, "UIKit"), (linked, "Photos"))
+    fat = struct.pack(">II", 0xCAFEBABE, 2) + b"".join(struct.pack(">5I", 0, 0, at, len(part), 3) for at, part in ((48, plain), (48 + len(plain), photos)))
+    found = {}
+    for name, data in {"thin": photos, "universal": fat + plain + photos, "plain": plain, "cut": photos[:-30], "bad size": photos[:60] + b"\0" * 4 + photos[64:],
+                       "cut header": fat[:33], "text": b"#!/bin/sh\n" * 9, "empty": b""}.items():
+        (dir / "binary").write_bytes(data)
+        found[name] = say("binary", str(dir / "binary"))
+    c.check(found == {"thin": "photos,watch", "universal": "photos,watch", "plain": "", "cut": "photos", "bad size": "", "cut header": "", "text": "", "empty": ""}
+            and say("binary", str(dir)) == "", "so do the frameworks it links whose screens ask for no permission", str(found))
 
 
 def check_installs_and_launches(c: Checks, tmp: Path):

@@ -21,7 +21,7 @@ backend that matches the binary:
 
 | Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
 |---|---|---|---|
-| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots out non-essential `launchd_sim` daemons (`--ios-profile diet`, 43 daemons pruned on iOS 26.1 while keeping `geod` for MapKit). | ~40–60% lower RAM than full Xcode Simulator; ~1.2–3.2 s warm pool launch. |
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots it without about 120 background services that an app under test does not need (`--ios-profile diet`). | About 0.9 GB where the untouched simulator has 3 to 4 GB; ~1.2–3.2 s warm pool launch. |
 | Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, rewrites `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` inside the wrapped copy, sanitizes restricted entitlements, ad-hoc re-signs, and launches as one native macOS process with SIP enabled (no `launchd_sim` or `SpringBoard`). | ~11–16 MB smoke footprint (~60–200 MB typical app), ~0.6 s cold start. |
 | FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
 
@@ -34,12 +34,27 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
 - **Headless warm pool:** `apksim-ios-coresim` manages its own headless CoreSimulator device set under
   `<state>/ios/pool` and never launches `Simulator.app`. Passing `--fresh` clears the app's data container
   without erasing the warm simulator.
-- **Diet profile (`--ios-profile diet`, default):** After booting or reusing a simulator, `apksim` enumerates
-  loaded `launchd_sim` jobs and boots out heavy non-essential background daemons (Spotlight, Siri, Apple
-  Intelligence, Photos analysis, iCloud/CloudKit, Mail/Messages, Widgets, Health, Wallet, Weather, News)
-  while preserving `SpringBoard`, `backboardd`, `runningboardd`, `lsd`, `containermanagerd`, `securityd`,
-  `nsurlsessiond`, `geod` (for live MapKit vector tiles and geocoding), and accessibility services. Use
-  `--ios-profile full` to keep every simulator daemon running.
+- **Diet profile (`--ios-profile diet`, default):** the simulator boots without about 120 background services (Siri, Apple
+  Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, wallpapers, Watch, News, ...). On GitHub's macOS
+  runners (3 CPUs, iOS 26.2, medians of 5 or 6 starts each):
+
+  | | `--ios-profile full` | diet up to now | diet |
+  |---|---|---|---|
+  | memory of the whole simulator, new | 3.8 GB, 258 processes | 3.3 GB, 224 | **0.9 GB, 68** |
+  | memory after a later boot | 3.0 GB, 227 processes | 2.6 GB, 186 | **0.9 GB, 69** |
+  | from the first boot to the running app | 228 s | 269 s | **89 s** |
+  | from a later boot to the running app | 115 s | 122 s | **61 s** |
+
+- **What stays on:** push, notifications, location and maps, the keychain, web views, universal links, sharing, accessibility,
+  background downloads and StoreKit requests are never off. Photos, contacts, calendar, HealthKit, HomeKit, the music library and speech
+  recognition stay on by themselves for an app whose `Info.plist` has the usage text for them (`NSPhotoLibraryUsageDescription`, ...),
+  and photos, contacts, calendar and Watch for one that links PhotosUI, ContactsUI, EventKitUI or WatchConnectivity.
+- **`--ios-keep LIST`** keeps more: `widgets` (wallpapers too), `siri`, `speech`, `spotlight`, `photos`, `contacts`, `calendar`, `mail`,
+  `health`, `home`, `store`, `music`, `wallet`, `icloud`, `messages` (calls too), `family`, `safari`, `watch`, `news`, `devices`, `system`, or
+  `all`. A simulator that runs without one of them restarts once for it and keeps it from then on. `permission grant photos` says so when
+  the service behind a permission is off. Without `widgets` the home screen is black behind its icons, and without `spotlight` an app's
+  `CSSearchableIndex` calls fail.
+- **`--ios-profile full`** is Apple's untouched simulator, also in one that ran with the diet before: it restarts with every service.
 - **Capture, input & accessibility:** Attaches to the simulator framebuffer via `IOSurface` (with an automatic
   fallback to `simctl io screenshot`), injects touch/keyboard events via `IndigoHID`, and queries the
   accessibility tree via `AXPTranslator`.
@@ -86,7 +101,8 @@ exact reason).
 | Option | Values | Default | Notes |
 |---|---|---|---|
 | `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Choose CoreSimulator or Apple Silicon UIKitForMac |
-| `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential daemons) |
+| `--ios-profile` | `diet\|full` | `diet` | `diet` boots the simulator without the background services an app does not need, `full` is Apple's untouched simulator |
+| `--ios-keep` | `LIST` | *(unset)* | Groups of services that stay on in the diet profile, such as `photos,store`, or `all` |
 | `--ios-device` | `NAME` | `iPhone 16` | Simulator device type or window preset (e.g. `"iPhone 16 Pro"`, `"iPad Air"`) |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate trusted for HTTPS interception |

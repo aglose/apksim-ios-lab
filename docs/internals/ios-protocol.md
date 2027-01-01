@@ -267,7 +267,8 @@ Both `apksim [options] TARGET` and `apksim compat [--json] TARGET` recognize:
 | Flag | Values | Default | Purpose |
 |---|---|---|---|
 | `--ios-backend` | `auto\|coresim\|uikitmac` | `auto` | Backend selection: `auto` inspects Mach-O (`simulator` → `coresim`, unencrypted arm64 `device` on Apple Silicon → `uikitmac`) |
-| `--ios-profile` | `diet\|full` | `diet` | CoreSimulator daemon profile (`diet` boots out non-essential `launchd_sim` daemons; `full` keeps all daemons; no-op for `uikitmac`) |
+| `--ios-profile` | `diet\|full` | `diet` | CoreSimulator service profile (`diet` boots without the background services an app does not need; `full` is the untouched simulator; no-op for `uikitmac`) |
+| `--ios-keep` | `LIST` | *(unset)* | Groups of services that `diet` leaves on (`photos,store`, `all`, ...; an unknown name ends the run with the list of names). No-op for `uikitmac` |
 | `--ios-device` | `NAME` | *(from `--device` or iPhone default)* | CoreSimulator device type or window preset (e.g. `iPhone 16 Pro`, `iPad Air`). `coresim` takes the newest device type that has every word of the name (`iphone-pro`, `ipad-mini`), and warns when none has |
 | `--ios-net-proxy` | `HOST:PORT` | *(unset)* | Loopback HTTP/CONNECT proxy endpoint from `dev.apksim.net.StandaloneProxy` |
 | `--ios-ca-cert` | `PATH` | *(unset)* | PEM root CA certificate for `StandaloneProxy` HTTPS interception |
