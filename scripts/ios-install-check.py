@@ -265,16 +265,20 @@ int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep L
   unsigned keep = 0;
   if (!strcmp(argv[1], "locks")) {
     ApksimSimPool pooled = {.lock_dir = "local", .shared_dir = "shared"};
-    ApksimSimPool external = {.lock_dir = "shared", .shared_dir = "shared"};
+    ApksimSimPool external = {.shared_fd = -1, .lock_dir = "shared", .shared_dir = "shared"};
     bool busy;
     if (!lock_device(&pooled, "UDID", &busy, err, sizeof(err))) return 1;
     if (lock_device(&external, "UDID", &busy, err, sizeof(err)) || !busy) return 2;
+    sim_pool_set_state(&pooled, APKSIM_SIM_DIET, true);
     close(pooled.shared_fd);
     close(pooled.lock_fd);
     if (!lock_device(&external, "UDID", &busy, err, sizeof(err))) return 3;
     if (lock_device(&pooled, "UDID", &busy, err, sizeof(err)) || !busy) return 4;
+    if (!sim_pool_state(&external, APKSIM_SIM_DIET)) return 6;
+    sim_pool_set_state(&external, APKSIM_SIM_DIET, false);
     close(external.lock_fd);
     if (!lock_device(&pooled, "UDID", &busy, err, sizeof(err))) return 5;
+    if (sim_pool_state(&pooled, APKSIM_SIM_DIET)) return 7;
     close(pooled.shared_fd);
     close(pooled.lock_fd);
     return 0;
@@ -287,7 +291,7 @@ int main(int argc, char **argv) {  // run ROOT LOCK BOOTED PROFILE KEEP | keep L
     printf("%s", ok ? sim_diet_names(keep, names, sizeof(names)) : err);
     return 0;
   }
-  ApksimSimPool pool = {.pool_dir = "/pool", .udid = "UDID"};
+  ApksimSimPool pool = {.shared_fd = -1, .pool_dir = "/pool", .udid = "UDID"};
   (void)argc;
   snprintf(pool.runtime_root, sizeof(pool.runtime_root), "%s", argv[2]);
   pool.lock_fd = open(argv[3], O_RDWR | O_CREAT, 0600);
