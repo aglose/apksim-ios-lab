@@ -1090,9 +1090,8 @@ static bool dyld_is_objc_constant(int kind, const void *object) {  // a string l
   return false;
 }
 static void *get_mach_execute_header(void) { return apx_main_image ? apx_main_image->text : NULL; }
-// Follows the frame pointers, which every function of an app keeps. [0] is the caller, like Apple's.
-static int sh_backtrace(void **out, int cap) {
-  uint64_t *fp = __builtin_frame_address(0);
+// Follows the frame pointers, which every function of an app keeps. [0] is the caller, like Apple's. Inline, as fp is the frame of the function it is in.
+static inline __attribute__((always_inline)) int callers(uint64_t *fp, void **out, int cap) {
   pthread_attr_t a;
   void *low;
   size_t size;
@@ -1106,6 +1105,12 @@ static int sh_backtrace(void **out, int cap) {
     fp = (uint64_t *)fp[0];
   }
   return n;
+}
+static int sh_backtrace(void **out, int cap) { return callers(__builtin_frame_address(0), out, cap); }
+// Without the callers of an asynchronous function, and says so: the task is 0.
+static size_t sh_backtrace_async(void **out, size_t cap, uint32_t *task) {
+  if (task) *task = 0;
+  return (size_t)callers(__builtin_frame_address(0), out, cap > INT_MAX ? INT_MAX : (int)cap);
 }
 static void describe(int i, void *address, char *out, size_t cap) {  // "3   Name     0x0000000100003f00 function + 32"
   const char *symbol, *file = "apksim-ios-linux", *tick;
@@ -1291,7 +1296,7 @@ const ApxSym apx_syms_system[] = {
     AS("_mach_vm_read_overwrite", vm_read_overwrite), X(mach_error_string) AS("_mach_port_deallocate", zero), AS("_thread_policy_set", zero),
     // images
     AS("__dyld_is_objc_constant", dyld_is_objc_constant), AS("__NSGetMachExecuteHeader", get_mach_execute_header),
-    {"___progname", &darwin_progname}, X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace),
+    {"___progname", &darwin_progname}, X(getsectiondata) X(getsegmentdata) X(getsectdata) AS("_backtrace", sh_backtrace), AS("_backtrace_async", sh_backtrace_async),
     AS("_backtrace_symbols", sh_backtrace_symbols), AS("_backtrace_symbols_fd", sh_backtrace_symbols_fd),
     // malloc zones
     X(malloc_default_zone) X(malloc_get_all_zones) X(malloc_create_zone) AS("_malloc_destroy_zone", zero), X(malloc_zone_from_ptr) X(malloc_zone_malloc) X(malloc_zone_calloc)
