@@ -289,6 +289,8 @@ def write(labels):
     with open(d + "/loaded.new", "w") as f: f.write("\n".join(labels))
     os.replace(d + "/loaded.new", d + "/loaded")
 if args[0] == "boot": write([l for l in read("services") if not overrides().get(l)])
+elif args[0] == "bootstatus":
+    if "needs com.apple.assetsd" in mode and "com.apple.assetsd" not in read("loaded"): time.sleep(30)
 elif args[0] == "list":
     if "silent" in mode: time.sleep(30)
     print("PID\tStatus\tLabel"); [print(f"{i}\t0\t{l}") for i, l in enumerate(read("loaded"))]
@@ -521,7 +523,7 @@ def check_diet(c: Checks, tmp: Path):
     code = "\n".join(cut(pool, name) for name in (
         "pool_err", "sim_pool_limit_calls", "sim_pool_time_left", "simctl_why", "sim_pool_simctl", "sim_pool_simctl_why", "install_simctl",
         "install_pause_ms", "install_now_ms", "install_log", "install_host", "sim_pool_state", "sim_pool_set_state", "sim_pool_kept",
-        "sim_pool_udid", "sim_pool_runtime_root", "boot_device"))
+        "sim_pool_udid", "sim_pool_runtime_root", "shut_down", "start_boot", "wait_booted", "boot_device"))
     (dir / "diet.c").write_text(DIET.replace("@CUT@", code.replace('"/usr/bin/xcrun"', f'"{dir}/simctl"')), encoding="utf-8")
     flags = ["-I", str(next((tmp / "sdk").rglob("crt_externs.h")).parent)] if sys.platform != "darwin" else []  # as portable_source
     subprocess.run(["clang", "-O1", "-g", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-pthread", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
@@ -576,7 +578,7 @@ def check_diet(c: Checks, tmp: Path):
     singles = sorted(call for call in calls if call.startswith("bootout"))
     c.check(len(unloads) == 1 and singles == ["bootout " + label for label in sorted(alone)] and on == set(needed),
             "where overrides do not last, one call stops all that have a job file, and single ones the rest", f"{calls} {log}")
-    c.check(f"{len(ours)} stopped now" in log, "counted as stopped now", log)
+    c.check(f"{len(ours)} of {len(ours)} background services are off (0 since before the boot, {len(ours)} stopped now)" in log, "counted as stopped now", log)
     out, calls, log, on = start(True, mode="forgets")
     c.check(not calls, "and a later launch in the same boot does not do it again", str(calls))
 
@@ -625,6 +627,15 @@ def check_diet(c: Checks, tmp: Path):
     store.unlink()
     out, calls, log, on = start(True)
     c.check(sum(call.startswith("unload") for call in calls) == 1 and on == set(needed), "a simulator that an earlier release left is finished in place", f"{calls} {log}")
+
+    out, calls, log, on = start(False, mode="needs com.apple.assetsd", new=True)
+    c.check(out == "1 " and [call.split()[0] for call in calls] == ["boot", "shutdown", "boot", "list", "unload", "list", "disable", "disable", "bootout", "bootout", "list"]
+            and on == set(needed) and "did not boot without its background services (no answer in" in log,
+            "a simulator that hangs without one of the services boots with all, which are stopped then", f"{out} {calls} {log}")
+    store.write_bytes(plistlib.dumps({label: True for label in ours}))  # as the unload -w leaves it
+    out, calls, log, on = start(False, mode="needs com.apple.assetsd", keep="photos")
+    c.check(out == "1 photos" and calls[:2] == ["boot", "list"] and on == set(needed) | labels("PHOTOS") and "did not boot" not in log,
+            "and does so at once from then on", f"{out} {calls} {log}")
 
     c.check(say("keep", "push,photos,store") == "photos,store" and say("keep", "") == "" and say("keep", "photo").startswith("--ios-keep: unknown service 'photo'; it takes widgets,"),
             "--ios-keep knows its names, and those of what is never off", say("keep", "photo"))

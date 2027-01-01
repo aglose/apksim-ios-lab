@@ -28,6 +28,7 @@
 #define SIM_CREATE_MS 60000
 #define SIM_BOOT_MS 90000
 #define SIM_BOOTSTATUS_MS 300000
+#define SIM_SLIM_BOOTSTATUS_MS 240000  // with services disabled: then it shuts down and boots once more, with all
 #define SIM_READY_LIMIT_MS 180000  // until a booted simulator answers its first question about apps
 #define SIM_READY_CALL_MS 60000    // each such question
 

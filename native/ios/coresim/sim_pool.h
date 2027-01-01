@@ -35,9 +35,10 @@ enum {
   APKSIM_SIM_LOCATION = 1u << 6,
   APKSIM_SIM_BIOMETRICS = 1u << 7,
   APKSIM_SIM_DIET_DONE = 1u << 8,  // launchd was asked since the last boot what is off
+  APKSIM_SIM_FULL_BOOT = 1u << 31,  // it hung in a boot without the services: they start with it, and are stopped then
 };
 #define SIM_KEPT_SHIFT 9
-#define SIM_KEPT_BITS 23
+#define SIM_KEPT_BITS 22
 // The groups of services the diet left on in this simulator: those asked for, and those an earlier run asked for.
 unsigned sim_pool_kept(const ApksimSimPool *pool);
 bool sim_pool_state(const ApksimSimPool *pool, unsigned flag);
