@@ -28,6 +28,8 @@ _Static_assert(GROUPS <= SIM_KEPT_BITS, "the state file has no bit for every gro
 // Never off, and named here so that --ios-keep push is no error.
 static const char *const kAlwaysOn[] = {"push", "location", "maps", "keychain", "web", "links", "accessibility", "sharing", "notifications", NULL};
 
+// Not here although an app needs none of them: nanoregistryd, without which iOS 26.2 never finishes its first boot (its data
+// migration waits), and assistantd, without which the Spotlight app grows without end, as SimSlim found.
 static const struct {
   unsigned groups;    // kept with any of them
   const char *label;  // without com.apple.
@@ -137,7 +139,6 @@ static const struct {
     {G(SAFARI), "SafariBookmarksSyncAgent", NULL},
     {G(SAFARI), "WebBookmarks.webbookmarksd", NULL},
 
-    {G(WATCH), "nanoregistryd", NULL},
     {G(WATCH), "nanoregistrylaunchd", NULL},
     {G(WATCH), "nanotimekitcompaniond", NULL},
     {G(WATCH), "nanoprefsyncd.2", "com.apple.nanoprefsyncd.plist"},
