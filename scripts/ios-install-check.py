@@ -242,6 +242,11 @@ DIET = r"""
 #include <time.h>
 #include <unistd.h>
 #include <sys/file.h>
+#ifndef __APPLE__
+// This stand-alone driver also links ios_archive.c for apksim_spawn_run.
+extern char **environ;
+char ***_NSGetEnviron(void) { return &environ; }
+#endif
 struct ApksimSimPool {
   char pool_dir[PATH_MAX], udid[128], runtime_root[PATH_MAX], lock_dir[PATH_MAX], shared_dir[PATH_MAX];
   int lock_fd, shared_fd;
