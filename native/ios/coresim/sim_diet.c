@@ -9,10 +9,12 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -220,6 +222,55 @@ unsigned sim_diet_needed_by(const char *info_key) {
     if (strncmp(info_key, uses[i].start, strlen(uses[i].start)) == 0) return uses[i].groups;
   }
   return 0;
+}
+
+// Frameworks whose screens and calls need a service, but no usage text.
+static unsigned needed_by_library(const char *name, size_t len) {
+  static const struct { const char *framework; unsigned groups; } uses[] = {
+      {"/PhotosUI.framework/", G(PHOTOS)},     {"/_PhotosUI_SwiftUI.framework/", G(PHOTOS)},  {"/ContactsUI.framework/", G(CONTACTS)},
+      {"/EventKitUI.framework/", G(CALENDAR)}, {"/WatchConnectivity.framework/", G(WATCH)}};
+  for (size_t i = 0; i < sizeof(uses) / sizeof(uses[0]); i++) {
+    if (memmem(name, len, uses[i].framework, strlen(uses[i].framework))) return uses[i].groups;
+  }
+  return 0;
+}
+
+// One Mach-O image of 64 bits in little endian: its LC_LOAD_DYLIB and LC_LOAD_WEAK_DYLIB commands.
+static unsigned needed_by_image(const uint8_t *image, size_t size) {
+  uint32_t head[8];  // of a mach_header_64
+  if (size < sizeof(head)) return 0;
+  memcpy(head, image, sizeof(head));
+  if (head[0] != 0xfeedfacf) return 0;
+  unsigned needed = 0;
+  size_t at = sizeof(head);
+  for (uint32_t i = 0; i < head[4] && size - at >= 12; i++) {
+    uint32_t cmd[3];  // the command, its size, and where the name starts in it
+    memcpy(cmd, image + at, sizeof(cmd));
+    if (cmd[1] < 8 || cmd[1] > size - at) break;
+    if ((cmd[0] == 0xc || cmd[0] == 0x80000018) && cmd[2] < cmd[1]) needed |= needed_by_library((const char *)image + at + cmd[2], cmd[1] - cmd[2]);
+    at += cmd[1];
+  }
+  return needed;
+}
+
+unsigned sim_diet_needed_by_binary(const char *path) {
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  struct stat st;
+  if (fd < 0) return 0;
+  void *map = (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 32) ? mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+  close(fd);
+  if (map == MAP_FAILED) return 0;
+  const uint8_t *file = (const uint8_t *)map;
+  size_t size = (size_t)st.st_size;
+  unsigned needed = needed_by_image(file, size);
+  if (memcmp(file, "\xca\xfe\xba\xbe", 4) == 0) {  // one for each processor: offset and size in big endian
+    for (size_t at = 8, n = file[7]; n > 0 && size - at >= 20; n--, at += 20) {
+      size_t start = (size_t)file[at + 8] << 24 | (size_t)file[at + 9] << 16 | (size_t)file[at + 10] << 8 | file[at + 11];
+      if (start < size) needed |= needed_by_image(file + start, size - start);
+    }
+  }
+  munmap(map, size);
+  return needed;
 }
 
 unsigned sim_diet_for_permission(const char *name) {

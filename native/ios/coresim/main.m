@@ -166,12 +166,25 @@ static bool parse_args(int argc, char **argv, RunnerOptions *opt) {
   return true;
 }
 
-// What the app says it uses, with a text for the user to read, stays on by itself.
-static unsigned needed_services(const char *app_bundle_path) {
-  NSString *path = [[NSString stringWithUTF8String:app_bundle_path] stringByAppendingPathComponent:@"Info.plist"];
-  unsigned needed = 0;
-  for (NSString *key in [NSDictionary dictionaryWithContentsOfFile:path]) needed |= sim_diet_needed_by([key UTF8String]);
-  return needed;
+// What the app says it uses, with a text for the user to read, or links a system screen of stays on by itself.
+static unsigned needed_services(const char *app_bundle_path, const char *executable) {
+  @autoreleasepool {
+    NSString *app = [NSString stringWithUTF8String:app_bundle_path], *frameworks = [app stringByAppendingPathComponent:@"Frameworks"];
+    unsigned needed = executable ? sim_diet_needed_by_binary(executable) : 0;
+    for (NSString *key in [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]]) {
+      needed |= sim_diet_needed_by([key UTF8String]);
+    }
+    // A debug build of Xcode 16 has the app's code in NAME.debug.dylib beside the executable.
+    for (NSString *dir in @[app, frameworks]) {
+      for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]) {
+        NSString *path = [dir stringByAppendingPathComponent:name];
+        if ([[name pathExtension] isEqualToString:@"framework"]) path = [path stringByAppendingPathComponent:[name stringByDeletingPathExtension]];
+        else if (![[name pathExtension] isEqualToString:@"dylib"]) continue;
+        needed |= sim_diet_needed_by_binary([path fileSystemRepresentation]);
+      }
+    }
+    return needed;
+  }
 }
 
 // What a signal or --timeout needs at any point of the run, from the first boot to the cleanup.
@@ -318,7 +331,7 @@ int main(int argc, char **argv) {
     pool_cfg.ca_cert_path = opt.ca_cert_path;
     pool_cfg.no_network = opt.no_network;
     pool_cfg.full_profile = opt.ios_profile && strcmp(opt.ios_profile, "full") == 0;
-    pool_cfg.keep = keep | needed_services(app_info.app_bundle_path);
+    pool_cfg.keep = keep | needed_services(app_info.app_bundle_path, app_info.executable_path);
 
     char err[1536] = {0};  // simctl's own words can be long
     int64_t stage = apksim_mono_nanos();

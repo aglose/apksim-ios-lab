@@ -9,7 +9,7 @@ unchanged (`docs/internals/ios-protocol.md`), delegating execution to out-of-pro
 reusing the existing Java `serve`, `beam`, `net`, and Python tooling layers:
 
 - **Launcher dispatch (`apksim`):** Detects `.ipa`, `.app`, and `.app.zip` targets without adding forks to the
-  Android warm-launch hot path. Parses `--ios-backend auto|coresim|uikitmac`, `--ios-profile diet|full`,
+  Android warm-launch hot path. Parses `--ios-backend auto|coresim|uikitmac`, `--ios-profile diet|full`, `--ios-keep LIST`,
   `--ios-device NAME`, `--ios-net-proxy HOST:PORT`, and `--ios-ca-cert PATH` (all rows tracked in
   `scripts/launch-options.tsv` for `check-launch-options.py`). Exports `APKSIM_ROOT` and `APKSIM_STATE` and
   `exec`s `APKSIM_IOS_RUNNER` if set, otherwise `work/runtime/apksim-ios-coresim` or
@@ -94,25 +94,42 @@ interpolation).
   started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and
   the end. Use
   `sim_pool_simctl_why` for a call whose failure anybody is told about.
-- **Diet profile (`sim_diet.h/.m`, `--ios-profile diet` default):** Enumerates currently loaded `launchd_sim`
-  jobs once via `simctl spawn <udid> launchctl list` and boots out matching non-essential daemons in parallel
-  (non-fatal per daemon, version-tolerant):
-  - Spotlight & proactive: `corespotlightd`, `spotlightknowledged`, `parsec-fbf`, `parsecd`, `suggestd`,
-    `proactiveeventtrackerd`
-  - Siri & Apple Intelligence/ML: `assistantd`, `assistant_service`, `siriactionsd`, `siriknowledged`,
-    `siriinferenced`, `SiriTTSTrainingAgent`, `intelligenceplatformd`, `intelligencecontextd`,
-    `generativeexperiencesd`, `biomeagent`, `biomed`, `triald`, `duetexpertd`, `contextstored`, `coreduetd`
-  - Photos & media analysis: `photolibraryd`, `photoanalysisd`, `assetsd`, `mediaanalysisd`, `cloudphotod`,
-    `mlruntimed`
-  - iCloud, CloudKit & store sync: `cloudd`, `bird`, `fileproviderd`, `ckdiscretionaryd`, `syncdefaultsd`,
-    `amsaccountsd`, `itunesstored`, `appstored`, `akd`, `ProtectedCloudKeySyncing`
-  - Mail, Messages & PIM: `imagent`, `imtransferagent`, `identityservicesd`, `calaccessd`, `remindd`,
-    `email.maild`, `dataaccess.dataaccessd`, `contactsd`, `AddressBook.ContactsAccountsService`
-  - Widgets, Health, Wallet & misc: `chronod`, `healthd`, `passd`, `homed`, `weatherd`, `newsd`,
-    `tipsd`, `mobiletimerd`, `routined`
-  - Preserved intentionally: `SpringBoard`, `backboardd`, `runningboardd`, `lsd`, `containermanagerd`,
-    `securityd`, `nsurlsessiond`, `mDNSResponder`, `com.apple.geod` (so `MKMapView` tiles and `CLGeocoder`
-    work in diet mode), and accessibility services.
+- **Diet profile (`sim_diet.h/.c`, `--ios-profile diet` default):** about 120 background services do not start. The list (`kServices`)
+  has a group for each, which `--ios-keep` and the app turn on again: by a usage text in its `Info.plist`
+  (`sim_diet_needed_by`), or by linking a framework whose screens ask for no permission (`sim_diet_needed_by_binary`, over the executable and its libraries).
+  - **Before the boot:** `launchd_sim` reads its disable overrides when it starts, from a property list on the host,
+    `/private/var/tmp/com.apple.CoreSimulator.SimDevice.<UDID>/disabled.plist` (label and boolean). `sim_diet_write_overrides` edits it while the
+    simulator is off, so that the services are off in its very first boot too. Entries that are not ours stay, a file in another format is left
+    alone. It is not to be read after a live change: launchd writes it some time later.
+  - **After the boot:** one `launchctl list`. What still runs is stopped by one `launchctl unload -w` with the job files of all (4.8 s for 43
+    services at a load average of 440, where a call each took 48 s and left 5 running), which writes the overrides as well, and what that leaves one
+    by one. The line in the log counts from a list read afterwards. The next launch in the same boot asks nothing.
+  - **`full` and more kept groups** restart a simulator that is up without them. `full` asks `launchctl print-disabled` whether any is left. Kept
+    groups of a pooled simulator only grow, or two apps in turn would cost a boot each.
+  - **A service that a boot needs:** with `nanoregistryd` disabled iOS 26.2 never ends its first boot (its data migration waits). Found by halves, twice;
+    the rest of the list booted each time. For a runtime that needs another one: after 240 s the runner boots the simulator again with all services and stops
+    them then, and remembers that for this simulator (`APKSIM_SIM_FULL_BOOT`).
+  - **Measured** on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 5 or 6 starts each, median [range].
+    Memory is the `phys_footprint` of every process under `launchd_sim`, 45 s after the launch; load is the 1 minute average then.
+
+    | first boot of a new simulator | memory MiB | processes | boot to running app s | pooled launch s | load |
+    |---|---|---|---|---|---|
+    | no diet | 3933 [3856-4010] | 258 | 228 [202-310] | 10.4 [8.0-11.0] | 457 |
+    | 43 services, a call each (before) | 3345 [2706-4004] | 224 | 269 [190-333] | 8.7 [7.0-11.5] | 337 |
+    | 43 services, one call | 2759 [2590-2791] | 194 | 236 [171-246] | 8.1 [5.7-9.7] | 244 |
+    | this list, one call | 1239 [1089-1270] | 82 | 206 [155-249] | 3.8 [2.9-5.4] | 166 |
+    | this list, before the boot (now) | 884 [860-898] | 68 | 89 [69-113] | 6.6 [5.6-16.6] | 65 |
+
+    | second boot of the same one | memory MiB | processes | boot to running app s | pooled launch s | load |
+    |---|---|---|---|---|---|
+    | no diet | 3101 [2955-3434] | 227 | 115 [91-359] | 10.4 [7.9-15.3] | 219 |
+    | 43 services, a call each (before) | 2649 [2568-2728] | 186 | 122 [104-172] | 5.2 [4.5-8.6] | 129 |
+    | 43 services, overrides kept | 2327 [2300-2361] | 162 | 67 [64-91] | 8.0 [3.8-9.8] | 127 |
+    | this list, overrides kept (now) | 907 [876-918] | 69 | 61 [42-71] | 7.5 [5.7-29.0] | 68 |
+  - **Spotlight's start that blocks launches** (above): its proxy was seen in 2 of 6 first and 6 of 6 second boots without the diet, 2 of 5 and 4 of 5 with
+    the 43 services, and with this list in 0 of 6 first boots and, for a moment, 1 of 6 second ones. The Spotlight app still starts in every arm (SpringBoard
+    starts it). So the long wait went with the load, not with a service, and `end_stuck_spotlight` stays.
+  - **Not off on purpose:** see `kAlwaysOn` and the comment above `kServices`; `geod` and `storekitd` too.
 - **Framebuffer, input, accessibility & controls (`sim_capture`, `sim_input`, `sim_a11y`, `sim_controls`,
   `main.m`):**
   - Device selection (`sim_pool.m`) picks from the selected runtime's `supportedDeviceTypes` ranked by model
