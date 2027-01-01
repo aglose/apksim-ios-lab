@@ -131,7 +131,7 @@ sources that Apple's are: `swift/build.py` takes the Swift project's release 6.2
 sources, 1 GB to download and 3.6 GB unpacked, checked by SHA-256, not in this repository) and makes `libswiftCore`,
 `libswift_Concurrency`, `SwiftOnoneSupport` (debug builds), `_RegexParser`, `_StringProcessing`, `RegexBuilder`, `Synchronization`,
 `Observation`, `Distributed` and `_Builtin_float`, in `build/swift/lib`.
-It takes some ten minutes; each step is done again only when a file that it read has changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
+It takes 12 to 19 minutes on CI's machines; each step is done again only when a file that it read has changed. The runner loads them from `swift/lib` beside its executable, or from `$APKSIM_IOS_SWIFT`, for the first image that
 links one. The copies that an app brings for older systems are not used. Three places of the sources are changed when they are compiled
 (`PATCHES` in `swift/build.py`): how much of an object's first word is its class, how the runtime makes the object that boxes a Swift value for
 Objective-C, and the unit of the clock that timers use.

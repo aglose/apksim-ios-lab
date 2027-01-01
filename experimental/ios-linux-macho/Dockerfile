@@ -24,7 +24,7 @@ RUN python3 build.py cxx
 
 # Swift's libraries for the apps written in it, with Swift's sides of the frameworks (overlays/), and its compiler for the test apps.
 # The toolchain, the sources of the same release and what is still used of older ones (3.6 GB, checked by SHA-256) are a layer that only
-# the two fetch.py change; compiling takes some ten minutes.
+# the two fetch.py change; compiling takes 12 to 19 minutes on CI's machines.
 FROM tools AS swift
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libuuid1 zlib1g libstdc++6 && rm -rf /var/lib/apt/lists/*
 COPY experimental/ios-linux-macho/swift/fetch.py swift/

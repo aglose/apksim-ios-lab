@@ -232,7 +232,7 @@ jobs:
           mkdir web && tar xf plugin-web.tar -C web
           docker run -v "$PWD/web:/web:ro" -e APKSIM_WEB_PLUGIN=/web/web -e APKSIM_TEST_WEB=1 apksim-ios-linux:test python3 tests/run.py CheckWeb
 
-  # The same tests as in `arm64`, with the same image, on x86_64. They take some 45 minutes there, so there are three shares.
+  # The same tests as in `arm64`, with the same image, on x86_64. They take 45 to 50 minutes there, so there are three shares.
   emulated-share:
     needs: image
     runs-on: ubuntu-24.04
@@ -279,8 +279,8 @@ jobs:
     steps: *check-shares
 
   # The same image built on x86_64, as a user there would: the frameworks and the apps come from that machine's own compilers, and the host from
-  # one under emulation. All tests run with it too, in the same shares and with the same check. That takes twice as long to build as on arm64 and
-  # as much again to test, so a pull request goes without.
+  # one under emulation. All tests run with it too, in the same shares and with the same check. That takes 21 to 37 minutes to build (on arm64 19 to
+  # 31) and as long again to test as the other image, so a pull request goes without.
   image-x86_64:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04

@@ -1,6 +1,6 @@
 # Seconds under emulation in CI; tests/all.py shares the tests out by them. Made by: tests/all.py --times REPORT.json...
 Account 46
-Bricks 50
+Bricks 59
 Budget 22
 Chat 64
 CheckActivities 0
@@ -44,7 +44,7 @@ CheckHealthStore 14
 CheckIntents 25
 CheckJavaScript 5
 CheckKeys 2
-CheckKitMore 91
+CheckKitMore 83
 CheckKitNew 29
 CheckKits 42
 CheckKitsRest 2
@@ -102,7 +102,7 @@ CheckSwiftObjC 0
 CheckSwiftUIKit 16
 CheckSwiftWebScripts 1
 CheckSystem 106
-CheckTables 81
+CheckTables 60
 CheckTabs 81
 CheckText 131
 CheckTextKit2 16
@@ -179,7 +179,7 @@ Shop 43
 Sketch 35
 Storefront 41
 Streaks 36
-Stress 41
+Stress 30
 SwiftCheck 1
 SwiftHello 0
 TestAFNetworking 52
@@ -196,7 +196,7 @@ Tetra 23
 Tiles2048 36
 Todo 18
 Turntable 34
-UITestApp 90
+UITestApp 107
 UseAFNetworking 14
 UseCocoaLumberjack 6
 UseDrawers 32
@@ -215,4 +215,4 @@ UseSwizzlers 22
 UseYYKit 33
 Wayfarer 30
 Weather 42
-xcui_launch.py 19
+xcui_launch.py 29
