@@ -446,7 +446,52 @@ static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char 
   return true;
 }
 
-unsigned sim_pool_kept(const ApksimSimPool *pool) { return pool ? pool->state >> SIM_KEPT_SHIFT : 0; }
+unsigned sim_pool_kept(const ApksimSimPool *pool) { return pool ? pool->state >> SIM_KEPT_SHIFT & ((1u << SIM_KEPT_BITS) - 1) : 0; }
+
+static void shut_down(const ApksimSimPool *pool) {
+  const char *args[] = {"shutdown", pool->udid, NULL};
+  char *out = NULL;
+  (void)sim_pool_simctl(pool, args, SIM_SHUTDOWN_MS, &out);
+  free(out);
+}
+
+static bool start_boot(ApksimSimPool *pool, bool diet, unsigned kept, char *err_buf, size_t err_cap) {
+  if (!sim_diet_write_overrides(pool->udid, diet, kept)) {
+    fprintf(stderr, "[apksim] warning: coresim: cannot write the simulator's list of disabled services: %s\n", strerror(errno));
+    fflush(stderr);
+  }
+  // Boot headlessly (never launches Simulator.app). A killed run can leave the simulator still on
+  // its way up or down, and `boot` refuses both.
+  for (int tries = 0;; tries++) {
+    const char *boot_args[] = {"boot", pool->udid, NULL};
+    char *boot_out = NULL;
+    ApksimSpawnEnd end;
+    char why[384] = "";
+    int rc = simctl_why(pool, boot_args, SIM_BOOT_MS, &boot_out, &end, why, sizeof(why));
+    const char *state = boot_out ? strstr(boot_out, "current state: ") : NULL;
+    state = state ? state + strlen("current state: ") : "";
+    if (rc == 0 || strncmp(state, "Boot", 4) == 0) {  // Booted, Booting
+      free(boot_out);
+      break;
+    }
+    bool going_down = strncmp(state, "Shutting Down", 13) == 0;
+    if (!going_down || tries >= 30) {
+      pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, why);
+      free(boot_out);
+      return false;
+    }
+    free(boot_out);
+    sleep(1);
+  }
+  return true;
+}
+
+// Waits for simulator services to finish booting: the first boot of a new simulator takes minutes on a slow machine.
+static bool wait_booted(const ApksimSimPool *pool, int limit_ms, char *why, size_t why_cap) {
+  const char *args[] = {"bootstatus", pool->udid, "-b", NULL};
+  ApksimSpawnEnd end;
+  return simctl_why(pool, args, limit_ms, NULL, &end, why, why_cap) == 0;
+}
 
 static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, unsigned keep, char *err_buf, size_t err_cap) {
   // A service that is off comes back with a boot. What an earlier run kept stays: two apps in turn would cost a boot each.
@@ -457,51 +502,30 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, uns
     fprintf(stderr, "[apksim] coresim: restarting the simulator: %s%s off since an earlier run\n",
             full_profile ? "background services are" : sim_diet_names(keep & ~kept, names, sizeof(names)), full_profile ? "" : " was");
     fflush(stderr);
-    const char *down_args[] = {"shutdown", pool->udid, NULL};
-    char *down_out = NULL;
-    (void)sim_pool_simctl(pool, down_args, SIM_SHUTDOWN_MS, &down_out);
-    free(down_out);
+    shut_down(pool);
     booted = false;
   }
   if (!booted) sim_pool_set_state(pool, APKSIM_SIM_READY | APKSIM_SIM_DIET_DONE, false);
   if (!full_profile) sim_pool_set_state(pool, APKSIM_SIM_DIET | (keep | kept) << SIM_KEPT_SHIFT, true);
   if (booted && sim_pool_state(pool, APKSIM_SIM_READY)) return true;
 
+  bool slim_boot = !full_profile && !sim_pool_state(pool, APKSIM_SIM_FULL_BOOT);
   if (!booted) {
-    if (!sim_diet_write_overrides(pool->udid, !full_profile, keep | kept)) {
-      fprintf(stderr, "[apksim] warning: coresim: cannot write the simulator's list of disabled services: %s\n", strerror(errno));
-      fflush(stderr);
-    }
-    // Boot headlessly (never launches Simulator.app). A killed run can leave the simulator still on
-    // its way up or down, and `boot` refuses both.
-    for (int tries = 0;; tries++) {
-      const char *boot_args[] = {"boot", pool->udid, NULL};
-      char *boot_out = NULL;
-      ApksimSpawnEnd end;
-      char why[384] = "";
-      int rc = simctl_why(pool, boot_args, SIM_BOOT_MS, &boot_out, &end, why, sizeof(why));
-      const char *state = boot_out ? strstr(boot_out, "current state: ") : NULL;
-      state = state ? state + strlen("current state: ") : "";
-      if (rc == 0 || strncmp(state, "Boot", 4) == 0) {  // Booted, Booting
-        free(boot_out);
-        break;
-      }
-      bool going_down = strncmp(state, "Shutting Down", 13) == 0;
-      if (!going_down || tries >= 30) {
-        pool_err(err_buf, err_cap, "simctl boot %s failed: %s", pool->udid, why);
-        free(boot_out);
-        return false;
-      }
-      free(boot_out);
-      sleep(1);
-    }
+    if (!start_boot(pool, slim_boot, keep | kept, err_buf, err_cap)) return false;
   }
-
-  // Wait for simulator services to finish booting: the first boot of a new simulator takes minutes on a slow machine.
-  const char *status_args[] = {"bootstatus", pool->udid, "-b", NULL};
-  ApksimSpawnEnd end;
   char why[384] = "";
-  if (simctl_why(pool, status_args, SIM_BOOTSTATUS_MS, NULL, &end, why, sizeof(why)) != 0) {
+  bool up = wait_booted(pool, slim_boot ? SIM_SLIM_BOOTSTATUS_MS : SIM_BOOTSTATUS_MS, why, sizeof(why));
+  if (!up && slim_boot) {
+    // A runtime in which one of the services is needed to boot hangs for ever. Its simulators start all of them from now on.
+    fprintf(stderr, "[apksim] warning: coresim: the simulator did not boot without its background services (%s): "
+                    "booting it again with them, to stop them afterwards\n", why);
+    fflush(stderr);
+    sim_pool_set_state(pool, APKSIM_SIM_FULL_BOOT, true);
+    shut_down(pool);
+    if (!start_boot(pool, false, 0, err_buf, err_cap)) return false;
+    up = wait_booted(pool, SIM_BOOTSTATUS_MS, why, sizeof(why));
+  }
+  if (!up) {
     pool_err(err_buf, err_cap, "simulator %s failed to reach booted state: %s", pool->udid, why);
     return false;
   }

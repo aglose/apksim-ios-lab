@@ -4,7 +4,7 @@ from pathlib import Path
 
 HEADER = Path(__file__).resolve().parent.parent / "native/ios/coresim/sim_limits.h"
 # Options the E2E scripts do not use, calls within a total, and commands after startup.
-ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_UNINSTALL_MS", "SIM_DIET_CALL_MS", "SIM_READY_CALL_MS",
+ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_UNINSTALL_MS", "SIM_DIET_CALL_MS", "SIM_READY_CALL_MS",
              "SIM_QUEUE_MS", "SIM_RELAUNCH_MS", "SIM_APP_REPLY_MS", "SIM_STUCK_MS", "SIM_STUCK_PS_MS"}
 # Killing what hangs, unpacking and starting processes on a Mac at a load average of 600.
 MARGIN_SECONDS = 120.0
@@ -38,8 +38,9 @@ def _start_ms(v, cold: bool) -> int:
     # previous listapps timed out: boot_device still let the install go ahead, without setting APKSIM_SIM_READY.
     pool = 3 * v["SIM_LIST_MS"] + v["SIM_BOOTSTATUS_MS"] + v["SIM_READY_LIMIT_MS"] + v["SIM_XCODE_MS"]
     if cold:
+        # A simulator that does not boot without its background services is shut down and booted with them.
         # Only the real-world test writes the two proxy settings. Neither script uses --fresh on a reused device.
-        pool += v["SIM_CREATE_MS"] + v["SIM_BOOT_MS"] + 2 * v["SIM_PROXY_MS"]
+        pool += v["SIM_CREATE_MS"] + 2 * v["SIM_BOOT_MS"] + v["SIM_SLIM_BOOTSTATUS_MS"] + v["SIM_SHUTDOWN_MS"] + 2 * v["SIM_PROXY_MS"]
     else:
         # The smoke test left dark appearance, location and biometrics set. apply_initial undoes each separately.
         pool += 3 * v["SIM_CONTROL_MS"]
@@ -108,6 +109,9 @@ if __name__ == "__main__":
         "SIM_DIET_BATCH_MS": (1, 1, 0),
         "SIM_SHOT_MS": (1, 1, 1),
         "SIM_BOOTSTATUS_MS": (1, 1, 0),
+        "SIM_SLIM_BOOTSTATUS_MS": (0, 1, 0),
+        "SIM_BOOT_MS": (0, 2, 0),
+        "SIM_SHUTDOWN_MS": (0, 1, 0),
         "SIM_READY_LIMIT_MS": (1, 1, 0),
         "SIM_PROXY_MS": (0, 2, 0),
         "SIM_CONTROL_MS": (3, 0, 0),

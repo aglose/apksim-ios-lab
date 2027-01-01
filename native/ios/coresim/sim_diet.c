@@ -428,10 +428,11 @@ static bool unanswered(const char *why) {
 }
 
 bool sim_diet_apply(const ApksimSimPool *pool, unsigned kept) {
-  bool loaded[SERVICES];
+  bool before[SERVICES], loaded[SERVICES];
   char why[384] = "";
   int64_t began = apksim_mono_nanos();
   if (!read_loaded(pool, loaded, why, sizeof(why))) return unanswered(why);
+  memcpy(before, loaded, sizeof(before));
   int first = count_loaded(loaded, kept), left = first;
   if (left > 0) {
     bool together = stop_together(pool, loaded, kept, why, sizeof(why));
@@ -450,7 +451,7 @@ bool sim_diet_apply(const ApksimSimPool *pool, unsigned kept) {
   int known = 0, off = 0;  // of this runtime
   for (int i = 0; i < SERVICES; i++) {
     char path[PATH_MAX];
-    if ((kServices[i].groups & kept) || (!loaded[i] && !job_file(pool, i, path, sizeof(path))[0])) continue;
+    if ((kServices[i].groups & kept) || (!before[i] && !job_file(pool, i, path, sizeof(path))[0])) continue;
     known++;
     off += !loaded[i];
   }
