@@ -52,13 +52,12 @@ static inline ApxCGContext *obj(CGContextRef c) { return (ApxCGContext *)c; }
 static void sync_matrix(ApxCGContext *c) {
   cairo_matrix_t m = ApxMatrix(c->g->ctm);
   cairo_matrix_multiply(&m, &m, &c->base);
-  if (fabs(m.xx * m.yy - m.xy * m.yx) < 1e-12) {
+  bool finite = isfinite(m.xx) && isfinite(m.xy) && isfinite(m.yx) && isfinite(m.yy) && isfinite(m.x0) && isfinite(m.y0);
+  if (!finite || fabs(m.xx * m.yy - m.xy * m.yx) < 1e-12) {
     // cairo refuses a singular matrix and then draws nothing ever again. Scaled to nothing: draw (nearly) nothing.
     double x0 = m.x0, y0 = m.y0;
     cairo_matrix_init(&m, 1e-6, 0, 0, 1e-6, isfinite(x0) ? x0 : 0, isfinite(y0) ? y0 : 0);
   }
-  if (!isfinite(m.xx) || !isfinite(m.xy) || !isfinite(m.yx) || !isfinite(m.yy) || !isfinite(m.x0) || !isfinite(m.y0))
-    return;
   cairo_set_matrix(c->cr, &m);
 }
 

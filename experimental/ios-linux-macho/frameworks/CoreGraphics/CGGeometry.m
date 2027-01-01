@@ -94,7 +94,12 @@ bool CGRectContainsPoint(CGRect r, CGPoint p) {
          p.y < CGRectGetMaxY(r);
 }
 
-bool CGRectContainsRect(CGRect a, CGRect b) { return CGRectEqualToRect(CGRectUnion(a, b), a); }
+// By the edges, as on iOS: the union of two rectangles can differ from the larger one in the last digit.
+bool CGRectContainsRect(CGRect a, CGRect b) {
+  if (CGRectIsNull(b)) return true;
+  return !CGRectIsNull(a) && CGRectGetMinX(a) <= CGRectGetMinX(b) && CGRectGetMinY(a) <= CGRectGetMinY(b) &&
+         CGRectGetMaxX(a) >= CGRectGetMaxX(b) && CGRectGetMaxY(a) >= CGRectGetMaxY(b);
+}
 
 void CGRectDivide(CGRect r, CGRect *slice, CGRect *rest, CGFloat amount, CGRectEdge edge) {
   CGRect s = CGRectStandardize(r), t = s;
