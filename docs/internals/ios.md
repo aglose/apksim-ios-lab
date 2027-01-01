@@ -338,7 +338,7 @@ The Linux image omits the Mac script.
   and `state` skips Android-only `ui rev` so `state(bounds=True, screenshot=True)` works on both platforms.
   `LAUNCH_OPTIONS` allows `--ios-backend`, `--ios-profile`, `--ios-keep`, `--ios-device`, and `--ios-udid`.
 - `coresim` external simulators (`--ios-udid`, `--ios-device-set`): `sim_pool.m` separates `lock_dir` (per-user
-  `/tmp/apksim-ios-ext-locks-<uid>` for external UDIDs so checkouts with different `STATE` dirs do not collide;
+  `apksim-ios-ext-locks` in the macOS user temporary directory for external UDIDs so checkouts with different `STATE` dirs do not collide;
   `<STATE>/ios/pool` for pooled simulators) from `pool_dir` (the CoreSimulator device set passed to `simctl --set`)
   so advisory locks (`run-<UDID>.lock`) and shim port files (`shim-<UDID>.port`) never pollute external device sets.
   When `--ios-udid` is set without `--ios-device-set`, `pool_dir` defaults to `~/Library/Developer/CoreSimulator/Devices`.

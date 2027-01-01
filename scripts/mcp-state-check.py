@@ -128,6 +128,14 @@ class StateCheck(unittest.TestCase):
         self.assertIn('~ e1 "Add" -> "Done"', self.server.t_tap({"ref": "e1"}))
         self.assertIn('e1 "Done" click', self.server.t_state({})[0]["text"])
 
+    def test_flat_editor_rejects_clear_before_tapping(self):
+        self.instance.flat_nodes = True
+        with self.assertRaisesRegex(mcp.Fail, "editor replacement"):
+            self.server.t_type({"tap_text": "Add", "clear": True, "text": "new"})
+        self.assertEqual(self.commands, [])
+        schema = next(t["inputSchema"] for t in mcp.tool_list() if t["name"] == "type")
+        self.assertNotIn("clear", schema["properties"])
+
     def test_image_and_events(self):
         self.replies[WAIT] = "error: not settled after 101 ms (tree stable): a frame is wanted"
         self.replies["events 1"] = json.dumps({"next": 10, "missed": 2, "events": [{"seq": n} for n in range(4, 11)]})

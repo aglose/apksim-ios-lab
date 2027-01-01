@@ -35,7 +35,8 @@ if mode == "fail-android" and not is_ios:
 
 srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(("127.0.0.1", 0))
+requested = args[args.index("--control") + 1]
+srv.bind(("127.0.0.1", 0 if requested == "auto" else int(requested)))
 port = srv.getsockname()[1]
 srv.listen(4)
 srv.settimeout(0.2)
@@ -45,7 +46,7 @@ if marker:
     with open(marker, "a") as f:
         f.write(f"{'ios' if is_ios else 'android'}:{port}:{' '.join(args)}\\n")
 
-sys.stderr.write(f"[apksim] control port {port}\\n")
+if requested == "auto": sys.stderr.write(f"[apksim] control port {port}\\n")
 sys.stderr.flush()
 
 stop = [False]
@@ -60,6 +61,12 @@ while not stop[0]:
     except socket.timeout:
         continue
     data = conn.recv(256).decode().strip()
+    if "--control-token-file" in args:
+        if data != "auth paired-launch-test-only":
+            conn.close()
+            continue
+        conn.sendall(b"ok\\n")
+        data = conn.recv(256).decode().strip()
     if data == "quit":
         conn.sendall(b"ok\\n")
         conn.close()
@@ -101,6 +108,35 @@ def main() -> int:
         )
         assert bad.returncode == 2 and "independent ports" in bad.stderr, bad.stderr
         print("ok   rejects single fixed --control port")
+
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            busy = subprocess.run([sys.executable, str(BOTH), "--android-control", str(occupied.getsockname()[1]),
+                                   str(apk), str(ipa)], env=env, capture_output=True, text=True, timeout=5)
+            assert busy.returncode == 2 and "unavailable" in busy.stderr and not log_file.exists(), busy
+        print("ok   leaves a busy fixed port alone")
+
+        token = td_path / "test-token"
+        token.write_text("paired-launch-test-only")
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            fixed = free.getsockname()[1]
+        authenticated = subprocess.Popen(
+            [sys.executable, str(BOTH), "--headless", "--json", "--android-control", str(fixed),
+             "--control-token-file", str(token), str(apk), str(ipa)], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            import select
+            assert select.select([authenticated.stdout], [], [], 10)[0], "authenticated launch timed out"
+            assert json.loads(authenticated.stdout.readline())["android"]["control"] == fixed
+            authenticated.send_signal(signal.SIGHUP)
+            authenticated.wait(timeout=5)
+        finally:
+            if authenticated.poll() is None:
+                authenticated.terminate()
+                authenticated.wait(timeout=12)
+        print("ok   authenticated fixed port and terminal hangup")
 
         # 2. Partial startup failure tears down sibling and propagates non-zero exit code.
         env_fail = dict(env, STUB_MODE="fail-ios")
