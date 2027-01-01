@@ -17,7 +17,19 @@ It is an experiment in the lab repository. UIKit and SwiftUI here are written fr
 the app's own logic works with it, not that a screen is pixel for pixel what a phone shows.
 
 ## Use
-From the repository's root, on an arm64 machine, or on x86_64 with QEMU registered (`docker/setup-qemu-action`):
+On GitHub Actions with `runs-on: ubuntu-24.04-arm`, use the image from a successful
+[`ios-linux-macho` push run](https://github.com/aglose/apksim-ios-lab/actions/workflows/ios-linux-macho.yml?query=event%3Apush+branch%3Aios-support).
+Copy the full 40-character commit SHA from the lab run's `publish-runner` summary into `RUNNER_SHA`.
+Use the lab commit even when testing another repository. Only pushes to `ios-support` that trigger
+this workflow and finish its tests publish a tag. The image contains the ARM64 runner without plugins.
+
+```bash
+image="ghcr.io/aglose/apksim-ios-linux:${RUNNER_SHA:?set RUNNER_SHA to the lab commit}"
+docker run --rm "$image" --help
+docker run --rm -v "$PWD:/w" "$image" --xctest --junit /w/results.xml /w/MyTests.xctest
+```
+
+To build locally from the repository's root, on an arm64 machine, or on x86_64 with QEMU registered (`docker/setup-qemu-action`):
 ```bash
 docker buildx build --platform linux/arm64 --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
 docker run --rm -v "$PWD:/w" apksim-ios-linux --exit-after-first-frame --shot /w/first.png /w/MyApp.ipa

@@ -90,11 +90,36 @@ jobs:
   # The image that `arm64-share`, `random-input`, `plugins` and `emulated-share` run, side by side.
   image:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
+    outputs:
+      runner-id: ${{ steps.runner.outputs.id }}
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
+      # test extends runner. Export the cached parent separately so the package has no fixtures or test tools.
+      - name: Check the standalone runner against the test image
+        id: runner
+        run: |
+          docker buildx build --load --target runner -t apksim-ios-linux:runner \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -f experimental/ios-linux-macho/Dockerfile .
+          docker image inspect apksim-ios-linux:runner apksim-ios-linux:test | jq -e '
+            .[0].RootFS.Layers as $runner |
+            .[0].Os == "linux" and .[0].Architecture == "arm64" and
+            ($runner | length) > 0 and .[1].RootFS.Layers[:($runner | length)] == $runner'
+          docker run --rm --network none apksim-ios-linux:runner --help
+          echo "id=$(docker image inspect --format '{{.Id}}' apksim-ios-linux:runner)" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.repository == 'aglose/apksim-ios-lab' && github.ref == 'refs/heads/ios-support'
+        run: docker save apksim-ios-linux:runner | gzip -1 > runner.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.repository == 'aglose/apksim-ios-lab' && github.ref == 'refs/heads/ios-support'
+        with:
+          name: ios-linux-runner
+          path: runner.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
       - run: docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
       - uses: actions/upload-artifact@v4
         with:
@@ -321,3 +346,27 @@ jobs:
       REPORT: ios-linux-x86_64-report
       RESULT: ${{ needs.emulated-share-x86_64.result }}
     steps: *check-shares
+
+  publish-runner:
+    if: github.event_name == 'push' && github.repository == 'aglose/apksim-ios-lab' && github.ref == 'refs/heads/ios-support'
+    needs: [image, hostile-files, plugin-video, plugins, random-input, arm64, emulated, emulated-x86_64]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-linux-runner
+      - name: Verify and publish the checked runner
+        env:
+          EXPECTED_ID: ${{ needs.image.outputs.runner-id }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load -i runner.tar.gz
+          test "$(docker image inspect --format '{{.Id}}' apksim-ios-linux:runner)" = "$EXPECTED_ID"
+          image="ghcr.io/aglose/apksim-ios-linux:$GITHUB_SHA"
+          docker tag "$EXPECTED_ID" "$image"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+          echo "Published \`$image\`" >> "$GITHUB_STEP_SUMMARY"
