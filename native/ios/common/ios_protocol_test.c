@@ -79,7 +79,9 @@ static _Atomic bool g_h264_works = true;   // false: a host without a video enco
 static _Atomic int g_jpeg_delay_ms = 0;
 static _Atomic int g_h264_encodes = 0;
 static _Atomic int g_h264_key_padding = 0;  // bytes added to a keyframe: enough of them hold the writer in send()
+static _Atomic int g_h264_last_px = -1;  // the first byte of the last frame encoded
 static _Atomic int g_png_encodes = 0;
+static _Atomic int g_png_last_px = -1;
 
 static void reset_encoder_stats(void) {
   atomic_store(&g_h264_opens, 0);
@@ -149,6 +151,7 @@ bool apksim_h264_encode(ApksimH264Encoder *enc,
   size_t len = 12 + (force_keyframe ? (size_t)atomic_load(&g_h264_key_padding) : 0);
   uint8_t *buf = (uint8_t *)calloc(1, len);
   if (!buf) return false;
+  atomic_store(&g_h264_last_px, pixels[0]);
   atomic_fetch_add(&g_h264_encodes, 1);
   buf[0] = force_keyframe ? 1 : 0;
   buf[1] = 0x00;
@@ -212,6 +215,7 @@ bool apksim_encode_png(const uint8_t *pixels,
   (void)bgra;
   (void)opaque;
   if (!pixels || !out_buf || width <= 0 || height <= 0 || stride < width * 4) return false;
+  atomic_store(&g_png_last_px, pixels[0]);
   atomic_fetch_add(&g_png_encodes, 1);
   static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
   size_t pre = (prefix_byte >= 0) ? 1u : 0u;
@@ -1447,6 +1451,19 @@ static void test_sockets_not_inherited(void) {
   printf("PASS test_sockets_not_inherited\n");
 }
 
+// Pushes a screen of pixel byte `px` and waits until it is encoded. The encoder thread offers a frame before it encodes
+// the next, so `offered` waits for the refinement after it.
+static void push_px(ApksimServer *srv, uint8_t *pix, int w, int h, uint8_t px, bool offered) {
+  fill_solid(pix, w, h, px, 0, 0, 0xff);
+  apksim_server_push_frame(srv, pix, w, h, w * 4, true);
+  for (int i = 0; i < 10000 && atomic_load(&g_h264_last_px) != px; i++) usleep(1000);
+  CHECK_EQ_INT(atomic_load(&g_h264_last_px), px);
+  if (!offered) return;
+  int encodes = atomic_load(&g_h264_encodes);
+  for (int i = 0; i < 10000 && atomic_load(&g_h264_encodes) == encodes; i++) usleep(1000);
+  CHECK(atomic_load(&g_h264_encodes) > encodes);
+}
+
 // A settled screen's still came while the writer had not yet taken the last refinement: it was dropped, and a still
 // screen sends no other. The writer is held in send() by a keyframe larger than the socket's buffers, so everything
 // after it is still queued when the still is offered.
@@ -1457,12 +1474,24 @@ static int stream_held_at_still(ApksimServer *srv, uint8_t *pix, int w, int h) {
   send_str(fd, "stream 80 h264 3000 still\n");
   CHECK(recv_line_timeout(fd, line, sizeof(line), 2000) > 0);
   CHECK_STREQ(line, "ok stream h264");
-  fill_solid(pix, w, h, 0x10, 0, 0, 0xff);
-  apksim_server_push_frame(srv, pix, w, h, w * 4, true);
-  for (int i = 0; i < 500 && atomic_load(&g_png_encodes) == pngs; i++) usleep(10000);
-  CHECK_EQ_INT(atomic_load(&g_png_encodes), pngs + 1);
+  push_px(srv, pix, w, h, 0x10, false);
+  struct pollfd pfd = {fd, POLLIN, 0};
+  CHECK_EQ_INT(poll(&pfd, 1, 10000), 1);  // the writer has the keyframe
+  // The screen before this one may have settled first, where the push came late.
+  for (int i = 0; i < 1000 && (atomic_load(&g_png_encodes) == pngs || atomic_load(&g_png_last_px) != 0x10); i++) usleep(10000);
+  CHECK(atomic_load(&g_png_encodes) > pngs);
+  CHECK_EQ_INT(atomic_load(&g_png_last_px), 0x10);
   usleep(100000);  // it is offered just after it is encoded
   return fd;
+}
+
+// Closes a stream and waits until the server has let go of its stills as well, which is after it is no longer counted:
+// the callback comes last. A viewer that came before would be sent the still kept, and none would be encoded for it.
+static void close_stream(TestBackendCtx *bctx, int fd) {
+  int off = atomic_load(&bctx->active_off_count);
+  close(fd);
+  for (int i = 0; i < 1000 && atomic_load(&bctx->active_off_count) == off; i++) usleep(10000);
+  CHECK_EQ_INT(atomic_load(&bctx->active_off_count), off + 1);
 }
 
 // Reads one frame and returns its flag, its first pixel byte in *px.
@@ -1494,38 +1523,28 @@ static void test_still_waits_for_video(void) {
   CHECK_EQ_INT(recv_flag(fd, &px), 2);
   CHECK_EQ_INT(px, 0x10);
   CHECK_EQ_INT(poll(&pfd, 1, 300), 0);
-  close(fd);
-  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+  close_stream(&bctx, fd);
 
   // 2. A newer frame voids it: the only still that comes is the new screen's.
   fd = stream_held_at_still(srv, pix, W, H);
-  fill_solid(pix, W, H, 0x20, 0, 0, 0xff);
-  apksim_server_push_frame(srv, pix, W, H, W * 4, true);
+  push_px(srv, pix, W, H, 0x20, true);  // before the client reads the keyframe: the writer is held until then
   int flag, videos = 0;
   while ((flag = recv_flag(fd, &px)) != 2) videos++;
   CHECK_EQ_INT(px, 0x20);
   CHECK_EQ_INT(videos, 6);  // the keyframe, two refinements, the new frame, its two
-  close(fd);
-  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+  close_stream(&bctx, fd);
 
   // 3. So does a queue that overflowed (the chain is lost until the next keyframe): the old still is not sent between.
   fd = stream_held_at_still(srv, pix, W, H);
-  for (int n = 0; n < 40; n++) {
-    int before = atomic_load(&g_h264_encodes);
-    fill_solid(pix, W, H, (uint8_t)(0x40 + n), 0, 0, 0xff);
-    apksim_server_push_frame(srv, pix, W, H, W * 4, true);
-    for (int i = 0; i < 500 && atomic_load(&g_h264_encodes) == before; i++) usleep(1000);
-  }
+  for (int n = 0; n < 40; n++) push_px(srv, pix, W, H, (uint8_t)(0x40 + n), n == 39);
   CHECK_EQ_INT(recv_flag(fd, &px), 1);
   CHECK_EQ_INT(recv_flag(fd, &px), 1);  // what was queued went with the overflow
   while ((flag = recv_flag(fd, &px)) != 2) {}
   CHECK_EQ_INT(px, 0x40 + 39);
-  close(fd);
-  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+  close_stream(&bctx, fd);
 
   // 4. A viewer that leaves, and a server that ends, with a still waiting (freed once: ASan, and LSan on Linux).
-  close(stream_held_at_still(srv, pix, W, H));
-  for (int i = 0; i < 200 && apksim_server_has_subscribers(srv); i++) usleep(10000);
+  close_stream(&bctx, stream_held_at_still(srv, pix, W, H));
   CHECK(!apksim_server_has_subscribers(srv));
   fd = stream_held_at_still(srv, pix, W, H);
   apksim_server_destroy(srv);
