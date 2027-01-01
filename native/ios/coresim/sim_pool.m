@@ -46,7 +46,8 @@
 
 struct ApksimSimPool {
   char pool_dir[PATH_MAX];   // CoreSimulator device set directory passed to `simctl --set`
-  char lock_dir[PATH_MAX];   // <state_dir>/ios/pool: always holds apksim's lock and shim port files
+  char lock_dir[PATH_MAX];   // persistent device state and shim port files
+  char shared_dir[PATH_MAX]; // per-user exclusion across checkouts
   char udid[128];
   char device_name[128];
   char requested_name[128];  // the name asked for, such as "iphone-se", when a device type has it
@@ -63,6 +64,7 @@ struct ApksimSimPool {
   bool offline;
   bool preserve_profile;     // external UDID without explicit profile/keep: do not touch daemon overrides
   bool created;    // by this run, so no app of an earlier run is in it
+  int shared_fd;   // held too when the state file is in a checkout-specific directory
   int lock_fd;     // flock held on run-<udid>.lock for as long as this run uses the simulator
   unsigned state;  // APKSIM_SIM_* bits, mirrored in the lock file
 
@@ -430,16 +432,30 @@ void sim_pool_set_state(ApksimSimPool *pool, unsigned flag, bool on) {
 // Claims a simulator for this process without waiting. The kernel drops the lock with the process, so
 // a crashed run leaves nothing to clean up; close-on-exec keeps simctl children from holding it.
 // False with *busy when another run has it, false without when the lock file cannot be used at all.
-static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char *err_buf, size_t err_cap) {
+static int claim_lock(const char *dir, const char *udid, bool *busy, char *err_buf, size_t err_cap) {
   *busy = false;
   char path[PATH_MAX];
-  int n = snprintf(path, sizeof(path), "%s/run-%s.lock", pool->lock_dir, udid);
+  int n = snprintf(path, sizeof(path), "%s/run-%s.lock", dir, udid);
   int fd = (n > 0 && (size_t)n < sizeof(path)) ? open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600) : -1;
   if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
     *busy = (fd >= 0 && errno == EWOULDBLOCK);
-    if (!*busy) pool_err(err_buf, err_cap, "cannot lock simulator %s in %s: %s", udid, pool->lock_dir, strerror(errno));
+    if (!*busy) pool_err(err_buf, err_cap, "cannot lock simulator %s in %s: %s", udid, dir, strerror(errno));
     if (fd >= 0) close(fd);
-    return false;
+    return -1;
+  }
+  return fd;
+}
+
+static bool lock_device(ApksimSimPool *pool, const char *udid, bool *busy, char *err_buf, size_t err_cap) {
+  int fd = claim_lock(pool->lock_dir, udid, busy, err_buf, err_cap);
+  if (fd < 0) return false;
+  // An explicit device set can name a different checkout's pool.
+  if (strcmp(pool->lock_dir, pool->shared_dir)) {
+    pool->shared_fd = claim_lock(pool->shared_dir, udid, busy, err_buf, err_cap);
+    if (pool->shared_fd < 0) {
+      close(fd);
+      return false;
+    }
   }
   char buf[16] = {0};
   pool->state = (pread(fd, buf, sizeof(buf) - 1, 0) > 0) ? (unsigned)strtoul(buf, NULL, 10) : 0;
@@ -816,7 +832,7 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
     pool_err(err_buf, err_cap, "out of memory");
     return NULL;
   }
-  pool->lock_fd = -1;
+  pool->shared_fd = pool->lock_fd = -1;
   pool->offline = cfg->no_network;
   pool->preserve_profile = cfg->preserve_profile;
 
@@ -829,16 +845,16 @@ ApksimSimPool *sim_pool_acquire(const ApksimSimPoolConfig *cfg, char *err_buf, s
   struct stat local, selected;
   bool own_set = has_set && !stat(pool->lock_dir, &local) && !stat(cfg->device_set, &selected) &&
                  local.st_dev == selected.st_dev && local.st_ino == selected.st_ino;
-  if (has_udid && !own_set) {
-    char temp[PATH_MAX];
-    size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof(temp));
-    if (!n || n > sizeof(temp) || snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s/apksim-ios-ext-locks", temp)
-        >= (int)sizeof(pool->lock_dir)) {
-      pool_err(err_buf, err_cap, "cannot locate per-user simulator locks");
-      free(pool);
-      return NULL;
-    }
+  char temp[PATH_MAX];
+  size_t temp_len = confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof(temp));
+  if (!temp_len || temp_len > sizeof(temp) ||
+      snprintf(pool->shared_dir, sizeof(pool->shared_dir), "%s/apksim-ios-ext-locks", temp) >= (int)sizeof(pool->shared_dir) ||
+      mkdir_p_pool(pool->shared_dir, 0700) != 0) {
+    pool_err(err_buf, err_cap, "cannot create per-user simulator locks");
+    free(pool);
+    return NULL;
   }
+  if (has_udid && !own_set) snprintf(pool->lock_dir, sizeof(pool->lock_dir), "%s", pool->shared_dir);
   if (mkdir_p_pool(pool->lock_dir, 0700) != 0) {
     pool_err(err_buf, err_cap, "cannot create CoreSimulator lock dir %s: %s", pool->lock_dir, strerror(errno));
     free(pool);
@@ -1262,5 +1278,6 @@ void sim_pool_release(ApksimSimPool *pool, bool shutdown_sim) {
     pool->cs_dl = NULL;
   }
   if (pool->lock_fd >= 0) close(pool->lock_fd);
+  if (pool->shared_fd >= 0) close(pool->shared_fd);
   free(pool);
 }
