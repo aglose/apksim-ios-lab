@@ -17,6 +17,8 @@
 #define SIM_INSTALL_PAUSE_MS 2000    // between two of them
 #define SIM_LAUNCH_ATTEMPTS 2
 #define SIM_LAUNCH_LIMIT_MS 120000  // each attempt, on a hosted Mac: most took under 10 s, one that worked 79, one never ended
+#define SIM_STUCK_MS 15000   // into a launch until the runner looks for the app launch it waits behind, and between two looks
+#define SIM_STUCK_PS_MS 5000  // the `ps` of such a look
 #define SIM_APP_WINDOW_MS 30000  // from the launch until the app has a window: then the control port opens anyway
 #define SIM_CONTAINER_MS 30000
 
