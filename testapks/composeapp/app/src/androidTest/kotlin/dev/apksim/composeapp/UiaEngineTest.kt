@@ -24,9 +24,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import dev.apksim.composeapp.conformance.UiAutomatorConformanceTest
+import java.util.concurrent.TimeoutException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -134,6 +137,29 @@ class UiaEngineTest {
         { button.click() }, { it.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED }, 5_000)
     assertEquals("android.widget.TextView", event.className?.toString())
     assertTrue("later", device.hasObject(By.text("later")))
+  }
+
+  /**
+   * Idle comes after the accessibility events that are on their way. A RecyclerView's first layout posts a scroll event
+   * 100 ms ahead, made before the list had indexes: one that a swipe's wait took told scrollUntil it was at the end.
+   */
+  @Test
+  fun anIdleScreenHasNoEventOnItsWay() {
+    assumeTrue(!onApksim || engine)
+    val scenario = launch()
+    assertNotNull(device.findObject(By.text("Tap me")))  // accessibility is on from here
+    Thread.sleep(200)  // the launch's own events are all sent: none holds the next wait until the list's is due
+    scenario.onFragment { f ->
+      f.parentFragmentManager.beginTransaction().replace(android.R.id.content, UiAutomatorConformanceTest.Rows()).commitNow()
+    }
+    device.waitForIdle()
+    val late = try {
+      instrumentation.uiAutomation.executeAndWaitForEvent({}, { it.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED }, 1_000)
+    } catch (e: TimeoutException) {
+      null
+    }
+    assertNull("an event after the idle wait", late)
+    assertNotNull("the list", device.findObject(By.desc("recycler")))
   }
 
   /**

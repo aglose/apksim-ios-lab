@@ -136,7 +136,9 @@ public final class Uia {
     AccessibilityEvent e = new AccessibilityEvent(event);  // the sender may reuse its own
     if (e.getEventTime() == 0) e.setEventTime(SystemClock.uptimeMillis());
     Stats.events++;
-    if (TRACE) System.err.println("[apksim] uia event: " + AccessibilityEvent.eventTypeToString(e.getEventType()) + " " + e.getClassName());
+    if (TRACE) System.err.println("[apksim] uia event: " + AccessibilityEvent.eventTypeToString(e.getEventType()) + " " + e.getClassName()
+        + (e.getEventType() != AccessibilityEvent.TYPE_VIEW_SCROLLED ? "" : " items " + e.getFromIndex() + " to " + e.getToIndex() + " of "
+            + e.getItemCount() + ", at " + e.getScrollX() + "," + e.getScrollY() + " of " + e.getMaxScrollX() + "," + e.getMaxScrollY()));
     List<AccessibilityEvent> c = collector;
     if (c != null) {
       synchronized (c) {
@@ -266,8 +268,24 @@ public final class Uia {
     return c == frameHandler;
   }
 
-  /** What the main queue holds that is due by {@code untilMs}: FRAME, WORK (DUE too if by {@code nowMs}) or neither. */
-  private static int pending(long untilMs, long nowMs) {
+  /**
+   * An accessibility event on its way: a view posts its scroll event, and a window its content change, up to 100 ms
+   * ahead, so that there are not too many of them.
+   */
+  private static boolean eventMessage(Message m) {
+    Runnable r = m.getCallback();
+    if (r == null) return false;
+    String c = r.getClass().getName();
+    return c.equals("android.view.View$SendViewScrolledAccessibilityEvent")
+        || c.equals("android.view.ViewRootImpl$SendWindowContentChangedAccessibilityEvent");
+  }
+
+  /**
+   * What the main queue holds that is due by {@code untilMs}: FRAME, WORK (DUE too if by {@code nowMs}) or neither. An
+   * accessibility event due by {@code eventsMs} counts as a frame does.
+   */
+  private static int pending(long untilMs, long nowMs, long eventsMs) {
+    long last = Math.max(untilMs, eventsMs);
     MessageQueue q = Looper.getMainLooper().getQueue();
     int mask = 0;
     try {
@@ -277,8 +295,13 @@ public final class Uia {
             mask |= FRAME;
             continue;
           }
-          if (m.getWhen() > untilMs) break;
+          if (m.getWhen() > last) break;
           if (TestRecorder.isTask(m)) continue;
+          if (m.getWhen() > nowMs && m.getWhen() <= eventsMs && eventMessage(m)) {
+            mask |= FRAME;
+            continue;
+          }
+          if (m.getWhen() > untilMs) continue;
           if (frameMessage(m)) mask |= FRAME;
           else mask |= m.getWhen() <= nowMs ? WORK | DUE : WORK;
         }
@@ -344,7 +367,11 @@ public final class Uia {
       if (stop != null && stop.getAsBoolean()) return Idle.STOPPED;
       long now = SystemClock.uptimeMillis();
       long until = Math.max(workBy, now + SOON_MS);
-      int mask = pending(until, now);
+      // A device's idle is a time without accessibility events, so one that is already on its way comes before it. Left
+      // for later it reached the next executeAndWaitForEvent: a RecyclerView's from its first layout, which has no
+      // indexes yet, told UiAutomator's scrollUntil after one swipe that the end was reached.
+      long events = connected ? now + quietMs : now;
+      int mask = pending(until, now, events);
       Idle done = null;
       if (mask == 0) {
         done = Idle.QUIET;
@@ -368,7 +395,7 @@ public final class Uia {
         if (done != Idle.CAP && HOLD_IDLE) {
           if (UiaWorkers.busy()) {
             if (workersHold(real0, quietMs)) continue;
-          } else if (pending(until, now) != mask) {
+          } else if (pending(until, now, events) != mask) {
             continue;  // a worker's last act was a post to this thread, made since the queue was looked at
           }
         }
