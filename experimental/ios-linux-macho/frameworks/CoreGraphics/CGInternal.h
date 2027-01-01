@@ -166,6 +166,7 @@ typedef struct ApxGState {
   ApxCGPath *path;           // in CG device space
   CGAffineTransform textMatrix;
   bool swapped;              // memory is RGBA, cairo writes BGRA: every source has red and blue exchanged
+  bool antialiasDisabled;   // Context-wide veto, independent of the saved drawing state.
   int layers;
   ApxCGPath *textClip;       // text that is to clip what comes after it (kCGTextClip), in CG device space; NULL: none
   int inText;                // whether several runs are being drawn that are one text

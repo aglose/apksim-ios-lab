@@ -422,7 +422,71 @@ static void memory(void) {
   CGColorSpaceRelease(rgb);
 }
 
+static void antialiasing(void) {
+  // A diagonal bisects the top left pixel (128 on Quartz, 136 on cairo). Without smoothing either side may own it.
+  for (int clip = 0; clip <= 1; clip++) {
+    for (int test = 0; test < 5; test++) {
+      CGContextRef c = bitmap(4, 4);
+      if (test == 1) {
+        CGContextSetAllowsAntialiasing(c, false);
+        CGContextSetShouldAntialias(c, true);
+      } else if (test == 2) {
+        CGContextSetShouldAntialias(c, false);
+        CGContextSetAllowsAntialiasing(c, true);
+      } else if (test >= 3) {
+        CGContextSaveGState(c);
+        if (test == 3) CGContextSetAllowsAntialiasing(c, false);
+        else CGContextSetShouldAntialias(c, false);
+        CGContextRestoreGState(c);
+      }
+      CGContextMoveToPoint(c, 0, 0);
+      CGContextAddLineToPoint(c, 4, 0);
+      CGContextAddLineToPoint(c, 0, 4);
+      CGContextClosePath(c);
+      if (clip) {
+        CGContextClip(c);
+        CGContextFillRect(c, CGRectMake(0, 0, 4, 4));
+      } else {
+        CGContextFillPath(c);
+      }
+      int a = at(c, 0, 0).a;
+      CHECK((test == 0 || test == 4) ? abs(a - 128) <= 10 : (a == 0 || a == 255),
+            "diagonal antialiasing", "clip %d case %d alpha %d", clip, test, a);
+      CHECK(at(c, 0, 3).a == 255 && at(c, 3, 0).a == 0, "diagonal coverage", "clip %d case %d", clip, test);
+      CGContextRelease(c);
+    }
+  }
+}
+
+static void tile(void *info, CGContextRef c) {
+  CGContextFillRect(c, CGRectMake(0, 0, 1, 2));
+}
+
+static void pattern_alpha(void) {
+  CGContextRef c = bitmap(4, 4);
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB(), space = CGColorSpaceCreatePattern(rgb);
+  CGPatternCallbacks callbacks = {0, tile, NULL};
+  CGPatternRef pattern = CGPatternCreate(NULL, CGRectMake(0, 0, 2, 2), CGAffineTransformIdentity, 2, 2,
+                                         kCGPatternTilingConstantSpacing, false, &callbacks);
+  CGContextSetFillColorSpace(c, space);
+  CGContextSetFillPattern(c, pattern, (CGFloat[]){1, 0, 0, 0.5});
+  CGContextFillRect(c, CGRectMake(0, 0, 4, 2));
+  CGContextSetAlpha(c, 0.5);
+  CGContextFillRect(c, CGRectMake(0, 2, 4, 2));
+  for (int x = 0; x < 4; x += 2) {
+    PIXEL(at(c, x, 3), 255, 0, 0, 128, 1, "uncolored tile");
+    PIXEL(at(c, x, 0), 255, 0, 0, 64, 1, "uncolored tile with context alpha");
+    CHECK(!at(c, x + 1, 3).a, "gap between tiles", "x %d", x + 1);
+  }
+  CGPatternRelease(pattern);
+  CGColorSpaceRelease(space);
+  CGColorSpaceRelease(rgb);
+  CGContextRelease(c);
+}
+
 void core_graphics(void) {
+  antialiasing();
+  pattern_alpha();
   geometry();
   paths();
   drawing();

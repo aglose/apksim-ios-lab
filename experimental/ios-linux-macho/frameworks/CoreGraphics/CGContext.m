@@ -201,7 +201,11 @@ void CGContextSetFlatness(CGContextRef ref, CGFloat v) {}
 void CGContextSetAlpha(CGContextRef ref, CGFloat v) { STATE(ref); g->alpha = v < 0 ? 0 : v > 1 ? 1 : v; }
 void CGContextSetBlendMode(CGContextRef ref, CGBlendMode v) { STATE(ref); g->blend = v; }
 void CGContextSetShouldAntialias(CGContextRef ref, bool v) { STATE(ref); g->noAntialias = !v; }
-void CGContextSetAllowsAntialiasing(CGContextRef ref, bool v) { STATE(ref); g->noAntialias = !v; }
+void CGContextSetAllowsAntialiasing(CGContextRef ref, bool v) { STATE(ref); c->antialiasDisabled = !v; }
+
+static int antialias(ApxCGContext *c) {
+  return c->antialiasDisabled || c->g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT;
+}
 void CGContextSetInterpolationQuality(CGContextRef ref, CGInterpolationQuality v) { STATE(ref); g->interpolation = v; }
 CGInterpolationQuality CGContextGetInterpolationQuality(CGContextRef c) {
   return c ? obj(c)->g->interpolation : kCGInterpolationDefault;
@@ -344,8 +348,9 @@ static cairo_surface_t *pattern_cell(ApxCGPattern *p, const CGFloat *tint, doubl
   CGContextScaleCTM((CGContextRef)c, sx, sy);
   CGContextTranslateCTM((CGContextRef)c, -p->bounds.origin.x, -p->bounds.origin.y);
   if (tint) {
-    CGContextSetRGBFillColor((CGContextRef)c, tint[0], tint[1], tint[2], tint[3]);
-    CGContextSetRGBStrokeColor((CGContextRef)c, tint[0], tint[1], tint[2], tint[3]);
+    // set_source applies the tint alpha once to the finished cell, including overlapping marks.
+    CGContextSetRGBFillColor((CGContextRef)c, tint[0], tint[1], tint[2], 1);
+    CGContextSetRGBStrokeColor((CGContextRef)c, tint[0], tint[1], tint[2], 1);
   }
   CGContextClipToRect((CGContextRef)c, p->bounds);
   p->callbacks.drawPattern(p->info, (CGContextRef)c);
@@ -662,7 +667,7 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
   CGFloat shade[4] = {0};
   if (g->shadow) ApxCGColorGetRGBA((CGColorRef)g->shadow, shade);
   cairo_save(cr);
-  cairo_set_antialias(cr, g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
+  cairo_set_antialias(cr, antialias(c));
   bool shadowed = g->shadow && shade[3] > 0;
   if (!shadowed && !g->mask && !darker && (bounded || !unbounded(op))) {
     cairo_set_operator(cr, op);
@@ -702,7 +707,7 @@ static void paint(ApxCGContext *c, CGRect dirty, bool bounded, DrawFn fn, void *
       cairo_matrix_t offset = m;
       offset.x0 -= area[0], offset.y0 -= area[1];
       cairo_set_matrix(sub, &offset);
-      cairo_set_antialias(sub, g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
+      cairo_set_antialias(sub, antialias(c));
       fn(c, sub, ctx);
       cairo_destroy(sub);
       cairo_surface_flush(group);
@@ -1162,7 +1167,7 @@ static void clip_to(ApxCGContext *c, const Shape *s) {
   clip_to_text(c);
   trace(c, c->cr, s);
   cairo_set_fill_rule(c->cr, s->eo ? CAIRO_FILL_RULE_EVEN_ODD : CAIRO_FILL_RULE_WINDING);
-  cairo_set_antialias(c->cr, c->g->noAntialias ? CAIRO_ANTIALIAS_NONE : CAIRO_ANTIALIAS_DEFAULT);
+  cairo_set_antialias(c->cr, antialias(c));
   cairo_clip(c->cr);
 }
 // UNDOCUMENTED: text that is shown in several parts, one after the other, clips as one, until something else is drawn or the state is saved. With a
