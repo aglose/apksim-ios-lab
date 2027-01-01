@@ -91,6 +91,7 @@ if [[ -z "${APKSIM_NO_PIN:-}" && -f "$VERSIONS/use" \
 fi
 # A local APK scan uses the selected release's tables. No JVM, startup cache or standby.
 if [[ "${1:-}" == compat ]]; then shift; exec python3 -I "$ROOT/scripts/compat.py" "$@"; fi
+if [[ "${1:-}" == both ]]; then shift; APKSIM_LAUNCHER="${BASH_SOURCE[0]}" exec python3 -I "$ROOT/scripts/launch-both.py" "$@"; fi
 if [[ "${1:-}" == xctest ]]; then
   shift
   [[ -f "$ROOT/scripts/ios-xctest.py" ]] || { echo "apksim xctest requires macOS and Xcode" >&2; exit 2; }
@@ -212,6 +213,7 @@ case "${1:-}" in
   -h|--help)
     cat <<'EOF'
 Usage: apksim [options] APP.apk      (or splits: .apks/.xapk/.apkm/folder; or iOS on macOS: .ipa/.app/.app.zip)
+       apksim both [options] APP.apk APP.ipa   launch Android and iOS together with independent control ports
        apksim serve [--port N] [--bind ADDR] [--token FILE] [--max N] [--idle S] [--apps DIR|FILE]...
        apksim beam [--port N] [--max N]    run browser sessions' apps on this Mac; beam saved|run ID: kept ones (docs/beam.md)
        apksim --instrument TEST.apk [-e KEY VALUE]... APP.apk
@@ -247,6 +249,8 @@ Common options (each is listed with its values in the README, "Devices and launc
   --ios-profile diet|full       CoreSimulator: background services the app does not need are off, or all on (default diet)
   --ios-keep LIST               services that stay on in the diet: photos,contacts,health,store,widgets,... (docs/ios.md)
   --ios-device NAME             CoreSimulator device type or iOS window preset (e.g. "iPhone 16 Pro")
+  --ios-udid UDID               reuse an existing CoreSimulator device by UDID (preserves its daemon config unless --ios-profile/--ios-keep is set)
+  --ios-device-set DIR          CoreSimulator device set directory (default: <STATE>/ios/pool, or Xcode's default set with --ios-udid)
   --plugin ID|DIR               add a trusted local plugin to the Linux iOS runner (repeatable, experimental/ios-linux-macho/PLUGINS.md)
   --ios-net-proxy HOST:PORT, --ios-ca-cert PATH   route iOS HTTP/HTTPS through apksim's standalone network proxy
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
@@ -998,6 +1002,14 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --ios-device)
       [[ -n "$2" && "$2" != *$'\r'* && "$2" != *$'\n'* ]] || { echo "--ios-device takes a device name" >&2; exit 2; }
       IOS_DEVICE="$2"; shift 2 ;;
+    --ios-udid)
+      [[ "$2" =~ ^[0-9A-Fa-f-]+$ ]] || { echo "--ios-udid takes a simulator UDID" >&2; exit 2; }
+      IOS_UDID="$2"; shift 2 ;;
+    --ios-device-set)
+      [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--ios-device-set is for local launches only" >&2; exit 2; }
+      [[ -n "$2" && "$2" != *$'\r'* && "$2" != *$'\n'* ]] || { echo "--ios-device-set takes a directory path" >&2; exit 2; }
+      if [[ "$2" == /* ]]; then IOS_DEVICE_SET="$2"; else IOS_DEVICE_SET="$PWD/${2#./}"; fi
+      shift 2 ;;
     --ios-net-proxy)
       [[ "$2" =~ ^(\[[0-9a-fA-F:]+\]|[^[:space:]:]+):[0-9]{1,5}$ ]] || { echo "--ios-net-proxy takes HOST:PORT" >&2; exit 2; }
       IOS_NET_PROXY="$2"; shift 2 ;;
@@ -1028,9 +1040,12 @@ if [[ -n "$IOS_TARGET" ]]; then
   if [[ "$IOS_TARGET" == /* ]]; then IOS_PATH="$IOS_TARGET"; else IOS_PATH="$PWD/${IOS_TARGET#./}"; fi
   [[ -e "$IOS_PATH" ]] || { echo "[apksim] no such iOS bundle: $IOS_TARGET" >&2; exit 2; }
   [[ -z "${TEST_RUN:-}" ]] || { echo "[apksim] --instrument runs Android tests: it cannot run an iOS app's" >&2; exit 2; }
-  IOS_RUN_ARGS=(--state "$STATE" --ios-profile "${IOS_PROFILE:-diet}")
+  IOS_RUN_ARGS=(--state "$STATE")
+  [[ -n "${IOS_PROFILE:-}" ]] && IOS_RUN_ARGS+=(--ios-profile "$IOS_PROFILE")
   [[ -n "${IOS_KEEP:-}" ]] && IOS_RUN_ARGS+=(--ios-keep "$IOS_KEEP")
   [[ -n "${IOS_DEVICE:-}" ]] && IOS_RUN_ARGS+=(--ios-device "$IOS_DEVICE")
+  [[ -n "${IOS_UDID:-}" ]] && IOS_RUN_ARGS+=(--ios-udid "$IOS_UDID")
+  [[ -n "${IOS_DEVICE_SET:-}" ]] && IOS_RUN_ARGS+=(--ios-device-set "$IOS_DEVICE_SET")
   [[ -n "${IOS_NET_PROXY:-}" ]] && IOS_RUN_ARGS+=(--ios-net-proxy "$IOS_NET_PROXY")
   [[ -n "${IOS_CA_CERT:-}" ]] && IOS_RUN_ARGS+=(--ios-ca-cert "$IOS_CA_CERT")
   IOS_BIO="" IOS_IGNORED=""
@@ -1103,7 +1118,7 @@ EOF
   exec "$IOS_BIN" --ios-backend "$RESOLVED_BACKEND" "${IOS_RUN_ARGS[@]}" "$IOS_PATH"
 elif [[ -n "${IOS_PLUGINS:-}" ]]; then
   echo "[apksim] --plugin applies only to .ipa, .app, or .app.zip targets" >&2; exit 2
-elif [[ -n "${IOS_BACKEND:-}${IOS_PROFILE:-}${IOS_KEEP:-}${IOS_DEVICE:-}${IOS_NET_PROXY:-}${IOS_CA_CERT:-}" ]]; then
+elif [[ -n "${IOS_BACKEND:-}${IOS_PROFILE:-}${IOS_KEEP:-}${IOS_DEVICE:-}${IOS_UDID:-}${IOS_DEVICE_SET:-}${IOS_NET_PROXY:-}${IOS_CA_CERT:-}" ]]; then
   echo "[apksim] --ios-* options apply only to .ipa, .app, or .app.zip targets" >&2; exit 2
 fi
 if [[ -n "${PROFILE_STARTUP_FILE:-}${PROFILE_HOT:-}" && -z "${PROFILE_FILE:-}" ]]; then

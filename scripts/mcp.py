@@ -2,13 +2,13 @@
 """apksim mcp: a Model Context Protocol server (stdio, newline-delimited JSON-RPC 2.0) that launches and drives apksim
 instances through their --control channel. Stdlib only. docs/mcp.md is the spec.
 
-  apksim mcp --apps DIR [--apps DIR]... [--out DIR] [--max N] [--window]
+  apksim mcp [--engine art] --apps DIR [--apps DIR]... [--out DIR] [--max N] [--window]
 
 Protocol: revision 2026-07-28 (per-request _meta, server/discover, no handshake) and the handshake revisions
 2025-11-25 and 2025-06-18 (initialize), told apart by the first request, as the specification's compatibility rules say.
 Nothing but JSON-RPC goes to stdout.
 """
-import argparse, atexit, stat, tempfile, base64, collections, json, os, re, shutil, signal, socket, subprocess, sys, threading, time, zlib
+import argparse, atexit, stat, tempfile, base64, collections, hashlib, io, json, os, re, shutil, signal, socket, subprocess, sys, threading, time, zipfile, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -32,17 +32,19 @@ SERVER_INFO = {"name": "apksim", "title": "apksim", "version": "1"}
 LAUNCH_OPTIONS = {"--activity", "--build", "--setting", "--feature", "--timezone", "--clock", "--anim-scale", "--serial",
                   "--bluetooth", "--status-bar", "--nav-bar", "--max-fps", "--video", "--audio", "--biometrics", "--camera",
                   "--network-profile", "--wifi", "--cellular", "--wifi-signal", "--device", "--sdcard-file", "--data-file", "--appearance", "--locale", "--font-scale",
-                  "--permissions", "--ui-inspect", "--ios-backend", "--ios-profile", "--ios-keep", "--ios-device"}
+                  "--permissions", "--ui-inspect", "--ios-backend", "--ios-profile", "--ios-keep", "--ios-device", "--ios-udid"}
 LAUNCH_FLAGS = {"--soft-keyboard", "--no-relaunch-on-exit"}
 # Device controls: setting -> allowed first words/values. Values are checked against SAFE (no spaces, no paths).
 DEVICE = {"appearance": r"dark|light|toggle", "locale": r"[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*",
           "fontscale": r"[0-9.]+|\+|-", "rotate": r"left|right|portrait|landscape",
+          "location": r"none|run|bike|drive|-?[0-9]+(?:[.][0-9]+)?[ ,]-?[0-9]+(?:[.][0-9]+)?",
           "network": r"online|offline|3g|lossy|wifi (on|off|toggle|signal -[0-9]{1,3}|signal level [0-4])|cellular (on|off|toggle)", "permission": r"(allow|deny|reset)|(grant|revoke) [A-Za-z0-9_.]+",
           "timezone": r"[A-Za-z0-9_/+:-]+", "animscale": r"[0-9.]+|toggle", "bluetooth": r"on|off|toggle",
-          "biometrics": r"enroll|unenroll|match|nomatch|cancel",
-          "device": r"phone|foldable|tablet|desktop|tv|watch|watch-small|watch-large|pixel-10-pro-fold|galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra|galaxy-a56|galaxy-z-fold7|galaxy-z-flip7|galaxy-z-trifold|iphone|iphone-16|iphone-16-pro|iphone-se|ipad|ipad-air|ipad-pro|[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?", "lock": r"", "unlock": r"",
+          "device": r"phone|foldable|tablet|desktop|tv|xr|glasses|watch|watch-small|watch-large|pixel-10-pro-fold|galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra|galaxy-a56|galaxy-z-fold7|galaxy-z-flip7|galaxy-z-trifold|iphone|iphone-16|iphone-16-pro|iphone-se|ipad|ipad-air|ipad-pro|[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?", "lock": r"", "unlock": r"",
           "home": r"", "resume": r"", "recreate": r"", "process-death": r""}
 KEYS = re.compile(r"^[A-Za-z0-9_]{1,24}$")
+MAX_CHECKPOINTS = 8
+CHECKPOINT_BYTES = 64 << 20
 ANSWER_LINES = 30  # most changed nodes an action's answer lists before pointing at `nodes`
 
 
@@ -67,8 +69,8 @@ class Fail(Exception):
 # ---------------------------------------------------------------- node tree
 
 ENTRY = re.compile(r"\s*;\s*(?=\[-?\d+,-?\d+,-?\d+,-?\d+\] |\s*$)")
-HEAD = re.compile(r"\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] ?((?:(?:password-field|field|clickable|offscreen)(?: |$))*)(.*)", re.S)
-ATTR = re.compile(r'(text|hint|desc|id|role|actions)="(.*?)"(?= (?:text|hint|desc|id|role|actions)="|\s*$)', re.S)
+HEAD = re.compile(r"\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\] ?((?:(?:password-field|field|clickable|offscreen|checked|unchecked|selected|focused|disabled)(?: |$))*)(.*)", re.S)
+ATTR = re.compile(r'(text|hint|desc|id|role|state|actions)="(.*?)"(?= (?:text|hint|desc|id|role|state|actions)="|\s*$)', re.S)
 
 
 UNESC = re.compile(r"\\(.)")
@@ -80,7 +82,7 @@ def unquote(v):
 
 
 def parse_nodes(raw):
-    """`nodes` output -> list of dicts. A clickable box with no text that holds exactly one text node is folded into it
+    """The ART engine's flat `nodes` output. A clickable box with no text that holds exactly one text node is folded into it
     (a nav item or list row is one entry, tapped at the box's centre)."""
     out = []
     for ent in ENTRY.split(raw.replace("\n", " ")):
@@ -93,7 +95,8 @@ def parse_nodes(raw):
         attrs = {k: unquote(v) for k, v in ATTR.findall(m.group(6).strip())}
         out.append({"b": tuple(map(int, m.group(1, 2, 3, 4))), "field": "field" in flags or "password-field" in flags,
                     "click": "clickable" in flags, "text": attrs.get("text", ""), "hint": attrs.get("hint", ""),
-                    "desc": attrs.get("desc", ""), "pw": "password-field" in flags})
+                    "desc": attrs.get("desc", ""), "pw": "password-field" in flags,
+                    "id": attrs.get("id", ""), "role": attrs.get("role", "")})
     labelled = [n for n in out if n["text"] or n["desc"] or n["hint"]]
     drop = set()
     for i, n in enumerate(out):
@@ -103,6 +106,8 @@ def parse_nodes(raw):
             if len(inside) == 1 and not inside[0]["click"]:
                 inside[0]["click"], inside[0]["tap"], inside[0]["box"] = True, ((l + r) // 2, (t + b) // 2), n["b"]
                 inside[0]["field"] = inside[0]["field"] or n["field"]
+                inside[0]["pw"] = inside[0]["pw"] or n["pw"]
+                inside[0]["box_id"] = n["id"]
                 drop.add(i)
         elif n["click"]:  # a UIButton and the label it draws: one thing to tap
             l, t, r, b = n["b"]
@@ -111,15 +116,143 @@ def parse_nodes(raw):
     return [n for i, n in enumerate(out) if i not in drop]
 
 
+def match_flat_selector(nodes, sel):
+    """Filter flat `nodes` entries (iOS / fallback) with the same KEY=VALUE selector syntax as Android's `ui find`."""
+    preds = []
+    for word in sel.split():
+        k, sep, v = word.partition("=")
+        if not sep:
+            if preds:
+                pk, pv = preds[-1]
+                preds[-1] = (pk, pv + " " + word)
+            continue
+        k = "resId" if k == "testTag" else k
+        preds.append((k, v))
+    out = []
+    for n in nodes:
+        ok = True
+        for k, v in preds:
+            if k == "resId":
+                nid = n.get("id") or n.get("box_id") or ""
+                ok = nid == v or nid.endswith(":id/" + v)
+            elif k == "text":
+                ok = n.get("text") == v or label(n) == v
+            elif k == "textContains":
+                ok = v.lower() in (n.get("text") or "").lower() or v.lower() in label(n).lower()
+            elif k == "desc":
+                ok = n.get("desc") == v
+            elif k == "role":
+                ok = (n.get("role") or "").lower() == v.lower()
+            elif k == "clickable":
+                ok = bool(n.get("click")) == (v == "true")
+            elif k == "field":
+                ok = bool(n.get("field")) == (v == "true")
+            elif k == "enabled":
+                ok = v == "true"
+            else:
+                ok = False
+            if not ok:
+                break
+        if ok:
+            out.append(n)
+    return out
+
+
+def parse_tree(records, size, matches=None):
+    """A depth-first ui-tree mcp reply. Keep the inherited viewport and nearest control on a depth stack.
+    Each label belongs to at most one control. Never infer ownership from coincident rectangles."""
+    out, stack = [], []
+    for depth, role, rid, flags, bounds, text, desc, hint, uid, *match in records:
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        _, clip, owner, parent = stack[-1] if stack else (-1, (0, 0, *size), None, None)
+        l, t, r, b = (op(x, y) for op, x, y in zip((max, max, min, min), bounds, clip))
+        box = l, t, r, b
+        if "s" in flags:
+            clip = box
+        if "v" not in flags or r - l <= 4 or b - t <= 4:
+            stack.append((depth, clip, owner, None))
+            continue
+        field = "e" in flags or role == "EditText"
+        # Compose also publishes empty, passive role nodes under the real checkable control.
+        form = field or "k" in flags or (role in ("CheckBox", "Switch", "RadioButton") and "f" in flags)
+        click = form or "c" in flags or "l" in flags
+        n = dict(b=box, field=field, click=click, pw="p" in flags, id=rid, role=role, uid=uid,
+                 text=text, desc=desc, hint=hint, focused="F" in flags, selected="S" in flags)
+        if matches is not None and match:
+            matches.append(dict(match[0], b=box, focused=n["focused"], uid=uid))
+        if parent:
+            # Keep the full identity for drift checks even when the label is redundant in the answer.
+            n["duplicate"] = bool(label(n) and label(n) in (parent["text"], parent["desc"], parent["hint"]))
+        if click or "f" in flags:
+            if owner:
+                owner["nested"] = True
+                if contains(n, center(owner)):
+                    owner["covered"] = True
+            owner = n
+            if not label(n) or field:
+                n["labels"] = []
+                n["form"] = form
+        elif label(n) and owner and "labels" in owner and not n.get("duplicate"):
+            owner["labels"].append(n)
+        stack.append((depth, clip, owner, n))
+        if click or (label(n) and not n.get("duplicate")) or "labels" in n:
+            out.append(n)
+
+    for n in out:
+        labels = n.pop("labels", [])
+        if not labels or n.get("covered"):
+            continue
+        # A floating field label can sit across the editor's top edge when focused.
+        if not n["field"] and not all(contains(n, center(c)) for c in labels):
+            continue
+        if n.get("form"):
+            # The field/switch itself must survive, with its own id, focus, role and password state.
+            if len(labels) != 1 or n.get("nested") or n["hint"]:
+                continue
+            n["hint"] = label(labels[0])
+            if labels[0]["id"]:
+                n["box_id"] = labels[0]["id"]
+        elif len(labels) == 1 and not n.get("nested"):
+            child = labels[0]
+            child.update(click=True, box=n["b"], box_id=n["id"], tap=center(n), box_uid=n["uid"])
+            n["folded"] = True
+            continue
+        elif (n["click"] and 2 <= len(labels) <= 4 and n["b"][3] - n["b"][1] <= size[1] // 4
+              and all(c["role"] == "TextView" and not c["id"] and len(label(c)) <= 60 for c in labels)):
+            # Short, passive captions of one list row. Nested controls own their own labels. Keep
+            # every exact text alias so "Item 1" still wins over a substring of "Item 10".
+            n["captions"] = tuple(label(c) for c in labels)
+            n["text"] = " · ".join(n["captions"])
+        else:
+            continue
+        n["label_uids"] = [c["uid"] for c in labels]
+        for c in labels:
+            c["folded"] = True
+    return [n for n in out if not n.get("folded") and (n["click"] or label(n))]
+
+
 def label(n):
     return n["text"] or n["desc"] or n["hint"]
 
 
-def line(n):
+def listed(n):
+    return bool(label(n) or n["click"] or n["field"])
+
+
+def line(n, limit=None):
+    def quoted(text):
+        if limit and len(text) > limit:
+            text = text[:limit] + "…"
+        return json.dumps(text, ensure_ascii=False)
+
     kind = ("pw-field" if n["pw"] else "field") if n["field"] else ("click" if n["click"] else "")
-    s = n["ref"] + (" " + json.dumps(label(n), ensure_ascii=False) if label(n) else "")
+    s = n["ref"] + (" " + quoted(label(n)) if label(n) and not n.get("duplicate") else "")
+    if (not label(n) or n.get("duplicate")) and n["id"]:
+        tag = n["id"].rsplit("/", 1)[-1]
+        s += " #" + (tag if re.fullmatch(r"[\w.-]+", tag) else quoted(tag))
     if n["field"] and n["hint"] and n["text"]:
-        s += " hint=" + json.dumps(n["hint"], ensure_ascii=False)
+        s += " hint=" + quoted(n["hint"])
     return s + (" " + kind if kind else "")
 
 
@@ -165,6 +298,30 @@ def center(n):
     return n.get("tap") or ((n["b"][0] + n["b"][2]) // 2, (n["b"][1] + n["b"][3]) // 2)
 
 
+def identity(n):
+    """Include the tapping box's id: repeated icons may differ only in their parents' test tags."""
+    # Two editors can have the same value, which hides their hints in label(). A ref must never
+    # follow that value to a replacement field, even across a refresh at the same position.
+    editor = (n["uid"], n["hint"], n["desc"]) if n["field"] and "uid" in n else None
+    return n["id"], n.get("box_id"), n["role"], n["click"], n["field"], n["pw"], editor
+
+
+def contains(n, point):
+    x, y = point
+    l, t, r, b = n.get("box", n["b"])
+    return l <= x < r and t <= y < b
+
+
+def valid_tap_target(target):
+    if not isinstance(target, dict):
+        return False
+    if target.keys() == {"ref"}:
+        return isinstance(target["ref"], str) and re.fullmatch(r"e[1-9][0-9]*", target["ref"]) is not None
+    if target.keys() == {"text"}:
+        return isinstance(target["text"], str) and bool(target["text"].strip())
+    return target.keys() == {"x", "y"} and all(type(v) is int for v in target.values())
+
+
 class Tree:
     """The last nodes an instance answered with, and the references handed out: e1, e2... never reused, so a reference
     stays the same node while it is on screen. A node keeps its reference when its text is unchanged (it may move: a
@@ -177,45 +334,61 @@ class Tree:
         old = self.nodes
         for o in old:
             o.pop("_from", None)  # keep only the previous tree, not a chain of every earlier one
-        free = list(range(len(old)))
+        free = dict(enumerate(old))
         for n in new:
             n["ref"] = None
-        # 1. the same label and kind, nearest in order.
-        for n in new:
-            if not label(n):
-                continue
-            for i in free:
-                o = old[i]
-                if label(o) == label(n) and o["field"] == n["field"]:
-                    n["ref"] = o["ref"]
-                    n["_from"] = o
-                    free.remove(i)
-                    break
-        # 2. other text in the same place and kind.
-        for n in new:
-            if n["ref"]:
-                continue
-            for i in free:
-                o = old[i]
-                if o["b"][:2] == n["b"][:2] and o["field"] == n["field"] and o["click"] == n["click"] and (
-                        label(o) or not label(n)):
+        # A refresh between actions must not reassign a vanished row's ref to the first remaining
+        # sibling. Match repeated labels only at unchanged, unambiguous points, even in the fallback.
+        def key(n):
+            return identity(n), label(n)
+
+        def positions(group):
+            points = collections.defaultdict(list)
+            for n in group:
+                points[key(n)].append(center(n))
+            return points
+
+        before, after = positions(old), positions(new)
+        repeated = {k for group in (before, after) for k, pts in group.items() if len(pts) > 1}
+        ambiguous = {k for k in repeated if len(before[k]) != len(after[k]) or set(before[k]) != set(after[k])
+                     or len(set(before[k])) != len(before[k])}
+
+        def match(index):
+            # Keep the old traversal order when several labels start at the same point.
+            candidates = collections.defaultdict(collections.deque)
+            for i, o in free.items():
+                k = index(o, True)
+                if k is not None:
+                    candidates[k].append(i)
+            for n in new:
+                if not n["ref"] and (hits := candidates.get(index(n, False))):
+                    o = free.pop(hits.popleft())
                     n["ref"], n["_from"] = o["ref"], o
-                    free.remove(i)
-                    break
-        # 3. unlabelled clickables: the same box.
-        for n in new:
-            if n["ref"]:
-                continue
-            for i in free:
-                if old[i]["b"] == n["b"] and not label(old[i]) and not label(n):
-                    n["ref"], n["_from"] = old[i]["ref"], old[i]
-                    free.remove(i)
-                    break
+
+        # 1. A unique label can move. Repeated labels must keep their whole group of centres.
+        def by_label(n, previous):
+            k = key(n)
+            if label(n) and k not in ambiguous:
+                return k, center(n) if k in repeated else None
+
+        # 2. Other text in the same place and kind (a counter). Never fall back for a repeated label.
+        def by_position(n, previous):
+            if key(n) not in repeated and (not previous or label(n)):
+                return identity(n), n["b"][:2]
+
+        # 3. An unlabelled control only keeps its ref at the same box.
+        def by_box(n, previous):
+            if not label(n) and key(n) not in ambiguous:
+                return identity(n), n["b"]
+
+        match(by_label)
+        match(by_position)
+        match(by_box)
         for n in new:
             if not n["ref"]:
                 self.seq += 1
                 n["ref"] = "e%d" % self.seq
-        removed = [old[i] for i in free]
+        removed = list(free.values())
         added = [n for n in new if "_from" not in n]
         changed = [n for n in new if "_from" in n and (label(n["_from"]) != label(n) or n["_from"]["click"] != n["click"])]
         self.nodes = new
@@ -295,13 +468,17 @@ def png_scale(data, maxdim):
 # ---------------------------------------------------------------- instances
 
 class Instance:
-    def __init__(self, iid, proc, apk):
-        self.id, self.proc, self.apk = iid, proc, apk
+    def __init__(self, iid, proc, apk, engine="apksim"):
+        self.engine = engine
+        self.id, self.proc, self.apk = iid, proc, os.path.basename(apk.rstrip(os.sep))
+        self.apk_path = apk
+        self.ios = apk.rstrip(os.sep).lower().endswith((".ipa", ".app", ".app.zip"))
         self.port = None
         self.sock = self.rf = None
         self.stderr = collections.deque(maxlen=4000)
         self.slock = threading.Lock()
         self.tree = Tree()
+        self.last_activity = None
         self.cv = threading.Condition()
         self.size = (822, 1782)
         self.rec_files = []
@@ -348,6 +525,8 @@ class Instance:
                     raise Fail("instance %s: cannot reach its control port: %s" % (self.id, e))
                 time.sleep(0.2)
         self.rf = self.sock.makefile("r")
+        if self.engine == "art":  # no write leases, cursor or event history
+            return
         lost = self.lease and self.cmd("claim use " + self.lease) != "ok"
         if lost:
             self.lease = None
@@ -392,7 +571,7 @@ class Instance:
         try:
             # Give a 60 s condition wait room to reply when the overall call budget allows.
             limit = 65 if text.startswith("wait until ") else 60
-            self.sock.settimeout(limit if rem is None else max(0.2, min(limit, rem)))
+            self.sock.settimeout(limit if rem is None else min(limit, rem))
             self.sock.sendall((text + "\n").encode())
             r = self.rf.readline()
         except OSError as e:
@@ -455,12 +634,17 @@ class Dir:
         self.path = path
         self.fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
-    def read(self, name):
+    def read(self, name, limit=None):
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
         with os.fdopen(fd, "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 raise Fail("%s is not a regular file" % name)
-            return f.read()
+            if limit is None:
+                return f.read()
+            data = f.read(limit + 1)
+            if len(data) > limit:
+                raise Fail("checkpoint exceeds 64 MiB")
+            return data
 
     def write(self, name, data):
         tmp = "%s.tmp-%d" % (name, os.getpid())
@@ -487,22 +671,74 @@ class Dir:
         return st.st_size if stat.S_ISREG(st.st_mode) else 0
 
 
+def apk_digest(apk):
+    sha = hashlib.sha256()
+    with open(apk, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            remaining = left()
+            if remaining is not None and remaining <= 0:
+                raise Fail("timed out checking the APK")
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def checkpoint_bundle(data, number):
+    """Copy only the requested activity state and data. The recorder writes in app-accessible
+    scratch space. Never give the launcher an arbitrary archive, APK path, HAR or input journal."""
+    buf = io.BytesIO()
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(buf, "w") as out:
+            if z.getinfo("manifest.json").file_size > 4 << 20:
+                raise Fail("checkpoint manifest too large")
+            m = json.loads(z.read("manifest.json"))
+            cp = m["checkpoint"]
+            if cp["id"] != number or m["format"] != "apksim-flight-recording/1":
+                raise Fail("unexpected checkpoint in recorder output")
+            if not re.fullmatch(r"[a-f0-9]{64}", m.get("apkSha256") or ""):
+                raise Fail("checkpoint lacks its APK digest")
+            # ReplayPlan turns these two free-form device fields into launcher arguments.
+            device = cp["device"]
+            for value in [device.get("timezone", "")] + device.get("features", []):
+                if not isinstance(value, str) or value.startswith("--") or any(ord(c) < 32 for c in value):
+                    raise Fail("bad checkpoint device option")
+            device.pop("launcher", None)
+            manifest = {k: m[k] for k in ("format", "package", "apkSha256", "checkpoint")}
+            out.writestr("manifest.json", json.dumps(manifest, allow_nan=False))
+            # Replay without a HAR would send requests live. Do not reuse any recorded responses.
+            out.writestr("network.har", b'{"log":{"version":"1.2","entries":[]}}')
+            for entry in ("checkpoint/state.bin", "checkpoint/data.zip"):
+                if z.getinfo(entry).file_size + buf.tell() > CHECKPOINT_BYTES:
+                    raise Fail("checkpoint exceeds 64 MiB")
+                out.writestr(entry, z.read(entry))
+    except (zipfile.BadZipFile, TypeError, KeyError, ValueError, AttributeError, RuntimeError, zlib.error) as e:
+        raise Fail("invalid checkpoint recording: %s" % e)
+    if buf.tell() > CHECKPOINT_BYTES:  # include the zip directory
+        raise Fail("checkpoint exceeds 64 MiB")
+    return m["apkSha256"], buf.getvalue()
+
+
 class Server:
     def __init__(self, args):
         self.apps = [os.path.realpath(os.path.expanduser(a)) for a in args.apps]
         self.out = os.path.realpath(os.path.expanduser(args.out or os.path.join(STATE, "mcp-out")))
         self.outdir = Dir(self.out)
-        # The app is sandboxed and may write under the state folder only: an output folder elsewhere is filled by copies
-        # from a scratch folder there.
-        inside = (self.out == STATE or self.out.startswith(STATE + os.sep)) and not re.search(r"\s", self.out)
-        self.scratch = self.out if inside else os.path.join(STATE, "mcp-tmp", str(os.getpid()))
-        self.scratchdir = self.outdir if self.scratch == self.out else Dir(self.scratch)
+        # The app is sandboxed: it writes a picture into a scratch folder that its sandbox allows (ART's: mcp-tmp), and
+        # the server copies what is to be kept. The default engine's `shot` splits words, and an installed Mac's state
+        # folder has a space in it, so there the scratch folder is a temporary one.
+        self.engine = getattr(args, "engine", "apksim")
+        self.scratch = os.path.join(STATE, "mcp-tmp", str(os.getpid()))
+        if not self.shot_path(self.scratch):
+            self.scratch = os.path.realpath(tempfile.mkdtemp(prefix="apksim-mcp-", dir=None if self.shot_path(tempfile.gettempdir()) else "/tmp"))
+        os.makedirs(self.scratch, mode=0o700, exist_ok=True)
+        self.scratchdir = Dir(self.scratch)
         self.shotdir = None  # where the flight recorder saves by default, opened when first needed
         self.max, self.window = args.max, args.window
         self.apksim = args.apksim or os.path.join(ROOT, "apksim")
         self.inst = {}
+        self.checkpoints = {}
+        self.next_checkpoint = 1
         self.n = 0
-        self.tools = TOOLS
+        self.tools = art_tools() if self.engine == "art" else TOOLS
 
     # --- helpers
     def get(self, a):
@@ -516,22 +752,25 @@ class Server:
             raise Fail("unknown instance " + str(iid))
         return self.inst[iid]
 
-    def nodes(self, i, mode="update"):
-        raw = i.cmd("nodes")
+    def nodes(self, i, selector=None):
+        if i.engine == "art" or i.ios:
+            i.last_activity = self.activity(i)
+            parsed = parse_nodes(self.act(i, "nodes"))
+            return match_flat_selector(parsed, selector) if selector else parsed
+        # Always take a fresh tree: a cached settle can predate a change of focus or an overlay.
+        raw = i.cmd("ui-tree mcp" + (" visible=true " + selector if selector else ""))
+        if raw.startswith("unknown command:"):
+            i.ios = True
+            i.last_activity = self.activity(i)
+            parsed = parse_nodes(self.act(i, "nodes"))
+            return match_flat_selector(parsed, selector) if selector else parsed
         if raw.startswith("error"):
-            raise Fail(raw)
-        return parse_nodes(raw)
-
-    def settle(self, i):
-        r = i.cmd("settle 2500 150")
-        bg = " (app in background: call resume)" if "app in background" in r else ""
-        return (bg if r.startswith("settled") else " (not settled: animating)" + bg)
-
-    def activity(self, i):
-        a = i.cmd("activity")
-        if a.startswith("unknown command:"):
-            return i.apk
-        return a.rsplit(".", 1)[-1]
+            raise Fail("ui-tree: " + raw)
+        act, w, h, records = json.loads(raw)
+        i.last_activity, i.size = act.rsplit(".", 1)[-1], (w, h)
+        matches = [] if selector else None
+        nodes = parse_tree(records, i.size, matches)
+        return matches if selector else nodes
 
     def _read_size(self, i):
         m = re.search(r"mBounds=Rect\(0, 0 - (\d+), (\d+)\)", i.cmd("config"))
@@ -539,6 +778,24 @@ class Server:
             m = re.search(r"(\d+)x(\d+)", i.cmd("display"))
         if m:
             i.size = (int(m.group(1)), int(m.group(2)))
+
+    def settle(self, i):
+        r = i.cmd("settle 2500 150")
+        bg = " (app in background: call resume)" if "app in background" in r else ""
+        return (bg if r.startswith("settled") else " (not settled: animating)" + bg)
+
+    def drawn(self, i):
+        """Wait until the last tap has been handled and drawn: `tap` answers once its events are queued, so a lookup right
+        after it reads the old screen. Bounded, and `tree` ends it early on a screen that never stops animating (a video
+        under its controls). Whatever it answers, the lookup that follows reads the screen as it is."""
+        rem = left()
+        return i.cmd("settle %d 32 50 tree 100" % (500 if rem is None else max(0, min(500, int(rem * 1000) - 100))))
+
+    def activity(self, i):
+        a = i.cmd("activity")
+        if a.startswith("unknown command:"):
+            return i.apk
+        return a.rsplit(".", 1)[-1]
 
     def finish_action(self, i, head, before_act, a):
         """The action has already run. Never retry it if its wait or read fails."""
@@ -549,7 +806,8 @@ class Server:
                 ms = a.get("timeout_ms", 5000)
                 if remaining is not None:
                     ms = min(ms, max(0, int(remaining * 1000) - min(1000, int(remaining * 200))))
-                self.act(i, "wait until visible=true %s timeout=%d" % (a["until"], ms))
+                mode = "" if i.engine == "art" else "--mcp "
+                self.act(i, "wait until %svisible=true %s timeout=%d" % (mode, a["until"], ms))
                 note = ""
             else:
                 note = self.settle(i)
@@ -576,8 +834,8 @@ class Server:
         """Settle, read the tree and answer with what changed since the last answer."""
         if note is None:
             note = self.settle(i)
-        act = self.activity(i)
         added, removed, changed = i.tree.update(self.nodes(i))
+        act = i.last_activity
         lines = describe_change(added, removed, changed)
         if not lines:
             lines = ["no change"]
@@ -586,39 +844,53 @@ class Server:
             h += " (was %s)" % before_act
         return h + "\n" + "\n".join(lines)
 
-    def prepare(self, i):
-        if not i.tree.nodes:
-            self.settle(i)
-            i.tree.update(self.nodes(i))
-        return self.activity(i)
-
     # --- tools
-    def t_launch(self, a):
-        apk = os.path.realpath(os.path.expanduser(a.get("apk", "")))
-        is_app_bundle = apk.rstrip(os.sep).lower().endswith(".app") and os.path.isfile(os.path.join(apk, "Info.plist"))
-        if not any(apk == d or apk.startswith(d + os.sep) for d in self.apps) or not (os.path.isfile(apk) or is_app_bundle):
+    def allowed_apk(self, path):
+        apk = os.path.realpath(os.path.expanduser(path))
+        is_bundle = apk.lower().endswith(".app") and os.path.isdir(apk)
+        if not any(apk == d or apk.startswith(d + os.sep) for d in self.apps) or not (os.path.isfile(apk) or is_bundle):
             raise Fail("apk must be a file (or .app bundle) under the allowed folders: " + ", ".join(self.apps))
+        return apk
+
+    def check_capacity(self):
         if sum(1 for v in self.inst.values() if v.alive()) >= self.max:
             raise Fail("at most %d instances: quit one" % self.max)
+
+    def t_launch(self, a):
+        apk = self.allowed_apk(a.get("apk", ""))
+        self.check_capacity()
         opts = a.get("options", [])
         if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
             raise Fail("options is a list of strings")
         cmd = [self.apksim, "--control", "auto", "--no-autofill", "--data-slots", "mcp"]
+        if self.engine == "art":
+            if a.get("record"):
+                raise Fail("ART does not support flight recording")
+            cmd += ["--engine", "art", "--no-network"]
         if not (a.get("window") and self.window):
             cmd.append("--headless")
         if a.get("fresh", True):
             cmd.append("--fresh")
         if a.get("record"):
             cmd += ["--rec", "input,logcat,screen"]
+        # Reapply only launch settings absent from ReplayPlan. Never reseed files or override
+        # the recorded activity, device configuration, clock or Settings with launch-time values.
+        replay_options = []
         k = 0
         while k < len(opts):
             o = opts[k]
+            if self.engine == "art" and o not in ART_OPTIONS:
+                raise Fail("launch option %s is not allowed on ART" % o)
             if o in LAUNCH_FLAGS:
                 cmd.append(o)
+                replay_options.append(o)
             elif o in LAUNCH_OPTIONS:
                 if k + 1 >= len(opts):
                     raise Fail("%s needs a value" % o)
                 v = opts[k + 1]
+                # The launcher's first pass reads configuration flags anywhere in the argument list.
+                if v.startswith("--"):
+                    raise Fail("bad value for " + o)
                 if o == "--camera" and v not in ("off", "fake"):
                     raise Fail("--camera: off or fake")
                 if o == "--ios-backend" and v not in ("auto", "coresim", "uikitmac"):
@@ -627,36 +899,58 @@ class Server:
                     raise Fail("--ios-profile: diet or full")
                 if o == "--ios-keep" and not re.fullmatch(r"[a-z]+(,[a-z]+)*", v):
                     raise Fail("--ios-keep: names of services, such as photos,contacts")
+                if o == "--ios-udid" and not re.fullmatch(r"[0-9A-Fa-f-]+", v):
+                    raise Fail("--ios-udid: simulator UDID (hex and hyphens)")
                 if any(ord(c) < 32 for c in v) or (o == "--sdcard-file" and not re.match(r"^/sdcard/[^=]*=(text:|[A-Za-z0-9+/=]+$)", v)) or (
                         o == "--data-file" and not re.match(r"^(files|cache|shared_prefs|databases)/[^=]+=(text:|[A-Za-z0-9+/=]+$)", v)):
                     raise Fail("bad value for " + o)
                 cmd += [o, v]
+                if o in {"--build", "--prop", "--serial", "--bluetooth", "--status-bar", "--nav-bar",
+                         "--max-fps", "--video", "--audio", "--biometrics", "--camera", "--network-profile",
+                         "--wifi", "--cellular", "--wifi-signal", "--permissions", "--ui-inspect"}:
+                    replay_options += [o, v]
                 k += 1
             else:
                 raise Fail("launch option %s is not allowed (allowed: %s %s)" % (
                     o, " ".join(sorted(LAUNCH_OPTIONS)), " ".join(sorted(LAUNCH_FLAGS))))
             k += 1
         cmd.append(apk)
+        is_ios = apk.rstrip(os.sep).lower().endswith((".ipa", ".app", ".app.zip"))
+        digest = apk_digest(apk) if (self.engine != "art" and not is_ios and os.path.isfile(apk)) else None
+        return self.start(cmd, apk, digest, tuple(replay_options), window=a.get("window") and self.window)
+
+    def start(self, cmd, apk, digest, options, window=False, restored=None):
         env = dict(os.environ, APKSIM_LOGCAT="1", APKSIM_NO_DEFAULTS="1")
         self.n += 1
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                              env=env, start_new_session=True)
-        i = Instance("a%d" % self.n, p, os.path.basename(apk.rstrip(os.sep)))
+        i = Instance("a%d" % self.n, p, apk, self.engine)
+        i.apk_digest, i.replay_options = digest, options
         self.inst[i.id] = i
         try:
-            if a.get("window") and self.window:
+            if window:
                 i.cursor = "on"
             i.connect()
+            if restored:
+                while True:
+                    status = self.act(i, "replay")
+                    if status.startswith("replay: matched;"):
+                        break
+                    if not status.startswith(("replay: starting;", "replay: running;")):
+                        raise Fail("restore failed: " + status)
+                    time.sleep(0.05)
             r = i.cmd("settle 20000 300")
-            self._read_size(i)
-            added, _, _ = i.tree.update(self.nodes(i))
+            if i.engine == "art" or i.ios:
+                self._read_size(i)
+            i.tree.update(self.nodes(i))
             shown = [line(n) for n in i.tree.nodes if label(n) or n["click"]]
-            act = self.activity(i)
-        except Fail:
+            act = i.last_activity
+        except Exception:
             i.close()
             raise
         return "launched %s (%s, %.1fs)%s | %s\n%s" % (i.id, i.apk, time.time() - i.started,
-                                                     ("" if r.startswith("settled") else " (not settled)")
+                                                     (" restored from " + restored if restored else "")
+                                                     + ("" if r.startswith("settled") else " (not settled)")
                                                      + (" (app in background: call resume)" if "app in background" in r else ""), act,
                                                      "\n".join(shown[:ANSWER_LINES]))
 
@@ -685,27 +979,81 @@ class Server:
         if not old:
             raise Fail("%s is not on screen: call nodes" % ref)
         fresh = self.nodes(i)
-        same = [n for n in fresh if (label(n) == label(old) and n["field"] == old["field"]) and (
-            label(old) or n["b"] == old["b"])]
-        if not same:
-            raise Fail("%s is no longer on screen: call nodes" % ref)
-        return min(same, key=lambda n: abs(n["b"][0] - old["b"][0]) + abs(n["b"][1] - old["b"][1]))
+
+        def matches(n):
+            return identity(n) == identity(old) and label(n) == label(old)
+
+        def hint(n):
+            if n["field"]:
+                return "field"
+            return json.dumps(label(n)[:60], ensure_ascii=False) if label(n) else "button"
+
+        # Never chase the nearest of several identical labels after the list moves or one row disappears.
+        same = [n for n in fresh if matches(n)]
+        if same:
+            previous = [n for n in i.tree.nodes if matches(n)]
+            if len(previous) > 1 or len(same) > 1:
+                here = [n for n in same if center(n) == center(old)]
+                if len(here) != 1 or sorted(map(center, previous)) != sorted(map(center, same)):
+                    raise Fail("%s is ambiguous after the screen changed: call nodes or use a unique selector" % ref)
+                same = here
+            if not label(old) and old["b"] != same[0]["b"]:
+                same = []
+
+        # A dialog can leave the original node in the dump. Refuse a new control at the tap point,
+        # even when the old node still matches. A clickable row around a label can already be there.
+        target = same[0] if same else None
+        underneath = collections.Counter((identity(n), label(n)) for n in i.tree.nodes
+                                          if n is not old and contains(n, center(old)))
+        point = center(target or old)
+        blockers = []
+        for n in fresh:
+            if n is target or not (n["click"] or n["field"]) or not contains(n, point):
+                continue
+            key = identity(n), label(n)
+            if underneath[key] <= 0:
+                blockers.append(hint(n))
+            underneath[key] -= 1
+        if blockers:
+            raise Fail("%s: %d,%d is now occupied by %s: call nodes" % (ref, *point, ", ".join(blockers[:3])))
+        if target:
+            return target
+        known = {label(n) for n in i.tree.nodes}
+        new = [hint(n) for n in fresh if label(n) and label(n) not in known and not n["field"]]
+        raise Fail("%s is no longer on screen%s: call nodes" % (ref, " (new: " + ", ".join(new[:3]) + ")" if new else ""))
 
     def select(self, i, sel):
         """The on-screen nodes a selector names (the instance's `ui find`), each with its ref where the last answer has one."""
         if not isinstance(sel, str) or not sel.strip() or any(ord(c) < 32 for c in sel):
             raise Fail("selector: KEY=VALUE words, such as resId=fab or desc=Rename role=Button")
-        r = json.loads(self.act(i, "ui find visible=true %s limit=50" % sel))
-        found = [n for n in r["nodes"] if not n.get("offscreen")]
-        known = {}
+        if i.ios:
+            found = self.nodes(i, sel)
+            known = {n["b"]: n["ref"] for n in i.tree.nodes}
+            for n in i.tree.nodes:
+                if "box" in n:
+                    known.setdefault(n["box"], n["ref"])
+            for n in found[:50]:
+                n["ref"] = known.get(n["b"])
+            return found[:50], len(found)
+        if i.engine == "art":
+            r = json.loads(self.act(i, "ui find visible=true %s limit=50" % sel))
+            found = [n for n in r["nodes"] if not n.get("offscreen")]
+            known = {n["b"]: n["ref"] for n in i.tree.nodes}
+            for n in i.tree.nodes:
+                if "box" in n:
+                    known.setdefault(n["box"], n["ref"])
+            for n in found:
+                n["b"] = tuple(n["bounds"])
+                n["ref"] = known.get(n["b"])
+            return found, r["count"]
+        found = self.nodes(i, sel)
+        known = {n[k]: n["ref"] for n in i.tree.nodes for k in ("uid", "box_uid") if k in n}
         for n in i.tree.nodes:
-            known[n["b"]] = n["ref"]
-            if "box" in n:
-                known.setdefault(n["box"], n["ref"])
-        for n in found:
-            n["b"] = tuple(n["bounds"])
-            n["ref"] = known.get(n["b"])
-        return found, r["count"]
+            for uid in n.get("label_uids", ()):
+                known[uid] = n["ref"]
+        for n in found[:50]:
+            n["ref"] = known.get(n["uid"])
+        return found[:50], len(found)
 
     def find(self, i, a):
         """The node a ref, selector or text names, from the screen as it is now; selector and text must name one."""
@@ -721,7 +1069,10 @@ class Server:
             return ex[0]
         want = a["text"].lower()
         cands = [n for n in self.nodes(i) if label(n)]
-        ex = [n for n in cands if label(n).lower() == want] or [n for n in cands if want in label(n).lower()]
+        ex = [n for n in cands if label(n).lower() == want or (n["field"] and n["hint"].lower() == want)
+              or any(part.lower() == want for part in n.get("captions", ()))]
+        if not ex:
+            ex = [n for n in cands if want in label(n).lower()]
         if not ex:
             raise Fail("no node with text %r: call nodes" % a["text"])
         if len(ex) > 1:
@@ -731,14 +1082,11 @@ class Server:
         return ex[0]
 
     def tap_point(self, i, a):
-        before = self.prepare(i)
         if a.get("ref") or a.get("text") or a.get("selector"):
-            x, y = center(self.find(i, a))
-        elif "x" in a and "y" in a:
-            x, y = int(a["x"]), int(a["y"])
-        else:
-            raise Fail("give ref, text, selector, or x and y")
-        return before, x, y
+            return center(self.find(i, a))
+        if "x" in a and "y" in a:
+            return int(a["x"]), int(a["y"])
+        raise Fail("give ref, text, selector, or x and y")
 
     def action(self, name, a):
         for key in ("until", "read"):
@@ -787,27 +1135,104 @@ class Server:
 
     def t_tap(self, a):
         i = self.get(a)
-        before, x, y = self.tap_point(i, a)
-        r = self.act(i, "tap %d %d" % (x, y))
-        return self.finish_action(i, "tap %d,%d %s" % (x, y, r if r != "ok" else "ok"), before, a)
+        count, delay = a.get("count", 1), a.get("delay_ms", 100)
+        if type(count) is not int or not 1 <= count <= 10:
+            raise Fail("count: expected 1 to 10")
+        if type(delay) is not int or not 0 <= delay <= 1000:
+            raise Fail("delay_ms: expected 0 to 1000")
+        sequence = a.get("sequence")
+        point = {k: a[k] for k in TAP_TARGET if k in a}
+        if "sequence" in a:
+            if not isinstance(sequence, list) or not 1 <= len(sequence) <= 50:
+                raise Fail("sequence: expected 1 to 50 targets")
+            if count != 1 or "selector" in a or point:
+                raise Fail("give sequence without count or a separate target")
+            # Validate the whole list first. A later target may only appear after the preceding tap.
+            for n, target in enumerate(sequence, 1):
+                if not valid_tap_target(target):
+                    raise Fail("sequence target %d: give ref, text, or integer x and y" % n)
+            count = len(sequence)
+        elif count > 1:
+            if "selector" in a and point:
+                raise Fail("give a selector without a separate target")
+            if "selector" not in a and not valid_tap_target(point):
+                raise Fail("count needs one ref, text, selector, or integer x and y")
+
+        before = i.last_activity
+        shifts = []
+        for k in range(count):
+            try:
+                pause = delay / 1000 if k else 0
+                remaining = left()
+                if remaining is not None and remaining <= pause:
+                    raise Fail("timed out before the next tap")
+                if pause:
+                    time.sleep(pause)
+                # Double taps stay at the same point. Resolve a sequence against the live screen.
+                if sequence or not k:
+                    if k and "x" not in sequence[k]:
+                        self.drawn(i)
+                    target = sequence[k] if sequence else a
+                    x, y = self.tap_point(i, target)
+                    if target.get("ref"):
+                        old = next(n for n in i.tree.nodes if n["ref"] == target["ref"])
+                        if center(old) != (x, y):
+                            shifts.append("%s shifted from %d,%d to %d,%d" % (old["ref"], *center(old), x, y))
+                r = self.act(i, "tap %d %d" % (x, y))
+            except Fail as e:
+                if count == 1:
+                    raise
+                raise Fail("tap %d of %d failed (%d confirmed, do not repeat): %s" % (k + 1, count, k, e))
+        head = "tap %d,%d %s" % (x, y, r) if count == 1 else "tap x%d %s" % (count, r)
+        if shifts:
+            head += " (" + ", ".join(shifts) + ")"
+        return self.finish_action(i, head, before, a)
 
     def t_type(self, a):
         i = self.get(a)
         t = a.get("text")
-        if not isinstance(t, str) or not t or any(ord(c) < 32 for c in t):
-            raise Fail("text: a non-empty string without control characters")
-        before = self.prepare(i)
+        clear = a.get("clear", False)
+        if type(clear) is not bool or ("clear" in a and i.engine == "art"):
+            raise Fail("clear: expected a boolean on the default runtime")
+        if clear:
+            targets = [a[k] for k in ("ref", "tap_text", "selector") if k in a]
+            if len(targets) > 1 or any(not isinstance(v, str) or not v.strip() for v in targets):
+                raise Fail("clear: give one target or omit it to clear the focused field")
+        if not isinstance(t, str) or (not t and not clear) or any(ord(c) < 32 and c != "\n" for c in t):
+            raise Fail("text: expected text without control characters except newline (empty requires clear)")
+        try:
+            data = t.encode()
+        except UnicodeEncodeError:
+            raise Fail("text: expected valid Unicode") from None
+        before = i.last_activity
+        editor = None
         if a.get("ref") or a.get("tap_text") or a.get("selector"):
-            _, x, y = self.tap_point(i, {"ref": a.get("ref"), "text": a.get("tap_text"), "selector": a.get("selector"), "instance": i.id})
-            self.act(i, "tap %d %d" % (x, y))
-            self.settle(i)
-        r = "ok"
-        for part in re.split(r"( +)", t):  # the control channel collapses spaces: send them as key presses
-            if part.startswith(" "):
-                r = self.act(i, "key SPACE %d" % len(part))
-            elif part:
-                r = self.act(i, "type " + part)  # never logged here: only the length is echoed
-        return self.finish_action(i, "typed %d chars %s" % (len(t), r), before, a)
+            editor = self.find(i, {"ref": a.get("ref"), "text": a.get("tap_text"), "selector": a.get("selector")})
+            if clear and not editor["field"]:
+                raise Fail("clear: target must be an editable field")
+            if not (editor.get("field") and editor.get("focused")):
+                self.act(i, "tap %d %d" % center(editor))
+                self.settle(i)
+        if clear:
+            target = " " + editor["uid"] if editor else ""
+            if not data:
+                self.act(i, "clear-text" + target)
+            else:
+                # One command pins even an untargeted replacement to the editor it clears. Do not
+                # echo the reply: an older or third-party instance could include the whole payload.
+                reply = i.cmd("replace64 " + base64.b64encode(data).decode() + target)
+                if reply == "error: editor changed during replacement":
+                    raise Fail("type: editor changed during replacement, check the field before retrying")
+                if reply != "ok":
+                    raise Fail("type: instance rejected replacement")
+        else:
+            # type64 keeps spaces and Unicode together. Never echo its payload, even in a failed reply.
+            for index, part in enumerate(data.split(b"\n")):
+                if index:
+                    self.act(i, "key ENTER")
+                if part and i.cmd("type64 " + base64.b64encode(part).decode()) != "ok":
+                    raise Fail("type: instance rejected line %d" % (index + 1))
+        return self.finish_action(i, "typed %d chars ok" % len(t), before, a)
 
     def t_key(self, a):
         i = self.get(a)
@@ -815,13 +1240,13 @@ class Server:
         if not KEYS.match(k):
             raise Fail("key: a name such as ENTER, DEL, TAB, A")
         mods = [m for m in a.get("modifiers", []) if m in ("ctrl", "shift", "alt", "meta")]
-        before = self.prepare(i)
+        before = i.last_activity
         r = self.act(i, "key %s %d %s" % (k, max(1, min(int(a.get("count", 1)), 50)), " ".join(mods)))
         return self.finish_action(i, "key " + k + ("" if r == "ok" else " " + r), before, a)
 
     def t_swipe(self, a):
         i = self.get(a)
-        before = self.prepare(i)
+        before = i.last_activity
         self._read_size(i)
         w, h = i.size
         d = a.get("direction")
@@ -844,7 +1269,7 @@ class Server:
 
     def t_back(self, a):
         i = self.get(a)
-        before = self.prepare(i)
+        before = i.last_activity
         return self.finish_action(i, "back " + self.act(i, "back"), before, a)
 
     def t_open_url(self, a):
@@ -854,15 +1279,17 @@ class Server:
             raise Fail("url: scheme://... without spaces")
         if re.match(r"(?i)(file|content|intent|android-app)://", u):
             raise Fail("url: file, content and intent links are not opened (they name host files or other apps)")
-        before = self.prepare(i)
+        before = i.last_activity
         return self.answer(i, "open " + self.act(i, "open " + u), before)
 
     def t_device(self, a):
         i = self.get(a)
         s, v = a.get("setting", ""), str(a.get("value", ""))
+        if self.engine == "art" and s not in ART_SETTINGS:
+            raise Fail("unsupported ART device setting")
         if s not in DEVICE or not re.fullmatch(DEVICE[s], v):
             raise Fail("setting/value: " + "; ".join("%s %s" % (k, p) for k, p in DEVICE.items()))
-        before = self.prepare(i)
+        before = i.last_activity
         if s == "process-death":
             # EOF alone could also mean an app crash. Only the replacement JVM can confirm this task.
             task = os.urandom(16).hex()
@@ -884,23 +1311,108 @@ class Server:
         if a.get("selector"):
             found, total = self.select(i, a["selector"])
             more = " (the first 50 of %d matches)" % total if total > 50 else ""
-            return "%s | %d nodes%s\n%s" % (self.activity(i), len(found), more, "\n".join(
+            return "%s | %d nodes%s\n%s" % (i.last_activity, len(found), more, "\n".join(
                 found_line(n) + (" @%d,%d,%d,%d" % n["b"] if a.get("bounds") and n["ref"] else "") for n in found))
         q = (a.get("text") or "").lower()
-        rows = [n for n in i.tree.nodes if (label(n) or n["click"]) and (not q or q in label(n).lower())]
+        rows = [n for n in i.tree.nodes if listed(n) and (not q or q in label(n).lower())]
         bounds = a.get("bounds")
         out = [line(n) + (" @%d,%d,%d,%d" % n["b"] if bounds else "") for n in rows]
-        return "%s | %d nodes\n%s" % (self.activity(i), len(rows), "\n".join(out))
+        return "%s | %d nodes\n%s" % (i.last_activity, len(rows), "\n".join(out))
+
+    def t_state(self, a):
+        """One bounded wait and one pass over the instance, with revisions around the reads."""
+        if a.keys() - {"instance", "bounds", "screenshot", "since"}:
+            raise Fail("state accepts instance, bounds, screenshot and since")
+        if "instance" in a and not isinstance(a["instance"], str):
+            raise Fail("instance must be a string")
+        if any(type(a[k]) is not bool for k in ("bounds", "screenshot") if k in a):
+            raise Fail("bounds and screenshot must be booleans")
+        since = self.event_since(a)
+        i = self.get(a)
+        wait = self.drawn(i)
+        if wait.startswith("error: write lease"):
+            wait = "settle skipped (another writer holds the lease)"
+        elif wait.startswith("error: not settled"):
+            wait = wait[len("error: "):]
+        elif wait.startswith("error:"):
+            raise Fail(wait)
+
+        def revision():
+            if i.ios:
+                return None
+            raw_rev = i.cmd("ui rev")
+            if raw_rev.startswith("unknown command:"):
+                i.ios = True
+                return None
+            if raw_rev.startswith("error"):
+                raise Fail("ui: " + raw_rev)
+            try:
+                rev = json.loads(raw_rev)["rev"]
+                if type(rev) is int:
+                    return rev
+            except (ValueError, KeyError, TypeError):
+                pass
+            raise Fail("ui rev: expected an integer revision")
+
+        before = revision()
+        nodes = self.nodes(i)  # with the activity, in one command
+        png = self.capture_png(i) if a.get("screenshot") else None
+        after = revision()
+        if before is None:
+            status = "iOS"
+        else:
+            status = "UI rev %d" % before
+            if after != before:
+                status += " -> %d (changed during capture, recheck before acting)" % after
+
+        events = ""
+        if "since" in a:
+            raw = i.cmd("events %d" % since)
+            if raw.startswith("unknown command:"):
+                events = "event feed unavailable"
+            elif raw.startswith("error: event feed off"):
+                events = "event feed off"
+            elif raw.startswith("error:"):
+                raise Fail(raw)
+            else:
+                try:
+                    feed = json.loads(raw)
+                    if not isinstance(feed["events"], list):
+                        raise ValueError()
+                except (ValueError, KeyError, TypeError):
+                    raise Fail("events: expected a list of events")
+                if len(feed["events"]) > 5:
+                    feed["omitted"] = len(feed["events"]) - 5
+                    feed["events"] = feed["events"][-5:]
+                events = "events " + json.dumps(feed, ensure_ascii=False, separators=(",", ":"))
+
+        image = self.image(png, 640)[0] if png is not None else None
+        i.tree.update(nodes)
+        shown = [n for n in nodes if listed(n)]
+        count = "1 node" if len(shown) == 1 else "%d nodes" % len(shown)
+        rows = [" | ".join((i.id, i.last_activity, wait, status, count))]
+        for n in shown[:ANSWER_LINES]:
+            rows.append(line(n, 160) + (" @%d,%d,%d,%d" % n["b"] if a.get("bounds") else ""))
+        if len(shown) > ANSWER_LINES:
+            rows.append("... %d more: call nodes" % (len(shown) - ANSWER_LINES))
+        if events:
+            rows.append(events)
+        content = [{"type": "text", "text": "\n".join(rows)}]
+        if image:
+            content.append(image)
+        return content
 
     def t_inspect(self, a):
         """The `ui` commands (docs/ui-inspection.md) as an outline an agent can read: the JSON tree is 100+ KB a screen."""
         i = self.get(a)
         act = a.get("action", "tree")
+        if act in ("names", "recompositions") and self.engine == "art":
+            raise Fail("Compose internals unavailable on ART")
         if act in ("names", "recompositions"):
             v = a.get("value", "on")
             if v not in (("on", "off") if act == "names" else ("on", "off", "reset")):
                 raise Fail("value: on, off" + ("" if act == "names" else ", reset"))
-            r = json.loads(self.act(i, "ui %s %s" % (act, v)))
+            r = json.loads(i.cmd("ui %s %s" % (act, v)))
             if v == "on" and r.get(act) == "on":
                 # Names reach only what is composed after the switch: compose the screen again.
                 i.cmd("recreate")
@@ -910,20 +1422,24 @@ class Server:
         if act == "at":
             if a.get("x") is None or a.get("y") is None:
                 raise Fail("at needs x and y (screen pixels)")
-            r = json.loads(self.act(i, "ui at %d %d" % (int(a["x"]), int(a["y"]))))
+            r = json.loads(i.cmd("ui at %d %d" % (int(a["x"]), int(a["y"]))))
             if not r.get("id"):
                 return "nothing at %d,%d" % (int(a["x"]), int(a["y"]))
             return "%s\npath: %s%s" % (inspect_line(r["node"], 0, None), " > ".join(r["path"]),
                                        "\nalso there: " + ", ".join(o["id"] for o in r["others"]) if r.get("others") else "")
         if act == "node":
-            if not re.fullmatch(r"[vcw][0-9]+", str(a.get("id", ""))):
+            if not re.fullmatch(r"[vcw][0-9]+(?::-?[0-9]+)?", str(a.get("id", ""))):
                 raise Fail("node needs id (v12 or c345, from the tree)")
-            r = self.act(i, "ui node " + a["id"])
+            r = i.cmd("ui node " + a["id"])
+            if r.startswith("error"):
+                raise Fail(r)
             return json.dumps(json.loads(r), indent=1, ensure_ascii=False)[:16000]
         if act != "tree":
             raise Fail("action: tree, node, at, names, recompositions")
         self.settle(i)
-        r = self.act(i, "ui tree")
+        r = i.cmd("ui tree")
+        if r.startswith("error"):
+            raise Fail(r)
         t = json.loads(r)
         under, depth, q = a.get("under"), a.get("depth"), (a.get("text") or "").lower()
         limit = max(1, min(int(a.get("max_lines", 150)), 600))
@@ -955,35 +1471,39 @@ class Server:
             head += "\n%d of %d lines: narrow with under=ID, depth or text" % (len(lines), total[0])
         return head + "\n" + "\n".join(lines)
 
+    def shot_path(self, path):
+        # ART takes the rest of the control line as the path. The default engine splits words.
+        return self.engine == "art" or not re.search(r"\s", path)
+
+    def capture_png(self, i):
+        name = "shot-%s-%d.png" % (i.id, time.time_ns())
+        try:
+            r = i.cmd("shot " + os.path.join(self.scratch, name))
+            if not r.startswith("ok") or not self.scratchdir.size(name):
+                raise Fail("shot: " + r)
+            return self.scratchdir.read(name)  # the bytes of a regular file, never a link the app swapped in
+        finally:
+            self.scratchdir.unlink(name)
+
+    @staticmethod
+    def image(png, maxdim):
+        # in memory only: a converter that opens files by path would need a folder the app cannot reach, and the
+        # app shares the user and the temp folder with the server
+        data = png_scale(png, maxdim) if maxdim > 0 else png
+        return {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": "image/png"}, len(data)
+
     def t_screenshot(self, a):
         i = self.get(a)
         self.settle(i)
-        if re.search(r"\s", self.scratch):
-            raise Fail("screenshot needs a state folder path without spaces")
-        name = "shot-%s-%d.png" % (i.id, int(time.time() * 1000))
-        raw = os.path.join(self.scratch, name)
-        r = i.cmd("shot " + raw)
-        sd = self.scratchdir
-        if not r.startswith("ok") or not sd.size(name):
-            raise Fail("shot: " + r)
-        png = sd.read(name)  # the bytes of a regular file, never a link the app swapped in
-        data, mime = png, "image/png"
-        maxdim = int(a.get("max_size", 640))
-        if maxdim > 0:
-            # in memory only: a converter that opens files by path would need a folder the app cannot reach, and the
-            # app shares the user and the temp folder with the server
-            data = png_scale(png, maxdim)
+        png = self.capture_png(i)
+        image, size = self.image(png, int(a.get("max_size", 640)))
         if a.get("save"):
-            if self.scratchdir is not self.outdir:
-                self.outdir.write(name, png)
-            else:
-                pass  # the app wrote it in the output folder itself
+            name = "shot-%s-%d.png" % (i.id, int(time.time() * 1000))
+            self.outdir.write(name, png)
             saved = "saved " + os.path.join(self.out, name)
         else:
-            sd.unlink(name)
-            saved = ""
-        return [{"type": "image", "data": base64.b64encode(data).decode(), "mimeType": mime},
-                {"type": "text", "text": saved or "%d bytes" % len(data)}]
+            saved = "%d bytes" % size
+        return [image, {"type": "text", "text": saved}]
 
     def t_logcat(self, a):
         i = self.get(a)
@@ -994,11 +1514,16 @@ class Server:
         n = max(1, min(int(a.get("lines", 30)), 300))
         return "\n".join(lines[-n:])[-12000:] or "(no app log lines)"
 
-    def t_events(self, a):
-        i = self.get(a)
+    @staticmethod
+    def event_since(a):
         since = a.get("since", 0)
         if type(since) is not int or not 0 <= since < 2**63:
             raise Fail("since must be a non-negative sequence number")
+        return since
+
+    def t_events(self, a):
+        i = self.get(a)
+        since = self.event_since(a)
         if i.proc.poll() == 10:
             # Fatal exceptions close the channel and the in-memory ring with it.
             return json.dumps({"exit": 10, "next": since, "missed": 0,
@@ -1033,22 +1558,97 @@ class Server:
 
     def t_activity(self, a):
         i = self.get(a)
-        return self.act(i, "activity")
+        return i.cmd("activity")
+
+    def t_checkpoint(self, a):
+        if set(a) - {"instance"}:
+            raise Fail("pass only instance")
+        i = self.get(a)
+        if len(self.checkpoints) >= MAX_CHECKPOINTS:
+            raise Fail("at most %d checkpoints: use drop_checkpoint first" % MAX_CHECKPOINTS)
+        self.drawn(i)
+        answer = self.act(i, "rec checkpoint now")
+        match = re.match(r"checkpoint #(\d+) ", answer)
+        if not match:
+            raise Fail("checkpoint failed: " + answer)
+        number = match[1]
+        name = "cp-%s-%d.apkrec" % (i.id, time.time_ns())
+        path = os.path.abspath(os.path.join(self.scratch, name))
+        try:
+            saving = self.act(i, "rec save 0 " + path)
+            if not saving.startswith("saving " + path + " (") or not saving.endswith(", from checkpoint #" + number + ")"):
+                raise Fail("recorder did not select the requested checkpoint")
+            while True:
+                status = self.act(i, "rec").partition(" | last save: ")[2]
+                if re.fullmatch(re.escape(path) + r": \d+ KB in \d+ ms", status):
+                    break
+                if status != path + ": writing":
+                    raise Fail("checkpoint save failed or was superseded")
+                time.sleep(0.05)
+            data = self.scratchdir.read(name, CHECKPOINT_BYTES)
+        finally:
+            self.scratchdir.unlink(name)
+        digest, bundle = checkpoint_bundle(data, int(number))
+        if digest != i.apk_digest:
+            raise Fail("the APK has changed since launch: launch it again before taking a checkpoint")
+        cid = "c%d" % self.next_checkpoint
+        self.next_checkpoint += 1
+        self.checkpoints[cid] = (i.id, i.apk_path, digest, bundle, i.replay_options)
+        return "checkpoint %s from %s (%s, %d KB), %s" % (cid, i.id, i.apk, len(bundle) // 1024, answer)
+
+    def t_checkpoints(self, a):
+        if a:
+            raise Fail("checkpoints takes no arguments")
+        return "\n".join("%s from %s (%s)" % (cid, src, os.path.basename(apk))
+                         for cid, (src, apk, _, _, _) in self.checkpoints.items()) or "none"
+
+    def checkpoint_id(self, a):
+        cid = a.get("checkpoint")
+        if not isinstance(cid, str) or cid not in self.checkpoints:
+            raise Fail("unknown checkpoint: call checkpoints to list saved IDs")
+        if set(a) != {"checkpoint"}:
+            raise Fail("pass only checkpoint")
+        return cid
+
+    def t_drop_checkpoint(self, a):
+        cid = self.checkpoint_id(a)
+        del self.checkpoints[cid]
+        return "dropped " + cid
+
+    def t_restore(self, a):
+        cid = self.checkpoint_id(a)
+        self.check_capacity()
+        _, path, digest, bundle, options = self.checkpoints[cid]
+        apk = self.allowed_apk(path)
+        if apk != path or apk_digest(apk) != digest:
+            raise Fail("restore needs the original, unchanged APK")
+        # The guest can write STATE and the system temp folder on a Mac. Hand ReplayPlan a fresh
+        # copy in the server owner's home, outside the guest's writable directories.
+        private = os.path.expanduser("~") if sys.platform == "darwin" else None
+        with tempfile.TemporaryDirectory(dir=private, prefix=".mcp-") as folder, \
+                tempfile.TemporaryDirectory(dir=self.scratch, prefix="report-") as report:
+            recording = os.path.join(folder, "checkpoint.apkrec")
+            with open(recording, "xb") as f:
+                f.write(bundle)
+            cmd = [self.apksim, "replay", "--input", "none", "--compare", "none", "--secrets", "off",
+                   "--headless", "--no-network", "--control", "auto", "--out", report, "--apk", apk,
+                   *options, recording]
+            return self.start(cmd, apk, digest, options, restored=cid)
 
     def t_record(self, a):
         i = self.get(a)
         act = a.get("action", "status")
         if act == "start":
-            return self.act(i, "rec on input logcat screen") + "; checkpoint " + i.cmd("rec checkpoint now")
+            return i.cmd("rec on input logcat screen") + "; checkpoint " + i.cmd("rec checkpoint now")
         if act == "stop":
-            return self.act(i, "rec off")
+            return i.cmd("rec off")
         if act == "status":
-            return self.act(i, "rec")
+            return i.cmd("rec")
         if act == "save":
             name = a.get("name")
             if name is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
                 raise Fail("name: letters, digits, . _ -")
-            r = self.act(i, "rec save")
+            r = i.cmd("rec save")
             m = re.search(r"saving (.+?\.apkrec)(?: \(|$)", r)
             if not m:
                 raise Fail(r)
@@ -1080,8 +1680,7 @@ class Server:
     def shutdown(self):
         for v in self.inst.values():
             v.close()
-        if self.scratch != self.out:
-            shutil.rmtree(self.scratch, ignore_errors=True)
+        shutil.rmtree(self.scratch, ignore_errors=True)
 
 
 def S(props=None, req=()):
@@ -1091,6 +1690,7 @@ def S(props=None, req=()):
 
 
 STR, INT = {"type": "string"}, {"type": "integer"}
+TAP_TARGET = {"ref": STR, "text": STR, "x": INT, "y": INT}
 SEL = {"type": "string", "description": "KEY=VALUE words, all must hold: text, textContains, desc, resId (testTag), role, "
                                         "clickable, enabled, field (true|false). E.g. resId=fab, desc=Rename role=Button"}
 TOOLS = [
@@ -1101,16 +1701,26 @@ TOOLS = [
             "fresh": {"type": "boolean", "description": "empty app data first (default true)"},
             "record": {"type": "boolean", "description": "flight recorder on from the start"}}}),
     ("instances", "List instances.", S()),
+    ("state", "Read activity, settle result and up to 30 visible node refs. Flags UI changes during capture. "
+              "Optionally include bounds, a 640 px screenshot or the last five events after since.", S({
+        "bounds": {"type": "boolean"}, "screenshot": {"type": "boolean"},
+        "since": {"type": "integer", "minimum": 0}})),
     ("events", "Recent activity, dialog, toast, IME, permission, network failure and exception events. Pass next as since.",
      S({"since": {"type": "integer", "minimum": 0}})),
     ("cursor", "Show scripted touches in the Mac window. Omit value for status.", S({"value": {"enum": ["on", "off"]}})),
     ("claim", "Reserve control writes for this connection for 10 idle minutes. Force takes over another writer.",
      S({"action": {"enum": ["acquire", "release", "force", "status"]}})),
     ("quit", "Stop an instance.", S()),
-    ("tap", "Tap a node by ref (e3), by text, by selector, or x,y. Answers with what changed on screen.", S(
-        {"ref": STR, "text": STR, "selector": SEL, "x": INT, "y": INT})),
-    ("type", "Type text (optionally tap ref/tap_text/selector first to focus a field).", S(
-        {"text": STR, "ref": STR, "tap_text": STR, "selector": SEL}, ["text"])),
+    ("tap", "Tap by ref (e3), text, selector or x,y. Repeat at one point with count, or pass a sequence of ref, text "
+            "or x,y targets. Wait and report changes once at the end.", S(dict(TAP_TARGET, selector=SEL,
+        count={"type": "integer", "minimum": 1, "maximum": 10, "default": 1},
+        delay_ms={"type": "integer", "minimum": 0, "maximum": 1000, "default": 100},
+        sequence={"type": "array", "minItems": 1, "maxItems": 50,
+                  "items": {"type": "object", "properties": TAP_TARGET, "additionalProperties": False,
+                            "oneOf": [{"required": ["ref"], "maxProperties": 1}, {"required": ["text"], "maxProperties": 1},
+                                      {"required": ["x", "y"], "maxProperties": 2}]}}))),
+    ("type", "Type text, pressing Enter for each newline (focus ref/tap_text/selector first if needed).", S(
+        {"text": STR, "ref": STR, "tap_text": STR, "selector": SEL, "clear": {"type": "boolean"}}, ["text"])),
     ("key", "Press a key (ENTER, DEL, TAB, ...).", S({"key": STR, "count": INT, "modifiers": {"type": "array", "items": STR}}, ["key"])),
     ("swipe", "Swipe by direction (up scrolls to later content; from the centre or a ref/text) or x1,y1,x2,y2.", S(
         {"direction": {"type": "string", "enum": ["up", "down", "left", "right"]}, "ref": STR, "text": STR,
@@ -1134,6 +1744,13 @@ TOOLS = [
          "depth": INT, "text": STR, "max_lines": INT, "x": INT, "y": INT, "value": {"type": "string", "enum": ["on", "off", "reset"]}})),
     ("logcat", "Tail of the app's log.", S({"lines": INT, "filter": STR})),
     ("activity", "The top activity.", S()),
+    ("checkpoint", "Save activity state and app data for branching. Runs lifecycle callbacks. No heap snapshot.", S()),
+    ("checkpoints", "List saved checkpoint IDs for this server session.",
+     {"type": "object", "properties": {}, "additionalProperties": False}),
+    ("restore", "Launch a new headless instance from a checkpoint with empty HTTP replay. Repeat to branch independently.",
+     {"type": "object", "properties": {"checkpoint": STR}, "required": ["checkpoint"], "additionalProperties": False}),
+    ("drop_checkpoint", "Discard a checkpoint. Running instances are unaffected.",
+     {"type": "object", "properties": {"checkpoint": STR}, "required": ["checkpoint"], "additionalProperties": False}),
     ("record", "Flight recorder: start, stop, status, or save a .apkrec bundle to the output folder (for replay).", S(
         {"action": {"type": "string", "enum": ["start", "stop", "save", "status"]}, "name": STR}, ["action"])),
 ]
@@ -1152,18 +1769,51 @@ TOOLS.append(("steps", "Run actions in order on one instance. Stops on failure a
               S({"steps": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"oneOf": step_schemas}}}, ["steps"])))
 
 # Tools that only read: hints for clients that ask before acting.
-READ_ONLY = {"events", "instances", "nodes", "screenshot", "logcat", "activity"}  # not inspect: names on composes the screen again
+READ_ONLY = {"checkpoints", "events", "instances", "state", "nodes", "screenshot", "logcat", "activity"}  # not inspect: names on composes the screen again
 
 
-def tool_list():
+ART_OPTIONS = {"--appearance", "--font-scale", "--soft-keyboard", "--device", "--activity", "--locale", "--permissions", "--data-file", "--sdcard-file"}
+ART_SETTINGS = ("location", "device", "rotate", "locale", "fontscale", "appearance", "permission", "home", "resume", "recreate")
+
+
+def art_tools():
+    """The server owner selects the runtime. A client never chooses a backend or loads a plugin."""
+    import copy
+    tools = []
+    for name, desc, schema in copy.deepcopy(TOOLS):
+        if name in ("cursor", "claim", "events", "record", "state", "checkpoint", "checkpoints", "restore", "drop_checkpoint"):
+            continue
+        props = schema["properties"]
+        if name == "launch":
+            desc = "Start a trusted APK offline on ART. Use a preset device or a custom size."
+            del props["record"]
+            props["options"]["description"] = "Options: " + ", ".join(sorted(ART_OPTIONS))
+        elif name == "type":
+            props.pop("clear", None)
+        elif name == "steps":
+            for step in props["steps"]["items"]["oneOf"]:
+                step["properties"].pop("clear", None)
+        elif name == "inspect":
+            desc = "Inspect the accessible view hierarchy, a node or a screen point."
+            props["action"]["enum"] = ["tree", "at", "node"]
+            del props["value"]
+        elif name == "device":
+            desc = "Change the simulated display, language, permissions or activity state."
+            props["setting"]["enum"] = list(ART_SETTINGS)
+        tools.append((name, desc, schema))
+    return tools
+
+
+def tool_list(tools=TOOLS):
     return [{"name": n, "description": d, "inputSchema": s,
-             "annotations": {"readOnlyHint": n in READ_ONLY, "openWorldHint": False}} for n, d, s in TOOLS]
+             "annotations": {"readOnlyHint": n in READ_ONLY, "openWorldHint": False}} for n, d, s in tools]
 
 
 # ---------------------------------------------------------------- JSON-RPC
 
 def main():
     ap = argparse.ArgumentParser(prog="apksim mcp")
+    ap.add_argument("--engine", choices=("apksim", "art"), default="apksim", help="ART accepts trusted APKs only and runs offline")
     ap.add_argument("--apps", action="append", default=[], help="folder APKs may be launched from (repeatable)")
     ap.add_argument("--out", help="output folder for recordings and saved screenshots (default STATE/mcp-out)")
     ap.add_argument("--max", type=int, default=2, help="instances at once")
@@ -1230,15 +1880,15 @@ def main():
             elif method == "ping":
                 send({"jsonrpc": "2.0", "id": rid, "result": {}})
             elif method == "tools/list":
-                send({"jsonrpc": "2.0", "id": rid, "result": {"resultType": "complete", "tools": tool_list(),
+                send({"jsonrpc": "2.0", "id": rid, "result": {"resultType": "complete", "tools": tool_list(srv.tools),
                                                               "ttlMs": 3600000, "cacheScope": "public"}})
             elif method == "tools/call":
                 name, a = p.get("name"), p.get("arguments") or {}
-                fn = getattr(srv, "t_" + str(name), None) if name in {t[0] for t in TOOLS} else None
+                fn = getattr(srv, "t_" + str(name), None) if name in {t[0] for t in srv.tools} else None
                 if not fn:
                     err(rid, -32602, "unknown tool " + str(name))
                     continue
-                DEADLINE[0] = time.time() + LIMITS["launch" if name == "launch" else "call"]
+                DEADLINE[0] = time.time() + LIMITS["launch" if name in ("launch", "restore") else "call"]
                 try:
                     r = srv.action(name, a) if name in ACTIONS else fn(a)
                     content = r if isinstance(r, list) else [{"type": "text", "text": r}]
@@ -1259,7 +1909,7 @@ def main():
 
 INSTRUCTIONS = ("Drives Android (.apk) and iOS (.ipa/.app/.app.zip on macOS, or with APKSIM_IOS_RUNNER on Linux) apps. launch an app, then tap/type/key/swipe: each action answers with the "
                 "nodes that changed (+ added, - removed, ~ changed; e3 refs stay the same while a node is on screen), so "
-                "call nodes or screenshot only when you need the whole screen. record save keeps a .apkrec for replay. "
+                "call state (nodes and screenshot on ART/iOS) only when you need the whole screen, nodes for the full list. record save keeps a .apkrec for replay. "
                 "Use until to wait for a selector, read for matching nodes, and steps for a sequence of inputs. "
                 "Sign-ins are the owner's: never ask for or type passwords.")
 

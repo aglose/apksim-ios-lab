@@ -31,7 +31,7 @@ option	value	cli	serve	beam	mcp	note
 --device	value	yes	yes	yes	yes	
 --device-kind	value	yes	yes	yes	no: undecided	
 --device-profile	value	yes	no: reads a host file	no: reads a host file	no: reads a host file	
---engine	value	yes	no: a session's streaming and controls are apksim's own	no: a session's streaming, sandbox and controls are apksim's own	no: its tools use commands only apksim answers	the user's own Android CLI (docs/droidsim-engine.md)
+--engine	value	yes	no: a session's streaming and controls are apksim's own	no: a session's streaming, sandbox and controls are apksim's own	server-only	the user's own Android CLI (docs/droidsim-engine.md)
 --exit-after-first-frame	flag	yes	no: a one-shot script mode	no: a one-shot script mode	no: a one-shot script mode	
 --feature	value	yes	yes	yes	yes	
 --float-on-top	flag	yes	no: places the Mac window	no: places the Mac window	no: places the Mac window	
@@ -48,9 +48,11 @@ option	value	cli	serve	beam	mcp	note
 --ios-backend	value	yes	yes	yes	yes	iOS runner backend (auto, coresim, uikitmac)
 --ios-ca-cert	value	yes	server-only	server-only	no: names a host file	PEM root CA for standalone iOS network proxy
 --ios-device	value	yes	yes	yes	yes	CoreSimulator device type or iOS window preset
+--ios-device-set	value	yes	no: names a host path	no: names a host path	no: names a host path	CoreSimulator device set directory
 --ios-keep	value	yes	yes	yes	yes	services of the simulator that stay on in the diet profile
 --ios-net-proxy	value	yes	server-only	server-only	no: names a proxy endpoint	loopback HTTP/CONNECT proxy for iOS sessions
 --ios-profile	value	yes	yes	yes	yes	CoreSimulator daemon profile (diet or full)
+--ios-udid	value	yes	no: host simulator id	no: host simulator id	yes	existing CoreSimulator device UDID
 --jvm	value	yes	no: the beam agent's own (its build cache)	server-only	no: changes the JVM	
 --locale	value	yes	yes	yes	yes	as a session option on serve and beam
 --location	value	yes	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; mcp has the `location` command	
@@ -77,7 +79,7 @@ option	value	cli	serve	beam	mcp	note
 --no-activity	flag	yes	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	for a system that runs several apps (docs/multi-app.md)
 --no-autofill	flag	yes	server-only	server-only	server-only	
 --no-relaunch-on-exit	flag	yes	yes	yes	yes	the session ends when the app restarts its process
---no-network	flag	yes	server-only	server-only	no: undecided	
+--no-network	flag	yes	server-only	server-only	server-only	
 --no-network-inspect	flag	yes	no: the beam agent's own	server-only	no: the serve and beam servers' own	
 --no-sandbox	flag	yes	no: loosens the sandbox	no: loosens the sandbox	no: loosens the sandbox	
 --peer	value	yes	no: names a host file	no: names a host file	no: names a host file	for a system that runs several apps (docs/multi-app.md)

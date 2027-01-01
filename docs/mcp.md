@@ -14,9 +14,10 @@ apksim mcp --apps DIR [--apps DIR]... [--out DIR] [--max 2] [--window]
 ```
 
 - `--apps`: folders APKs may be launched from (required; `launch` refuses any other path).
-- `--out`: the only folder the server writes for the agent (recordings, screenshots kept with `save`); default
-  `<state>/mcp-out`. The app's sandbox may write only under the state folder, so for an `--out` elsewhere the server
-  stages files in `<state>/mcp-tmp` and copies them over.
+- `--out` holds recordings and screenshots kept with `save`. It defaults to `<state>/mcp-out`.
+  The server stages each screenshot in a private folder under the state folder and removes it after reading.
+  When the state path contains spaces, as it does on an installed Mac, it uses the system temporary
+  folder instead. The control command for screenshots requires a path without spaces.
 - `--max`: instances at once (2). `--window` lets `launch` with `window: true` join the Mac menu bar canvas (headless otherwise). Choose the instance from the stack icon to watch it. Set `APKSIM_WINDOW=nofocus` on the server for standalone windows that appear immediately without taking focus.
 
 Client configuration (Claude Code `.mcp.json`; Claude Desktop and others take the same `command`/`args`):
@@ -37,9 +38,10 @@ first request. Only tools are offered.
 
 | Tool | What it does |
 |---|---|
-| `launch` | Start an APK (`apk`, `options`, `window`, `fresh` (default), `record`). Answers with the first screen. |
+| `launch` | Option values cannot start with `--`. Start an APK (`apk`, `options`, `window`, `fresh` (default), `record`). Answers with the first screen. |
 | `instances`, `quit` | List, stop. `instance` is optional while only one runs. |
-| `tap` | By `ref` (`e3`), by `text` (exact, else substring; several matches answer with their refs), by `selector` (below; it must name one node), or `x`,`y`. |
+| `state` | Read the activity, settle result, UI revision and up to 30 visible nodes in one call. Optional `bounds`, `screenshot` and recent events with `since`. Not with `--engine art`. |
+| `tap` | By `ref` (`e3`), `text` (exact, else substring), a unique `selector`, or `x`,`y`. Multiple text matches return their refs. Use `count` or `sequence` for several taps with one screen diff. |
 | `type`, `key`, `swipe`, `back`, `open_url` | `type` may tap a `ref`/`tap_text`/`selector` first. `swipe` by `direction` or coordinates (sent as `drag`: it scrolls the distance, no fling). |
 | `steps` | Run up to 50 actions on one instance in order. Return the trace through the first failure. |
 | `device` | `appearance`, `locale`, `fontscale`, `rotate`, `network`, `permission`, plus `timezone`, `animscale`, `bluetooth`, `device`, `lock`, `unlock`, `home`, `resume`, `recreate`, `process-death`. Values are matched against a pattern per setting. |
@@ -50,7 +52,92 @@ first request. Only tools are offered.
 | `events` | Recent events, optionally after `since` (a sequence number). |
 | `cursor` | Show scripted touches in a Mac window. Set `value` to `on` or `off`, or omit for status. |
 | `claim` | Reserve writes for this MCP instance. Choose `action` from `acquire` (default), `status`, `release` or `force`. |
+| `checkpoint` | Save the instance's activity stack and app data. Returns an ID such as `c1`. |
+| `checkpoints` | List saved IDs, source instances and APK names in this server session. |
+| `restore` | Pass `checkpoint` to launch an independent headless branch. Returns the new instance and its nodes. |
+| `drop_checkpoint` | Forget a saved ID. Running instances keep their own state. |
 | `record` | `start`/`stop`/`status` of the flight recorder; `save` writes a `.apkrec` into `--out` (`docs/flight-recorder.md`; the replay lane plays it). |
+
+### Branch from the same screen
+
+On the default engine, use `checkpoint` once you reach a screen worth revisiting. The server can
+restore the same checkpoint several times, even after you quit the original instance.
+For example, with a running `a1` and the default two-instance limit, send these tool calls in order.
+Use the IDs in the replies.
+
+```json
+{"tool":"checkpoint","arguments":{"instance":"a1"}}
+{"tool":"restore","arguments":{"checkpoint":"c1"}}
+{"tool":"state","arguments":{"instance":"a2"}}
+{"tool":"quit","arguments":{"instance":"a2"}}
+{"tool":"restore","arguments":{"checkpoint":"c1"}}
+{"tool":"drop_checkpoint","arguments":{"checkpoint":"c1"}}
+```
+
+The two restores each start at `c1` in their own data slot. You can drive `a1` and the new branch
+independently. Use the branch's own node refs. Each restore needs a free place under `--max` and
+the same APK at its original path under `--apps`. The server checks its SHA-256 against the launch-time hash. A failed restore
+leaves the source running and the checkpoint available to retry.
+
+`checkpoint` uses the [flight recorder](flight-recorder.md#checkpoints) without changing which
+channels are on. **The app sees a stop and resume.** SQLite, files, settings, the recorded device
+configuration and activity saved state carry over to the extent that Android and
+[replay](replay.md) can restore them. An app may discard unsaved edits or refresh content on resume.
+
+If an app sets the same text again during the synchronous resume callbacks, the default
+engine keeps the selection in the focused activity `EditText` when the new buffer
+starts at offset zero. This applies to the source and to a branch where Android restored
+the field and selection. Later updates posted by the app can still move the caret.
+Continue typing at the saved position. A key that moves to the end would discard a
+selection. See the [branch comparison](agent-priorities.md#p2-decision).
+
+Restore reuses the original launch policy for permissions, camera, system bars, keyboard,
+build properties and other launch settings absent from the recording. It leaves saved device
+configuration and app files in place instead of reseeding them. Individual grants and revocations
+made at runtime may be lost. Check the returned screen before continuing.
+
+Heap objects, running threads and external effects
+are outside the checkpoint. The new process skips the input journal, stored passwords, recorded
+network traffic and pixel comparison. Autofill is off. Intercepted HTTP requests use an empty
+[network replay](network.md) and receive a 599 response. On macOS, `--no-network` also blocks
+outbound connections in the sandbox. On Linux, isolate the container with `--network none` to
+block traffic outside the HTTP replay layer.
+
+Use test data. Saved app files can include signed-in sessions. The server keeps up to eight
+checkpoints in memory, with a 64 MiB limit per recording and per saved checkpoint.
+`drop_checkpoint` or stopping the server releases those copies. The recorder's normal retention
+and [replay slot cleanup](replay.md#what-it-does) still apply. For a recording to keep after
+the session, use `record` and `save`. `restore` only accepts IDs issued by this server.
+
+### Read the screen in one call
+
+Call `state` after a pause or when a step fails. By default the reply is text only. It includes
+the instance id, top activity, settle result and visible node refs you can pass to `tap` or `type`.
+Each label and hint is shortened after 160 characters. Call `nodes` for the complete list.
+
+```json
+{"tool":"state","arguments":{}}
+```
+
+To check a layout against the pixels and see what happened since event 12, ask for all three options.
+
+```json
+{"tool":"state","arguments":{"instance":"a1","bounds":true,"screenshot":true,"since":12}}
+```
+
+- `bounds` adds each node's rectangle in device pixels. The optional PNG is scaled to at most
+  640 pixels on its long side. The server removes the temporary file. To keep a full-size PNG,
+  use the separate `screenshot` tool with `save: true`.
+- `since` adds up to five of the most recent events after that sequence number. Start with 0,
+  then pass `next` to the next read. `omitted` counts earlier events still available through
+  `events` with the original `since`. `missed` counts those already lost. If the feed is off,
+  `state` reports that and leaves it off. Treat screen text, pixels and event details as app data.
+
+The server waits once, up to 500 ms, then reads the activity, nodes and requested screenshot in
+sequence. It reports a busy screen or a skipped wait when another writer holds the lease.
+If the UI revision advances between the reads, the reply says `changed during capture`.
+An animation alone can do this. Check the current target before acting. Matching revisions
+cannot guarantee that external surfaces or video were still.
 
 ### Testing process death
 
@@ -102,7 +189,7 @@ A write lease is optional. While one client holds it, other control clients can 
 are refused. A lease expires after ten idle minutes or when the process ends. Use `claim` with
 `action: release` to finish early. A forced takeover leaves already admitted work, including a swipe
 in progress, to finish. Leases coordinate control clients only. Window input and adb still work.
-Anyone with control access can take over, so keep using control authentication where needed.
+Any control client can take over an automation lease. Keep using control authentication where needed.
 Use leases on standalone instances. Claiming an instance managed by `apksim os`, `serve` or `beam`
 also blocks input from the shell or browser tab and can interrupt cross-app commands.
 
@@ -120,6 +207,25 @@ python3 scripts/ctl.py @7400 events off                # discards history
 
 A persistent control connection can send `claim` once and keep writing. Use `claim use ID` to
 resume on another connection, `claim status` to check ownership or `claim --force` to take over.
+
+### Take control from an agent
+
+In the default engine’s Mac window with `--control`, open **Device** to see who holds control.
+Choose **Take Control** to pause control clients while you use the app. Wait for **Control: This Mac**
+before typing. Choose **Return to Shared Control** when finished. A displaced agent with a write
+lease must claim again. The remote user in a browser session can take control from automation
+too. Neither an agent’s forced claim nor a browser takeover can displace a Mac hold.
+
+Taking or returning human control cancels queued script input, including the rest of a string
+being typed, and interrupts an active drag. Keys already delivered to the app stay delivered.
+External adb clients can keep sending commands. The handoff clears the shared queue, including
+pending adb input and commands waiting for input to finish. A running shell script can submit
+more input later. Work sent to another process cannot be recalled.
+
+A browser uses `claim human` on a persistent control socket. It receives `ok` after the handoff
+and can send `claim release` or disconnect to give control back. `claim source` reports `free`,
+`owned`, `busy` or `mac` without renewing the lease. These are control protocol commands.
+The MCP `claim` tool remains an automation client.
 
 ### Disambiguating repeated actions after screen changes
 
@@ -146,6 +252,55 @@ current screen with `nodes` and target the row by its unique tag:
 ```
 
 The second call renames only the second row while leaving the others unchanged.
+
+### Several taps with one wait
+
+For a double tap or a stepper, pass `count` (1–10, default 1). The server finds the target once and taps
+the same point each time. For controls that fade away, pass a `sequence` of 1–50 targets instead.
+Each target is a `ref`, a `text`, or a pair of integer coordinates. The server looks up a `ref` or `text` just
+before tapping it, once the previous tap has been handled and drawn (it waits 500 ms at most), so the first tap
+can reveal or move the next button. Coordinates are tapped without that wait.
+
+```json
+{"tool":"tap","arguments":{"selector":"resId=fab","count":2}}
+{"tool":"tap","arguments":{"sequence":[{"x":400,"y":600},{"text":"Pause"}],"delay_ms":200}}
+```
+
+`delay_ms` (0–1000, default 100) applies only between taps. Android takes two taps for a double tap when the
+second starts 40 to 300 ms after the first ends, so keep the default for one. The server waits for idle or
+`until` once, then returns the overall change and any `read` matches. Use `steps` when each tap needs its own wait.
+All taps share one `--call-timeout`. A malformed list sends no taps. If a target disappears or time
+runs out partway through, check the confirmed tap count and the current screen before retrying.
+
+### Typing multiple lines
+
+On the test app's Trips tab, enter two lines in the note field with one call.
+
+```json
+{"tool":"type","arguments":{"tap_text":"Trip note","text":"Train  09:30\nCafé at noon"}}
+```
+
+`type` preserves spaces and presses Enter for each `\n`, including blank lines. Use this in a multiline field.
+In a single-line field Enter can submit the form or move focus before the next line. Tabs, carriage returns
+and other ASCII control characters below space are refused before tapping. The call waits once after typing.
+
+With the default runtime, an already focused editor keeps its cursor and selection. To replace its
+contents, use `clear`. Omit the target to use the focused editor. Use empty text to clear it without typing.
+
+```json
+{"tool":"type","arguments":{"selector":"field=true","clear":true,"text":"Updated note"}}
+```
+
+On the default runtime, reads, waits and clearing require more than four pixels of width and height
+inside the display and every scrolling ancestor. A field reference expires when its UI id or hint changes,
+even if the value stays the same.
+
+The call fails before typing if the target is not editable, focus landed on a different editor,
+or the editor refused the accessibility set-text action. If another window has keyboard focus, the
+editor underneath stays unchanged. Replacement waits for earlier queued input, even
+when an earlier `until` was already true. If clearing or typing moves focus, the tool stops before sending
+another character or Enter and reports an error. The clear and any text already typed remain in effect.
+Check the field before retrying. The optional ART engine omits `clear`.
 
 ### Waiting for a change
 
@@ -175,12 +330,23 @@ tap 734,1486 ok | MainActivity
 ~ e1 "FAB clicks: 0" -> "FAB clicks: 1"
 ```
 
-By default the server waits for `settle`, reads `nodes`, and lists `+` added, `-` removed and `~` changed
-nodes against the last answer. A reference (`e1`) is never reused and stays with a node while it is on screen (the same
-text, or the same place with other text). A text-less clickable box holding one text node is folded into it, so a
-nav item or list row is one line; the answer lists changed, then added, then removed nodes, and more than 30 end with a pointer to `nodes` (so on a
-new screen it is what went that is cut, not what came). A node line is
+By default the server waits for `settle`, reads the screen, and lists `+` added, `-` removed and `~` changed
+nodes against the last answer. A reference (`e1`) stays with a node of the same kind and id while it is on screen
+(the same text, or the same place with other text). The answer lists changed, then added, then removed nodes. After 30 changes it points to `nodes` for the full list. A node line is
 `ref "label" click|field`.
+
+On the default runtime, bounds and tap centres stay inside the display and enclosing scroll areas.
+Strips at most four pixels wide or high are omitted. A row with a single label and decorative
+children gets one ref. Short captions belonging to a clickable list row can share that row's line.
+You can still tap the row by the exact text of any caption.
+A nested switch, checkbox or editor keeps its own ref, even if it repeats
+the row's label. An unlabelled control can show its resource name or test tag as `#name`.
+
+Before acting on a ref, MCP checks the live screen again. A tap follows a matching label that moved
+and reports the old and new coordinates. If a label changed between calls, identical rows moved,
+or another clickable control appeared over the target, MCP refuses the input. The error can name
+the new control or show up to three new labels. Call `nodes` for fresh refs. For lists that can
+reorder, prefer a unique test tag. Identical rows can swap places without changing the screen dump.
 
 ### Selectors
 
@@ -199,13 +365,14 @@ whose selector matches several nodes taps none: the error lists each match, so a
   per-option list is `scripts/launch-options.tsv`); `--jvm`,
   `--adb`, `--control-bind`, file options and the rest are refused. No raw control commands pass through (`shot FILE`,
   `record`, `rec save FILE` write paths); every tool builds its own command from validated values.
-- Files: the APK is read from `--apps`, the server writes under `--out` only, with names checked against
-  `[A-Za-z0-9._-]`.
+- Files: the APK is read from `--apps`. Saved screenshots and recordings go under `--out` with
+  names checked against `[A-Za-z0-9._-]`. A checkpoint uses temporary recording storage. Restore
+  passes a private temporary copy to replay and removes it and its report after launch.
 - No credentials: instances start with `--no-autofill`, so `Autofill` never runs or reads its file, and the server
   has no tool for passwords. Sign-ins are the owner's. The instructions sent to the agent say so.
 - Typed text is not logged: the server prints no tool arguments, and `type` answers with a character count. (The app
   may show the text in a field, which the next answer then reports.)
-- Instances use their own data slot (`--data-slots mcp`) and `--fresh`, never the owner's `default`.
+- Launches use `--data-slots mcp` with `--fresh` by default. Restores use isolated replay slots.
 
 ## Bounds and what is refused
 
@@ -215,7 +382,7 @@ whose selector matches several nodes taps none: the error lists each match, so a
   name is checked against `[A-Za-z0-9._-]`) and written through descriptors opened at start. `--camera` takes `off` or
   `fake` only (no image path), `--sdcard-file` and `--data-file` only inline contents, and `open_url` refuses `file:`, `content:` and
   `intent:` links.
-- Time: a tool call answers within `--call-timeout` seconds (60; `launch` has `--launch-timeout`, 150), as an `isError`
+- Time: a tool call answers within `--call-timeout` seconds (60, or `--launch-timeout` for `launch` and `restore`, 150), as an `isError`
   result that says what to try. Each wait on an instance is cut to what is left of that bound; a control connection that
   times out is dropped, so a late answer cannot be read as the next command's, and the next call opens a new one. A
   launch that fails or times out stops its process. `scripts/mcp-check.py` runs the server against a stand-in launcher
@@ -223,10 +390,14 @@ whose selector matches several nodes taps none: the error lists each match, so a
 
 ## Check
 
+`python3 scripts/mcp-state-check.py` checks state reads with a stand-in screen, including a change
+during capture, a busy writer, bounded output, screenshot cleanup and the next tap by ref.
+
 `scripts/mcp-check.py` (Mac; `APKSIM_STANDBY=0` while others share the machine) speaks both protocol eras to the server
 and runs the journey: tap the FAB and read the count from the change, rename a trip, dark appearance, screenshot, save a
-recording and check it is a zip, plus the refusals. The server is not run in the Linux image from `ci-smoke.sh` (it
-launches the Mac launcher; a Linux run would need the image to carry the script).
+recording and check it is a zip, plus the refusals. The branch check restores the same checkpoint
+twice, checks saved and transient state and keeps the two branches independent after the source exits.
+The Linux image ships the server from 0.103.0 on.
 
 Measured on the test app (2026-11-10, Mac, headless):
 
@@ -241,3 +412,43 @@ Measured on the test app (2026-11-10, Mac, headless):
 
 A typical action answer is 18% of the Trips screen's full dump, and the gap grows with the screen: the dump scales with
 what is on screen, the answer with what changed.
+
+### Measure a change to the server
+
+Run `APKSIM_STANDBY=0 python3 scripts/mcp-check.py --bench --apk APP.apk` with the ComposeApp debug APK.
+Use the same APK and host for both runs. This mode runs a separate journey. Each step prints two tab-separated
+rows, one for the action and one for a full `nodes` read of the resulting screen. It checks the screen before
+moving on, including that a swipe showed new items and the About dialog opened.
+
+The columns give the screen, tool, node lines delivered (including removals, excluding changes past the
+answer limit), UTF-8 bytes of the whole text reply, control commands and wall time in milliseconds.
+Timing covers the server's tool handler and its waits, excluding JSON-RPC and stdio. Shader animates
+continuously, so its calls can spend most of their time waiting for `settle`.
+
+One run on Linux x86_64 with the 0.107.0 image and test APK, using the server at 1911ef81.
+The counter tap by coordinate returned one change in 70 bytes and took five commands. Reading
+the whole screen returned 49 rows in 902 bytes and took three commands. After the swipe the
+reply stopped at 30 changes (619 bytes), while the full list had 68 rows (1,202 bytes).
+Opening About returned six changes in 297 bytes. With only three rows in the dialog, a full
+read was smaller at 203 bytes. Compare both kinds of reply when changing the server.
+
+On macOS with the same debug APK before and after tree pruning (baseline `9ea1631bc`), a full
+Home read went from 49 rows and 902 bytes to 32 rows and 851 bytes. After scrolling, the list
+went from 68 rows and 1,202 bytes to 40 rows and 1,057 bytes. The dialog stayed at three rows
+and 203 bytes. Grouping captions saves more lines than bytes. The first 30 rows of Home now
+include more of the screen, so the launch reply grew from 593 to 839 bytes.
+
+Each full read took two control commands instead of three. A coordinate tap went from five
+to three, a text tap from six to four, and focusing and typing the note from eight to six.
+An already focused editor also saves a tap and a settle.
+
+## Using the optional interpreter
+
+Run `./apksim mcp --engine art --apps DIR` on macOS or Linux for a directory of trusted
+APKs. The owner selects the engine when starting the server. The guest runs offline and
+clients cannot load host plugins or native code. Discover supported calls with `tools/list`.
+These include launching an app, interacting with nodes, typing, taking screenshots,
+changing display settings and inspecting a tree, point or node. Cursor, claims, events,
+recording tools, checkpoint branching, Compose names and recomposition counts are unavailable.
+ART recordings have a different saved-state format and lack the default engine's replay path. See [ART](art.md) for
+the isolation limits before using this mode.

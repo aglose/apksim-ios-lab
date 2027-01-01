@@ -960,6 +960,57 @@ static int handle_command_locked(ApksimSimControls *c,
     return 0;
   }
 
+  if (strcmp(cmd, "tap-id") == 0) {
+    const char *res_id = rest_after_verb(raw_line, "tap-id");
+    if (!res_id || !res_id[0]) {
+      snprintf(reply_buf, reply_cap, "error: usage: tap-id ID");
+      return 0;
+    }
+    int tx = 0, ty = 0;
+    int hit = sim_a11y_tap_id(c->a11y, res_id, &tx, &ty);
+    if (hit < 0) {
+      snprintf(reply_buf, reply_cap, "%s; it may still make this tap", SIM_A11Y_SILENT);
+      return 0;
+    }
+    if (hit == 0) {
+      snprintf(reply_buf, reply_cap, "not found: %s", res_id);
+      return 0;
+    }
+    if (hit == 2) {
+      snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
+      return 0;
+    }
+    char err[640] = {0};
+    if (!sim_input_tap(c->input, (double)tx, (double)ty, err, sizeof(err))) {
+      snprintf(reply_buf, reply_cap, "error: %s", err);
+    } else {
+      snprintf(reply_buf, reply_cap, "tapped %d,%d", tx, ty);
+    }
+    return 0;
+  }
+
+  if (strcmp(cmd, "sensor") == 0) {
+    if (argc >= 2 && strcmp(argv[1], "shake") == 0) {
+      bool silent = false;
+      char *resp = sim_app_ask(c->pool, "shake", &silent);
+      if (resp) {
+        free(resp);
+        snprintf(reply_buf, reply_cap, "ok");
+        return 0;
+      }
+      // Fallback: CoreSimulator shake gesture shortcut (Ctrl+Cmd+Z) when shim is unavailable.
+      char err[640] = {0};
+      if (!sim_input_key(c->input, "Z", 1, true, false, false, true, err, sizeof(err))) {
+        snprintf(reply_buf, reply_cap, "error: %s", err);
+      } else {
+        snprintf(reply_buf, reply_cap, "ok");
+      }
+      return 0;
+    }
+    snprintf(reply_buf, reply_cap, "error: usage: sensor shake");
+    return 0;
+  }
+
   // ---- Device, simulator & network controls ----
   if (strcmp(cmd, "appearance") == 0) {
     if (argc < 2) {
