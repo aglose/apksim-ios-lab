@@ -91,6 +91,20 @@ static BOOL ready;
   XCTFail(@"stop here");
   XCTFail(@"should never execute");
 }
+- (void)testWorkerBeforeWait {
+  self.continueAfterFailure = NO;
+  XCTestExpectation *done = [self expectationWithDescription:@"worker finished"];
+  dispatch_semaphore_t sent = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(0, 0), ^{
+    XCTFail(@"worker failed");
+    [done fulfill];
+    dispatch_semaphore_signal(sent);
+  });
+  // Force the wait to complete without ever entering the main run loop.
+  dispatch_semaphore_wait(sent, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+  [self waitForExpectations:@[done] timeout:0];
+  XCTFail(@"should never execute");
+}
 - (void)testException { [NSException raise:@"Unexpected" format:@"test exception"]; }
 - (void)testTimeout {
   [self expectationWithDescription:@"missing event"];
