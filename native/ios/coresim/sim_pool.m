@@ -15,6 +15,9 @@
 #include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <limits.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -786,6 +789,45 @@ void sim_pool_set_timezone(ApksimSimPool *pool, const char *zone) {
   if (pool) snprintf(pool->timezone, sizeof(pool->timezone), "%s", zone);
 }
 
+// The simulator starts apps one at a time, and SpringBoard starts Spotlight by itself after a boot. launchd starts that one at
+// background priority: on a busy Mac with few cores it waited more than four minutes for a CPU while it was still launchd's
+// proxy, and every later app start waited behind it. Ends such a proxy, so that the next start goes on. Only Spotlight, only of
+// this simulator, and only before it has become the app.
+static void end_stuck_spotlight(const char *udid) {
+  const char *argv[] = {"/bin/ps", "-Axww", "-o", "pid=,ppid=,command=", NULL};
+  char *out = NULL;
+  ApksimSpawnEnd end;
+  if (apksim_spawn_run(argv, NULL, NULL, SIM_STUCK_PS_MS, false, &out, NULL, &end) == 0 && out) {
+    int launchd = 0, pid = 0, parent = 0, at = 0;
+    for (int pass = 0; pass < 2; pass++) {
+      for (const char *line = out; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        if (sscanf(line, "%d %d %n", &pid, &parent, &at) != 2) continue;
+        const char *command = line + at;
+        size_t len = strcspn(command, "\n");
+        if (pass == 0) {
+          if (memmem(command, len, "launchd_sim", 11) && memmem(command, len, udid, strlen(udid))) launchd = pid;
+        } else if (launchd > 1 && parent == launchd && strncmp(command, "xpcproxy_sim UIKitApplication:com.apple.Spotlight[", 50) == 0 &&
+                   kill(pid, SIGKILL) == 0) {
+          fprintf(stderr, "[apksim] coresim: warning: the launch has no answer yet, and the simulator's own start of Spotlight, which "
+                          "app starts wait for, is still launchd's proxy: ended it (pid %d)\n", pid);
+          fflush(stderr);
+        }
+      }
+    }
+  }
+  free(out);
+}
+
+// arg: the udid, and a pipe that gets a byte when the launch has ended.
+static void *watch_app_starts(void *arg) {
+  void **watched = (void **)arg;
+  struct pollfd done = {.fd = *(int *)watched[1], .events = POLLIN};
+  for (int n; (n = poll(&done, 1, SIM_STUCK_MS)) == 0 || (n < 0 && errno == EINTR);) {
+    if (n == 0) end_stuck_spotlight((const char *)watched[0]);
+  }
+  return NULL;
+}
+
 bool sim_pool_launch_app(ApksimSimPool *pool,
                          const char *bundle_id,
                          const char *initial_url,
@@ -864,6 +906,10 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
   char *out = NULL;
   int rc = -1;
   char why[384] = "";
+  int done[2] = {-1, -1};
+  void *watched[] = {pool->udid, done};
+  pthread_t watcher;
+  bool watching = pipe(done) == 0 && pthread_create(&watcher, NULL, watch_app_starts, watched) == 0;
   // A launch without a verdict is made again: --terminate-running-process ends what the first may have started.
   for (int attempt = 1; attempt <= SIM_LAUNCH_ATTEMPTS; attempt++) {
     ApksimSpawnEnd end;
@@ -880,6 +926,9 @@ bool sim_pool_launch_app(ApksimSimPool *pool,
     // The port file stays. The next app replaces it, and until then the port of a killed one refuses. Were the first app only
     // brought to the front, a file removed here would never come back.
   }
+  if (watching && write(done[1], "", 1) == 1) pthread_join(watcher, NULL);  // it uses the pool
+  if (done[0] >= 0) close(done[0]);
+  if (done[1] >= 0) close(done[1]);
   for (size_t i = 0; i < idx; i++) free(env_list[i]);
   free(env_list);
 

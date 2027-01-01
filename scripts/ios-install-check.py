@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -30,7 +31,7 @@ import ios_limits  # noqa: E402
 
 CUT = ("pool_err", "sim_pool_limit_calls", "sim_pool_time_left", "sim_pool_last_why", "simctl_why", "sim_pool_simctl", "install_simctl", "install_pause_ms", "install_now_ms", "install_log",
        "install_host", "last_line", "sim_pool_install_app", "sim_pool_terminate_app", "sim_pool_app_container",
-       "sim_pool_shim_port", "sim_pool_launch_app", "sim_pool_configure_network")
+       "sim_pool_shim_port", "end_stuck_spotlight", "watch_app_starts", "sim_pool_launch_app", "sim_pool_configure_network")
 
 HARNESS = r"""
 #include "ios_archive.h"
@@ -39,6 +40,9 @@ HARNESS = r"""
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -310,6 +314,8 @@ def build(tmp: Path) -> Path:
     code = "\n".join(cut(text, name) for name in CUT)
     assert code.count('"/usr/bin/xcrun"') == 2
     code = code.replace('"/usr/bin/xcrun"', f'"{tmp}/simctl"')
+    assert code.count('"/bin/ps"') == 1
+    code = code.replace('"/bin/ps"', f'"{tmp}/ps"')
     harness = tmp / "harness.c"
     if sys.platform == "darwin":
         harness = tmp / "harness.m"
@@ -335,6 +341,9 @@ static const char *app_list_error(const char *text, const char *bundle_id) {
                     str(harness), str(source), str(CORESIM / "sim_install.c"), "-o", str(binary)], check=True)
     (tmp / "simctl").write_text(SIMCTL.replace("@DIR@", str(tmp)))
     (tmp / "simctl").chmod(0o755)
+    (tmp / "ps").write_text(f'#!/bin/sh\ncat "{tmp}/processes"\n')
+    (tmp / "ps").chmod(0o755)
+    (tmp / "processes").write_text("")
     return binary
 
 
@@ -501,6 +510,32 @@ def check_installs_and_launches(c: Checks, tmp: Path):
     c.check(first == third == "-1 no answer in 1 s: Installing" and 1 <= left <= 500
             and second.startswith(f"-1 no answer in {left / 1000:.3g} s"),
             "the calls of a control command share its time, and later ones have their own again", out)
+
+
+    check_stuck_spotlight(c, tmp, harness)
+
+
+def check_stuck_spotlight(c: Checks, tmp: Path, harness):
+    """A launch that gets its answer only when the process it waits behind has ended, among others that have to stay."""
+    proxy = "xpcproxy_sim UIKitApplication:com.apple.Spotlight[1a2b][rb-legacy]"
+    lines = {"stuck": (21, proxy), "another simulator's": (22, proxy), "already the app": (21, "/RuntimeRoot/Applications/Spotlight.app/Spotlight"),
+             "another app's": (21, "xpcproxy_sim UIKitApplication:an.app[1a2b][rb-legacy]"), "not launchd's": (1, proxy)}
+    running = {name: subprocess.Popen(["sleep", "60"]) for name in lines}
+    threading.Thread(target=running["stuck"].wait, daemon=True).start()  # or it would still have a pid for `kill -0`
+    try:
+        listed = [(running[name].pid, parent, command) for name, (parent, command) in lines.items()]
+        listed += [(22, 1, "launchd_sim /Devices/OTHER/data/var/run/launchd_bootstrap.plist"), (21, 1, "launchd_sim /Devices/UDID/data/var/run/launchd_bootstrap.plist")]
+        (tmp / "processes").write_text("".join(f"{pid:5} {parent:5} {command}\n" for pid, parent, command in listed))
+        pid = running["stuck"].pid
+        out, calls, log = harness({"launch": [f"while kill -0 {pid} 2>/dev/null; do sleep 0.1; done; echo an.app: 4711"]}, "launch", "", 0)
+        ended = [name for name, p in running.items() if p.poll() is not None]
+        c.check(out == "ok 4711" and ended == ["stuck"] and log.count("start of Spotlight") == 1 and f"(pid {pid})" in log,
+                "a launch that waits behind Spotlight's start ends that process, and no other", f"{out} {calls} {ended} {log}")
+    finally:
+        (tmp / "processes").write_text("")
+        for p in running.values():
+            p.kill()
+            p.wait()
 
 
 def main() -> int:

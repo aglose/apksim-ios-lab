@@ -72,6 +72,11 @@ interpolation).
   `scripts/ios-install-check.py` runs `sim_install_test.c` (this logic with a scripted `simctl`), and the
   functions of `sim_pool.m` around it against a stand-in `simctl` that hangs, dies or refuses. Not covered: a `simctl`
   that ends with a status because of a time limit of its own would count as a refusal; none was seen.
+- **A launch behind Spotlight's:** the simulator starts apps one at a time, and after a first boot SpringBoard starts Spotlight by itself, at background
+  priority. On a hosted Mac (3 CPUs, load average 200 to 500) that process got no CPU for up to some four minutes and stayed launchd's proxy
+  (`xpcproxy_sim UIKitApplication:com.apple.Spotlight[...]`), and `simctl launch` waited behind it: 8 of 39 cold starts in a probe, with the diet and without.
+  `end_stuck_spotlight` looks for such a proxy of this simulator 15 s into a launch and every 15 s after that, ends it and prints a warning. In the probe the
+  app was spawned 4 s after that, in both cases. Not explained: 8 more starts were slow (25 to 72 s) before `simctl launch` began.
 - **Launches and controls:** `simctl launch` took under 10 s on most hosted Macs, 79 s on one, and on one it never ended:
   it has two attempts of 120 s, again only when the first had no verdict (`--terminate-running-process` ends what that
   one may have started), and the log says whether the app had started. A control command has 50 s for all its

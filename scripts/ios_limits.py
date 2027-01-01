@@ -5,7 +5,7 @@ from pathlib import Path
 HEADER = Path(__file__).resolve().parent.parent / "native/ios/coresim/sim_limits.h"
 # Options the E2E scripts do not use, calls within a total, and commands after startup.
 ELSEWHERE = {"SIM_KEYCHAIN_MS", "SIM_SHUTDOWN_MS", "SIM_UNINSTALL_MS", "SIM_DIET_CALL_MS", "SIM_READY_CALL_MS",
-             "SIM_QUEUE_MS", "SIM_RELAUNCH_MS", "SIM_APP_REPLY_MS"}
+             "SIM_QUEUE_MS", "SIM_RELAUNCH_MS", "SIM_APP_REPLY_MS", "SIM_STUCK_MS", "SIM_STUCK_PS_MS"}
 # Killing what hangs, unpacking and starting processes on a Mac at a load average of 600.
 MARGIN_SECONDS = 120.0
 # As for controls, give a frame or the end of a run another 10 s for scheduling, encoding and cleanup.
