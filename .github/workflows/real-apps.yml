@@ -23,6 +23,7 @@ concurrency:
 
 env:
   REALAPPS: experimental/ios-linux-macho/realapps
+  REALAPPS_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
   plan:
@@ -37,7 +38,9 @@ jobs:
       - id: plan
         env:
           APPS: ${{ inputs.apps }}
-        run: echo "groups=$(python3 $REALAPPS/build.py --plan 3 $APPS)" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          groups=$(python3 $REALAPPS/build.py --plan 3 $APPS)
+          echo "groups=$groups" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -70,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     outputs:
-      commit: ${{ steps.find.outputs.commit || github.sha }}
+      run: ${{ steps.find.outputs.id || github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,15 +83,18 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 $REALAPPS/image.py "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
-      - if: steps.find.outputs.run
+        run: |
+          set -o pipefail
+          python3 $REALAPPS/image.py "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.find.outputs.id
         uses: actions/download-artifact@v4
         with:
           name: ${{ steps.find.outputs.name }}
-          run-id: ${{ steps.find.outputs.run }}
+          run-id: ${{ steps.find.outputs.id }}
           github-token: ${{ github.token }}
-      - if: "!steps.find.outputs.run"
+      - if: "!steps.find.outputs.id"
         run: |
+          set -o pipefail
           docker buildx build --load --target test -t apksim-ios-linux:test -f experimental/ios-linux-macho/Dockerfile .
           docker save apksim-ios-linux:test | gzip -1 > image.tar.gz
       - uses: actions/upload-artifact@v4
@@ -111,7 +117,7 @@ jobs:
         platform: [iphonesimulator, iphoneos]
     env:
       APPS: ${{ inputs.apps }}
-      IMAGE_COMMIT: ${{ needs.image.outputs.commit }}
+      IMAGE_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.image.outputs.run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -128,7 +134,7 @@ jobs:
       - name: Use the apps
         run: >
           docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/builds:/builds:ro" -v "$PWD/results:/results"
-          -e PYTHONDONTWRITEBYTECODE=1 -e REALAPPS_IMAGE="$IMAGE_COMMIT" -e REALAPPS_LAB_COMMIT="$GITHUB_SHA" apksim-ios-linux:test
+          -e PYTHONDONTWRITEBYTECODE=1 -e REALAPPS_IMAGE="$IMAGE_RUN" -e REALAPPS_RUN -e REALAPPS_LAB_COMMIT="$GITHUB_SHA" apksim-ios-linux:test
           python3 -u /src/$REALAPPS/run.py --runner linux --platform ${{ matrix.platform }} --builds /builds --out /results -j 2 $APPS
       - uses: actions/upload-artifact@v4
         if: always()
@@ -179,10 +185,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: real-apps-{linux,apple,builds}-*
-          path: all
+          pattern: real-apps-{linux,apple}-*
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: real-apps-builds-*
+          path: builds
       - run: |
-          python3 $REALAPPS/report.py --results all
+          python3 $REALAPPS/report.py --results results --builds builds
           mkdir report && cp $REALAPPS/results.json docs/ios-real-apps.md report/
           cat docs/ios-real-apps.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

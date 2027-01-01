@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Puts the results of run.py together: results.json, which is kept in the repository, and docs/ios-real-apps.md, which is made from it.
 
-  report.py --results DIR...   takes what run.py and build.py wrote there into results.json, and writes the page
+  report.py --results DIR... --builds DIR...
+                               takes what run.py and build.py wrote there into results.json, and writes the page
   report.py                    writes the page again, from results.json
   report.py --check            fails when the page is not what results.json and the apps' descriptions make of it
          [--file results.json] [--page docs/ios-real-apps.md]
@@ -18,7 +19,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import common  # noqa: E402
 
-KEPT = ("commit", "status", "reason", "tasks", "gaps", "first_frame_ms", "peak_memory_mb", "attempts", "counted", "date", "lab_commit", "about", "crash")
+KEPT = ("commit", "status", "reason", "tasks", "gaps", "first_frame_ms", "peak_memory_mb", "attempts", "counted", "date", "run", "about", "crash",
+        "launched_twice")
 RUNS = {"apple": "Apple's simulator", "linux": "Linux", "linux-device": "Linux, build for the device"}
 
 
@@ -26,15 +28,22 @@ def run_of(r):
     return "apple" if r["runner"] == "coresim" else "linux-device" if r["platform"] == "iphoneos" else "linux"
 
 
-def collect(folders):
-    """{app: {"build": ..., "runs": {run: ...}}} of all files in these folders."""
+def files(folders, pattern):
+    return sorted(f for folder in folders for f in pathlib.Path(folder).rglob(pattern))
+
+
+def collect(results, builds):
+    """{app: {"build": ..., "runs": {run: ...}}} of the files in these folders. An app's build can leave anything in those of the builds, so of them
+    only NAME/NAME.build.json is read, and nothing there is taken for a result."""
     found = collections.defaultdict(lambda: {"build": None, "runs": {}})
-    for f in sorted(f for folder in folders for f in pathlib.Path(folder).rglob("*.json")):
+    for f in files(builds, "*.build.json"):
         r = json.loads(f.read_text(encoding="utf-8"))
-        if f.name.endswith(".build.json"):
+        if f.parent.name == r["app"] and f.name == f"{r['app']}.build.json":
             found[r["app"]]["build"] = {"commit": r["commit"], "xcode": r["xcode"], "configuration": r["configuration"], "date": r["date"],
                                         "why": {p: b["why"][:600] for p, b in r["builds"].items() if not b["ok"]}}
-        elif r.get("schema") == 1:
+    for f in files(results, "*.json"):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if r.get("schema") == 1 and f.stem == r["app"]:
             if run_of(r) in found[r["app"]]["runs"]:
                 raise SystemExit(f"{f}: a second result of {r['app']} on {run_of(r)}; give the results of one run")
             kept = {k: r[k] for k in KEPT if r.get(k) not in (None, "", [], {})}
@@ -54,11 +63,20 @@ def short(text, n):
 
 def cause(text):
     """The reason of a crash without the frames of the stack before it: those are in the run's log."""
-    return re.sub(r"(\(status -?\d+\) during `[^`]*`: ).*?\[apksim\] exit -?\d+: ", r"\1", " ".join(text.split()))
+    return re.sub(r"(\(status -?\d+\) (?:during `[^`]*`|while it started[^:]*): ).*?\[apksim\] exit -?\d+: ", r"\1", " ".join(text.split()))
+
+
+def count(n, what):
+    return f"{n} {what}{'' if n == 1 else 's'}"
 
 
 def first(text):
     return text[:1].upper() + text[1:]
+
+
+def link(url):
+    """A run of the workflow. Not a commit: those of a branch are gone once it is merged."""
+    return f"[run {url.rpartition('/')[2]}]({url})" if url.startswith("https://") else cell(url)
 
 
 class Report:
@@ -98,6 +116,7 @@ class Report:
         judged = {(a["name"], t["id"]): self.judge(a, t["id"]) for a in apps for t in a["tasks"]}
         n = collections.Counter(judged.values())
         counted = n["same"] + n["worse"]
+        tried = sum(j == "worse" and self.status(a, t["id"], "linux") == "fail" for a in apps for t in a["tasks"] for j in [judged[a["name"], t["id"]]])
         whole = [a for a in apps if {judged[a["name"], t["id"]] for t in a["tasks"]} == {"same"}]
         comparable = [a for a in apps if {judged[a["name"], t["id"]] for t in a["tasks"]} & {"same", "worse"}]
         out = ["# Real iOS apps on the Linux runner", "",
@@ -106,36 +125,45 @@ class Report:
                "swipes, and then a look at whether the thing is there, often after a relaunch. The same file and the same steps run on Apple's iOS Simulator and",
                "on [the Linux runner](../experimental/ios-linux-macho/README.md), which has none of Apple's frameworks.", "", "## Result", ""]
         if counted:
-            out += [f"**{n['same']} of {counted} tasks that work on Apple's simulator work on Linux too**, in {len(comparable)} apps; "
-                    f"{len(whole)} of them do all of their tasks there.", ""]
+            out += [f"**{n['same']} of {counted} tasks that work on Apple's simulator work on Linux too**, in {count(len(comparable), 'app')}. "
+                    f"{count(len(whole), 'app')} {'does' if len(whole) == 1 else 'do'} all of {'its' if len(whole) == 1 else 'their'} tasks there.", ""]
         else:
             out += ["There is no task yet with a result from both.", ""]
         out += ["| | Tasks |", "|---|---:|",
-                f"| Work on both | {n['same']} |", f"| Work on Apple's simulator and not on Linux | {n['worse']} |",
+                f"| Work on both | {n['same']} |", f"| Work on Apple's simulator and fail on Linux | {tried} |",
+                f"| Work on Apple's simulator and are not reached on Linux: the app did not start, or ended or stopped in a task before | {n['worse'] - tried} |",
                 f"| Fail on Apple's simulator: a faulty flow or build, which counts neither way | {n['faulty']} |",
                 f"| No result from Apple's simulator (no run, no build, or the app did not start there), so not counted | {n['no-apple']} |",
-                f"| No result from Linux, so not counted | {n['unknown']} |", f"| All, in {len(apps)} apps | {sum(n.values())} |", ""]
+                f"| No result from Linux, so not counted | {n['unknown']} |", f"| All, in {count(len(apps), 'app')} | {sum(n.values())} |", ""]
         device = [(a, t["id"]) for a in apps for t in a["tasks"] if judged[a["name"], t["id"]] in ("same", "worse", "unknown") and self.run(a, "linux-device")
                   and self.run(a, "linux-device")["status"] not in ("no build", "error")]
         if device:
             good = sum(self.status(a, t, "linux-device") == "pass" for a, t in device)
             out += [f"The build for a real device (`iphoneos`, unsigned) ran on Linux as well, where it could be made: {good} of {len(device)} such tasks.", ""]
-        seconds = sum(r.get("counted", 1) > 1 for a in apps for r in [self.run(a, "linux")] if r), sum(
-            r.get("counted", 1) > 1 for a in apps for r in [self.run(a, "apple")] if r)
-        out += ["A run with a failure is repeated once from a fresh install, on both alike, and the better one counts. \"2nd try\" marks the tasks of such a run: "
-                f"{seconds[0]} apps on Linux, {seconds[1]} on Apple's simulator.", "", "## Apps", "",
+        def repeated(run):
+            rs = [r for r in (self.run(a, run) for a in apps) if r]
+            return f"{count(sum(r.get('attempts', 0) > 1 for r in rs), 'app')} repeated, {sum(r.get('counted', 0) > 1 for r in rs)} of them with the second run counted"
+        out += ["A run with a failure is repeated once from a fresh install, on both alike, and the better one counts, the first if they are alike. "
+                f"On Linux {repeated('linux')}; on Apple's simulator {repeated('apple')}. \"2nd try\" marks the tasks of a second run that counts.", "", "## Apps", "",
                 "| App | Interface | License | Commit | Linux | First frame, Linux / Apple | Peak memory, Linux / Apple |", "|---|---|---|---|---|---|---|"]
         for a in apps:
             js = [judged[a["name"], t["id"]] for t in a["tasks"]]
             known = sum(j in ("same", "worse") for j in js)
             runs = [self.run(a, r) or {} for r in ("linux", "apple")]
             def pair(key, unit, runs=runs):
-                return " / ".join("\u2013" if not r.get(key) else f"{r[key] / 1000:.0f} s" if unit == "ms" and r[key] >= 10000 else f"{r[key]} {unit}" for r in runs)
+                def one(r):
+                    if not r or not any(t["status"] == "pass" for t in r["tasks"].values()):  # a black screen is quick and small
+                        return "\u2013"
+                    if unit == "ms" and r.get("launched_twice"):
+                        return "launched twice"
+                    return "\u2013" if not r.get(key) else f"{r[key] / 1000:.0f} s" if unit == "ms" and r[key] >= 10000 else f"{r[key]} {unit}"
+                return " / ".join(map(one, runs))
             out.append(f"| [{a['name']}](#{a['name'].lower().replace('.', '')}) | {a['ui']} | {cell(a['license'])} | [{a['commit'][:8]}]({a['repo'].removesuffix('.git')}/tree/{a['commit']}) | "
                        + (f"{js.count('same')} of {known}" if known else "not counted") + f" | {pair('first_frame_ms', 'ms')} | {pair('peak_memory_mb', 'MB')} |")
-        out += ["", "The times and sizes are no race. Apple's time is from `simctl launch` to the first window, in a simulator that has just booted on a hosted Mac: most of it is that",
-                "Mac, and it says nothing of an iPhone or of a simulator at rest. Its simulator's own processes are not in the",
-                "memory; on Linux the one process has the frameworks in it. Each is the figure of one run.", "", "## Tasks", ""]
+        out += ["", "The times and sizes are no race. Apple's time is from `simctl launch` to the first window on a hosted Mac, for the first app of each Mac soon after the",
+                "simulator's boot: most of it is that Mac, and it says nothing of an iPhone or of a simulator at rest. \"Launched twice\" means that `simctl` gave no answer",
+                "for two minutes and was asked again, which leaves no time worth giving. Apple's memory is without the simulator's own processes; on Linux the one process",
+                "has the frameworks in it. Each is the figure of one run, and an app of which no task worked has none.", "", "## Tasks", ""]
         for a in apps:
             out += [f"### {a['name']}", ""]
             extra = any(self.run(a, "linux-device") for _ in [0])
@@ -150,8 +178,8 @@ class Report:
                 r = self.run(a, run)
                 if not r:
                     continue
-                if r["status"] != "ran":
-                    out += [f"- {title}, {r['status']}: {cell(short(r.get('reason', ''), 400))}"]
+                if r["status"] != "ran" or r.get("reason"):
+                    out += [f"- {title}, {'stopped' if r['status'] == 'ran' else r['status']}: {cell(short(cause(r.get('reason', '')), 400))}"]
                 for i, t in r["tasks"].items():
                     if t["status"] == "fail":
                         same = run == "linux-device" and (self.run(a, "linux") or {"tasks": {}})["tasks"].get(i, {}).get("reason") == t.get("reason")
@@ -181,10 +209,10 @@ class Report:
                 if r := self.run(a, run):
                     about = r.get("about", {})
                     with_ = ", ".join(filter(None, [about.get("system"), about.get("device"), f"macOS {about['macos']}" if about.get("macos") else "", about.get("xcode"),
-                                                    f"runner image of {about['image'][:12]}" if about.get("image") else ""]))
-                    made[r["date"][:10], r.get("lab_commit", "")[:8], with_].append(a["name"])
-            for (date, commit, with_), names in sorted(made.items()):
-                out.append(f"- {title}: {date}, commit {commit or '?'}{', ' + with_ if with_ else ''}: {', '.join(names)}")
+                                                    f"runner image of {link(about['image'])}" if about.get("image") else ""]))
+                    made[r.get("date", "?")[:10], link(r["run"]) if r.get("run") else "not run by the workflow", with_].append(a["name"])
+            for (date, where, with_), names in sorted(made.items()):
+                out.append(f"- {title}: {date}, {where}{', ' + with_ if with_ else ''}: {', '.join(names)}")
             if not made:
                 out.append(f"- {title}: no run")
         xcodes = collections.defaultdict(list)
@@ -201,6 +229,7 @@ class Report:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--results", type=pathlib.Path, nargs="+")
+    p.add_argument("--builds", type=pathlib.Path, nargs="+", default=[])
     p.add_argument("--file", type=pathlib.Path, default=common.HERE / "results.json")
     p.add_argument("--page", type=pathlib.Path, default=common.ROOT / "docs/ios-real-apps.md")
     p.add_argument("--check", action="store_true")
@@ -208,7 +237,7 @@ def main():
     apps = common.load()
     results = json.loads(a.file.read_text(encoding="utf-8")) if a.file.exists() else {}
     if a.results:
-        new = {n: r for n, r in collect(a.results).items() if r["runs"]}
+        new = {n: r for n, r in collect(a.results, a.builds).items() if r["runs"]}
         if unknown := set(new) - set(apps):
             raise SystemExit(f"results of apps that are not in apps/: {', '.join(sorted(unknown))}")
         if not new:

@@ -19,6 +19,12 @@ TYPED = str.maketrans({"\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"
 ASSERTIONS = {"wait_text", "no_text", "expect", "above"}
 
 
+def switch_state(text):
+    """Whether `on`, `1` or `Wi-Fi (1)` says on, or None: `Location` ends like one, and is none."""
+    m = re.fullmatch(r"(?:.*\()?(0|1|on|off)\)?", text, re.I | re.S)
+    return m[1].lower() in ("1", "on") if m and ("(" in text) == text.endswith(")") else None
+
+
 class Failure(Exception):
     """A task failed: the app did not do what the flow says that it does."""
 
@@ -103,7 +109,15 @@ class Channel:
             self.close()
             raise Ended((f"the runner ended with status {code} before the app was up" if code is not None else f"the app was not up after {start_seconds} s")
                         + ": " + self.last_words())
-        self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+        try:  # the port is there before the app's own code runs, which may end it all
+            self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+        except OSError as e:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(10)
+            code = self.proc.poll()
+            self.close()
+            self.reader.join(2)
+            raise Ended(f"the app ended (status {code}) while it started, {e}: {self.last_words()}")
         self.file = self.sock.makefile("rw", encoding="utf-8", newline="\n")
 
     def last_words(self):
@@ -178,7 +192,7 @@ class App:
             if not isinstance(e, Ended):
                 result["screen"] = self._screen()
                 result["shot"] = self._picture(f"{id}-failed")
-            if not go_on or not isinstance(e, Failure):
+            if not go_on or not isinstance(e, Failure) or isinstance(e, Ended):  # without an app there is nothing to go on with
                 raise
         finally:
             result["seconds"] = round(time.monotonic() - began, 1)
@@ -188,9 +202,11 @@ class App:
     def nodes(self):
         """What is on the screen, in the order that the app draws it."""
         w, h = self._screen_size()
-        reply = self._cmd("nodes", ok_errors=True)
-        if reply.startswith("error"):  # a busy app: the next question will tell
-            return []
+        end = time.monotonic() + 10 * self._slow
+        while (reply := self._cmd("nodes", ok_errors=True)).startswith(("error", "unknown command")):  # a busy app, and no empty screen
+            if time.monotonic() > end:
+                raise Failure(f"the screen cannot be read: {reply[:300]}")
+            time.sleep(0.3)
         return [n for n in parse_nodes(reply) if "offscreen" not in n.flags and n.rect[2] > 0 and n.rect[3] > 0 and n.rect[0] < w and n.rect[1] < h
                 and n.rect[2] > n.rect[0] and n.rect[3] > n.rect[1]]
 
@@ -220,12 +236,13 @@ class App:
         nodes = self.nodes()
         named = [n for n in nodes if matches(n, what)]
         for n in named:
-            if m := re.search(r"(?:^|\()(0|1|on|off)\)?$", n.desc, re.I) or (n.role in ("Switch", "UISwitch") and re.fullmatch("(0|1|on|off)", n.text, re.I)):
-                return m[1].lower() in ("1", "on")
+            for t in (n.desc, n.text if "Switch" in n.role else ""):
+                if (on := switch_state(t)) is not None:
+                    return on
         for n in named:
             for s in nodes:
-                if "Switch" in s.role and s.rect[1] < (n.rect[1] + n.rect[3]) / 2 < s.rect[3] and (m := re.search(r"(0|1|on|off)\)?$", s.desc or s.text, re.I)):
-                    return m[1].lower() in ("1", "on")
+                if "Switch" in s.role and s.rect[1] < (n.rect[1] + n.rect[3]) / 2 < s.rect[3] and (on := switch_state(s.desc or s.text)) is not None:
+                    return on
         raise Failure(f"no switch {said(what)}")
 
     # ---- Assertions ----

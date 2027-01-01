@@ -42,7 +42,7 @@ typographic quotes are the same. What lies under a sheet is still found: ask for
 
 | | |
 |---|---|
-| `with app.task(id, go_on=False):` | one task of `app.json`. The first failure ends the flow, and the tasks after it count as not reached. With `go_on=True` the flow goes on after a failure: only when the next task does not need this one, and begin that one with `relaunch()` |
+| `with app.task(id, go_on=False):` | one task of `app.json`. The first failure ends the flow, and the tasks after it count as not reached. With `go_on=True` the flow goes on after a failure: only when the next task does not need this one, and begin that one with `relaunch()`. When the app has ended, nothing goes on |
 | **Assertions** | a task has to end in one of these |
 | `app.wait_text(what, seconds=10)` | it is on the screen, or comes within that time |
 | `app.no_text(what, seconds=10)` | it is not on the screen, or goes, and does not come back at once |
@@ -80,7 +80,7 @@ python3 build.py --out builds MrTip                                       # a Ma
 docker run --rm --network none -v "$PWD/../../..:/src:ro" -v "$PWD/builds:/builds:ro" -v "$PWD/out:/out" apksim-ios-linux:test \
   python3 /src/experimental/ios-linux-macho/realapps/run.py --runner linux --builds /builds --out /out MrTip
 python3 run.py --runner coresim --builds builds --out out-apple MrTip      # a Mac with Xcode: Apple's simulator
-python3 report.py --results builds out out-apple                           # results.json and docs/ios-real-apps.md
+python3 report.py --results out out-apple --builds builds                  # results.json and docs/ios-real-apps.md
 python3 selftest.py                                                        # the scripts, without an app; one of the quick checks
 ```
 
@@ -89,4 +89,6 @@ What is counted, and how:
 - A task counts only when it passes on Apple's simulator. When it does not, the flow or the build is at fault: it stays in the table, marked, and counts neither way. An app that Apple's simulator did not even start is no result.
 - After a failure the whole flow runs once more from a fresh install, on both alike. The better run counts, and the page says that it was the second.
 - New results of an app replace all that is known of it. Results of another commit than the one in `app.json` are not used.
+- What the app does is no fault of the flow: an app that ends at its launch "did not start", one that ends in a task has failed that one, and the tasks after it are
+  not reached, with `go_on` too. Those count against the runner all the same, and the page tells them from the ones that were tried.
 - `run.py` ends with 1 only for a faulty flow or a fault of its own. Do not take out or ease a task because it fails on Linux: that is what the page is for.

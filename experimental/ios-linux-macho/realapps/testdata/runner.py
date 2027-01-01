@@ -1,5 +1,6 @@
 """Stands in for a runner in selftest.py: a shopping list that speaks the control protocol. FAKE says what is wrong with it: nothing, `forgets`
-(its items are gone after a restart), `crashes` (when it is restarted), `once` (crashes, but only the first time: FAKE_STATE), `hangs`, `never` (does not start)."""
+(its items are gone after a restart), `crashes` (when it is restarted), `once` (crashes, but only the first time: FAKE_STATE), `hangs`, `never` (does not start),
+`refuses` (ends when its port is there, before anybody has asked), `dies` (ends at the first question), `dies-once` (so, but only the first time)."""
 import base64
 import os
 import pathlib
@@ -10,11 +11,16 @@ MODE = os.environ.get("FAKE", "")
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 if MODE == "never":
     sys.exit("fatal: no such framework")
-if MODE == "once":
+if MODE in ("once", "dies-once"):
     mark = pathlib.Path(os.environ["FAKE_STATE"])
-    MODE = "" if mark.exists() else "crashes"
+    MODE = "" if mark.exists() else {"once": "crashes", "dies-once": "dies"}[MODE]
     mark.touch()
 server = socket.create_server(("127.0.0.1", 0))
+if MODE == "refuses":
+    port = server.getsockname()[1]
+    server.close()
+    print(f"[apksim] control port {port}", flush=True)
+    sys.exit("fatal: image not found")
 print(f"[apksim] control port {server.getsockname()[1]}", flush=True)
 print("[apksim] first frame 12.5 ms", flush=True)
 items, typed, focus, swiped = [], "", False, False
@@ -33,6 +39,9 @@ connection, _ = server.accept()
 with connection, connection.makefile("rw", encoding="utf-8", newline="\n") as f:
     for line in f:
         command, *args = line.split()
+        if MODE == "dies":
+            print("fatal: no delegate", flush=True)
+            os._exit(134)
         reply = "pong" if command == "ping" else "ok"
         if command == "nodes":
             reply = nodes()

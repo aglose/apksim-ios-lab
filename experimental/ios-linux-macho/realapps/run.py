@@ -7,7 +7,7 @@
 
 Both run the very same file, the build for the simulator, unless --platform says otherwise. An attempt with a failure is followed by a second one from
 the start, on both runners alike, and the report says so when only the second one passed. The exit status is 0 when every app was tried: a failed task
-is a result. It is 1 when a flow is wrong, or when something here is.
+is a result. It is 1 when a flow is wrong, or when something here is. What the app does, its end at the launch too, is never a fault of the flow.
 """
 import argparse
 import concurrent.futures
@@ -48,6 +48,9 @@ class Linux:
 
     def launch(self, app, file, state, log):
         return driver.Channel([*self.command, *ALIKE, "--state", state, file], log, self.start_seconds)
+
+    def launched_twice(self, lines):
+        return False
 
     def first_frame(self, lines):
         m = next(filter(None, (re.search(r"\[apksim\] first frame ([\d.]+) ms", x) for x in lines)), None)
@@ -92,8 +95,14 @@ class CoreSim:
         command = [common.ROOT / "apksim", "--headless", "--ios-backend", "coresim", "--ios-profile", "diet", *ALIKE, file]
         return driver.Channel(command, log, self.start_seconds, {"APKSIM_HOME": str(self.state)})
 
+    def launched_twice(self, lines):
+        """simctl gave no answer for two minutes, and the runner asked it again: the time it gives then is mostly that wait."""
+        return any("coresim: warning: launch attempt" in x for x in lines)
+
     def first_frame(self, lines):
         """From the launch until the app has a window, as the runner tells it: simctl's own time is in it."""
+        if self.launched_twice(lines):
+            return None
         took = [re.search(rf"\[apksim\] coresim: {what} in ([\d.]+) s", "\n".join(lines)) for what in ("app launched", "app has a window")]
         return round(sum(float(m[1]) for m in took) * 1000) if all(took) else None
 
@@ -144,62 +153,80 @@ def attempt(runner, app, file, folder, number):
     """One run of the flow from a fresh install."""
     folder.mkdir(parents=True, exist_ok=True)
     ids = [t["id"] for t in app["tasks"]]
-    got = {"tasks": {}, "gaps": [], "first_frame_ms": None, "peak_memory_mb": None, "flow_error": "", "start_error": "", "crash": ""}
+    got = {"tasks": {}, "gaps": [], "first_frame_ms": None, "peak_memory_mb": None, "launched_twice": False,
+           "flow_error": "", "start_error": "", "stopped": "", "crash": ""}
     log, program, since, channel, done, peak = folder / "log.txt", program_of(file), time.time(), None, threading.Event(), [0]
     began = time.monotonic()
+
+    def not_started(e):
+        got["start_error"] = str(e)
+        got["tasks"] = {i: not_reached("the app did not start") for i in ids}
+        got["crash"] = runner.crash(channel, program, since) if channel or runner.name == "coresim" else ""
+        got["seconds"] = round(time.monotonic() - began, 1)
+        return got
     with tempfile.TemporaryDirectory(prefix="realapps-", ignore_cleanup_errors=True) as state:
         try:
             channel = runner.launch(app, file, state, log)
         except driver.Ended as e:
-            got["start_error"] = str(e)
-            got["tasks"] = {i: not_reached("the app did not start") for i in ids}
-            got["crash"] = runner.crash(None, program, since) if runner.name == "coresim" else ""
-            return got
+            return not_started(e)
 
         def watch():
             while not done.wait(0.5 if runner.name == "linux" else 2):
                 peak[0] = max(peak[0], runner.memory(channel, state, program) or 0)
-        threading.Thread(target=watch, daemon=True).start()
-        on = driver.App(channel, ids, str(folder), float(os.environ.get("APKSIM_TEST_SLOW", "1")), float(os.environ.get("REALAPPS_LIMIT") or runner.limit))
         try:
-            on._settle()
-            on.shot("start")
-            load_flow(app["name"])(on)
-            if missing := [i for i in ids if i not in on._results]:
-                raise driver.Faulty(f"the flow ended without {', '.join(missing)}")
-        except driver.Failure as e:
-            if not on._results or all(r["status"] == "pass" for r in on._results.values()):
-                got["flow_error"] = f"between the tasks: {e}"
-        except Exception as e:
-            got["flow_error"] = str(e) if isinstance(e, driver.Faulty) else "".join(traceback.format_exception(e)[-3:])
-        got["tasks"] = {i: on._results.get(i) or not_reached("the flow ended before") for i in ids}
-        if any(r["status"] == "fail" for r in on._results.values()):
+            threading.Thread(target=watch, daemon=True).start()
+            on = driver.App(channel, ids, str(folder), float(os.environ.get("APKSIM_TEST_SLOW", "1")), float(os.environ.get("REALAPPS_LIMIT") or runner.limit))
             try:
-                channel.send("ping", 30)
-            except driver.Ended:
-                got["crash"] = runner.crash(channel, program, since)
-        try:
-            if runner.name == "linux" and (gaps := channel.send("gaps", 30)) != "none":
-                got["gaps"] = gaps.split("; ")
-            peak[0] = max(peak[0], runner.memory(channel, state, program) or 0)
-            channel.send("quit", 60)
-            channel.proc.wait(60)
-        except (driver.Ended, subprocess.TimeoutExpired):
-            pass
-        done.set()
-        runner.close(channel)
-    got["gaps"] = sorted({*got["gaps"], *(x.split("gap: ", 1)[1] for x in channel.lines if "[apksim] gap: " in x)})
+                on._settle()
+                on.nodes()  # it is up when it can say what is on its screen
+                on.shot("start")
+            except driver.Failure as e:
+                return not_started(e)
+            try:
+                load_flow(app["name"])(on)
+                if missing := [i for i in ids if i not in on._results]:
+                    raise driver.Faulty(f"the flow ended without {', '.join(missing)}")
+            except driver.Failure as e:
+                if not any(r["status"] == "fail" for r in on._results.values()):  # the app's doing all the same, and the tasks after it are not reached
+                    got["stopped"] = f"between the tasks: {e}"
+            except Exception as e:
+                got["flow_error"] = str(e) if isinstance(e, driver.Faulty) else "".join(traceback.format_exception(e)[-3:])
+            got["tasks"] = {i: on._results.get(i) or not_reached("the flow ended before") for i in ids}
+            if got["stopped"] or any(r["status"] == "fail" for r in on._results.values()):
+                try:
+                    channel.send("ping", 30)
+                except driver.Ended:
+                    got["crash"] = runner.crash(channel, program, since)
+            try:
+                if runner.name == "linux" and (gaps := channel.send("gaps", 30)) != "none":
+                    got["gaps"] = gaps.split("; ")
+                peak[0] = max(peak[0], runner.memory(channel, state, program) or 0)
+                channel.send("quit", 60)
+                channel.proc.wait(60)
+            except (driver.Ended, subprocess.TimeoutExpired):
+                pass
+        finally:
+            done.set()
+            runner.close(channel)
+            got["gaps"] = sorted({*got["gaps"], *(x.split("gap: ", 1)[1] for x in channel.lines if "[apksim] gap: " in x)})
     got["first_frame_ms"] = runner.first_frame(channel.lines)
+    got["launched_twice"] = runner.launched_twice(channel.lines)
     got["peak_memory_mb"] = round(peak[0]) or None
     got["seconds"] = round(time.monotonic() - began, 1)
     return got
 
 
+def base(runner, app, platform):
+    """What every result has, whatever came of it: report.py counts on it."""
+    return {"schema": 1, "app": app["name"], "commit": app["commit"], "runner": runner.name, "platform": platform, "lab_commit": common.git_commit(),
+            "run": os.environ.get("REALAPPS_RUN", ""), "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "attempts": 0, "counted": 0,
+            "gaps": [], "about": {}}
+
+
 def run_app(runner, app, builds, out, platform):
     name = app["name"]
-    result = {"schema": 1, "app": name, "commit": app["commit"], "runner": runner.name, "platform": platform, "lab_commit": common.git_commit(),
-              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "attempts": 0}
-    build = builds / f"{name}.build.json"
+    result = base(runner, app, platform)
+    build = builds / name / f"{name}.build.json"
     info = json.loads(build.read_text()) if build.exists() else {"commit": None, "builds": {}}
     made = info["builds"].get(platform, {"ok": False, "why": "it was not built"})
     if made["ok"] and info["commit"] != app["commit"]:
@@ -209,7 +236,7 @@ def run_app(runner, app, builds, out, platform):
     shutil.rmtree(out / name, ignore_errors=True)
     tries = []
     for n in range(1, ATTEMPTS + 1):
-        tries.append(attempt(runner, app, builds / made["file"], out / name / str(n), n))
+        tries.append(attempt(runner, app, builds / name / common.artifact(name, platform), out / name / str(n), n))
         if tries[-1]["flow_error"] or not tries[-1]["start_error"] and all(t["status"] == "pass" for t in tries[-1]["tasks"].values()):
             break
     # The one that got furthest counts, the earlier of two that are alike; the other is in the file too.
@@ -219,7 +246,7 @@ def run_app(runner, app, builds, out, platform):
         if t["shot"]:
             t["shot"] = f"{name}/{best + 1}/{t['shot']}"
     status = "faulty flow" if got["flow_error"] else "did not start" if got["start_error"] else "ran"
-    return {**result, "attempts": len(tries), "counted": best + 1, "status": status, "reason": got["flow_error"] or got["start_error"], **got,
+    return {**result, "attempts": len(tries), "counted": best + 1, "status": status, "reason": got["flow_error"] or got["start_error"] or got["stopped"], **got,
             "gaps": sorted({g for t in tries for g in t["gaps"]}), "others": [t for i, t in enumerate(tries) if i != best]}
 
 
@@ -246,15 +273,16 @@ def main():
 
     def one(app):
         try:
-            return run_app(runner, app, a.builds.resolve(), out, a.platform)
+            r = run_app(runner, app, a.builds.resolve(), out, a.platform)
+            r["about"] = runner.about()
         except Exception:
-            return {"schema": 1, "app": app["name"], "commit": app["commit"], "runner": runner.name, "platform": a.platform, "status": "error",
-                    "reason": traceback.format_exc()[-1500:], "tasks": {t["id"]: not_reached("run.py failed") for t in app["tasks"]}}
+            r = {**base(runner, app, a.platform), "status": "error", "reason": traceback.format_exc()[-1500:],
+                 "tasks": {t["id"]: not_reached("run.py failed") for t in app["tasks"]}}
+        common.write_json(out / f"{app['name']}.json", r)  # now, so that the end of this job takes only the apps that are left
+        return r
     try:
         with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
             for app, r in zip(apps.values(), pool.map(one, apps.values())):
-                r["about"] = runner.about()
-                common.write_json(out / f"{app['name']}.json", r)
                 wrong += r["status"] in ("faulty flow", "error")
                 passed = sum(t["status"] == "pass" for t in r["tasks"].values())
                 print(f"{app['name']} on {runner.name} ({a.platform}): {r['status']}, {passed} of {len(r['tasks'])} tasks"

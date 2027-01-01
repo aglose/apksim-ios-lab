@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Builds the apps from their own repositories, each at its commit, with Xcode: on a Mac, which real-apps.yml has from GitHub.
 
-  build.py --out DIR [APP...]      DIR/NAME-iphonesimulator.app.zip, DIR/NAME-iphoneos.ipa if that builds too, DIR/NAME.build.json, DIR/NAME.log
+  build.py --out DIR [APP...]      DIR/NAME/ with NAME-iphonesimulator.app.zip, NAME-iphoneos.ipa if that builds too, NAME.build.json and NAME.log
   build.py --plan N [APP...]       the apps in at most N groups, as the matrix of a workflow
 
 No certificate is used: a build for the simulator is signed ad hoc, as Xcode's own are, and one for the device not at all. What an app's repository
-says runs here, so this belongs on a machine without secrets. The results are not ours to hand out: they are kept as artifacts for a few days.
+says runs here, so this belongs on a machine without secrets. Each app is built in a folder of its own, and only the four files above are taken from it. The results are not ours to hand out: they are kept as artifacts for a few days.
 """
 import argparse
 import datetime
@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -112,7 +113,7 @@ def build(app, out):
             return result
         where = ["-workspace", app["workspace"]] if app.get("workspace") else ["-project", app["project"]]
         for platform in common.PLATFORMS:
-            start, file = time.monotonic(), out / f"{name}-{platform}{'.ipa' if platform == 'iphoneos' else '.app.zip'}"
+            start, file = time.monotonic(), out / common.artifact(name, platform)
             try:
                 step(log, f"build for {platform}",
                      ["xcodebuild", *where, "-scheme", app["scheme"], "-configuration", app["configuration"], "-sdk", platform, "-destination",
@@ -124,6 +125,29 @@ def build(app, out):
                 file.unlink(missing_ok=True)
                 result["builds"][platform] = {"ok": False, "why": str(e)}
     result["seconds"] = round(time.monotonic() - began)
+    return result
+
+
+def one(app, out):
+    """Builds it aside and then puts what is ours into out/NAME. Whatever happens, there is a result."""
+    name = app["name"]
+    with tempfile.TemporaryDirectory(prefix="realapps-out-", ignore_cleanup_errors=True) as aside:
+        aside = pathlib.Path(aside)
+        try:
+            result = build(app, aside)
+        except Exception as e:
+            why = f"build.py failed: {type(e).__name__}: {e}"[:900]
+            with open(aside / f"{name}.log", "a", encoding="utf-8") as f:
+                f.write(traceback.format_exc())
+            result = {"app": name, "commit": app["commit"], "xcode": app["xcode"], "configuration": app["configuration"],
+                      "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+                      "builds": {p: {"ok": False, "why": why} for p in common.PLATFORMS}}
+        shutil.rmtree(out / name, ignore_errors=True)
+        (out / name).mkdir(parents=True)
+        for file in [f"{name}.log", *(common.artifact(name, p) for p, b in result["builds"].items() if b["ok"])]:
+            if (aside / file).is_file() and not (aside / file).is_symlink():
+                shutil.copyfile(aside / file, out / name / file)
+        common.write_json(out / name / f"{name}.build.json", result)
     return result
 
 
@@ -143,8 +167,7 @@ def main():
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
     for name, app in apps.items():
-        result = build(app, a.out)
-        common.write_json(a.out / f"{name}.build.json", result)
+        result = one(app, a.out)
         for platform, b in result["builds"].items():
             print(f"{'ok  ' if b['ok'] else 'FAIL'} {name} {platform}: " + (f"{b['bytes'] >> 10} KB, {b['seconds']} s" if b["ok"] else b["why"]), flush=True)
     # An app that does not build is a result, which the report shows: it does not keep the others from running.

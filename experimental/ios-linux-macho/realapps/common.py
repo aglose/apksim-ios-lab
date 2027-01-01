@@ -4,6 +4,10 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
+
+if sys.version_info < (3, 10):
+    sys.exit(f"the real-app scripts need Python 3.10 or later, and this is {sys.version.split()[0]} ({sys.executable})")
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
@@ -62,6 +66,11 @@ def git_commit(folder=ROOT):
         return os.environ["REALAPPS_LAB_COMMIT"]
     r = subprocess.run(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True, text=True)
     return r.stdout.strip()
+
+
+def artifact(name, platform):
+    """What build.py calls a build, and the only name that run.py takes it by."""
+    return f"{name}-{platform}{'.ipa' if platform == 'iphoneos' else '.app.zip'}"
 
 
 def write_json(path, value):

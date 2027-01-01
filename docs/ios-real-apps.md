@@ -8,12 +8,13 @@ on [the Linux runner](../experimental/ios-linux-macho/README.md), which has none
 
 ## Result
 
-**7 of 14 tasks that work on Apple's simulator work on Linux too**, in 3 apps; 1 of them do all of their tasks there.
+**7 of 14 tasks that work on Apple's simulator work on Linux too**, in 3 apps. 1 app does all of its tasks there.
 
 | | Tasks |
 |---|---:|
 | Work on both | 7 |
-| Work on Apple's simulator and not on Linux | 7 |
+| Work on Apple's simulator and fail on Linux | 3 |
+| Work on Apple's simulator and are not reached on Linux: the app did not start, or ended or stopped in a task before | 4 |
 | Fail on Apple's simulator: a faulty flow or build, which counts neither way | 0 |
 | No result from Apple's simulator (no run, no build, or the app did not start there), so not counted | 0 |
 | No result from Linux, so not counted | 0 |
@@ -21,19 +22,20 @@ on [the Linux runner](../experimental/ios-linux-macho/README.md), which has none
 
 The build for a real device (`iphoneos`, unsigned) ran on Linux as well, where it could be made: 7 of 14 such tasks.
 
-A run with a failure is repeated once from a fresh install, on both alike, and the better one counts. "2nd try" marks the tasks of such a run: 0 apps on Linux, 0 on Apple's simulator.
+A run with a failure is repeated once from a fresh install, on both alike, and the better one counts, the first if they are alike. On Linux 2 apps repeated, 0 of them with the second run counted; on Apple's simulator 0 apps repeated, 0 of them with the second run counted. "2nd try" marks the tasks of a second run that counts.
 
 ## Apps
 
 | App | Interface | License | Commit | Linux | First frame, Linux / Apple | Peak memory, Linux / Apple |
 |---|---|---|---|---|---|---|
-| [CardDecks](#carddecks) | ObjC | MIT | [378584bc](https://github.com/aharren/CardDecks/tree/378584bc0ec11c5045bf64e709aa4c1c63133a30) | 0 of 5 | 228 ms / 23 s | 29 MB / 283 MB |
+| [CardDecks](#carddecks) | ObjC | MIT | [378584bc](https://github.com/aharren/CardDecks/tree/378584bc0ec11c5045bf64e709aa4c1c63133a30) | 0 of 5 | – / 23 s | – / 283 MB |
 | [HexaCalc](#hexacalc) | UIKit | MIT | [0c85befa](https://github.com/AnthonyH93/HexaCalc/tree/0c85befa8ff470924eaae18ac712fa0194bd0ade) | 2 of 4 | 65 ms / 180 s | 85 MB / 265 MB |
 | [MrTip](#mrtip) | SwiftUI | MIT | [9abfb38c](https://github.com/csprasad/Mr-Tip/tree/9abfb38c122b0fb60730001ec3de5b667bebf4c8) | 5 of 5 | 126 ms / 15 s | 114 MB / 343 MB |
 
-The times and sizes are no race. Apple's time is from `simctl launch` to the first window, in a simulator that has just booted on a hosted Mac: most of it is that
-Mac, and it says nothing of an iPhone or of a simulator at rest. Its simulator's own processes are not in the
-memory; on Linux the one process has the frameworks in it. Each is the figure of one run.
+The times and sizes are no race. Apple's time is from `simctl launch` to the first window on a hosted Mac, for the first app of each Mac soon after the
+simulator's boot: most of it is that Mac, and it says nothing of an iPhone or of a simulator at rest. "Launched twice" means that `simctl` gave no answer
+for two minutes and was asked again, which leaves no time worth giving. Apple's memory is without the simulator's own processes; on Linux the one process
+has the frameworks in it. Each is the figure of one run, and an app of which no task worked has none.
 
 ## Tasks
 
@@ -99,9 +101,9 @@ What the Linux runner itself wrote down as missing while these apps ran (`gaps`)
 
 ## Runs
 
-- Apple's simulator: 2027-01-01, commit 655b668c, iOS 26.2, apksim-iPhone 17, macOS 15.8.3, Xcode 16.4 Build version 16F6: CardDecks, HexaCalc, MrTip
-- Linux: 2027-01-01, commit 655b668c, runner image of 4a3f290afd25: CardDecks, HexaCalc, MrTip
-- Linux, build for the device: 2027-01-01, commit 655b668c, runner image of 4a3f290afd25: CardDecks, HexaCalc, MrTip
+- Apple's simulator: 2027-01-01, not run by the workflow, iOS 26.2, apksim-iPhone 17, macOS 15.8.3, Xcode 16.4 Build version 16F6: CardDecks, HexaCalc, MrTip
+- Linux: 2027-01-01, not run by the workflow, runner image of 4a3f290afd252dac6dcd440a0f538dd2d33af5a9: CardDecks, HexaCalc, MrTip
+- Linux, build for the device: 2027-01-01, not run by the workflow, runner image of 4a3f290afd252dac6dcd440a0f538dd2d33af5a9: CardDecks, HexaCalc, MrTip
 - Built with Xcode 26.3, Release: CardDecks, HexaCalc, MrTip
 
 How to run it, and how to add an app: [realapps](../experimental/ios-linux-macho/realapps/README.md).
