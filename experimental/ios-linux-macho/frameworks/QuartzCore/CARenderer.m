@@ -132,7 +132,9 @@ static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alp
                                                                                          : CAIRO_FILTER_BILINEAR;
   CGRect c = v->contentsCenter;
   if (c.size.width >= 1 && c.size.height >= 1) {
-    if (inContext && src.size.width > 0 && src.size.height > 0 && dst.size.width > 0 && dst.size.height > 0) {
+    // Outside the picture, drawPart must extend the edge pixels over the rest of dst.
+    if (inContext && src.origin.x >= 0 && src.origin.y >= 0 && CGRectGetMaxX(src) <= w && CGRectGetMaxY(src) <= h &&
+        src.size.width > 0 && src.size.height > 0 && dst.size.width > 0 && dst.size.height > 0) {
       // renderInContext: draws the whole picture and clips it to the part that shows. An edge within a pixel is smoothed by both where
       // the picture is not cut, so it is fainter than on the screen.
       double kx = dst.size.width / src.size.width, ky = dst.size.height / src.size.height;

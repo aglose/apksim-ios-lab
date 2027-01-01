@@ -188,9 +188,10 @@ static void symbols_again(void) {
 // Numbers from the simulator (iOS 26): renderInContext: smooths the edge of a picture twice, but once where contentsRect cuts it.
 static void edges_in_context(void) {
   static const struct { const char *name; CGRect part; int left, right; } all[] = {
-      {"a whole picture", {{0, 0}, {1, 1}}, 131, 131}, {"cut at both sides", {{0.25, 0}, {0.5, 1}}, 77, 77}, {"cut at the right", {{0, 0}, {0.5, 1}}, 131, 77}};
+      {"a whole picture", {{0, 0}, {1, 1}}, 131, 131}, {"cut at both sides", {{0.25, 0}, {0.5, 1}}, 77, 77}, {"cut at the right", {{0, 0}, {0.5, 1}}, 131, 77},
+      {"padded at the right", {{0, 0}, {2, 1}}, 77, 77}};
   UIImage *red = drawn(CGSizeMake(4, 4), ^{ [[UIColor redColor] setFill], UIRectFill(CGRectMake(0, 0, 4, 4)); });
-  for (int i = 0; i < 3; i++) {
+  for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
     CALayer *outer = [CALayer layer], *l = [CALayer layer];
     outer.frame = CGRectMake(0, 0, 8, 8);
     l.frame = CGRectMake(1.3, 1.3, 4.4, 4.4);
