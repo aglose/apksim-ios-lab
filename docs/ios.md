@@ -21,7 +21,7 @@ backend that matches the binary:
 
 | Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
 |---|---|---|---|
-| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots it without about 120 background services that an app under test does not need (`--ios-profile diet`). | About 1.3 GB where the untouched simulator has 3 to 4 GB; ~1.2–3.2 s warm pool launch. |
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots it without about 120 background services that an app under test does not need (`--ios-profile diet`). | On GitHub’s macOS runners, a new simulator used 1,309 MiB with a median pooled launch of 3.8 s. |
 | Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, rewrites `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` inside the wrapped copy, sanitizes restricted entitlements, ad-hoc re-signs, and launches as one native macOS process with SIP enabled (no `launchd_sim` or `SpringBoard`). | ~11–16 MB smoke footprint (~60–200 MB typical app), ~0.6 s cold start. |
 | FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
 
@@ -38,12 +38,13 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, Watch, News, ...). The wallpaper service stays on so switching to dark
   appearance keeps the app on screen. A simulator with an earlier diet's wallpaper override restarts once to restore it.
 
-  Measured on GitHub's macOS runners (3 CPUs, iOS 26.2, medians of 6 or 7 starts each):
+  The table shows medians of 6 or 7 starts per configuration on GitHub's macOS runners (3 CPUs, iOS 26.2).
+  These measurements exclude the one-time restart for older simulators.
 
   | | `--ios-profile full` | earlier diet | diet |
   |---|---|---|---|
-  | memory of the whole simulator, new | 3.9 GB, 260 processes | 3.8 GB, 251 | **1.3 GB, 86** |
-  | memory after a later boot | 3.2 GB, 230 processes | 2.6 GB, 184 | **1.3 GB, 85** |
+  | memory of the whole simulator, new | 3,981 MiB, 260 processes | 3,884 MiB, 251 | **1,309 MiB, 86** |
+  | memory after a later boot | 3,255 MiB, 230 processes | 2,634 MiB, 184 | **1,299 MiB, 85** |
   | from the first boot to the running app | 199 s | 238 s | **82 s** |
   | from a later boot to the running app | 105 s | 112 s | **45 s** |
 
