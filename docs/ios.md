@@ -48,8 +48,6 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   | from the first boot to the running app | 199 s | 238 s | **82 s** |
   | from a later boot to the running app | 105 s | 112 s | **45 s** |
 
-  An app that keeps photos, contacts, calendar, HealthKit and music on has 1.9 GB where the full profile has 4.0 GB (one start each).
-
 - **What stays on:** push, notifications, location and maps, the keychain, web views, universal links, sharing, accessibility,
   background downloads and StoreKit requests are never off. Photos, contacts, calendar, HealthKit, HomeKit, the music library and speech
   recognition stay on by themselves for an app whose `Info.plist` has the usage text for them (`NSPhotoLibraryUsageDescription`, ...),
