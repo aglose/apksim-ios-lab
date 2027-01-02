@@ -110,8 +110,8 @@ interpolation).
     the rest of the list booted each time. For a runtime that needs another one: after 240 s the runner boots the simulator again with all services and stops
     them then, and remembers that for this simulator (`APKSIM_SIM_FULL_BOOT`).
   - **Wallpaper service.** Without PosterBoard, a change to dark appearance can crash SpringBoard while the app still returns its
-    tree. The Mac E2E check taps again after changing appearance. For a previously slimmed simulator, a saved PosterBoard
-    disable entry triggers one restart and is removed during the override rewrite. A preserved external profile skips this path.
+    tree. The Mac E2E check taps again after changing appearance. Managed diet and full launches check the saved PosterBoard override even if macOS has cleared the temporary
+    state file. They remove the disable entry before boot, restarting once if already booted. A preserved external profile skips this path.
   - **Measured** with an earlier list that disabled PosterBoard, on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 5 or 6 starts each, median [range].
     Memory is the `phys_footprint` of every process under `launchd_sim`, 45 s after the launch; load is the 1 minute average then.
 

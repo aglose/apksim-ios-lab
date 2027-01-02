@@ -618,6 +618,19 @@ def check_diet(c: Checks, tmp: Path):
     out, calls, log, on = start(True)
     c.check(not calls, "the wallpaper repair needs only one restart", str(calls))
 
+    # The per-user state can be cleaned up separately from launchd's override file.
+    for profile in ("diet", "full"):
+        for booted in (False, True):
+            start(False, new=True)
+            (dir / "state").unlink()
+            store.write_bytes(plistlib.dumps({**plistlib.loads(store.read_bytes()), "com.apple.PosterBoard": True, "com.example.own": True}))
+            (dir / "loaded").write_text("\n".join(needed[1:]))
+            out, calls, log, on = start(booted, profile=profile)
+            expected = set(needed if profile == "diet" else needed + ours)
+            c.check(on == expected and calls.count("boot") == 1 and calls.count("shutdown") == int(booted)
+                    and plistlib.loads(store.read_bytes()).get("com.example.own"),
+                    f"{profile} restores wallpaper without state (booted={booted})", f"{calls} {log} {on ^ expected}")
+
     out, calls, log, on = start(False, mode="forgets", new=True)
     unloads = [call for call in calls if call.startswith("unload")]
     singles = sorted(call for call in calls if call.startswith("bootout"))
