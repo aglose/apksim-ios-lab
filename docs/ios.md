@@ -21,7 +21,7 @@ backend that matches the binary:
 
 | Bundle / Mach-O target | Backend | How it runs | Footprint & startup |
 |---|---|---|---|
-| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots it without about 120 background services that an app under test does not need (`--ios-profile diet`). | About 0.9 GB where the untouched simulator has 3 to 4 GB; ~1.2–3.2 s warm pool launch. |
+| `iphonesimulator` `.app`, `.app.zip`, or `.ipa` | `coresim` | **Diet Headless CoreSimulator** (`apksim-ios-coresim`): reuses a warm headless simulator under `<state>/ios/pool` without opening `Simulator.app`, and boots it without about 120 background services that an app under test does not need (`--ios-profile diet`). | About 1.3 GB where the untouched simulator has 3 to 4 GB; ~1.2–3.2 s warm pool launch. |
 | Unencrypted `arm64` `iphoneos` `.ipa` (Apple Silicon Mac) | `uikitmac` | **Single-process UIKitForMac** (`apksim-ios-uikitmac` + `libapksim_ios_shim.dylib`): wraps the `.app` in a macOS `Wrapper/` bundle, rewrites `PLATFORM_IOS` slices to `PLATFORM_MACCATALYST` inside the wrapped copy, sanitizes restricted entitlements, ad-hoc re-signs, and launches as one native macOS process with SIP enabled (no `launchd_sim` or `SpringBoard`). | ~11–16 MB smoke footprint (~60–200 MB typical app), ~0.6 s cold start. |
 | FairPlay-encrypted App Store `.ipa` (`cryptid != 0`) | `unsupported` | Refused with a diagnostic before launch. | — |
 
@@ -38,15 +38,16 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, Watch, News, ...). The wallpaper service stays on so switching to dark
   appearance keeps the app on screen. A simulator with an earlier diet's wallpaper override restarts once to restore it.
 
-  These measurements used an earlier service list with the wallpaper service disabled. They were taken on GitHub's
-  macOS runners (3 CPUs, iOS 26.2, medians of 5 or 6 starts each).
+  Measured on GitHub's macOS runners (3 CPUs, iOS 26.2, medians of 6 or 7 starts each):
 
-  | | `--ios-profile full` | earlier diet | slim boot before the wallpaper fix |
+  | | `--ios-profile full` | earlier diet | diet |
   |---|---|---|---|
-  | memory of the whole simulator, new | 3.8 GB, 258 processes | 3.3 GB, 224 | **0.9 GB, 68** |
-  | memory after a later boot | 3.0 GB, 227 processes | 2.6 GB, 186 | **0.9 GB, 69** |
-  | from the first boot to the running app | 228 s | 269 s | **89 s** |
-  | from a later boot to the running app | 115 s | 122 s | **61 s** |
+  | memory of the whole simulator, new | 3.9 GB, 260 processes | 3.8 GB, 251 | **1.3 GB, 86** |
+  | memory after a later boot | 3.2 GB, 230 processes | 2.6 GB, 184 | **1.3 GB, 85** |
+  | from the first boot to the running app | 199 s | 238 s | **82 s** |
+  | from a later boot to the running app | 105 s | 112 s | **45 s** |
+
+  An app that keeps photos, contacts, calendar, HealthKit and music on has 1.9 GB where the full profile has 4.0 GB (one start each).
 
 - **What stays on:** push, notifications, location and maps, the keychain, web views, universal links, sharing, accessibility,
   background downloads and StoreKit requests are never off. Photos, contacts, calendar, HealthKit, HomeKit, the music library and speech
