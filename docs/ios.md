@@ -35,7 +35,7 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   `<state>/ios/pool` and never launches `Simulator.app`. Passing `--fresh` clears the app's data container
   without erasing the warm simulator.
 - **Diet profile (`--ios-profile diet`, default):** the simulator boots without about 120 background services (Siri, Apple
-  Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, wallpapers, Watch, News, ...). On GitHub's macOS
+  Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, Watch, News, ...). On GitHub's macOS
   runners (3 CPUs, iOS 26.2, medians of 5 or 6 starts each):
 
   | | `--ios-profile full` | diet up to now | diet |
@@ -49,11 +49,11 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   background downloads and StoreKit requests are never off. Photos, contacts, calendar, HealthKit, HomeKit, the music library and speech
   recognition stay on by themselves for an app whose `Info.plist` has the usage text for them (`NSPhotoLibraryUsageDescription`, ...),
   and photos, contacts, calendar and Watch for one that links PhotosUI, ContactsUI, EventKitUI or WatchConnectivity.
-- **`--ios-keep LIST`** keeps more: `widgets` (wallpapers too), `siri`, `speech`, `spotlight`, `photos`, `contacts`, `calendar`, `mail`,
+- **`--ios-keep LIST`** keeps more: `widgets`, `siri`, `speech`, `spotlight`, `photos`, `contacts`, `calendar`, `mail`,
   `health`, `home`, `store`, `music`, `wallet`, `icloud`, `messages` (calls too), `family`, `safari`, `watch`, `news`, `devices`, `system`, or
   `all`. A simulator that runs without one of them restarts once for it and keeps it from then on. `permission grant photos` says so when
-  the service behind a permission is off. Without `widgets` the home screen is black behind its icons, and without `spotlight` an app's
-  `CSSearchableIndex` calls fail.
+  the service behind a permission is off. Without `spotlight` an app's `CSSearchableIndex`
+  calls fail, and the files picker shows an error instead of the recent files.
 - **`--ios-profile full`** is Apple's untouched simulator, also in one that ran with the diet before: it restarts with every service.
 - **Capture, input & accessibility:** Attaches to the simulator framebuffer via `IOSurface` (with an automatic
   fallback to `simctl io screenshot`), injects touch/keyboard events via `IndigoHID`, and queries the
