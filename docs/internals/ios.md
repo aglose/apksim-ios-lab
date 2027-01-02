@@ -119,6 +119,7 @@ interpolation).
   - **Other runtimes:** iOS 18.5, 18.6, 26.0.1, 26.1 and 26.2 each booted twice with all 118 off from the first boot on, and SpringBoard stayed calm over three
     changes of appearance. Features were compared on 26.2 only.
   - **Measured** on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 6 or 7 starts each, median [range].
+    These runs used the current service list before the one-time wallpaper repair was added.
     Memory is the `phys_footprint` of every process under `launchd_sim`, 45 s after the launch; load is the 1 minute average then.
 
     | first boot of a new simulator | memory MiB | processes | boot to running app s | pooled launch s | load |
