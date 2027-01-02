@@ -1,7 +1,7 @@
 #ifndef CTFONT_H
 #define CTFONT_H
 #include <CoreText/CTFontDescriptor.h>
-typedef const struct __CTFont *CTFontRef;  // a UIFont
+typedef const struct CF_BRIDGED_TYPE(UIFont) __CTFont *CTFontRef;  // a UIFont
 typedef CF_OPTIONS(CFOptionFlags, CTFontOptions) {
   kCTFontOptionsDefault = 0,
   kCTFontOptionsPreventAutoActivation = 1 << 0,
