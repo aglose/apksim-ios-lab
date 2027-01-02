@@ -592,10 +592,16 @@ def test_coresim_e2e(sim_zip: Path, tmp: Path):
             assert "app has a window in" in log or "the app shows no window" in log, "the runner did not wait for the app's window"
 
             check_data_round_trip(port, tmp / "coresim_export.zip")
-            # A device-wide change can leave SpringBoard on screen while the shim still
-            # returns the app's old tree. Finish the checks that need foreground input first.
             ctl_ok(port, "appearance dark")
             assert ctl_ok(port, "appearance") == "dark"
+            # The wallpaper changes with it, and SpringBoard crashes there without its wallpaper service. That takes the app
+            # from the screen some seconds later, while the shim still returns its tree: so a tap has to arrive after that.
+            time.sleep(10)
+            before = re.search(r'text="Count: (\d+)"', ctl_ok(port, "nodes"))
+            assert before, "no counter after the appearance change"
+            l, t, r, b = wait_for_node(port, "Increment")
+            ctl_ok(port, f"tap {(l + r) // 2} {(t + b) // 2}")
+            wait_for_node(port, f"Count: {int(before[1]) + 1}")
             ctl_ok(port, "biometrics enroll")
             ctl_ok(port, "biometrics match")
             ctl_ok(port, "location 37.7749 -122.4194")
