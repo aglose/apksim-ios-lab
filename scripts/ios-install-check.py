@@ -580,7 +580,7 @@ def check_diet(c: Checks, tmp: Path):
             path = root / ("NanoLaunchDaemons" if label == "companionappd" else "LaunchDaemons") / (file or f"com.apple.{label}.plist")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(plistlib.dumps({"Label": "com.apple." + label}))
-    needed = ["com.apple.SpringBoard", "com.apple.apsd", "com.apple.locationd"]
+    needed = ["com.apple.PosterBoard", "com.apple.SpringBoard", "com.apple.apsd", "com.apple.locationd"]
     (dir / "services").write_text("\n".join(needed + ours))
     store = dir / "com.apple.CoreSimulator.SimDevice.UDID/disabled.plist"
 
@@ -610,6 +610,13 @@ def check_diet(c: Checks, tmp: Path):
     c.check(out == "1 " and not calls and not log, "the next launch in that simulator asks nothing", f"{out} {calls} {log}")
     out, calls, log, on = start(False)
     c.check(calls == ["boot", "list"] and on == set(needed), "and after a restart of the simulator they are still off", f"{calls} {log}")
+
+    store.write_bytes(plistlib.dumps({**plistlib.loads(store.read_bytes()), "com.apple.PosterBoard": True, "com.example.own": True}))
+    out, calls, log, on = start(True)
+    c.check(calls == ["shutdown", "boot", "list"] and on == set(needed) and plistlib.loads(store.read_bytes()).get("com.example.own"),
+            "an earlier diet's wallpaper override is removed without changing unrelated overrides", f"{calls} {log}")
+    out, calls, log, on = start(True)
+    c.check(not calls, "the wallpaper repair needs only one restart", str(calls))
 
     out, calls, log, on = start(False, mode="forgets", new=True)
     unloads = [call for call in calls if call.startswith("unload")]

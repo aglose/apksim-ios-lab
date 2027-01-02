@@ -306,6 +306,21 @@ static char *read_file(const char *path, bool *missing) {
   return text;
 }
 
+static const char wallpaper[] = "com.apple.PosterBoard";
+
+bool sim_diet_wallpaper_disabled(const char *udid) {
+  char path[PATH_MAX + 32];
+  snprintf(path, sizeof(path), SIM_OVERRIDES_ROOT "/com.apple.CoreSimulator.SimDevice.%s/disabled.plist", udid);
+  bool missing;
+  char *text = read_file(path, &missing);
+  const char *key = "<key>com.apple.PosterBoard</key>";
+  const char *value = text ? strstr(text, key) : NULL;
+  if (value) value += strlen(key);
+  bool disabled = value && !strncmp(value + strspn(value, " \r\n\t"), "<true/>", 7);
+  free(text);
+  return disabled;
+}
+
 static bool is_ours(const char *label, size_t len) {
   for (int i = 0; i < SERVICES; i++) {
     char ours[128];
@@ -316,7 +331,7 @@ static bool is_ours(const char *label, size_t len) {
 }
 
 // The entries of a store that are not ours, as they are. False when it is not such a list: then it is left alone.
-static bool copy_others(FILE *out, const char *text) {
+static bool copy_others(FILE *out, const char *text, bool repair_wallpaper) {
   const char *p = strstr(text, "<dict>");
   if (!p) return strstr(text, "<dict/>") || !text[strspn(text, " \r\n\t")];
   p += strlen("<dict>");
@@ -331,11 +346,12 @@ static bool copy_others(FILE *out, const char *text) {
     bool on = strncmp(p, "<true/>", 7) == 0;
     if (!on && strncmp(p, "<false/>", 8) != 0) return false;
     p += on ? 7 : 8;
+    if (repair_wallpaper && on && (size_t)(end - label) == strlen(wallpaper) && !strncmp(label, wallpaper, strlen(wallpaper))) continue;
     if (!is_ours(label, (size_t)(end - label))) fprintf(out, "\t<key>%.*s</key>\n\t<%s/>\n", (int)(end - label), label, on ? "true" : "false");
   }
 }
 
-bool sim_diet_write_overrides(const char *udid, bool diet, unsigned kept) {
+bool sim_diet_write_overrides(const char *udid, bool diet, unsigned kept, bool repair_wallpaper) {
   char dir[PATH_MAX], path[PATH_MAX + 32], next[PATH_MAX + 64];
   snprintf(dir, sizeof(dir), SIM_OVERRIDES_ROOT "/com.apple.CoreSimulator.SimDevice.%s", udid);
   snprintf(path, sizeof(path), "%s/disabled.plist", dir);
@@ -353,7 +369,7 @@ bool sim_diet_write_overrides(const char *udid, bool diet, unsigned kept) {
   fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
         "<plist version=\"1.0\">\n<dict>\n", out);
-  bool ok = !text || copy_others(out, text);
+  bool ok = !text || copy_others(out, text, repair_wallpaper);
   for (int i = 0; i < SERVICES && diet; i++) {
     if (!(kServices[i].groups & kept)) fprintf(out, "\t<key>com.apple.%s</key>\n\t<true/>\n", kServices[i].label);
   }

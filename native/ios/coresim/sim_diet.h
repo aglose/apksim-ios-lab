@@ -27,9 +27,12 @@ unsigned sim_diet_needed_by_binary(const char *path);
 unsigned sim_diet_for_permission(const char *name);
 const char *sim_diet_names(unsigned groups, char *buf, size_t cap);
 
+// A previous diet disabled the wallpaper service. A booted simulator needs a restart to undo that.
+bool sim_diet_wallpaper_disabled(const char *udid);
+
 // Writes the overrides of a simulator that is off: with diet the services outside of kept are disabled, and without it the
 // file has no word about any service of ours. False when that failed.
-bool sim_diet_write_overrides(const char *udid, bool diet, unsigned kept);
+bool sim_diet_write_overrides(const char *udid, bool diet, unsigned kept, bool repair_wallpaper);
 
 // Of a booted simulator: reads back what is loaded, stops what should not be, and says what is off. True when launchd
 // answered to the end: then a later launch in the same boot need not ask again.

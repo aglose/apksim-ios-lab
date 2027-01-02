@@ -109,7 +109,10 @@ interpolation).
   - **A service that a boot needs:** with `nanoregistryd` disabled iOS 26.2 never ends its first boot (its data migration waits). Found by halves, twice;
     the rest of the list booted each time. For a runtime that needs another one: after 240 s the runner boots the simulator again with all services and stops
     them then, and remembers that for this simulator (`APKSIM_SIM_FULL_BOOT`).
-  - **Measured** on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 5 or 6 starts each, median [range].
+  - **Wallpaper service.** Without PosterBoard, a change to dark appearance can crash SpringBoard while the app still returns its
+    tree. The Mac E2E check taps again after changing appearance. For a previously slimmed simulator, a saved PosterBoard
+    disable entry triggers one restart and is removed during the override rewrite. A preserved external profile skips this path.
+  - **Measured** with an earlier list that disabled PosterBoard, on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 5 or 6 starts each, median [range].
     Memory is the `phys_footprint` of every process under `launchd_sim`, 45 s after the launch; load is the 1 minute average then.
 
     | first boot of a new simulator | memory MiB | processes | boot to running app s | pooled launch s | load |
@@ -118,14 +121,14 @@ interpolation).
     | 43 services, a call each (before) | 3345 [2706-4004] | 224 | 269 [190-333] | 8.7 [7.0-11.5] | 337 |
     | 43 services, one call | 2759 [2590-2791] | 194 | 236 [171-246] | 8.1 [5.7-9.7] | 244 |
     | this list, one call | 1239 [1089-1270] | 82 | 206 [155-249] | 3.8 [2.9-5.4] | 166 |
-    | this list, before the boot (now) | 884 [860-898] | 68 | 89 [69-113] | 6.6 [5.6-16.6] | 65 |
+    | earlier list, before the boot | 884 [860-898] | 68 | 89 [69-113] | 6.6 [5.6-16.6] | 65 |
 
     | second boot of the same one | memory MiB | processes | boot to running app s | pooled launch s | load |
     |---|---|---|---|---|---|
     | no diet | 3101 [2955-3434] | 227 | 115 [91-359] | 10.4 [7.9-15.3] | 219 |
     | 43 services, a call each (before) | 2649 [2568-2728] | 186 | 122 [104-172] | 5.2 [4.5-8.6] | 129 |
     | 43 services, overrides kept | 2327 [2300-2361] | 162 | 67 [64-91] | 8.0 [3.8-9.8] | 127 |
-    | this list, overrides kept (now) | 907 [876-918] | 69 | 61 [42-71] | 7.5 [5.7-29.0] | 68 |
+    | earlier list, overrides kept | 907 [876-918] | 69 | 61 [42-71] | 7.5 [5.7-29.0] | 68 |
   - **Spotlight's start that blocks launches** (above): its proxy was seen in 2 of 6 first and 6 of 6 second boots without the diet, 2 of 5 and 4 of 5 with
     the 43 services, and with this list in 0 of 6 first boots and, for a moment, 1 of 6 second ones. The Spotlight app still starts in every arm (SpringBoard
     starts it). So the long wait went with the load, not with a service, and `end_stuck_spotlight` stays.
