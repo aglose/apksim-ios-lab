@@ -573,7 +573,7 @@ def check_diet(c: Checks, tmp: Path):
     rows = re.findall(r'^    \{([^"]*), "([^"]+)", (?:NULL|"([^"]+)")\},', source, re.M)
     ours = ["com.apple." + label for _, label, _ in rows]
     c.check(len(ours) > 100 and len(set(ours)) == len(ours), "the services are a list without doubles", str(len(ours)))
-    alone = ["com.apple.PosterBoard"]  # no job file
+    alone = ["com.apple.tipsd"]  # as if it had no job file: a runtime can lack one
     root = dir / "root/System/Library"
     for _, label, file in rows:
         if "com.apple." + label not in alone:

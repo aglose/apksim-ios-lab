@@ -30,16 +30,16 @@ _Static_assert(GROUPS <= SIM_KEPT_BITS, "the state file has no bit for every gro
 // Never off, and named here so that --ios-keep push is no error.
 static const char *const kAlwaysOn[] = {"push", "location", "maps", "keychain", "web", "links", "accessibility", "sharing", "notifications", NULL};
 
-// Not here although an app needs none of them: nanoregistryd, without which iOS 26.2 never finishes its first boot (its data
-// migration waits), sleepd, without which SpringBoard keeps a processor busy for ever, siri.context.service, which starts in
-// spite of its override and would cost each boot more calls, and assistantd, without which the Spotlight app grows without
-// end, as SimSlim found.
+// Not here although an app needs none of them: nanoregistryd, without which iOS 26.2 never finishes its first boot (its
+// data migration waits), sleepd, without which SpringBoard keeps a processor busy for ever, PosterBoard (wallpapers),
+// without which SpringBoard crashes at a change to dark appearance, siri.context.service, which starts in spite of its
+// override and would cost each boot more calls, and assistantd, without which the Spotlight app grows without end, as
+// SimSlim found.
 static const struct {
   unsigned groups;    // kept with any of them
   const char *label;  // without com.apple.
   const char *file;   // of the job, where it is not com.apple.<label>.plist
 } kServices[] = {
-    {G(WIDGETS), "PosterBoard", NULL},  // wallpapers: an extension process for each kind
     {G(WIDGETS), "chronod", NULL},
     {G(WIDGETS), "liveactivitiesd", NULL},
 
