@@ -6,11 +6,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)lock;
 - (void)unlock;
 @end
+NS_SWIFT_SENDABLE
 @interface NSLock : NSObject <NSLocking>
 - (BOOL)tryLock;
 - (BOOL)lockBeforeDate:(NSDate *)limit;
 @property(nullable, copy) NSString *name;
 @end
+NS_SWIFT_SENDABLE
 @interface NSConditionLock : NSObject <NSLocking>
 - (instancetype)initWithCondition:(NSInteger)condition NS_DESIGNATED_INITIALIZER;
 @property(readonly) NSInteger condition;
@@ -22,11 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)lockWhenCondition:(NSInteger)condition beforeDate:(NSDate *)limit;
 @property(nullable, copy) NSString *name;
 @end
+NS_SWIFT_SENDABLE
 @interface NSRecursiveLock : NSObject <NSLocking>
 - (BOOL)tryLock;
 - (BOOL)lockBeforeDate:(NSDate *)limit;
 @property(nullable, copy) NSString *name;
 @end
+NS_SWIFT_SENDABLE
 @interface NSCondition : NSObject <NSLocking>
 - (void)wait;
 - (BOOL)waitUntilDate:(NSDate *)limit;

@@ -3,7 +3,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 CG_BEGIN_AUDITED
-typedef const struct __CTFontDescriptor *CTFontDescriptorRef;  // a UIFontDescriptor
+typedef const struct CF_BRIDGED_TYPE(UIFontDescriptor) __CTFontDescriptor *CTFontDescriptorRef;  // a UIFontDescriptor
 typedef CF_OPTIONS(uint32_t, CTFontSymbolicTraits) {
   kCTFontTraitItalic = 1 << 0,
   kCTFontTraitBold = 1 << 1,

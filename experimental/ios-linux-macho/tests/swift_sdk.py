@@ -5,6 +5,7 @@ Builds the overlays when their sources have changed, then type-checks (nothing h
   - a file for each module of sdk/include/module.modulemap with nothing but its import;
   - tests/swift/*.swift, code as it is in ordinary UIKit apps, with the names that Apple's documentation gives; and in each of its
     lines that ends in `// error: TEXT` the compiler has to find that error, as with a wrong nullability it would find none.
+    A file with the line `// swift-version: 6` is checked in that language mode, and the others in 5.
 And no pointer of a framework's header may lack its nullability: it would be a `!` type in Swift, and an overlay's symbols, whose names
 hold the types, would have other names than Apple's. NAME: only these modules or files (without .swift).
 """
@@ -34,9 +35,10 @@ def check(swift, name, text=None):
         file.write_text(text)
     source = file.read_text()
     flags = ["-parse-as-library"] if re.search(r"^@main\b", source, re.M) else []
+    version = re.search(r"^// swift-version: (\d+)$", source, re.M)
     r = subprocess.run([str(c) for c in (
         swift.tools / "bin" / "swift-frontend", "-frontend", "-typecheck", "-module-name", "Check", "-target", b.TARGET, "-enable-objc-interop",
-        "-swift-version", "5", *swift.where(), "-I", b.MODULES, "-I", b.OUT / "client", "-I", swift.shims,
+        "-swift-version", version[1] if version else "5", *swift.where(), "-I", b.MODULES, "-I", b.OUT / "client", "-I", swift.shims,
         "-diagnostic-style", "llvm", *flags, file)], capture_output=True, text=True)
     lines = enumerate(source.splitlines(), 1)
     expected = {i: m[1] for i, line in lines if (m := re.search(r"// error: (.+)$", line))}

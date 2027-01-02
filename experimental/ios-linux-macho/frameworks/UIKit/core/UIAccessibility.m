@@ -4,7 +4,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-UIAccessibilityTraits UIAccessibilityTraitNone = 0, UIAccessibilityTraitButton = 1 << 0,
+const UIAccessibilityTraits UIAccessibilityTraitNone = 0, UIAccessibilityTraitButton = 1 << 0,
                       UIAccessibilityTraitLink = 1 << 1, UIAccessibilityTraitImage = 1 << 2,
                       UIAccessibilityTraitSelected = 1 << 3, UIAccessibilityTraitPlaysSound = 1 << 4,
                       UIAccessibilityTraitKeyboardKey = 1 << 5, UIAccessibilityTraitStaticText = 1 << 6,
@@ -14,7 +14,7 @@ UIAccessibilityTraits UIAccessibilityTraitNone = 0, UIAccessibilityTraitButton =
                       UIAccessibilityTraitAllowsDirectInteraction = 1 << 13,
                       UIAccessibilityTraitCausesPageTurn = 1 << 14, UIAccessibilityTraitTabBar = 1 << 15,
                       UIAccessibilityTraitHeader = 1 << 16, UIAccessibilityTraitSupportsZoom = 1 << 17;
-UIAccessibilityNotifications UIAccessibilityScreenChangedNotification = 1000,
+const UIAccessibilityNotifications UIAccessibilityScreenChangedNotification = 1000,
                              UIAccessibilityLayoutChangedNotification = 1001,
                              UIAccessibilityAnnouncementNotification = 1008,
                              UIAccessibilityPageScrolledNotification = 1009,
