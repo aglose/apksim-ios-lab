@@ -485,8 +485,8 @@ static void shut_down(const ApksimSimPool *pool) {
   free(out);
 }
 
-static bool start_boot(ApksimSimPool *pool, bool write_overrides, bool diet, unsigned kept, bool was_slim, char *err_buf, size_t err_cap) {
-  if (write_overrides && !sim_diet_write_overrides(pool->udid, diet, kept, was_slim)) {
+static bool start_boot(ApksimSimPool *pool, bool write_overrides, bool diet, unsigned kept, char *err_buf, size_t err_cap) {
+  if (write_overrides && !sim_diet_write_overrides(pool->udid, diet, kept)) {
     fprintf(stderr, "[apksim] warning: coresim: cannot write the simulator's list of disabled services: %s\n", strerror(errno));
     fflush(stderr);
   }
@@ -527,7 +527,7 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, uns
   // A service that is off comes back with a boot. What an earlier run kept stays: two apps in turn would cost a boot each.
   bool was_slim = sim_pool_state(pool, APKSIM_SIM_DIET);
   unsigned kept = was_slim ? sim_pool_kept(pool) : 0;
-  if (booted && was_slim && sim_diet_wallpaper_disabled(pool->udid)) {
+  if (booted && sim_diet_wallpaper_disabled(pool->udid)) {
     fprintf(stderr, "[apksim] coresim: restarting the simulator to restore its wallpaper service\n");
     shut_down(pool);
     booted = false;
@@ -546,7 +546,7 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, uns
 
   bool slim_boot = !full_profile && !sim_pool_state(pool, APKSIM_SIM_FULL_BOOT);
   if (!booted) {
-    if (!start_boot(pool, true, slim_boot, keep | kept, was_slim, err_buf, err_cap)) return false;
+    if (!start_boot(pool, true, slim_boot, keep | kept, err_buf, err_cap)) return false;
   }
   char why[384] = "";
   bool up = wait_booted(pool, slim_boot ? SIM_SLIM_BOOTSTATUS_MS : SIM_BOOTSTATUS_MS, why, sizeof(why));
@@ -557,7 +557,7 @@ static bool boot_device(ApksimSimPool *pool, bool booted, bool full_profile, uns
     fflush(stderr);
     sim_pool_set_state(pool, APKSIM_SIM_FULL_BOOT, true);
     shut_down(pool);
-    if (!start_boot(pool, true, false, 0, was_slim, err_buf, err_cap)) return false;
+    if (!start_boot(pool, true, false, 0, err_buf, err_cap)) return false;
     up = wait_booted(pool, SIM_BOOTSTATUS_MS, why, sizeof(why));
   }
   if (!up) {
@@ -829,7 +829,7 @@ static bool acquire_existing_device(ApksimSimPool *pool,
         fprintf(stderr, "[apksim] coresim: preserving service overrides after an earlier slim boot failed; "
                         "use --ios-profile full if the simulator cannot boot\n");
       }
-      if (!start_boot(pool, false, false, 0, false, err_buf, err_cap)) return false;
+      if (!start_boot(pool, false, false, 0, err_buf, err_cap)) return false;
     }
     if (!booted || !sim_pool_state(pool, APKSIM_SIM_READY)) {
       char boot_why[384] = "";
