@@ -132,8 +132,11 @@ static void drawContents(cairo_t *cr, CALayer *p, cairo_surface_t *s, double alp
                                                                                          : CAIRO_FILTER_BILINEAR;
   CGRect c = v->contentsCenter;
   if (c.size.width >= 1 && c.size.height >= 1) {
-    // Outside the picture, drawPart must extend the edge pixels over the rest of dst.
-    if (inContext && src.origin.x >= 0 && src.origin.y >= 0 && CGRectGetMaxX(src) <= w && CGRectGetMaxY(src) <= h &&
+    // Outside the picture, drawPart must extend the edge pixels over the rest of dst. A part that an app computed can end a rounding
+    // error outside, which is no more than the whole picture.
+    const double slack = 1e-3;
+    if (inContext && src.origin.x >= -slack && src.origin.y >= -slack && CGRectGetMaxX(src) <= w + slack &&
+        CGRectGetMaxY(src) <= h + slack &&
         src.size.width > 0 && src.size.height > 0 && dst.size.width > 0 && dst.size.height > 0) {
       // renderInContext: draws the whole picture and clips it to the part that shows. An edge within a pixel is smoothed by both where
       // the picture is not cut, so it is fainter than on the screen.

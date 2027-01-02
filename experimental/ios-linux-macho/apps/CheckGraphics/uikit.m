@@ -195,7 +195,9 @@ static void symbols_again(void) {
 static void edges_in_context(void) {
   static const struct { const char *name; CGRect part; int left, right; } all[] = {
       {"a whole picture", {{0, 0}, {1, 1}}, 131, 131}, {"cut at both sides", {{0.25, 0}, {0.5, 1}}, 77, 77}, {"cut at the right", {{0, 0}, {0.5, 1}}, 131, 77},
-      {"padded at the right", {{0, 0}, {2, 1}}, 77, 77}};
+      {"padded at the right", {{0, 0}, {2, 1}}, 77, 77},
+      // A part that an app computed: a rounding error outside the picture is no padding.
+      {"a whole picture, off in its last digit", {{-1e-16, 0}, {1 + 1e-15, 1}}, 131, 131}};
   UIImage *red = drawn(CGSizeMake(4, 4), ^{ [[UIColor redColor] setFill], UIRectFill(CGRectMake(0, 0, 4, 4)); });
   for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
     CALayer *outer = [CALayer layer], *l = [CALayer layer];
