@@ -94,7 +94,7 @@ interpolation).
   started apart and keeps what was said before the limit; `apksim_spawn_describe` puts that on one line, of a long answer the start and
   the end. Use
   `sim_pool_simctl_why` for a call whose failure anybody is told about.
-- **Diet profile (`sim_diet.h/.c`, `--ios-profile diet` default):** about 120 background services do not start. The list (`kServices`)
+- **Diet profile (`sim_diet.h/.c`, `--ios-profile diet` default):** 118 background services do not start. The list (`kServices`)
   has a group for each, which `--ios-keep` and the app turn on again: by a usage text in its `Info.plist`
   (`sim_diet_needed_by`), or by linking a framework whose screens ask for no permission (`sim_diet_needed_by_binary`, over the executable and its libraries).
   - **Before the boot:** `launchd_sim` reads its disable overrides when it starts, from a property list on the host,
@@ -112,26 +112,34 @@ interpolation).
   - **Wallpaper service.** Without PosterBoard, a change to dark appearance can crash SpringBoard while the app still returns its
     tree. The Mac E2E check taps again after changing appearance. Managed diet and full launches check the saved PosterBoard override even if macOS has cleared the temporary
     state file. They remove the disable entry before boot, restarting once if already booted. A preserved external profile skips this path.
-  - **Measured** with an earlier list that disabled PosterBoard, on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 5 or 6 starts each, median [range].
+  - **Found the hard way:** SpringBoard needs two of the services that look idle. Without `sleepd` it used 26 s of processor time in 25 s, for ever (0.3 s
+    otherwise; two searches by halves in opposite order named it alone). With both off the E2E check failed 6 of 6 times. Without `PosterBoard` it
+    crashed in its wallpaper code at a change to dark appearance: the E2E check failed 4 of 4 times without that service. With this list it passed 4 of 4,
+    in turn with 4 of 4 of the release before. Measure SpringBoard's processor time and run that check when the list changes.
+  - **Other runtimes:** iOS 18.5, 18.6, 26.0.1, 26.1 and 26.2 each booted twice with all 118 off from the first boot on, and SpringBoard stayed calm over three
+    changes of appearance. Features were compared on 26.2 only.
+  - **Measured** on macos-15 runners (3 CPUs, 7 GB, iOS 26.2, iPhone 17), arms interleaved, two machines, 6 or 7 starts each, median [range].
     Memory is the `phys_footprint` of every process under `launchd_sim`, 45 s after the launch; load is the 1 minute average then.
 
     | first boot of a new simulator | memory MiB | processes | boot to running app s | pooled launch s | load |
     |---|---|---|---|---|---|
-    | no diet | 3933 [3856-4010] | 258 | 228 [202-310] | 10.4 [8.0-11.0] | 457 |
-    | 43 services, a call each (before) | 3345 [2706-4004] | 224 | 269 [190-333] | 8.7 [7.0-11.5] | 337 |
-    | 43 services, one call | 2759 [2590-2791] | 194 | 236 [171-246] | 8.1 [5.7-9.7] | 244 |
-    | this list, one call | 1239 [1089-1270] | 82 | 206 [155-249] | 3.8 [2.9-5.4] | 166 |
-    | earlier list, before the boot | 884 [860-898] | 68 | 89 [69-113] | 6.6 [5.6-16.6] | 65 |
+    | no diet | 3981 [3884-4133] | 260 | 199 [139-236] | 9.5 [5.4-23.4] | 453 |
+    | 43 services, a call each (before) | 3884 [2730-4149] | 251 | 238 [177-251] | 5.6 [5.0-12.7] | 378 |
+    | 43 services, one call | 2733 [2559-2891] | 193 | 224 [149-249] | 6.4 [4.6-11.7] | 286 |
+    | this list, one call | 1584 [1524-1602] | 99 | 216 [147-274] | 5.4 [2.9-6.1] | 195 |
+    | this list, before the boot (now) | 1309 [1301-1318] | 86 | 82 [56-91] | 3.8 [2.9-6.5] | 37 |
 
     | second boot of the same one | memory MiB | processes | boot to running app s | pooled launch s | load |
     |---|---|---|---|---|---|
-    | no diet | 3101 [2955-3434] | 227 | 115 [91-359] | 10.4 [7.9-15.3] | 219 |
-    | 43 services, a call each (before) | 2649 [2568-2728] | 186 | 122 [104-172] | 5.2 [4.5-8.6] | 129 |
-    | 43 services, overrides kept | 2327 [2300-2361] | 162 | 67 [64-91] | 8.0 [3.8-9.8] | 127 |
-    | earlier list, overrides kept | 907 [876-918] | 69 | 61 [42-71] | 7.5 [5.7-29.0] | 68 |
-  - **Spotlight's start that blocks launches** (above): its proxy was seen in 2 of 6 first and 6 of 6 second boots without the diet, 2 of 5 and 4 of 5 with
-    the 43 services, and with this list in 0 of 6 first boots and, for a moment, 1 of 6 second ones. The Spotlight app still starts in every arm (SpringBoard
-    starts it). So the long wait went with the load, not with a service, and `end_stuck_spotlight` stays.
+    | no diet | 3255 [3092-3466] | 230 | 105 [79-279] | 6.3 [4.8-9.5] | 182 |
+    | 43 services, a call each (before) | 2634 [2464-2825] | 184 | 112 [73-167] | 4.6 [2.6-9.7] | 130 |
+    | 43 services, overrides kept | 2300 [1882-2319] | 160 | 69 [48-81] | 5.9 [3.0-11.8] | 113 |
+    | this list, one call, then overrides kept | 1317 [1248-1345] | 86 | 51 [47-56] | 4.6 [2.9-6.2] | 66 |
+    | this list, overrides kept (now) | 1299 [1292-1305] | 85 | 45 [33-51] | 3.5 [2.6-6.2] | 33 |
+  - **Spotlight's start that blocks launches** (above): its proxy was seen in 2 of 7 first and 7 of 7 second boots without the diet, in as many with the 43
+    services stopped by a call each, in 0 of 6 and 0 of 6 with those 43 in one call, in 1 of 6 and 0 of 6 with this list in one call, and in 0 of 6 and 0 of 6
+    with this list off before the boot. The Spotlight app itself started in every arm. So the wait
+    seems to go with the load after a boot; no single service was shown to cause it, and `end_stuck_spotlight` stays.
   - **Not off on purpose:** see `kAlwaysOn` and the comment above `kServices`; `geod` and `storekitd` too.
 - **Framebuffer, input, accessibility & controls (`sim_capture`, `sim_input`, `sim_a11y`, `sim_controls`,
   `main.m`):**
