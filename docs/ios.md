@@ -35,10 +35,13 @@ Requires Xcode and an installed iOS Simulator runtime (`xcrun simctl`).
   `<state>/ios/pool` and never launches `Simulator.app`. Passing `--fresh` clears the app's data container
   without erasing the warm simulator.
 - **Diet profile (`--ios-profile diet`, default):** the simulator boots without about 120 background services (Siri, Apple
-  Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, Watch, News, ...). On GitHub's macOS
-  runners (3 CPUs, iOS 26.2, medians of 5 or 6 starts each):
+  Intelligence, Spotlight's index, photo analysis, iCloud, Mail, widgets, Watch, News, ...). The wallpaper service stays on so switching to dark
+  appearance keeps the app on screen. A simulator with an earlier diet's wallpaper override restarts once to restore it.
 
-  | | `--ios-profile full` | diet up to now | diet |
+  These measurements used an earlier service list with the wallpaper service disabled. They were taken on GitHub's
+  macOS runners (3 CPUs, iOS 26.2, medians of 5 or 6 starts each).
+
+  | | `--ios-profile full` | earlier diet | slim boot before the wallpaper fix |
   |---|---|---|---|
   | memory of the whole simulator, new | 3.8 GB, 258 processes | 3.3 GB, 224 | **0.9 GB, 68** |
   | memory after a later boot | 3.0 GB, 227 processes | 2.6 GB, 186 | **0.9 GB, 69** |
